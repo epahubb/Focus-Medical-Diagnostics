@@ -840,8 +840,8 @@ export async function seedLocalPacsNodesIfMissing(): Promise<void> {
  * stock are created through onboarding — never invented here.
  */
 export async function seedPlatformTenantOnly(): Promise<void> {
-  const facilityName = process.env.FACILITY_NAME?.trim() || 'TeapCare Radiology Centre';
-  const facilityCode = process.env.FACILITY_CODE?.trim() || 'RAD-CENTRE';
+  const facilityName = process.env.FACILITY_NAME?.trim() || 'Focus Medical Diagnostics';
+  const facilityCode = process.env.FACILITY_CODE?.trim() || 'FOCUS-RAD';
   const facilityEmail = process.env.FACILITY_EMAIL?.trim() || 'radiology@teapcare.local';
   const facilityPhone = process.env.FACILITY_PHONE?.trim() || '';
   const facilityAddress = process.env.FACILITY_ADDRESS?.trim() || 'Accra, Ghana';

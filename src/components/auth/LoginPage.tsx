@@ -73,7 +73,7 @@ export const LoginPage: React.FC = () => {
     toggleTheme
   } = useApp();
 
-  const brandName = currentTenant?.name?.trim() || systemBranding.systemName?.trim() || 'TeapCare Radiology';
+  const brandName = currentTenant?.name?.trim() || systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
   const brandTagline =
     currentTenant?.tagline?.trim() ||
     systemBranding.systemTagline?.trim() ||

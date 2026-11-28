@@ -70,7 +70,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   onCloseMobile
 }) => {
   const { currentTenant, systemBranding, authenticatedUser, currentUser, radiologyOrders, invoices } = useApp();
-  const brandName = systemBranding.systemName?.trim() || 'TeapCare';
+  const brandName = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
   const {
     activeRole,
     allowedRoles,

@@ -547,8 +547,8 @@ async function snapshotReportVersion(input: {
 const SYSTEM_BRANDING_KEY = 'global__system_branding';
 
 const DEFAULT_SYSTEM_BRANDING: SystemBranding = {
-  systemName: 'TeapCare',
-  systemTagline: 'Integrated Diagnostic Management Platform',
+  systemName: 'Focus Medical Diagnostics',
+  systemTagline: 'Radiology Information System',
   brandColor: '#0F766E',
   brandColorContrast: '#FFFFFF',
   logoUrl: '',

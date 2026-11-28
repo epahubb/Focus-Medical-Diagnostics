@@ -1116,8 +1116,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      const name = systemBranding.systemName?.trim() || 'TeapCare';
-      const tagline = systemBranding.systemTagline?.trim() || 'Integrated Diagnostic Management Platform';
+      const name = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
+      const tagline = systemBranding.systemTagline?.trim() || 'Radiology Information System';
       document.title = `${name} — ${tagline}`;
       if (systemBranding.faviconUrl) {
         let link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');

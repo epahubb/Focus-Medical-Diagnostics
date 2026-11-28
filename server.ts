@@ -126,6 +126,9 @@ const DANGEROUS_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function containsPrototypePollution(value: unknown, depth = 0): boolean {
   if (depth > 12 || value === null || typeof value !== 'object') return false;
+  // Raw webhook and DICOM bodies are Buffers; enumerating their bytes would be
+  // extremely expensive and is unnecessary for this structural check.
+  if (Buffer.isBuffer(value) || ArrayBuffer.isView(value)) return false;
   if (Array.isArray(value)) {
     return value.some((item) => containsPrototypePollution(item, depth + 1));
   }

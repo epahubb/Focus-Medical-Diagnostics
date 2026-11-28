@@ -19,7 +19,7 @@ const PortalLoading: React.FC = () => (
 
 const AppContent: React.FC = () => {
   const { authenticatedUser, authLoading, systemBranding, currentTenant } = useApp();
-  const brandName = systemBranding.systemName?.trim() || 'TeapCare Radiology';
+  const brandName = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
   const [verifyCodeParam, setVerifyCodeParam] = useState<string | null>(null);
 
   useEffect(() => {
