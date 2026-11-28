@@ -1,0 +1,6 @@
+{
+  "name": "TeapCare Healthcare Diagnostics & Pharmacy SaaS",
+  "description": "Multi-tenant cloud platform integrating LIMS, RIS/PACS with interactive DICOM viewer, and Pharmacy POS & Inventory management by Epahubb Consult.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

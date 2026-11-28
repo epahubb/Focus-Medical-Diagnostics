@@ -1,0 +1,584 @@
+﻿import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const repoRoot = process.cwd();
+const STRONG = 'Integration!Pass2026';
+// Generated per run; never a committed production or demo credential.
+const ADMIN_PASS = `Integration!Aa1${crypto.randomBytes(12).toString('hex')}`;
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teapcare-it-'));
+const port = 3400 + Math.floor(Math.random() * 400);
+const base = `http://127.0.0.1:${port}`;
+let server: ChildProcess;
+let serverLog = '';
+
+class Client {
+  cookie = '';
+  async request(
+    method: string,
+    pathname: string,
+    body?: unknown,
+    options: { csrf?: boolean; raw?: boolean } = {}
+  ) {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (options.csrf !== false) headers['X-Requested-With'] = 'TeapCare-SPA';
+    if (this.cookie) headers.cookie = this.cookie;
+    const res = await fetch(`${base}${pathname}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: 'manual'
+    });
+    const setCookies = res.headers.getSetCookie?.() ?? [];
+    for (const sc of setCookies) {
+      const pair = sc.split(';')[0];
+      if (pair.startsWith('teapcare_session=')) {
+        const value = pair.slice('teapcare_session='.length);
+        this.cookie = value ? pair : '';
+      }
+    }
+    const text = await res.text();
+    let parsed: any = {};
+    try {
+      parsed = text ? JSON.parse(text) : {};
+    } catch {
+      parsed = { raw: text.slice(0, 500) };
+    }
+    return { status: res.status, body: parsed, headers: res.headers };
+  }
+  get(pathname: string) {
+    return this.request('GET', pathname);
+  }
+  post(pathname: string, body?: unknown, options?: { csrf?: boolean }) {
+    return this.request('POST', pathname, body, options);
+  }
+  put(pathname: string, body?: unknown) {
+    return this.request('PUT', pathname, body);
+  }
+}
+
+async function waitForServer(): Promise<void> {
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${base}/api/health`);
+      if (res.ok) return;
+    } catch {
+      // not ready
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  throw new Error(`Server did not become ready.\n${serverLog.slice(-3000)}`);
+}
+
+async function login(email: string, password = ADMIN_PASS): Promise<Client> {
+  const client = new Client();
+  const res = await client.post('/api/auth/login', { email, password });
+  assert.equal(res.status, 200, `login failed for ${email}: ${JSON.stringify(res.body)}`);
+  return client;
+}
+
+let superClient: Client;
+let epahubbPatientId = '';
+
+before(async () => {
+  server = spawn(process.execPath, ['--import', 'tsx', 'server.ts', '--port', String(port)], {
+    cwd: repoRoot,
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      PORT: String(port),
+      PG_DATA_DIR: path.join(dataDir, 'db'),
+      PRIVATE_STORAGE_DIR: path.join(dataDir, 'storage'),
+      BACKUP_DIR: path.join(dataDir, 'backups'),
+      ALLOW_EMBEDDED_DB: 'true',
+      SEED_DEMO_DATA: 'true',
+      SUPER_ADMIN_PASSWORD: ADMIN_PASS,
+      SUPER_ADMIN_EMAIL: 'superadmin@teapcare.com',
+      SESSION_SECRET: 'integration-session-secret-0123456789abcdef0123456789abcdef',
+      REPORT_SIGNING_KEY: 'integration-report-key-0123456789abcdef0123456789abcdef',
+      MFA_ENCRYPTION_KEY: 'integration-mfa-key-0123456789abcdef0123456789abcdef0123456789',
+      OTP_DEBUG: 'true',
+      LOGIN_MAX_ATTEMPTS: '5',
+      LOGIN_PROGRESSIVE_DELAY_MS: '0'
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  server.stdout?.on('data', (d) => (serverLog += d.toString()));
+  server.stderr?.on('data', (d) => (serverLog += d.toString()));
+  await waitForServer();
+});
+
+after(async () => {
+  server?.kill('SIGTERM');
+  await new Promise((r) => setTimeout(r, 500));
+  try {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  } catch {
+    // PGlite may still hold a handle; the OS temp cleaner will remove it.
+  }
+});
+
+test('01 health and readiness do not leak internals', async () => {
+  const health = await fetch(`${base}/api/health`);
+  const body = await health.json();
+  assert.equal(health.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.database.driver, 'pglite');
+  assert.equal('connectionString' in body, false);
+  const ready = await fetch(`${base}/api/ready`);
+  assert.equal(ready.status, 200);
+});
+
+test('02 login uses an HTTP-only cookie and never returns a raw token', async () => {
+  const client = new Client();
+  const res = await client.post('/api/auth/login', {
+    email: 'superadmin@teapcare.com',
+    password: ADMIN_PASS
+  });
+  assert.equal(res.status, 200);
+  superClient = client;
+  assert.equal(res.body.token, undefined);
+  assert.equal(res.body.user.role, 'super_admin');
+  const setCookie = (res.headers.getSetCookie?.() ?? []).join(';');
+  assert.match(setCookie, /HttpOnly/i);
+  assert.match(setCookie, /SameSite=Lax/i);
+  assert.match(client.cookie, /^teapcare_session=/);
+
+  const session = await client.get('/api/auth/session');
+  assert.equal(session.body.authenticated, true);
+  assert.equal(session.body.user.passwordHash, undefined);
+
+  const bootstrap = await client.get('/api/bootstrap');
+  assert.equal(bootstrap.status, 200);
+  const epahubb = bootstrap.body.patients.find((p: any) => p.tenantId === 'tenant-epahubb');
+  assert.ok(epahubb, 'expected seeded patient');
+  epahubbPatientId = epahubb.id;
+});
+
+test('03 state-changing cookie requests without CSRF proof are rejected', async () => {
+  const res = await fetch(`${base}/api/patients`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', cookie: superClient.cookie },
+    body: JSON.stringify({ id: 'pat-csrf', firstName: 'X', phone: '000' })
+  });
+  assert.equal(res.status, 403);
+  const body = await res.json();
+  assert.match(body.error, /Cross-site/i);
+});
+
+test('04 brute-force attempts are rate limited without user enumeration', async () => {
+  const client = new Client();
+  let sawRateLimit = false;
+  let lastStatus = 0;
+  for (let i = 0; i < 20; i += 1) {
+    const res = await client.post('/api/auth/login', {
+      email: 'nobody@example.com',
+      password: 'Wrong!Password2026'
+    });
+    lastStatus = res.status;
+    if (res.status === 429) {
+      sawRateLimit = true;
+      assert.ok(res.body.retryAfterSeconds > 0);
+      break;
+    }
+    assert.equal(res.status, 401);
+    assert.match(res.body.error, /Invalid email address or password/i);
+  }
+  assert.equal(sawRateLimit, true, `expected 429, last status ${lastStatus}`);
+});
+
+test('05 cross-facility access is denied even with a valid record ID', async () => {
+  const create = await superClient.post('/api/users', {
+    name: 'ABC Reception',
+    email: 'reception.abc@example.com',
+    role: 'receptionist',
+    tenantId: 'tenant-abc-diag',
+    dateOfBirth: '1990-01-01',
+    password: STRONG
+  });
+  assert.equal(create.status, 201, JSON.stringify(create.body));
+
+  const abc = await login('reception.abc@example.com', STRONG);
+  const bootstrap = await abc.get('/api/bootstrap');
+  assert.equal(bootstrap.status, 200);
+  assert.equal(bootstrap.body.patients.some((p: any) => p.tenantId === 'tenant-epahubb'), false);
+
+  const tamper = await abc.put(`/api/patients/${epahubbPatientId}`, {
+    firstName: 'Compromised',
+    lastName: 'Record',
+    dateOfBirth: '1990-01-01',
+    age: 30,
+    gender: 'Male',
+    phone: '000',
+    email: 'x@example.com',
+    nationalId: '',
+    address: '',
+    bloodGroup: 'Unknown',
+    genotype: 'Not Recorded',
+    allergies: [],
+    emergencyContact: { name: '', relationship: '', phone: '' }
+  });
+  assert.equal(tamper.status, 403, JSON.stringify(tamper.body));
+
+  const order = await abc.post('/api/lab-orders', {
+    id: 'lo-cross-1',
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    orderNumber: 'LIS-CROSS-1',
+    patientId: epahubbPatientId,
+    testIds: [],
+    testNames: ['CBC'],
+    status: 'ordered',
+    sampleBarcode: 'SMP-CROSS-1',
+    specimenType: 'Blood',
+    results: {},
+    createdAt: new Date().toISOString()
+  });
+  assert.equal(order.status, 403, JSON.stringify(order.body));
+});
+
+test('06 invoice balances can only change through authoritative payment records', async () => {
+  const cashier = await login('finance@teapcare.test', ADMIN_PASS);
+  const created = await cashier.post('/api/invoices', {
+    id: 'inv-sec-1',
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    invoiceNumber: 'INV-SEC-1',
+    patientId: epahubbPatientId,
+    patientName: 'Test Patient',
+    items: [
+      { id: 'it-1', module: 'lab', serviceCode: 'CBC', description: 'Full blood count', quantity: 1, unitPrice: 100 }
+    ],
+    subtotal: 1,
+    total: 1,
+    amountPaid: 999,
+    balance: 0,
+    status: 'paid',
+    payments: []
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.invoice.total, 100);
+  assert.equal(created.body.invoice.balance, 100);
+  assert.equal(created.body.invoice.amountPaid, 0);
+
+  const paid = await cashier.post('/api/invoices/inv-sec-1/payments', { amount: 40, method: 'cash' });
+  assert.equal(paid.status, 201, JSON.stringify(paid.body));
+  assert.equal(paid.body.invoice.amountPaid, 40);
+  assert.equal(paid.body.invoice.balance, 60);
+
+  const overpay = await cashier.post('/api/invoices/inv-sec-1/payments', { amount: 1000, method: 'cash' });
+  assert.equal(overpay.status, 201, JSON.stringify(overpay.body));
+  assert.equal(overpay.body.invoice.amountPaid, 100);
+  assert.equal(overpay.body.invoice.balance, 0);
+  assert.equal(overpay.body.invoice.status, 'paid');
+
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const tamper = await admin.put('/api/invoices/inv-sec-1', {
+    items: [],
+    amountPaid: 0,
+    balance: 0,
+    status: 'paid',
+    payments: []
+  });
+  assert.equal(tamper.status, 409, JSON.stringify(tamper.body));
+  assert.equal(tamper.body.code, 'invoice_locked');
+
+  const shell = await login('finance@teapcare.test', ADMIN_PASS);
+  const bootstrap = await shell.get('/api/bootstrap');
+  const invoice = bootstrap.body.invoices.find((i: any) => i.id === 'inv-sec-1');
+  assert.equal(invoice.amountPaid, 100);
+  assert.equal(invoice.balance, 0);
+});
+
+test('07 unverified Paystack references are rejected without changing balances', async () => {
+  const cashier = await login('finance@teapcare.test', ADMIN_PASS);
+  const res = await cashier.post('/api/payments/paystack/verify', {
+    invoiceId: 'inv-sec-1',
+    reference: 'PSK-FORGED-REFERENCE'
+  });
+  assert.equal(res.status, 400);
+  assert.equal(res.body.code, 'invalid_reference');
+});
+
+test('08 public verification is minimal and requires a real signed code', async () => {
+  const unknown = await fetch(`${base}/api/public/verify-report?code=TCV-LAB-AAAAAAAAAAAAAAAAAAAA`);
+  const body = await unknown.json();
+  assert.equal(unknown.status, 404);
+  assert.equal(body.verified, false);
+  assert.equal('securityHash' in body, false);
+  assert.equal('mrn' in (body.patient || {}), false);
+
+  const malformed = await fetch(`${base}/api/public/verify-report?code=LIS-2026-0001`);
+  assert.equal(malformed.status, 400);
+});
+
+test('08b a server-signed report verifies end-to-end and cannot be silently amended', async () => {
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const created = await admin.post('/api/lab-orders', {
+    id: 'lo-sec-verify',
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    orderNumber: 'LIS-SEC-VERIFY',
+    patientId: epahubbPatientId,
+    testIds: ['lab-cbc'],
+    testNames: ['Full Blood Count'],
+    doctorName: 'Dr. Test',
+    clinicalIndication: 'Verification test',
+    priority: 'routine',
+    status: 'verified',
+    sampleBarcode: 'SMP-SEC-VERIFY',
+    specimenType: 'Blood',
+    results: { haemoglobin: '13.2 g/dL' },
+    pathologistNotes: 'Within reference range.',
+    createdAt: new Date().toISOString()
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const bootstrap = await admin.get('/api/bootstrap');
+  const order = bootstrap.body.labOrders.find((o: any) => o.id === 'lo-sec-verify');
+  assert.ok(order);
+  assert.ok(order.verificationCode);
+
+  const verified = await fetch(
+    `${base}/api/public/verify-report?code=${encodeURIComponent(order.verificationCode)}`
+  );
+  const verifiedBody = await verified.json();
+  assert.equal(verified.status, 200);
+  assert.equal(verifiedBody.verified, true);
+  assert.equal(verifiedBody.integrityStatus, 'AUTHENTIC');
+  assert.equal('securityHash' in verifiedBody, false);
+  assert.equal('mrn' in (verifiedBody.patient || {}), false);
+
+  const tamper = await admin.put('/api/lab-orders/lo-sec-verify', {
+    ...order,
+    results: { haemoglobin: '19.9 g/dL' }
+  });
+  assert.equal(tamper.status, 403, JSON.stringify(tamper.body));
+});
+
+test('09 PACS operations fail closed when no PACS node is configured', async () => {
+  const radiologist = await login('radiology@teapcare.test', ADMIN_PASS);
+  const node = await radiologist.get('/api/pacs/hybrid-node');
+  assert.equal(node.status, 200);
+  assert.equal(node.body.configured, false);
+  assert.equal(node.body.node.status, 'not_configured');
+
+  const ingest = await radiologist.post('/api/pacs/hybrid-node/ingest-compress', {});
+  assert.equal(ingest.status, 503);
+  assert.equal(ingest.body.code, 'pacs_not_configured');
+
+  const backup = await radiologist.post('/api/pacs/hybrid-node/backup', {});
+  assert.equal(backup.status, 503);
+});
+
+test('10 MFA is enforced server-side and no session is issued before verification', async () => {
+  const { generateTotp } = await import('../src/server/mfa.ts');
+  const admin = await login('superadmin@teapcare.com', ADMIN_PASS);
+
+  const enroll = await admin.post('/api/auth/mfa/enroll', { password: ADMIN_PASS });
+  assert.equal(enroll.status, 200, JSON.stringify(enroll.body));
+  const secret = enroll.body.secret as string;
+  assert.ok(secret.length >= 16);
+
+  const activate = await admin.post('/api/auth/mfa/activate', { code: generateTotp(secret) });
+  assert.equal(activate.status, 200, JSON.stringify(activate.body));
+  assert.equal(Array.isArray(activate.body.recoveryCodes), true);
+
+  const logout = await admin.post('/api/auth/logout-all', {});
+  assert.equal(logout.status, 200);
+
+  const fresh = new Client();
+  const passwordStep = await fresh.post('/api/auth/login', {
+    email: 'superadmin@teapcare.com',
+    password: ADMIN_PASS
+  });
+  assert.equal(passwordStep.status, 200);
+  assert.equal(passwordStep.body.mfaRequired, true);
+  assert.ok(passwordStep.body.mfaChallenge);
+  assert.equal(fresh.cookie, '');
+  assert.equal(passwordStep.body.user, undefined);
+
+  const bad = await fresh.post('/api/auth/mfa/verify', {
+    mfaChallenge: passwordStep.body.mfaChallenge,
+    code: '000000'
+  });
+  assert.equal(bad.status, 401);
+
+  const good = await fresh.post('/api/auth/mfa/verify', {
+    mfaChallenge: passwordStep.body.mfaChallenge,
+    code: generateTotp(secret)
+  });
+  assert.equal(good.status, 200, JSON.stringify(good.body));
+  assert.equal(good.body.user.mfaEnabled, true);
+  assert.match(fresh.cookie, /^teapcare_session=/);
+  superClient = fresh;
+});
+
+test('11 patient account linking requires OTP proof and never matches by unverified email', async () => {
+  const target = 'patient.link@teapcare.test';
+  const anonymous = new Client();
+  const request = await anonymous.post('/api/auth/patient-link/request-otp', {
+    target,
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(request.status, 200, JSON.stringify(request.body));
+  assert.ok(request.body.devCode, 'test environment should expose the OTP for automated testing');
+
+  const verified = await anonymous.post('/api/auth/patient-link/verify-otp', {
+    target,
+    tenantId: 'tenant-epahubb',
+    code: request.body.devCode
+  });
+  assert.equal(verified.status, 200, JSON.stringify(verified.body));
+  assert.ok(verified.body.verificationToken);
+  assert.ok(verified.body.patientId);
+
+  const patientClient = new Client();
+  const registered = await patientClient.post('/api/auth/register', {
+    fullName: 'Yaa Asantewaa',
+    email: target,
+    phone: '+233240000001',
+    password: STRONG,
+    dateOfBirth: '1990-01-01',
+    acceptTerms: true,
+    tenantId: 'tenant-epahubb',
+    facilityScoped: true,
+    verificationToken: verified.body.verificationToken
+  });
+  assert.equal(registered.status, 201, JSON.stringify(registered.body));
+  assert.equal(registered.body.linkedExistingRecord, true);
+  assert.equal(registered.body.user.patientId, verified.body.patientId);
+
+  const bootstrap = await patientClient.get('/api/bootstrap');
+  assert.equal(bootstrap.status, 200);
+  assert.equal(bootstrap.body.patients.length, 1);
+  assert.equal(bootstrap.body.patients[0].id, verified.body.patientId);
+
+  // Registering with the same email without a token must not claim the record.
+  const attacker = new Client();
+  const duplicate = await attacker.post('/api/auth/register', {
+    fullName: 'Someone Else',
+    email: target,
+    phone: '+233240000002',
+    password: STRONG,
+    dateOfBirth: '1990-01-01',
+    acceptTerms: true,
+    tenantId: 'tenant-epahubb'
+  });
+  // Existing user account now blocks registration generically.
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.body.code, 'registration_unavailable');
+});
+
+test('12 private document storage requires auth or a short-lived signed URL', async () => {
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const pdf = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(128, 0x41)]).toString('base64');
+  const upload = await admin.post('/api/documents', {
+    category: 'lab-report',
+    originalName: 'report.pdf',
+    mimeType: 'application/pdf',
+    base64: pdf
+  });
+  assert.equal(upload.status, 201, JSON.stringify(upload.body));
+  assert.ok(upload.body.url.startsWith('/api/documents/'));
+
+  const download = await fetch(`${base}${upload.body.url}`);
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('content-type'), 'application/pdf');
+  assert.equal(download.headers.get('cache-control'), 'private, no-store');
+  const bytes = Buffer.from(await download.arrayBuffer());
+  assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+
+  const tampered = await fetch(`${base}${upload.body.url.slice(0, -2)}xx`);
+  assert.equal(tampered.status, 403);
+
+  const exe = await admin.post('/api/documents', {
+    category: 'x',
+    originalName: 'payload.exe',
+    mimeType: 'application/pdf',
+    base64: Buffer.from('MZ executable content').toString('base64')
+  });
+  assert.equal(exe.status, 400);
+});
+
+test('13 destructive reset is unavailable outside an explicitly enabled environment', async () => {
+  const res = await superClient.post('/api/reset-demo', { confirmation: 'RESET-DEMO-DATA' });
+  assert.equal(res.status, 404);
+  assert.equal(res.body.code, 'not_available');
+});
+
+test('14b password reset revokes sessions and requires a signed token', async () => {
+  const anonymous = new Client();
+  const request = await anonymous.post('/api/auth/password-reset/request', {
+    email: 'reception.abc@example.com'
+  });
+  assert.equal(request.status, 200);
+  assert.ok(request.body.devResetToken, 'test environment should expose the reset token');
+  assert.match(request.body.message, /If an account/i);
+
+  const unknown = await anonymous.post('/api/auth/password-reset/request', {
+    email: 'no-such-user@example.com'
+  });
+  assert.equal(unknown.status, 200);
+  assert.equal(unknown.body.devResetToken, undefined);
+
+  const badToken = await anonymous.post('/api/auth/password-reset/confirm', {
+    token: 'not-a-token',
+    newPassword: 'Reset!Password2026'
+  });
+  assert.equal(badToken.status, 400);
+
+  const confirm = await anonymous.post('/api/auth/password-reset/confirm', {
+    token: request.body.devResetToken,
+    newPassword: 'Reset!Password2026'
+  });
+  assert.equal(confirm.status, 200, JSON.stringify(confirm.body));
+
+  const oldLogin = await new Client().post('/api/auth/login', {
+    email: 'reception.abc@example.com',
+    password: STRONG
+  });
+  assert.equal(oldLogin.status, 401);
+
+  const newLogin = await new Client().post('/api/auth/login', {
+    email: 'reception.abc@example.com',
+    password: 'Reset!Password2026'
+  });
+  assert.equal(newLogin.status, 200);
+
+  const replay = await anonymous.post('/api/auth/password-reset/confirm', {
+    token: request.body.devResetToken,
+    newPassword: 'Another!Password2026'
+  });
+  assert.equal(replay.status, 400);
+});
+
+test('14 impersonation responses never expose bearer tokens', async () => {
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const bootstrap = await admin.get('/api/bootstrap');
+  const target = bootstrap.body.users.find(
+    (u: any) =>
+      u.role !== 'super_admin' &&
+      u.email !== 'orgadmin@teapcare.test' &&
+      u.email !== 'superadmin@teapcare.com'
+  );
+  assert.ok(target, 'expected a facility user to impersonate');
+
+  const imp = await admin.post('/api/auth/impersonate', { targetUserId: target.id });
+  assert.equal(imp.status, 200, JSON.stringify(imp.body));
+  assert.equal(imp.body.token, undefined);
+  assert.ok(imp.body.impersonatedBy);
+
+  const stop = await admin.post('/api/auth/stop-impersonation', {});
+  assert.equal(stop.status, 200, JSON.stringify(stop.body));
+  assert.equal(stop.body.token, undefined);
+  assert.equal(stop.body.impersonatedBy, null);
+});
+
+

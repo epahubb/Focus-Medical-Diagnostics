@@ -1,0 +1,125 @@
+﻿import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { config } from './config.ts';
+
+export interface BackupResult {
+  ok: boolean;
+  file?: string;
+  bytes?: number;
+  sha256?: string;
+  durationMs?: number;
+  error?: string;
+}
+
+function timestamp(): string {
+  return new Date().toISOString().replace(/[:.]/g, '-');
+}
+
+/**
+ * Performs a real PostgreSQL logical backup with pg_dump, verifies the output
+ * is non-trivial and records a SHA-256 checksum for integrity checks.
+ * It never reports success based on a timestamp alone.
+ */
+export async function runDatabaseBackup(): Promise<BackupResult> {
+  if (!config.database.url) {
+    return { ok: false, error: 'DATABASE_URL is not configured; no PostgreSQL backup target exists.' };
+  }
+  if (!/^postgres(ql)?:\/\//i.test(config.database.url)) {
+    return { ok: false, error: 'Unsupported database URL for pg_dump.' };
+  }
+
+  const dir = path.resolve(process.cwd(), config.backupDir);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, `teapcare-${timestamp()}.dump`);
+  const started = Date.now();
+
+  return new Promise<BackupResult>((resolve) => {
+    const args = [
+      '--format=custom',
+      '--no-owner',
+      '--no-password',
+      '--dbname',
+      config.database.adminUrl || config.database.url,
+      '--file',
+      file
+    ];
+    let pgPassword = process.env.PGPASSWORD || '';
+    try {
+      const parsed = new URL(config.database.adminUrl || config.database.url);
+      if (parsed.password) pgPassword = decodeURIComponent(parsed.password);
+    } catch {
+      // keep env fallback
+    }
+    const pgDump =
+      process.env.PG_DUMP_BIN ||
+      (process.platform === 'win32' && fs.existsSync('C:/Program Files/PostgreSQL/18/bin/pg_dump.exe')
+        ? 'C:/Program Files/PostgreSQL/18/bin/pg_dump.exe'
+        : 'pg_dump');
+    const child = spawn(pgDump, args, {
+      env: { ...process.env, PGPASSWORD: pgPassword },
+      stdio: ['ignore', 'ignore', 'pipe']
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8').slice(0, 4000);
+    });
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+    }, 30 * 60 * 1000);
+
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({ ok: false, error: `pg_dump could not start: ${err.message}` });
+    });
+
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        resolve({ ok: false, error: `pg_dump failed with exit code ${code}. ${stderr.slice(0, 500)}` });
+        return;
+      }
+      try {
+        const stat = fs.statSync(file);
+        if (stat.size < 1024) {
+          resolve({ ok: false, error: 'Backup output is implausibly small; treated as failed.' });
+          return;
+        }
+        const hash = crypto.createHash('sha256');
+        hash.update(fs.readFileSync(file));
+        const sha256 = hash.digest('hex');
+        fs.writeFileSync(`${file}.sha256`, `${sha256}  ${path.basename(file)}\n`, { mode: 0o600 });
+        resolve({
+          ok: true,
+          file,
+          bytes: stat.size,
+          sha256,
+          durationMs: Date.now() - started
+        });
+      } catch (err) {
+        resolve({ ok: false, error: err instanceof Error ? err.message : 'backup_verification_failed' });
+      }
+    });
+  });
+}
+
+export async function verifyBackupFile(filePath: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const absolute = path.resolve(process.cwd(), filePath);
+    const dir = path.resolve(process.cwd(), config.backupDir);
+    if (!absolute.startsWith(dir + path.sep)) return { ok: false, error: 'Backup path is outside BACKUP_DIR.' };
+    const stat = fs.statSync(absolute);
+    if (stat.size < 1024) return { ok: false, error: 'Backup file is too small.' };
+    const checksumFile = `${absolute}.sha256`;
+    if (fs.existsSync(checksumFile)) {
+      const expected = fs.readFileSync(checksumFile, 'utf8').trim().split(/\s+/)[0];
+      const actual = crypto.createHash('sha256').update(fs.readFileSync(absolute)).digest('hex');
+      if (expected !== actual) return { ok: false, error: 'Backup checksum mismatch.' };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'verify_failed' };
+  }
+}
+

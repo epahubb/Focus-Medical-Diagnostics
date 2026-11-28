@@ -1,0 +1,655 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+  html, body {
+    font-family: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2, h3, h4 {
+    font-family: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
+  }
+  .font-mono, .tabular-nums {
+    font-family: 'IBM Plex Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection {
+    background: #99f6e4;
+    color: #06182b;
+  }
+}
+
+.dicom-workstation {
+  font-family: 'DM Sans', system-ui, sans-serif;
+}
+.dicom-workstation .font-mono,
+.dicom-workstation .tabular-nums {
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom scrollbars for high-density clinical panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.4);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.6);
+}
+
+/* ------------------------------------------------------------------ */
+/* Unified clinical console skin                                      */
+/* ------------------------------------------------------------------ */
+.tc-portal {
+  border-radius: 1.75rem !important;
+  border-color: rgba(15, 23, 42, 0.08) !important;
+  box-shadow: 0 30px 80px -55px rgba(6, 24, 43, 0.55) !important;
+}
+
+.tc-portal .tc-stage {
+  background:
+    radial-gradient(1100px 380px at 8% -12%, rgba(15, 118, 110, 0.075), transparent 62%),
+    radial-gradient(900px 360px at 100% 0%, rgba(14, 165, 233, 0.06), transparent 58%),
+    #f5f7f9 !important;
+}
+
+html.dark .tc-portal .tc-stage {
+  background:
+    radial-gradient(1000px 360px at 8% -12%, rgba(20, 184, 166, 0.08), transparent 62%),
+    radial-gradient(900px 340px at 100% 0%, rgba(56, 189, 248, 0.05), transparent 58%),
+    #0b1018 !important;
+}
+
+/* A consistent deep-navy navigation dock for every workspace. */
+.tc-portal aside {
+  background: linear-gradient(180deg, #06182b 0%, #082238 58%, #0a2936 100%) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  color: #cbd5e1 !important;
+}
+
+@media (min-width: 1024px) {
+  .tc-portal aside {
+    border-radius: 1.75rem 0 0 1.75rem;
+  }
+}
+
+.tc-portal aside .text-slate-950,
+.tc-portal aside .text-slate-900,
+.tc-portal aside .text-slate-800,
+.tc-portal aside .text-\[\#141518\],
+.tc-portal aside .text-\[\#022759\] {
+  color: #f8fafc !important;
+}
+
+.tc-portal aside .text-slate-700,
+.tc-portal aside .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+.tc-portal aside .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+.tc-portal aside .text-slate-400 {
+  color: #64748b !important;
+}
+
+.tc-portal aside .bg-white,
+.tc-portal aside .bg-\[\#F6F8FC\],
+.tc-portal aside .bg-\[\#F4F7FC\],
+.tc-portal aside .bg-\[\#F7F7F8\],
+.tc-portal aside .bg-\[\#F5F5F7\],
+.tc-portal aside .bg-slate-50,
+.tc-portal aside .bg-slate-100 {
+  background-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+.tc-portal aside .border-slate-100,
+.tc-portal aside .border-slate-200,
+.tc-portal aside .border-slate-200\/70,
+.tc-portal aside .border-slate-200\/80,
+.tc-portal aside .border-slate-300 {
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+.tc-portal aside input,
+.tc-portal aside select {
+  background-color: rgba(255, 255, 255, 0.07) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f8fafc !important;
+}
+
+.tc-portal aside input::placeholder {
+  color: #64748b !important;
+}
+
+.tc-portal aside select option {
+  background-color: #0b2238;
+  color: #f8fafc;
+}
+
+.tc-portal aside .bg-rose-50 {
+  background-color: rgba(244, 63, 94, 0.14) !important;
+}
+
+.tc-portal aside .text-rose-700,
+.tc-portal aside .text-rose-800 {
+  color: #fda4af !important;
+}
+
+.tc-portal aside .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+}
+
+.tc-portal aside .text-amber-700,
+.tc-portal aside .text-amber-800,
+.tc-portal aside .text-amber-900 {
+  color: #fcd34d !important;
+}
+
+.tc-portal aside .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+
+.tc-portal aside .text-emerald-700,
+.tc-portal aside .text-emerald-800 {
+  color: #6ee7b7 !important;
+}
+
+/* Softer card elevation and clearer data tables in the content stage. */
+.tc-portal .tc-stage .rounded-2xl.bg-white,
+.tc-portal .tc-stage .rounded-xl.bg-white {
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 18px 40px -34px rgba(15, 23, 42, 0.4);
+}
+
+.tc-portal .tc-stage table thead {
+  background: #f8fafc;
+}
+
+.tc-portal .tc-stage table th {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.tc-portal .tc-stage table tbody tr {
+  transition: background-color 150ms ease;
+}
+
+.tc-portal .tc-stage table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.tc-portal .tc-stage h1,
+.tc-portal .tc-stage h2 {
+  letter-spacing: -0.03em;
+}
+
+/* Medical Print Styling for verified diagnostic reports and POS receipts */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #printable-area, #printable-area * {
+    visibility: visible;
+  }
+  #printable-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 12mm;
+    background: white;
+    color: black;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
+/* Global Light & Dark Theme Layer (preserves .dicom-workstation & #printable-area) */
+html.dark body {
+  background-color: #0b0f17;
+  color: #e2e8f0;
+}
+
+html.dark .bg-white:not(.dicom-workstation):not(.dicom-workstation *):not(#printable-area):not(#printable-area *) {
+  background-color: #131924 !important;
+}
+
+html.dark .hover\:bg-white:hover:not(.dicom-workstation *):not(#printable-area *) {
+  background-color: #1e2736 !important;
+}
+
+html.dark .bg-white\/95:not(.dicom-workstation *):not(#printable-area *),
+html.dark .bg-white\/90:not(.dicom-workstation *):not(#printable-area *),
+html.dark .bg-white\/85:not(.dicom-workstation *):not(#printable-area *),
+html.dark .bg-white\/80:not(.dicom-workstation *):not(#printable-area *) {
+  background-color: rgba(19, 25, 36, 0.94) !important;
+}
+
+html.dark .bg-\[\#F8FAFC\]:not(#printable-area *),
+html.dark .bg-\[\#F6F8FC\]:not(#printable-area *),
+html.dark .bg-\[\#F6F9FD\]:not(#printable-area *),
+html.dark .bg-\[\#EEF1F5\]:not(#printable-area *),
+html.dark .bg-\[\#f8f9fa\]:not(#printable-area *),
+html.dark .bg-\[\#E9EAED\]:not(#printable-area *),
+html.dark .bg-\[\#F5F5F7\]:not(#printable-area *),
+html.dark .bg-\[\#F7F7F8\]:not(#printable-area *),
+html.dark .bg-\[\#F4F7FC\]:not(#printable-area *),
+html.dark .bg-\[\#F4F7FA\]:not(#printable-area *),
+html.dark .bg-\[\#F8FAFD\]:not(#printable-area *),
+html.dark .bg-\[\#fcfdfd\]:not(#printable-area *),
+html.dark .bg-\[\#F0F7F7\]:not(#printable-area *),
+html.dark .bg-\[\#F1F5F9\]:not(#printable-area *),
+html.dark .bg-\[\#F4F9FF\]:not(#printable-area *),
+html.dark .bg-\[\#EBF3FF\]:not(#printable-area *),
+html.dark .bg-\[\#F0FDFA\]:not(#printable-area *),
+html.dark .bg-\[\#EAF7F5\]:not(#printable-area *),
+html.dark .bg-\[\#EDF2FA\]:not(#printable-area *),
+html.dark .bg-\[\#EAF2F4\]:not(#printable-area *),
+html.dark .bg-slate-50:not(.dicom-workstation *):not(#printable-area *) {
+  background-color: #0f141e !important;
+}
+
+html.dark .hover\:bg-\[\#F8FAFC\]:hover:not(#printable-area *),
+html.dark .hover\:bg-\[\#F4F7FA\]:hover:not(#printable-area *),
+html.dark .hover\:bg-slate-50:hover:not(.dicom-workstation *):not(#printable-area *),
+html.dark .hover\:bg-slate-100:hover:not(.dicom-workstation *):not(#printable-area *) {
+  background-color: #1c2536 !important;
+}
+
+html.dark .bg-slate-50\/70:not(#printable-area *),
+html.dark .bg-slate-50\/80:not(#printable-area *),
+html.dark .bg-slate-50\/50:not(#printable-area *),
+html.dark .bg-slate-100:not(.dicom-workstation *):not(#printable-area *) {
+  background-color: #182030 !important;
+}
+
+html.dark .bg-teal-50:not(#printable-area *),
+html.dark .bg-sky-50:not(#printable-area *),
+html.dark .bg-emerald-50:not(#printable-area *),
+html.dark .bg-emerald-50\/70:not(#printable-area *),
+html.dark .bg-amber-50:not(#printable-area *),
+html.dark .bg-amber-50\/70:not(#printable-area *),
+html.dark .bg-rose-50:not(#printable-area *),
+html.dark .bg-indigo-50:not(#printable-area *),
+html.dark .bg-indigo-50\/70:not(#printable-area *),
+html.dark .bg-orange-50:not(#printable-area *),
+html.dark .bg-orange-50\/60:not(#printable-area *),
+html.dark .bg-purple-50:not(#printable-area *),
+html.dark .bg-\[\#E5FAEA\]:not(#printable-area *),
+html.dark .bg-\[\#FFF0F2\]:not(#printable-area *),
+html.dark .bg-\[\#FEF9C3\]:not(#printable-area *),
+html.dark .bg-\[\#EDF1FD\]:not(#printable-area *),
+html.dark .bg-\[\#DFF4FC\]:not(#printable-area *) {
+  background-color: rgba(30, 41, 59, 0.72) !important;
+}
+
+html.dark .text-slate-950:not(#printable-area *),
+html.dark .text-slate-900:not(#printable-area *),
+html.dark .text-slate-800:not(#printable-area *),
+html.dark .text-\[\#0F172A\]:not(#printable-area *),
+html.dark .text-\[\#022759\]:not(#printable-area *),
+html.dark .text-\[\#141518\]:not(#printable-area *) {
+  color: #f1f5f9 !important;
+}
+
+html.dark .text-slate-700:not(#printable-area *),
+html.dark .text-slate-600:not(#printable-area *) {
+  color: #cbd5e1 !important;
+}
+
+html.dark .text-slate-500:not(#printable-area *),
+html.dark .text-slate-400:not(#printable-area *) {
+  color: #94a3b8 !important;
+}
+
+html.dark .text-\[\#0F766E\]:not(#printable-area *),
+html.dark .text-teal-700:not(#printable-area *),
+html.dark .text-teal-800:not(#printable-area *) {
+  color: #2dd4bf !important;
+}
+
+html.dark .text-emerald-700:not(#printable-area *),
+html.dark .text-emerald-800:not(#printable-area *),
+html.dark .text-emerald-900:not(#printable-area *) {
+  color: #34d399 !important;
+}
+
+html.dark .text-amber-700:not(#printable-area *),
+html.dark .text-amber-800:not(#printable-area *),
+html.dark .text-amber-900:not(#printable-area *),
+html.dark .text-amber-950:not(#printable-area *) {
+  color: #fbbf24 !important;
+}
+
+html.dark .text-rose-700:not(#printable-area *),
+html.dark .text-rose-800:not(#printable-area *),
+html.dark .text-rose-900:not(#printable-area *) {
+  color: #fb7185 !important;
+}
+
+html.dark .text-sky-700:not(#printable-area *),
+html.dark .text-sky-800:not(#printable-area *),
+html.dark .text-sky-900:not(#printable-area *) {
+  color: #38bdf8 !important;
+}
+
+html.dark .text-indigo-700:not(#printable-area *),
+html.dark .text-indigo-800:not(#printable-area *),
+html.dark .text-indigo-900:not(#printable-area *) {
+  color: #a5b4fc !important;
+}
+
+html.dark .border-slate-200:not(#printable-area *),
+html.dark .border-slate-200\/90:not(#printable-area *),
+html.dark .border-slate-200\/80:not(#printable-area *),
+html.dark .border-slate-200\/70:not(#printable-area *),
+html.dark .border-slate-200\/60:not(#printable-area *),
+html.dark .border-slate-100:not(#printable-area *),
+html.dark .border-slate-300:not(#printable-area *),
+html.dark .border-\[\#E2E8F0\]:not(#printable-area *),
+html.dark .divide-slate-200 > :not(:first-child),
+html.dark .divide-slate-200\/70 > :not(:first-child),
+html.dark .divide-slate-100 > :not(:first-child) {
+  border-color: #243044 !important;
+}
+
+html.dark input:not([type='checkbox']):not([type='radio']):not([type='range']):not(#printable-area *):not(.dicom-workstation *),
+html.dark select:not(#printable-area *):not(.dicom-workstation *),
+html.dark textarea:not(#printable-area *):not(.dicom-workstation *) {
+  background-color: #182030 !important;
+  color: #f1f5f9 !important;
+  border-color: #2c3a52 !important;
+}
+
+html.dark tr:hover {
+  background-color: rgba(30, 41, 59, 0.45);
+}
+
+/* Sidebar must share the application canvas, not use a separate dark rail. */
+.tc-portal aside {
+  background: #f5f7f9 !important;
+  color: #0f172a !important;
+  border-color: #e2e8f0 !important;
+}
+
+.tc-portal aside .text-slate-950,
+.tc-portal aside .text-slate-900,
+.tc-portal aside .text-slate-800,
+.tc-portal aside .text-\[\#141518\],
+.tc-portal aside .text-\[\#022759\] {
+  color: #0f172a !important;
+}
+
+.tc-portal aside .text-slate-700,
+.tc-portal aside .text-slate-600 {
+  color: #475569 !important;
+}
+
+.tc-portal aside .text-slate-500 {
+  color: #64748b !important;
+}
+
+.tc-portal aside .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+.tc-portal aside .text-white,
+.tc-portal aside .text-slate-100,
+.tc-portal aside .text-slate-200,
+.tc-portal aside .text-slate-300 {
+  color: #0f172a !important;
+}
+
+.tc-portal aside .text-teal-200,
+.tc-portal aside .text-teal-300 {
+  color: #0f766e !important;
+}
+
+.tc-portal aside .bg-white\/10,
+.tc-portal aside .bg-white\/15,
+.tc-portal aside .bg-white\/20 {
+  background-color: #ffffff !important;
+}
+
+.tc-portal aside .bg-white,
+.tc-portal aside .bg-\[\#F6F8FC\],
+.tc-portal aside .bg-\[\#F4F7FC\],
+.tc-portal aside .bg-\[\#F7F7F8\],
+.tc-portal aside .bg-\[\#F5F5F7\],
+.tc-portal aside .bg-slate-50,
+.tc-portal aside .bg-slate-100 {
+  background-color: #ffffff !important;
+}
+
+.tc-portal aside .border-slate-100,
+.tc-portal aside .border-slate-200,
+.tc-portal aside .border-slate-200\/70,
+.tc-portal aside .border-slate-200\/80,
+.tc-portal aside .border-slate-300 {
+  border-color: #e2e8f0 !important;
+}
+
+/* Active navigation pills keep white text/icons on their brand or dark fill.
+   The light-sidebar rules above otherwise force every text-white child dark. */
+.tc-portal aside button.text-white,
+.tc-portal aside button.text-white * {
+  color: #ffffff !important;
+}
+
+/* Black active pills disappear into the dark rail in dark mode and look like
+   an opaque block in light mode. Use the platform accent instead. */
+.tc-portal aside button.bg-slate-900,
+.tc-portal aside button.bg-\[\#141518\],
+.tc-portal aside button.bg-\[\#0F172A\] {
+  background-color: #0f766e !important;
+  color: #ffffff !important;
+}
+
+.tc-portal aside button.bg-slate-900 *,
+.tc-portal aside button.bg-\[\#141518\] *,
+.tc-portal aside button.bg-\[\#0F172A\] * {
+  color: #ffffff !important;
+}
+
+.tc-portal aside button.text-white .bg-white\/10,
+.tc-portal aside button.text-white .bg-white\/15,
+.tc-portal aside button.text-white .bg-white\/20 {
+  background-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+.tc-portal aside input,
+.tc-portal aside select {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.tc-portal aside input::placeholder {
+  color: #94a3b8 !important;
+}
+
+.tc-portal aside select option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+html.dark .tc-portal aside {
+  background: #0b1018 !important;
+  color: #f1f5f9 !important;
+  border-color: #243044 !important;
+}
+
+html.dark .tc-portal aside .bg-white,
+html.dark .tc-portal aside .bg-slate-50,
+html.dark .tc-portal aside .bg-slate-100 {
+  background-color: #131924 !important;
+}
+
+html.dark .tc-portal aside .text-slate-900,
+html.dark .tc-portal aside .text-slate-800,
+html.dark .tc-portal aside .text-\[\#141518\],
+html.dark .tc-portal aside .text-\[\#022759\] {
+  color: #f8fafc !important;
+}
+
+html.dark .tc-portal aside .text-slate-600,
+html.dark .tc-portal aside .text-slate-700 {
+  color: #cbd5e1 !important;
+}
+
+/* Brand colour tokens. Values are replaced at runtime from platform settings. */
+:root {
+  --tc-brand: #0f766e;
+  --tc-brand-contrast: #ffffff;
+  --tc-brand-soft: rgba(15, 118, 110, 0.12);
+}
+
+/* Primary actions follow the platform brand colour. */
+.tc-portal button.bg-\[\#0F766E\],
+.tc-portal button.bg-teal-700,
+.tc-portal button.bg-teal-600,
+.tc-portal button.bg-\[\#2589FF\],
+.tc-portal button.bg-\[\#f97316\],
+.tc-portal a.bg-\[\#0F766E\],
+button.bg-\[\#0F766E\],
+a.bg-\[\#0F766E\] {
+  background-color: var(--tc-brand) !important;
+  color: var(--tc-brand-contrast) !important;
+}
+
+.tc-portal .text-\[\#0F766E\],
+.tc-portal .text-\[\#2589FF\],
+.tc-portal .text-teal-700,
+.tc-portal .text-teal-800,
+.text-\[\#0F766E\],
+.text-teal-700,
+.text-teal-800 {
+  color: var(--tc-brand) !important;
+}
+
+/* The diagnostic workstation is a dark clinical reading environment. The
+   generic portal sidebar rules above exist for light facility navigation and
+   must not turn the study or reporting rails white. */
+.dicom-workstation aside,
+html.dark .dicom-workstation aside {
+  background-color: #05080c !important;
+  color: #f8fafc !important;
+  border-color: #1f2937 !important;
+}
+
+.dicom-workstation aside .text-white,
+.dicom-workstation aside .text-slate-100,
+.dicom-workstation aside .text-slate-200,
+.dicom-workstation aside .text-slate-800,
+.dicom-workstation aside .text-slate-900,
+.dicom-workstation aside .text-slate-950,
+.dicom-workstation aside .text-\[\#141518\],
+.dicom-workstation aside .text-\[\#022759\] {
+  color: #f8fafc !important;
+}
+
+.dicom-workstation aside .text-slate-300 {
+  color: #cbd5e1 !important;
+}
+
+.dicom-workstation aside .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+.dicom-workstation aside .text-slate-500,
+.dicom-workstation aside .text-slate-600,
+.dicom-workstation aside .text-slate-700 {
+  color: #94a3b8 !important;
+}
+
+.dicom-workstation aside .text-teal-200,
+.dicom-workstation aside .text-teal-300 {
+  color: #5eead4 !important;
+}
+
+.dicom-workstation aside .text-emerald-300,
+.dicom-workstation aside .text-emerald-400 {
+  color: #6ee7b7 !important;
+}
+
+.dicom-workstation aside .text-amber-200,
+.dicom-workstation aside .text-amber-300 {
+  color: #fde68a !important;
+}
+
+.dicom-workstation aside .text-rose-200,
+.dicom-workstation aside .text-rose-300 {
+  color: #fecdd3 !important;
+}
+
+.dicom-workstation aside .text-sky-200 {
+  color: #bae6fd !important;
+}
+
+.dicom-workstation aside .bg-white,
+.dicom-workstation aside .bg-slate-50,
+.dicom-workstation aside .bg-slate-100 {
+  background-color: #0a0f14 !important;
+}
+
+.dicom-workstation aside .bg-white\/10,
+.dicom-workstation aside .bg-white\/15,
+.dicom-workstation aside .bg-white\/20 {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.dicom-workstation aside .border-slate-100,
+.dicom-workstation aside .border-slate-200,
+.dicom-workstation aside .border-slate-200\/70,
+.dicom-workstation aside .border-slate-200\/80,
+.dicom-workstation aside .border-slate-300,
+.dicom-workstation aside .border-slate-700,
+.dicom-workstation aside .border-slate-800 {
+  border-color: #1f2937 !important;
+}
+
+.dicom-workstation aside input,
+.dicom-workstation aside select,
+.dicom-workstation aside textarea {
+  background-color: #05080c !important;
+  border-color: #334155 !important;
+  color: #f8fafc !important;
+}
+
+.dicom-workstation aside input::placeholder,
+.dicom-workstation aside textarea::placeholder {
+  color: #64748b !important;
+}
+
+.dicom-workstation aside select option {
+  background-color: #0b1117 !important;
+  color: #f8fafc !important;
+}
+
+.dicom-workstation aside button.text-white,
+.dicom-workstation aside button.text-white * {
+  color: #ffffff !important;
+}

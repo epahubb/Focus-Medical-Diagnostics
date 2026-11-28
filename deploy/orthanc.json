@@ -1,0 +1,25 @@
+{
+  "Name": "TeapCare_PACS",
+  "StorageDirectory": "/var/lib/orthanc/db",
+  "IndexDirectory": "/var/lib/orthanc/index",
+  "StorageCompression": true,
+  "HttpPort": 8042,
+  "DicomPort": 4242,
+  "DicomAet": "TEAPCARE_PACS",
+  "RemoteAccessAllowed": false,
+  "AuthenticationEnabled": true,
+  "RegisteredUsers": {
+    "teapcare": "REPLACE_VIA_SECRET"
+  },
+  "DicomCheckCalledAet": true,
+  "MaximumStorageSize": 0,
+  "MaximumPatientCount": 0,
+  "Plugins": ["/usr/share/orthanc/plugins"],
+  "DicomWeb": {
+    "Enable": true,
+    "Root": "/dicom-web/",
+    "EnableWado": true,
+    "WadoRoot": "/wado",
+    "Ssl": false
+  }
+}

@@ -1,0 +1,11619 @@
+import crypto from 'node:crypto';
+import express, { type Request, type Response } from 'express';
+import dicomParser from 'dicom-parser';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { db, databaseHealthCheck } from '../db/index.ts';
+import { ensureDbReady, resetDatabaseToSeed } from '../db/init.ts';
+import {
+  auditLogs,
+  deliveryOrders,
+  facilityInvitations,
+  facilityMessages,
+  invoices,
+  labOrders,
+  lisState,
+  localPacsNodes,
+  medicines,
+  moduleState,
+  notifications,
+  patientAppointments,
+  patients,
+  physicianAffiliations,
+  physicianReferrals,
+  prescriptions,
+  radiologyOrders,
+  sessions,
+  tenants,
+  users,
+  paymentEvents,
+  reportVersions,
+  dataConsents,
+  otpChallenges
+} from '../db/schema.ts';
+import {
+  clearSessionCookie,
+  createDbSession,
+  extractClientIp,
+  extractSessionToken,
+  getAuthenticatedSessionContext,
+  getAuthenticatedUserFromRequest,
+  hashPassword,
+  hashSessionToken,
+  isClientIpAllowedForTenant,
+  parseCookies,
+  passwordHashNeedsUpgrade,
+  purgeExpiredSessions,
+  revokeAllSessionsForUser,
+  revokeSession,
+  rotateSessionIfDue,
+  sanitizeUserRow,
+  SESSION_COOKIE_NAME,
+  setSessionCookie,
+  markSessionMfaVerified,
+  verifyPassword
+} from './auth.ts';
+import { config } from './config.ts';
+import { formatCurrency } from '../utils/currency.ts';
+import { limiterScopes, redisHealth } from './redisRateLimit.ts';
+import { emitSecurityEvent, siemHealth } from './siem.ts';
+import { setPublicRlsContext, setRlsContext, setTenantRlsContext } from './rls.ts';
+import {
+  buildVerificationCode,
+  canonicalize,
+  ensureReportSigningKey,
+  maskPatientName,
+  signDocumentSync,
+  verifyDocumentSync
+} from './reportSigning.ts';
+import {
+  clientIp,
+  logEvent,
+  passwordPolicyError,
+  sendError,
+  sha256Hex,
+  signPurposeToken,
+  timingSafeStringEqual,
+  verifyPurposeToken
+} from './security.ts';
+import {
+  CONFIGURABLE_FACILITY_ROLES,
+  hasPermission,
+  hasTenantPermission,
+  permissionGuardMiddleware,
+  permissionsForRole,
+  requirePermission,
+  sanitizeRolePermissions
+} from './permissions.ts';
+import {
+  buildOtpAuthUrl,
+  consumeRecoveryCode,
+  decryptSecret,
+  encryptSecret,
+  generateMfaSecret,
+  generateRecoveryCodes,
+  verifyTotp
+} from './mfa.ts';
+import { getSmtpSettings, saveSmtpSettings, sendTransactionalEmail, verifySmtp } from './mailer.ts';
+import {
+  sendFacilityEmail,
+  sendFacilityTelegram,
+  sendFacilityWhatsApp,
+  type MessagingChannel
+} from './messaging.ts';
+import {
+  createOtpChallenge,
+  issuePatientLinkToken,
+  normalizeContact,
+  verifyOtpChallenge,
+  verifyPatientLinkToken
+} from './otp.ts';
+import {
+  clamavHealth,
+  createSignedDownloadToken,
+  deleteFileForTenant,
+  getFileRecord,
+  readFileForTenant,
+  storeFile,
+  validateUpload,
+  verifySignedDownloadToken
+} from './storage.ts';
+import { runDatabaseBackup, verifyBackupFile } from './backup.ts';
+import {
+  getOrthancStatistics,
+  getStudy,
+  getStudyArchive,
+  isPacsConfigured,
+  probePacs,
+  proxyDicomWeb,
+  proxyWado,
+  queryStudies,
+  uploadDicomInstance
+} from './pacs/orthanc.ts';
+import {
+  DEFAULT_SUBSCRIPTION_PLANS,
+  MASTER_LAB_CATALOGUE,
+  MASTER_RADIOLOGY_CATALOGUE
+} from '../config/clinicalCatalogs.ts';
+import type {
+  DeliveryOrder,
+  DeliveryTrackingStatus,
+  FacilityInvitation,
+  FacilityMessage,
+  Invoice,
+  LabOrder,
+  LocalPacsNode,
+  MarketplaceFulfilmentMode,
+  MarketplaceOrderItem,
+  Medicine,
+  PacsSyncQueueItem,
+  Patient,
+  PatientAppointment,
+  PaymentMethod,
+  PaymentReceipt,
+  PhysicianAffiliation,
+  PhysicianReferral,
+  Prescription,
+  RadiologyOrder,
+  SubscribedModule,
+  SubscriptionPlanConfig,
+  SystemBranding,
+  Tenant,
+  User
+} from '../types/index.ts';
+import {
+  computeReferralCommission,
+  sanitizeProcedureCommissions,
+  type ReferralCommissionItem
+} from './commissions.ts';
+import { parseAgeEvidence } from './age.ts';
+
+export const apiRouter = express.Router();
+
+// This standalone build is provisioned for one radiology facility. Public SaaS
+// onboarding, additional facility creation and destructive demo reset are not
+// part of the product surface.
+apiRouter.use((req, res, next) => {
+  const blockedOnboarding =
+    req.method === 'POST' &&
+    (req.path === '/public/register-facility' ||
+      req.path === '/public/register-physician' ||
+      req.path === '/tenants' ||
+      req.path === '/reset-demo');
+  if (blockedOnboarding) {
+    res.status(404).json({
+      error: 'Not available in the single-facility Radiology application.',
+      code: 'not_available'
+    });
+    return;
+  }
+  next();
+});
+
+const CSRF_EXEMPT_PREFIXES = ['/auth/login', '/auth/register', '/auth/claim-admin', '/public/'];
+
+apiRouter.use((req: Request, res: Response, next) => {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    next();
+    return;
+  }
+  if (CSRF_EXEMPT_PREFIXES.some((prefix) => req.path.startsWith(prefix))) {
+    next();
+    return;
+  }
+  const cookies = parseCookies(req);
+  const hasCookieSession = Boolean(cookies[SESSION_COOKIE_NAME]);
+  const hasBearer =
+    typeof req.headers.authorization === 'string' &&
+    req.headers.authorization.toLowerCase().startsWith('bearer ');
+  if (hasCookieSession && !hasBearer) {
+    const requestedWith = req.header('x-requested-with');
+    const hostHeader = (req.header('x-forwarded-host') || req.header('host') || '').split(',')[0].trim().toLowerCase();
+    const originHeader = req.header('origin') || req.header('referer') || '';
+    let originHost = '';
+    if (originHeader) {
+      try {
+        originHost = new URL(originHeader).host.toLowerCase();
+      } catch {
+        originHost = '';
+      }
+    }
+    const validCustomHeader = requestedWith === 'TeapCare-SPA';
+    const validSameOrigin = Boolean(hostHeader && originHost && originHost === hostHeader);
+    if (!validCustomHeader && !validSameOrigin) {
+      res.status(403).json({ error: 'Cross-site request validation failed. Please retry from the application.' });
+      return;
+    }
+  }
+  next();
+});
+
+/* ------------------------------------------------------------------ */
+/* Abuse controls                                                      */
+/* ------------------------------------------------------------------ */
+
+// Defence in depth: a central guard table rejects unauthorised writes even if
+// a future handler forgets its own permission check.
+apiRouter.use(permissionGuardMiddleware());
+
+// Precomputed so unknown-account attempts still perform a real password check
+// (timing equalisation) without hashing a new dummy value on every request.
+const DUMMY_PASSWORD_HASH = hashPassword(crypto.randomBytes(32).toString('hex'));
+
+function loginKey(req: Request, email: string): string {
+  return `${clientIp(req)}|${email.toLowerCase()}`;
+}
+
+function recordAuthAudit(
+  tenantId: string,
+  userName: string,
+  role: string,
+  action: string,
+  details: string
+): Promise<unknown> {
+  return db
+    .insert(auditLogs)
+    .values({
+      id: `log-auth-${crypto.randomUUID()}`,
+      tenantId,
+      userName,
+      role,
+      module: 'Authentication',
+      action,
+      details,
+      timestamp: new Date().toISOString()
+    })
+    .onConflictDoNothing();
+}
+
+const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+const SAFE_IMAGE_DATA_RE = /^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/i;
+const SAFE_PDF_DATA_RE = /^data:application\/pdf;base64,[A-Za-z0-9+/=]+$/i;
+
+function isSafeImageDataUrl(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('data:')) {
+    return SAFE_IMAGE_DATA_RE.test(trimmed);
+  }
+  if (trimmed.startsWith('/')) {
+    return !trimmed.startsWith('//');
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function imageBytesMatchMime(mime: string, bytes: Buffer): boolean {
+  if (!bytes || bytes.length < 4) return false;
+  if (mime === 'png') {
+    return (
+      bytes.length > 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    );
+  }
+  if (mime === 'jpeg' || mime === 'jpg') {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (mime === 'gif') {
+    return bytes.subarray(0, 4).toString('ascii') === 'GIF8';
+  }
+  if (mime === 'webp') {
+    return (
+      bytes.length > 12 &&
+      bytes.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      bytes.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  if (mime === 'x-icon' || mime === 'vnd.microsoft.icon') {
+    return bytes[0] === 0x00 && bytes[1] === 0x00 && bytes[2] === 0x01 && bytes[3] === 0x00;
+  }
+  return false;
+}
+
+/**
+ * Validates a branding image supplied either as a base64 image data URL or an
+ * HTTPS URL. SVG and other executable formats are rejected outright, and
+ * base64 payloads must actually match their declared image signature.
+ */
+function validateBrandingAsset(value: unknown, label: string): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (trimmed.length > 2_500_000) {
+    throw new Error(`${label} image exceeds the 1.8 MB limit.`);
+  }
+  if (trimmed.startsWith('data:')) {
+    const match = /^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,([A-Za-z0-9+/=]+)$/i.exec(
+      trimmed
+    );
+    if (!match) {
+      throw new Error(
+        `${label} must be a valid PNG, JPEG, WebP, GIF or ICO image. SVG and script-bearing formats are disallowed.`
+      );
+    }
+    const mime = match[1].toLowerCase();
+    let bytes: Buffer;
+    try {
+      bytes = Buffer.from(match[2], 'base64');
+    } catch {
+      throw new Error(`${label} contains invalid base64 data.`);
+    }
+    if (!imageBytesMatchMime(mime, bytes)) {
+      throw new Error(`${label} content does not match its declared image format.`);
+    }
+    return trimmed;
+  }
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//')) {
+      throw new Error(`${label} must be a same-origin path, an uploaded image or an HTTPS URL.`);
+    }
+    return trimmed;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`${label} must be an uploaded image or a valid HTTPS URL.`);
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error(`${label} URL must use HTTPS.`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`${label} URL must not contain embedded credentials.`);
+  }
+  return trimmed;
+}
+
+function isSafeDocumentDataUrl(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('data:')) {
+    return SAFE_IMAGE_DATA_RE.test(trimmed) || SAFE_PDF_DATA_RE.test(trimmed);
+  }
+  return isSafeImageDataUrl(trimmed);
+}
+
+function assertValidId(id: string): boolean {
+  return typeof id === 'string' && SAFE_ID_RE.test(id);
+}
+
+function asTrimmedString(val: unknown, maxLen = 500): string {
+  if (typeof val !== 'string') return '';
+  return val.trim().slice(0, maxLen);
+}
+
+function readFacilityCoordinates(body: Record<string, unknown>): {
+  latitude: number;
+  longitude: number;
+  locationSource: string;
+} | null {
+  const rawLatitude = body.latitude;
+  const rawLongitude = body.longitude;
+  if (
+    rawLatitude === null ||
+    rawLatitude === undefined ||
+    rawLatitude === '' ||
+    rawLongitude === null ||
+    rawLongitude === undefined ||
+    rawLongitude === ''
+  ) {
+    return null;
+  }
+  const latitude = Number(rawLatitude);
+  const longitude = Number(rawLongitude);
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    return null;
+  }
+  const source = ['browser', 'map_pin', 'manual'].includes(String(body.locationSource))
+    ? String(body.locationSource)
+    : 'map_pin';
+  return {
+    latitude: Number(latitude.toFixed(6)),
+    longitude: Number(longitude.toFixed(6)),
+    locationSource: source
+  };
+}
+
+function handleRouteError(res: Response, label: string, err: unknown) {
+  // Log a redacted message only; never send stack traces or internals to clients.
+  logEvent('error', 'api.route_error', {
+    operation: label,
+    message: err instanceof Error ? err.message : 'unknown'
+  });
+  res.status(500).json({ error: `Unable to complete ${label}. Please try again.` });
+}
+
+function isTenantAllowed(authUser: User | null, targetTenantId?: string | null): boolean {
+  if (!authUser) return false;
+  if (authUser.role === 'super_admin') return true;
+  return Boolean(targetTenantId && authUser.tenantId === targetTenantId);
+}
+
+/**
+ * Staff bootstrap must not ship clinical demographics to roles that do not
+ * need them (least privilege / data minimisation).
+ */
+function minimizePatientForRole<T extends { nationalId?: string | null; bloodGroup?: string | null; genotype?: string | null; allergies?: unknown; emergencyContact?: unknown }>(
+  patient: T,
+  role: string
+): T {
+  if (hasPermission(role, 'patient.view.clinical')) return patient;
+  const {
+    nationalId: _nationalId,
+    bloodGroup: _bloodGroup,
+    genotype: _genotype,
+    allergies: _allergies,
+    emergencyContact: _emergencyContact,
+    ...rest
+  } = patient;
+  return rest as T;
+}
+
+function isRadiologyStudyAssignedToUser(
+  order: { assignedRadiologistId?: string | null; assignedRadiologist?: string | null },
+  user: User
+): boolean {
+  if (order.assignedRadiologistId && order.assignedRadiologistId.trim().length > 0) {
+    return order.assignedRadiologistId === user.id;
+  }
+  if (order.assignedRadiologist && order.assignedRadiologist.trim().length > 0) {
+    return order.assignedRadiologist.trim().toLowerCase() === user.name.trim().toLowerCase();
+  }
+  return false;
+}
+
+/**
+ * Report signing is handled by a dedicated module with a dedicated key.
+ * The public verification code is random and high-entropy, never derived from
+ * a guessable order number.
+ */
+async function ensureReportHmacSecret(): Promise<string> {
+  return ensureReportSigningKey();
+}
+
+function computeServerReportSha256(canonicalPayload: Record<string, unknown>): string {
+  return signDocumentSync(canonicalPayload);
+}
+
+function makeVerificationCode(
+  prefix: 'LAB' | 'RAD' | 'RX' | 'RCP',
+  _referenceNumber: string,
+  _tenantCode?: string
+): string {
+  return buildVerificationCode(prefix);
+}
+
+/**
+ * Retains an immutable snapshot of a signed clinical document before it is
+ * amended. The live record may change; prior versions never do.
+ */
+async function snapshotReportVersion(input: {
+  tenantId: string;
+  documentType: 'lab' | 'radiology' | 'prescription';
+  documentId: string;
+  status: string;
+  securityHash: string | null;
+  signedByUserId: string | null;
+  amendmentReason: string;
+  snapshot: unknown;
+}): Promise<number> {
+  const rows = await db
+    .select({ versionNumber: reportVersions.versionNumber })
+    .from(reportVersions)
+    .where(
+      and(
+        eq(reportVersions.documentType, input.documentType),
+        eq(reportVersions.documentId, input.documentId)
+      )
+    );
+  const nextVersion = rows.reduce((max, r) => Math.max(max, r.versionNumber), 0) + 1;
+  await db.insert(reportVersions).values({
+    id: `rv-${crypto.randomUUID()}`,
+    tenantId: input.tenantId,
+    documentType: input.documentType,
+    documentId: input.documentId,
+    versionNumber: nextVersion,
+    status: input.status,
+    securityHash: input.securityHash || 'UNSIGNED',
+    signingKeyId: config.secrets.reportSigningKeyId,
+    signedByUserId: input.signedByUserId,
+    amendmentReason: input.amendmentReason,
+    snapshot: input.snapshot,
+    createdAt: new Date().toISOString()
+  });
+  return nextVersion;
+}
+
+const SYSTEM_BRANDING_KEY = 'global__system_branding';
+
+const DEFAULT_SYSTEM_BRANDING: SystemBranding = {
+  systemName: 'TeapCare',
+  systemTagline: 'Integrated Diagnostic Management Platform',
+  brandColor: '#0F766E',
+  brandColorContrast: '#FFFFFF',
+  logoUrl: '',
+  faviconUrl: '',
+  loginBgUrl: '',
+  loginBgOpacity: 55,
+  loginBgBlur: 0,
+  loginBgOverlayOpacity: 60,
+  facilityPortalBgUrl: '',
+  heroImageUrl: '',
+  lisImageUrl: '',
+  risImageUrl: '',
+  pharmacyImageUrl: ''
+};
+
+function clampBrandingNumber(value: unknown, fallback: number, min: number, max: number): number {
+  const numeric = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(numeric)));
+}
+
+function contrastForBrand(hex: string): string {
+  const value = hex.replace('#', '');
+  const r = parseInt(value.slice(0, 2), 16) / 255;
+  const g = parseInt(value.slice(2, 4), 16) / 255;
+  const b = parseInt(value.slice(4, 6), 16) / 255;
+  const linear = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  return luminance > 0.45 ? '#071A2F' : '#FFFFFF';
+}
+
+async function getSystemBranding(): Promise<SystemBranding> {
+  try {
+    const rows = await db
+      .select()
+      .from(moduleState)
+      .where(eq(moduleState.key, SYSTEM_BRANDING_KEY))
+      .limit(1);
+    const payload = rows[0]?.payload as Partial<SystemBranding> | undefined;
+    if (!payload || typeof payload !== 'object') {
+      return DEFAULT_SYSTEM_BRANDING;
+    }
+    return {
+      systemName: asTrimmedString(payload.systemName, 80) || DEFAULT_SYSTEM_BRANDING.systemName,
+      systemTagline: asTrimmedString(payload.systemTagline, 180) || DEFAULT_SYSTEM_BRANDING.systemTagline,
+      brandColor:
+        typeof payload.brandColor === 'string' && /^#[0-9a-f]{6}$/i.test(payload.brandColor)
+          ? payload.brandColor.toUpperCase()
+          : DEFAULT_SYSTEM_BRANDING.brandColor,
+      brandColorContrast:
+        typeof payload.brandColorContrast === 'string' && /^#[0-9a-f]{6}$/i.test(payload.brandColorContrast)
+          ? payload.brandColorContrast.toUpperCase()
+          : DEFAULT_SYSTEM_BRANDING.brandColorContrast,
+      logoUrl: typeof payload.logoUrl === 'string' ? payload.logoUrl : '',
+      faviconUrl: typeof payload.faviconUrl === 'string' ? payload.faviconUrl : '',
+      loginBgUrl: typeof payload.loginBgUrl === 'string' ? payload.loginBgUrl : '',
+      loginBgOpacity: clampBrandingNumber(payload.loginBgOpacity, 55, 0, 100),
+      loginBgBlur: clampBrandingNumber(payload.loginBgBlur, 0, 0, 24),
+      loginBgOverlayOpacity: clampBrandingNumber(payload.loginBgOverlayOpacity, 60, 0, 100),
+      facilityPortalBgUrl: typeof payload.facilityPortalBgUrl === 'string' ? payload.facilityPortalBgUrl : '',
+      heroImageUrl: typeof payload.heroImageUrl === 'string' ? payload.heroImageUrl : '',
+      lisImageUrl: typeof payload.lisImageUrl === 'string' ? payload.lisImageUrl : '',
+      risImageUrl: typeof payload.risImageUrl === 'string' ? payload.risImageUrl : '',
+      pharmacyImageUrl: typeof payload.pharmacyImageUrl === 'string' ? payload.pharmacyImageUrl : '',
+      updatedAt: typeof payload.updatedAt === 'string' ? payload.updatedAt : undefined
+    };
+  } catch {
+    return DEFAULT_SYSTEM_BRANDING;
+  }
+}
+
+const SUBSCRIPTION_PLANS_KEY = 'global__subscription_plans';
+
+async function getSubscriptionPlans(): Promise<SubscriptionPlanConfig[]> {
+  try {
+    const rows = await db
+      .select()
+      .from(moduleState)
+      .where(eq(moduleState.key, SUBSCRIPTION_PLANS_KEY))
+      .limit(1);
+    const payload = rows[0]?.payload;
+    if (!Array.isArray(payload) || payload.length === 0) {
+      return DEFAULT_SUBSCRIPTION_PLANS;
+    }
+    return (payload as Partial<SubscriptionPlanConfig>[])
+      .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string')
+      .map((p) => {
+        const fallback =
+          DEFAULT_SUBSCRIPTION_PLANS.find((d) => d.id === p.id) || DEFAULT_SUBSCRIPTION_PLANS[0];
+        return {
+          id: String(p.id).trim(),
+          name: asTrimmedString(p.name, 80) || fallback.name,
+          tagline: asTrimmedString(p.tagline, 240) || fallback.tagline,
+          monthlyGHS:
+            typeof p.monthlyGHS === 'number' && Number.isFinite(p.monthlyGHS) && p.monthlyGHS >= 0
+              ? Math.round(p.monthlyGHS)
+              : fallback.monthlyGHS,
+          annualGHS:
+            typeof p.annualGHS === 'number' && Number.isFinite(p.annualGHS) && p.annualGHS >= 0
+              ? Math.round(p.annualGHS)
+              : fallback.annualGHS,
+          badge: asTrimmedString(p.badge, 40) || fallback.badge,
+          userSeats:
+            typeof p.userSeats === 'number' && Number.isFinite(p.userSeats) && p.userSeats >= 1
+              ? Math.round(p.userSeats)
+              : fallback.userSeats,
+          storageGB:
+            typeof p.storageGB === 'number' && Number.isFinite(p.storageGB) && p.storageGB >= 1
+              ? Math.round(p.storageGB)
+              : fallback.storageGB,
+          branchesAllowed: asTrimmedString(p.branchesAllowed, 60) || fallback.branchesAllowed,
+          includedModules: Array.isArray(p.includedModules) && p.includedModules.length > 0
+            ? p.includedModules.map((m) => String(m))
+            : fallback.includedModules,
+          defaultModules: Array.isArray(p.defaultModules) && p.defaultModules.length > 0
+            ? (p.defaultModules.filter((m) => m === 'lab' || m === 'radiology' || m === 'pharmacy') as SubscribedModule[])
+            : fallback.defaultModules,
+          supportTier: asTrimmedString(p.supportTier, 120) || fallback.supportTier,
+          features: Array.isArray(p.features) && p.features.length > 0
+            ? p.features.map((f) => String(f)).filter(Boolean)
+            : fallback.features,
+          popular: Boolean(p.popular),
+          published: p.published !== false
+        };
+      });
+  } catch {
+    return DEFAULT_SUBSCRIPTION_PLANS;
+  }
+}
+
+async function requireClinicalAuth(
+  req: Request,
+  res: Response,
+  requestedTenantId?: string | null,
+  allowedRoles?: string[]
+): Promise<User | null> {
+  const authUser = await getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    return null;
+  }
+  if (authUser.role === 'patient' || authUser.role === 'physician') {
+    res.status(403).json({ error: 'This account role cannot modify facility internal clinical or billing records.' });
+    return null;
+  }
+  if (allowedRoles && !allowedRoles.includes(authUser.role)) {
+    await emitSecurityEvent('authorization.role_forbidden', 'high', {
+      userId: authUser.id,
+      tenantId: authUser.tenantId,
+      role: authUser.role,
+      outcome: 'denied'
+    });
+    res.status(403).json({ error: 'Your assigned staff role does not permit this clinical or financial operation.' });
+    return null;
+  }
+  if (requestedTenantId && !isTenantAllowed(authUser, requestedTenantId)) {
+    await emitSecurityEvent('tenant.cross_facility_denied', 'critical', {
+      userId: authUser.id,
+      tenantId: authUser.tenantId,
+      attemptedTenantId: requestedTenantId,
+      outcome: 'denied'
+    });
+    res.status(403).json({ error: 'Access denied: registered facilities cannot access another facility portal.' });
+    return null;
+  }
+  return authUser;
+}
+
+function sanitizePublicTenant(row: typeof tenants.$inferSelect) {
+  const {
+    updatedAt: _u,
+    adminPhone: _ap,
+    adminEmail: _ae,
+    adminLicenseNumber: _al,
+    ipAllowlist: _ip,
+    tinNumber: _tin,
+    businessRegNumber: _brn,
+    paystackSecretKey: _psk,
+    mnotifyApiKey: _mnk,
+    whatsappAccessToken: _wat,
+    telegramBotToken: _tbt,
+    ...publicFields
+  } = row;
+  return {
+    ...publicFields,
+    paystackEnabled: Boolean(row.paystackEnabled && (row.paystackPublicKey || row.paystackSecretKey)),
+    mnotifyEnabled: Boolean(row.mnotifyEnabled && row.mnotifyApiKey),
+    whatsappConfigured: Boolean(
+      row.whatsappEnabled && row.whatsappAccessToken && row.whatsappPhoneNumberId
+    ),
+    telegramConfigured: Boolean(row.telegramEnabled && row.telegramBotToken && row.telegramChatId)
+  };
+}
+
+function sanitizeStaffTenant(row: typeof tenants.$inferSelect, role: string) {
+  const {
+    updatedAt: _u,
+    paystackSecretKey: _psk,
+    mnotifyApiKey: _mnk,
+    whatsappAccessToken: _wat,
+    telegramBotToken: _tbt,
+    ...rest
+  } = row;
+  return {
+    ...rest,
+    paystackEnabled: Boolean(row.paystackEnabled && (row.paystackPublicKey || row.paystackSecretKey)),
+    mnotifyEnabled: Boolean(row.mnotifyEnabled && row.mnotifyApiKey),
+    whatsappConfigured: Boolean(
+      row.whatsappEnabled && row.whatsappAccessToken && row.whatsappPhoneNumberId
+    ),
+    telegramConfigured: Boolean(row.telegramEnabled && row.telegramBotToken && row.telegramChatId)
+  };
+}
+
+
+type ActiveLabCatalogEntry = {
+  id: string;
+  code: string;
+  name: string;
+  price: number;
+  specimenType: string;
+  department: string;
+};
+
+type ActiveRadCatalogEntry = {
+  id: string;
+  code: string;
+  name: string;
+  price: number;
+  modality: RadiologyOrder['modality'];
+  bodyPart: string;
+};
+
+async function getActiveLabCatalog(tenantId: string): Promise<ActiveLabCatalogEntry[]> {
+  try {
+    const scopedKey = `${tenantId}__tests`.slice(0, 128);
+    let rows = await db.select().from(lisState).where(eq(lisState.key, scopedKey)).limit(1);
+    if (!rows[0]) {
+      rows = await db.select().from(lisState).where(eq(lisState.key, 'tests')).limit(1);
+    }
+    const payload = rows[0]?.payload;
+    if (Array.isArray(payload) && payload.length > 0) {
+      return payload
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+        .filter((entry) => entry.enabled !== false)
+        .map((entry) => ({
+          id: String(entry.id || ''),
+          code: String(entry.code || entry.id || ''),
+          name: String(entry.name || 'Laboratory test'),
+          price: Number(entry.price) || 0,
+          specimenType: String(entry.specimenType || 'Whole Blood (EDTA)'),
+          department: String(entry.department || 'Laboratory')
+        }))
+        .filter((entry) => entry.id && entry.name);
+    }
+  } catch {
+    // Fall back to the reference catalogue.
+  }
+  return MASTER_LAB_CATALOGUE.map((entry) => ({
+    id: entry.id,
+    code: entry.code,
+    name: entry.name,
+    price: entry.price,
+    specimenType: entry.specimenType,
+    department: entry.department
+  }));
+}
+
+async function getActiveRadCatalog(tenantId: string): Promise<ActiveRadCatalogEntry[]> {
+  try {
+    const scopedKey = `${tenantId}__rad_catalogue`.slice(0, 128);
+    let rows = await db
+      .select()
+      .from(moduleState)
+      .where(eq(moduleState.key, scopedKey))
+      .limit(1);
+    if (!rows[0]) {
+      rows = await db
+        .select()
+        .from(moduleState)
+        .where(eq(moduleState.key, 'rad_catalogue'))
+        .limit(1);
+    }
+    const payload = rows[0]?.payload;
+    if (Array.isArray(payload) && payload.length > 0) {
+      return payload
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+        .filter((entry) => entry.enabled !== false)
+        .map((entry) => ({
+          id: String(entry.id || ''),
+          code: String(entry.code || entry.id || ''),
+          name: String(entry.name || 'Radiology examination'),
+          price: Number(entry.price) || 0,
+          modality: String(entry.modality || 'DX') as RadiologyOrder['modality'],
+          bodyPart: String(entry.bodyPart || '')
+        }))
+        .filter((entry) => entry.id && entry.name);
+    }
+  } catch {
+    // Fall back to the reference catalogue.
+  }
+  return MASTER_RADIOLOGY_CATALOGUE.map((entry) => ({
+    id: entry.id,
+    code: entry.code,
+    name: entry.name,
+    price: entry.price,
+    modality: entry.modality as RadiologyOrder['modality'],
+    bodyPart: entry.bodyPart
+  }));
+}
+
+async function sendFacilityMnotifySms(
+  tenant:
+    | {
+        id: string;
+        name: string;
+        code?: string | null;
+        mnotifyEnabled?: boolean | null;
+        mnotifyApiKey?: string | null;
+        mnotifySenderId?: string | null;
+      }
+    | undefined,
+  recipientPhone: string,
+  title: string,
+  message: string,
+  options?: { skipDbInsert?: boolean }
+): Promise<{ deliveredLive: boolean; gatewayMessage: string }> {
+  const phone = asTrimmedString(recipientPhone, 40).replace(/\s+/g, '');
+  const nowIso = new Date().toISOString();
+  let deliveredLive = false;
+  let gatewayMessage = 'Recorded in facility notification log (mNotify gateway disabled or key not configured).';
+
+  if (tenant?.mnotifyEnabled && tenant.mnotifyApiKey && phone) {
+    try {
+      const sender = asTrimmedString(tenant.mnotifySenderId || tenant.code || 'TeapCare', 11) || 'TeapCare';
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const apiRes = await fetch(
+        `https://api.mnotify.com/api/sms/quick?key=${encodeURIComponent(tenant.mnotifyApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipient: [phone],
+            sender,
+            message,
+            is_schedule: 'false',
+            schedule_date: ''
+          }),
+          signal: controller.signal
+        }
+      );
+      clearTimeout(timer);
+      const bodyJson = (await apiRes.json().catch(() => ({}))) as { status?: string; message?: string };
+      if (apiRes.ok && (bodyJson.status === 'success' || !bodyJson.status)) {
+        deliveredLive = true;
+        gatewayMessage = bodyJson.message || `SMS dispatched live via mNotify (Sender: ${sender}).`;
+      } else {
+        gatewayMessage = bodyJson.message || `mNotify returned HTTP ${apiRes.status}; logged locally.`;
+      }
+    } catch {
+      gatewayMessage = 'mNotify live endpoint unreachable from sandbox; logged in facility SMS outbox.';
+    }
+  }
+
+  if (!options?.skipDbInsert && tenant?.id && phone) {
+    await db
+      .insert(notifications)
+      .values({
+        id: `notif-sms-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        tenantId: tenant.id,
+        type: 'sms',
+        recipient: phone,
+        title: asTrimmedString(title, 200),
+        message: asTrimmedString(message, 1000),
+        timestamp: nowIso,
+        status: deliveredLive ? 'delivered' : 'queued'
+      })
+      .onConflictDoNothing();
+  }
+
+  return { deliveredLive, gatewayMessage };
+}
+
+function mapScopedStateRows(
+  rows: Array<{ key: string; payload: unknown }>,
+  targetTenantId: string
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  const prefix = `${targetTenantId}__`;
+  if (targetTenantId === 'tenant-epahubb') {
+    for (const row of rows) {
+      if (!row.key.includes('__')) {
+        result[row.key] = row.payload;
+      }
+    }
+  }
+  for (const row of rows) {
+    if (row.key.startsWith(prefix)) {
+      const shortKey = row.key.slice(prefix.length);
+      if (shortKey) {
+        result[shortKey] = row.payload;
+      }
+    }
+  }
+  return result;
+}
+
+function resolveStateWriteTarget(
+  authUser: User,
+  req: Request,
+  rawKey: string
+): { ok: true; dbKey: string } | { ok: false; status: number; error: string } {
+  if (!assertValidId(rawKey)) {
+    return { ok: false, status: 400, error: 'Invalid state key' };
+  }
+  const requestedTenant = asTrimmedString(
+    req.header('x-tenant-id') ||
+      (typeof req.body?.tenantId === 'string' ? req.body.tenantId : '') ||
+      '',
+    120
+  );
+  if (authUser.role !== 'super_admin' && requestedTenant && requestedTenant !== authUser.tenantId) {
+    return { ok: false, status: 403, error: 'Cross-facility state modification is not permitted.' };
+  }
+  const effectiveTenantId =
+    authUser.role === 'super_admin' && requestedTenant && assertValidId(requestedTenant)
+      ? requestedTenant
+      : authUser.tenantId;
+  const baseKey = rawKey.includes('__') ? rawKey.split('__').slice(1).join('__') : rawKey;
+  if (!assertValidId(baseKey)) {
+    return { ok: false, status: 400, error: 'Invalid state key' };
+  }
+  return { ok: true, dbKey: `${effectiveTenantId}__${baseKey}`.slice(0, 128) };
+}
+
+apiRouter.get('/health', async (_req: Request, res: Response) => {
+  const db = await databaseHealthCheck();
+  res.status(db.ok ? 200 : 503).json({
+    ok: db.ok,
+    database: { driver: db.driver, latencyMs: db.latencyMs },
+    uptimeSeconds: Math.round(process.uptime()),
+    environment: config.env,
+    version: process.env.APP_VERSION || 'development'
+  });
+});
+
+apiRouter.get('/ready', async (_req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const [db, redis, clamav] = await Promise.all([databaseHealthCheck(), redisHealth(), clamavHealth()]);
+    const problems: string[] = [];
+    if (!db.ok) problems.push('database_unavailable');
+    if (config.redis.url && !redis.ok) problems.push('redis_unavailable_fail_closed');
+    if (config.isProduction && !config.redis.url) problems.push('redis_not_configured');
+    if (config.isProduction && !clamav.ok) problems.push('malware_scanner_unavailable_fail_closed');
+    const ready = db.ok && problems.length === 0;
+    res.status(ready ? 200 : 503).json({
+      ready,
+      database: { ok: db.ok, driver: db.driver, latencyMs: db.latencyMs },
+      redis,
+      clamav,
+      siem: siemHealth(),
+      problems,
+      pacsConfigured: isPacsConfigured()
+    });
+  } catch (err) {
+    res.status(503).json({ ready: false, database: false, error: 'Database initialisation failed.' });
+  }
+});
+
+apiRouter.get('/system-status', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.json({
+        ok: true,
+        backend: 'Node.js + Express',
+        database: 'PostgreSQL',
+        counts: null
+      });
+      return;
+    }
+
+    if (authUser.role === 'super_admin') {
+      const [tRows, uRows, pRows, mRows, lRows, rRows, rxRows, invRows, delRows] = await Promise.all([
+        db.select({ id: tenants.id }).from(tenants),
+        db.select({ id: users.id }).from(users),
+        db.select({ id: patients.id }).from(patients),
+        db.select({ id: medicines.id }).from(medicines),
+        db.select({ id: labOrders.id }).from(labOrders),
+        db.select({ id: radiologyOrders.id }).from(radiologyOrders),
+        db.select({ id: prescriptions.id }).from(prescriptions),
+        db.select({ id: invoices.id }).from(invoices),
+        db.select({ id: deliveryOrders.id }).from(deliveryOrders)
+      ]);
+      res.json({
+        ok: true,
+        backend: 'Node.js + Express',
+        database: 'PostgreSQL',
+        counts: {
+          tenants: tRows.length,
+          users: uRows.length,
+          patients: pRows.length,
+          medicines: mRows.length,
+          labOrders: lRows.length,
+          radiologyOrders: rRows.length,
+          prescriptions: rxRows.length,
+          invoices: invRows.length,
+          deliveryOrders: delRows.length
+        }
+      });
+      return;
+    }
+
+    const tid = authUser.tenantId;
+    const [uRows, pRows, mRows, lRows, rRows, rxRows, invRows, delRows] = await Promise.all([
+      db.select({ id: users.id }).from(users).where(eq(users.tenantId, tid)),
+      db.select({ id: patients.id }).from(patients).where(eq(patients.tenantId, tid)),
+      db.select({ id: medicines.id }).from(medicines).where(eq(medicines.tenantId, tid)),
+      db.select({ id: labOrders.id }).from(labOrders).where(eq(labOrders.tenantId, tid)),
+      db.select({ id: radiologyOrders.id }).from(radiologyOrders).where(eq(radiologyOrders.tenantId, tid)),
+      db.select({ id: prescriptions.id }).from(prescriptions).where(eq(prescriptions.tenantId, tid)),
+      db.select({ id: invoices.id }).from(invoices).where(eq(invoices.tenantId, tid)),
+      db.select({ id: deliveryOrders.id }).from(deliveryOrders).where(eq(deliveryOrders.tenantId, tid))
+    ]);
+
+    res.json({
+      ok: true,
+      backend: 'Node.js + Express',
+      database: 'PostgreSQL',
+      counts: {
+        tenants: 1,
+        users: uRows.length,
+        patients: pRows.length,
+        medicines: mRows.length,
+        labOrders: lRows.length,
+        radiologyOrders: rRows.length,
+        prescriptions: rxRows.length,
+        invoices: invRows.length,
+        deliveryOrders: delRows.length
+      }
+    });
+  } catch (err) {
+    handleRouteError(res, 'system status', err);
+  }
+});
+
+apiRouter.get('/public/branding', async (_req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const systemBranding = await getSystemBranding();
+    res.json({ systemBranding });
+  } catch (err) {
+    handleRouteError(res, 'fetch system branding', err);
+  }
+});
+
+apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    await ensureReportSigningKey();
+
+    const limiterKey = `verify:${clientIp(req)}`;
+    const blocked = await limiterScopes.verification.consume(limiterKey);
+    if (!blocked.allowed) {
+      res.setHeader('Retry-After', String(blocked.retryAfterSeconds));
+      sendError(res, 429, 'Too many verification attempts. Please wait and try again.', 'rate_limited', {
+        retryAfterSeconds: blocked.retryAfterSeconds
+      });
+      return;
+    }
+
+    await setPublicRlsContext({ verify: true });
+    const rawCode = asTrimmedString(typeof req.query?.code === 'string' ? req.query.code : '', 80).toUpperCase();
+    // New codes are 20 Crockford characters. The looser tail accepts legacy
+    // stored codes so previously issued documents remain verifiable, but no
+    // reference-number derivation is performed here.
+    if (!/^TCV-(LAB|RAD|RX|RCP)-[0-9A-Z-]{8,80}$/.test(rawCode)) {
+      sendError(
+        res,
+        400,
+        'Enter the verification code printed on the document (format TCV-XXX-...).',
+        'invalid_verification_code'
+      );
+      return;
+    }
+
+    const facilityInfo = (tenant: typeof tenants.$inferSelect | undefined) => ({
+      name: tenant?.name || 'Issuing facility',
+      code: tenant?.code || 'UNKNOWN'
+    });
+
+    const respond = async (
+      documentType: string,
+      referenceNumber: string,
+      status: string,
+      issuedAt: string,
+      verifiedAt: string | null | undefined,
+      tenantId: string,
+      patientId: string | null,
+      finalStatuses: string[],
+      signaturePayload: Record<string, unknown>,
+      storedHash: string | null | undefined,
+      storedKeyId: string | null | undefined
+    ) => {
+      // Public verification has no authenticated tenant; scope the connection
+      // to the issuing facility only after the document has been matched.
+      await setTenantRlsContext(tenantId);
+      const [tenantRows, patientRows, integrity] = await Promise.all([
+        db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1),
+        patientId ? db.select().from(patients).where(eq(patients.id, patientId)).limit(1) : Promise.resolve([]),
+        verifyDocumentSync(signaturePayload, storedHash)
+      ]);
+      const pat = patientRows[0];
+      const isFinal = finalStatuses.includes(status);
+      const integrityStatus = !storedHash
+        ? 'UNVERIFIABLE'
+        : !integrity.valid
+          ? // Records signed before the dedicated signing key existed cannot be
+            // proven tampered or authentic with the current keyring.
+            !storedKeyId
+            ? 'UNVERIFIABLE'
+            : 'TAMPERED'
+          : isFinal
+            ? 'AUTHENTIC'
+            : 'PRELIMINARY';
+      const verified = integrity.valid && isFinal;
+
+      res.json({
+        verified,
+        integrityStatus,
+        message:
+          integrityStatus === 'TAMPERED'
+            ? 'The document content does not match the signature held by the issuing facility. Do not rely on this copy; contact the facility.'
+            : integrityStatus === 'UNVERIFIABLE'
+              ? 'This document has no verifiable signature on record. Contact the issuing facility.'
+              : isFinal
+                ? 'The document integrity hash matches the signed record held by the issuing facility.'
+                : 'The record exists but clinical verification is still pending.',
+        documentType,
+        referenceNumber,
+        status,
+        issuedAt,
+        verifiedAt: verifiedAt || undefined,
+        facility: facilityInfo(tenantRows[0]),
+        patient: pat ? { name: maskPatientName(pat.firstName, pat.lastName) } : undefined
+      });
+    };
+
+    // Laboratory reports
+    const labRows = await db
+      .select()
+      .from(labOrders)
+      .where(eq(labOrders.verificationCode, rawCode))
+      .limit(1);
+    if (labRows[0]) {
+      const lo = labRows[0];
+      await respond(
+        'Laboratory report',
+        lo.orderNumber,
+        lo.status,
+        lo.createdAt,
+        lo.verifiedAt,
+        lo.tenantId,
+        lo.patientId,
+        ['verified', 'delivered'],
+        {
+          type: 'lab',
+          id: lo.id,
+          tenantId: lo.tenantId,
+          orderNumber: lo.orderNumber,
+          patientId: lo.patientId,
+          results: lo.results,
+          verifiedBy: lo.verifiedBy || ''
+        },
+        lo.securityHash,
+        lo.signingKeyId
+      );
+      return;
+    }
+
+    // Radiology reports
+    const radRows = await db
+      .select()
+      .from(radiologyOrders)
+      .where(eq(radiologyOrders.verificationCode, rawCode))
+      .limit(1);
+    if (radRows[0]) {
+      const ro = radRows[0];
+      await respond(
+        'Radiology report',
+        ro.accessionNumber,
+        ro.status,
+        ro.createdAt,
+        ro.verifiedAt,
+        ro.tenantId,
+        ro.patientId,
+        ['verified'],
+        {
+          type: 'radiology',
+          id: ro.id,
+          tenantId: ro.tenantId,
+          accessionNumber: ro.accessionNumber,
+          patientId: ro.patientId,
+          findings: ro.findings || '',
+          impression: ro.impression || '',
+          verifiedBy: ro.verifiedBy || ''
+        },
+        ro.securityHash,
+        ro.signingKeyId
+      );
+      return;
+    }
+
+    // Pharmacy prescriptions
+    const rxRows = await db
+      .select()
+      .from(prescriptions)
+      .where(eq(prescriptions.verificationCode, rawCode))
+      .limit(1);
+    if (rxRows[0]) {
+      const rx = rxRows[0];
+      await respond(
+        'Pharmacy prescription',
+        rx.rxNumber,
+        rx.status,
+        rx.createdAt,
+        rx.verifiedAt,
+        rx.tenantId,
+        rx.patientId,
+        ['dispensed', 'verified'],
+        {
+          type: 'prescription',
+          id: rx.id,
+          tenantId: rx.tenantId,
+          rxNumber: rx.rxNumber,
+          patientId: rx.patientId,
+          items: rx.items,
+          verifiedBy: rx.verifiedBy || ''
+        },
+        rx.securityHash,
+        rx.signingKeyId
+      );
+      return;
+    }
+
+    // Payment receipts are stored inside the invoice payment ledger.
+    const invoiceRows = await db
+      .select()
+      .from(invoices)
+      .where(
+        sql`EXISTS (
+          SELECT 1 FROM jsonb_array_elements(${invoices.payments}) AS payment
+          WHERE payment->>'verificationCode' = ${rawCode}
+        )`
+      )
+      .limit(1);
+    const invoice = invoiceRows[0];
+    if (invoice) {
+      const receipt = (invoice.payments || []).find((p) => p.verificationCode === rawCode);
+      if (receipt) {
+        await respond(
+          'Payment receipt',
+          receipt.receiptNumber,
+          invoice.status,
+          receipt.paidAt,
+          receipt.paidAt,
+          invoice.tenantId,
+          invoice.patientId,
+          ['paid', 'partial'],
+          {
+            type: 'receipt',
+            receiptNumber: receipt.receiptNumber,
+            invoiceId: invoice.id,
+            tenantId: invoice.tenantId,
+            amount: receipt.amount,
+            transactionRef: receipt.transactionRef || ''
+          },
+          receipt.securityHash,
+          receipt.signingKeyId
+        );
+        return;
+      }
+    }
+
+    // Uniform response prevents enumeration of valid reference shapes.
+    res.status(404).json({
+      verified: false,
+      integrityStatus: 'NOT_FOUND',
+      message: 'No document matches this verification code. Check the code or contact the issuing facility.'
+    });
+  } catch (err) {
+    handleRouteError(res, 'verify clinical document', err);
+  }
+});
+
+apiRouter.put('/system-branding', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    // Branding is an administrative, step-up protected capability. Facility
+    // administrators may manage it in this single-facility deployment; the
+    // central guard and this check both enforce the permission.
+    const authz = await requirePermission(req, res, 'facility.branding.manage');
+    if (!authz) return;
+    const authUser = authz.user;
+
+    const body = req.body as Partial<SystemBranding> | undefined;
+    const systemName = asTrimmedString(body?.systemName, 80) || DEFAULT_SYSTEM_BRANDING.systemName;
+    const systemTagline =
+      asTrimmedString(body?.systemTagline, 180) || DEFAULT_SYSTEM_BRANDING.systemTagline;
+    const brandColor =
+      typeof body?.brandColor === 'string' && /^#[0-9a-f]{6}$/i.test(body.brandColor.trim())
+        ? body.brandColor.trim().toUpperCase()
+        : DEFAULT_SYSTEM_BRANDING.brandColor!;
+    const brandColorContrast = contrastForBrand(brandColor);
+    const loginBgOpacity = clampBrandingNumber(body?.loginBgOpacity, 55, 0, 100);
+    const loginBgBlur = clampBrandingNumber(body?.loginBgBlur, 0, 0, 24);
+    const loginBgOverlayOpacity = clampBrandingNumber(body?.loginBgOverlayOpacity, 60, 0, 100);
+
+    let logoUrl = '';
+    let faviconUrl = '';
+    let loginBgUrl = '';
+    let facilityPortalBgUrl = '';
+    let heroImageUrl = '';
+    let lisImageUrl = '';
+    let risImageUrl = '';
+    let pharmacyImageUrl = '';
+    try {
+      logoUrl = validateBrandingAsset(body?.logoUrl, 'System logo');
+      faviconUrl = validateBrandingAsset(body?.faviconUrl, 'Favicon');
+      loginBgUrl = validateBrandingAsset(body?.loginBgUrl, 'Login background');
+      facilityPortalBgUrl = validateBrandingAsset(body?.facilityPortalBgUrl, 'Direct facility portal background');
+      heroImageUrl = validateBrandingAsset(body?.heroImageUrl, 'Homepage hero image');
+      lisImageUrl = validateBrandingAsset(body?.lisImageUrl, 'Laboratory (LIS) image');
+      risImageUrl = validateBrandingAsset(body?.risImageUrl, 'Radiology (RIS) image');
+      pharmacyImageUrl = validateBrandingAsset(body?.pharmacyImageUrl, 'Pharmacy POS image');
+    } catch (validationErr) {
+      res.status(400).json({ error: (validationErr as Error).message });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextBranding: SystemBranding = {
+      systemName,
+      systemTagline,
+      brandColor,
+      brandColorContrast,
+      logoUrl,
+      faviconUrl,
+      loginBgUrl,
+      loginBgOpacity,
+      loginBgBlur,
+      loginBgOverlayOpacity,
+      facilityPortalBgUrl,
+      heroImageUrl,
+      lisImageUrl,
+      risImageUrl,
+      pharmacyImageUrl,
+      updatedAt: nowIso
+    };
+
+    await db
+      .insert(moduleState)
+      .values({
+        key: SYSTEM_BRANDING_KEY,
+        payload: nextBranding,
+        updatedAt: new Date()
+      })
+      .onConflictDoUpdate({
+        target: moduleState.key,
+        set: {
+          payload: nextBranding,
+          updatedAt: new Date()
+        }
+      });
+
+    const websiteMediaCount = [heroImageUrl, lisImageUrl, risImageUrl, pharmacyImageUrl].filter(Boolean).length;
+
+    await db.insert(auditLogs).values({
+      id: `log-brand-${Date.now()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.role,
+      module: 'White-Label Branding',
+      action: 'Updated System Branding',
+      details: `Updated system name to "${systemName}"${logoUrl ? ' · Custom logo' : ''}${faviconUrl ? ' · Custom favicon' : ''}${loginBgUrl ? ' · Custom login backdrop' : ''}${websiteMediaCount > 0 ? ` · ${websiteMediaCount} custom website picture(s)` : ''}.`,
+      timestamp: nowIso
+    });
+
+    res.json({ ok: true, systemBranding: nextBranding });
+  } catch (err) {
+    handleRouteError(res, 'update system branding', err);
+  }
+});
+
+async function requirePlatformSuperAdmin(req: Request, res: Response) {
+  const authUser = await getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    sendError(res, 401, 'Authentication required.', 'authentication_required');
+    return null;
+  }
+  if (authUser.role !== 'super_admin') {
+    sendError(res, 403, 'Only Platform Super Administrators may manage SMTP.', 'forbidden');
+    return null;
+  }
+  return authUser;
+}
+
+apiRouter.get('/admin/smtp-settings', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    if (!(await requirePlatformSuperAdmin(req, res))) return;
+    res.json({ ok: true, settings: await getSmtpSettings() });
+  } catch (err) {
+    handleRouteError(res, 'read SMTP settings', err);
+  }
+});
+
+apiRouter.put('/admin/smtp-settings', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await requirePlatformSuperAdmin(req, res);
+    if (!authUser) return;
+    const body = req.body as Record<string, unknown>;
+    const settings = await saveSmtpSettings({
+      enabled: Boolean(body.enabled),
+      host: asTrimmedString(body.host, 255),
+      port: Number(body.port) || 587,
+      secure: Boolean(body.secure),
+      username: asTrimmedString(body.username, 255),
+      password: typeof body.password === 'string' ? body.password : '',
+      fromName: asTrimmedString(body.fromName, 120),
+      fromEmail: asTrimmedString(body.fromEmail, 255),
+      replyTo: asTrimmedString(body.replyTo, 255)
+    });
+    await emitSecurityEvent('smtp.settings_updated', 'medium', {
+      actorUserId: authUser.id,
+      tenantId: authUser.tenantId,
+      host: settings.host,
+      fromEmail: settings.fromEmail,
+      enabled: settings.enabled
+    });
+    res.json({ ok: true, settings: { ...settings, hasPassword: true } });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to save SMTP settings.';
+    sendError(res, 400, message, 'invalid_smtp_settings');
+  }
+});
+
+apiRouter.post('/admin/smtp-settings/test', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    if (!(await requirePlatformSuperAdmin(req, res))) return;
+    const to = asTrimmedString(req.body?.to, 255);
+    if (!to) {
+      sendError(res, 400, 'A recipient email is required.', 'invalid_request');
+      return;
+    }
+    // Some providers accept mail without implementing the SMTP VERIFY command.
+    // Send the test message even if verification is unavailable, and report the
+    // verification warning separately instead of blocking a working relay.
+    const verified = await verifySmtp();
+    const sent = await sendTransactionalEmail({
+      to,
+      subject: 'TeapCare SMTP verification',
+      text: 'This message confirms that the TeapCare transactional SMTP relay is configured and reachable.',
+      html: '<p>This message confirms that the TeapCare transactional SMTP relay is configured and reachable.</p>'
+    });
+    if (!sent.ok) {
+      sendError(
+        res,
+        400,
+        sent.error || verified.error || 'SMTP test failed.',
+        'smtp_test_failed'
+      );
+      return;
+    }
+    res.json({
+      ok: true,
+      message: `Test email accepted for ${to}.`,
+      verificationWarning: verified.ok ? undefined : verified.error
+    });
+  } catch (err) {
+    handleRouteError(res, 'test SMTP settings', err);
+  }
+});
+
+async function resolveMessagingTenantForRequest(
+  req: Request,
+  res: Response
+): Promise<{ authUser: User; tenant: typeof tenants.$inferSelect } | null> {
+  const authUser = await getAuthenticatedUserFromRequest(req);
+  if (!authUser || !['super_admin', 'org_admin'].includes(authUser.role)) {
+    sendError(res, 403, 'Only facility or platform administrators may test messaging channels.', 'forbidden');
+    return null;
+  }
+  const requestedTenantId = asTrimmedString(req.body?.tenantId, 120);
+  const tenantId =
+    authUser.role === 'super_admin'
+      ? requestedTenantId || authUser.tenantId
+      : authUser.tenantId;
+  if (!assertValidId(tenantId)) {
+    sendError(res, 400, 'A valid facility is required.', 'invalid_tenant');
+    return null;
+  }
+  const rows = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+  const tenant = rows[0];
+  if (!tenant) {
+    sendError(res, 404, 'Facility not found.', 'not_found');
+    return null;
+  }
+  if (authUser.role !== 'super_admin' && tenant.id !== authUser.tenantId) {
+    sendError(res, 403, 'You may only test messaging for your own facility.', 'tenant_forbidden');
+    return null;
+  }
+  return { authUser, tenant };
+}
+
+apiRouter.post('/messaging/test', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const resolved = await resolveMessagingTenantForRequest(req, res);
+    if (!resolved) return;
+    const { tenant, authUser } = resolved;
+    const channel = asTrimmedString(req.body?.channel, 20) as MessagingChannel;
+    if (!['sms', 'whatsapp', 'telegram', 'email'].includes(channel)) {
+      sendError(res, 400, 'Channel must be sms, whatsapp, telegram or email.', 'invalid_channel');
+      return;
+    }
+    const to = asTrimmedString(req.body?.to, 200);
+    const message =
+      asTrimmedString(req.body?.message, 1000) ||
+      `${tenant.name}: this is a TeapCare ${channel.toUpperCase()} delivery test.`;
+    const subject = asTrimmedString(req.body?.subject, 160) || `${tenant.name} service notice`;
+
+    if (channel === 'email') {
+      if (!EMAIL_RE.test(to)) {
+        sendError(res, 400, 'A valid recipient email is required.', 'invalid_recipient');
+        return;
+      }
+      const result = await sendFacilityEmail(tenant, to, subject, message);
+      await recordAuthAudit(
+        tenant.id,
+        authUser.name,
+        authUser.designation || authUser.role,
+        'Messaging Channel Tested',
+        `Email test sent to ${to}. Delivered: ${result.deliveredLive}.`
+      );
+      res.json({ ok: true, channel, delivered: result.deliveredLive, message: result.gatewayMessage });
+      return;
+    }
+
+    if (channel === 'telegram') {
+      const result = await sendFacilityTelegram(tenant, message, {
+        chatId: to || undefined,
+        title: `${tenant.name} Telegram test`
+      });
+      await recordAuthAudit(
+        tenant.id,
+        authUser.name,
+        authUser.designation || authUser.role,
+        'Messaging Channel Tested',
+        `Telegram test sent to ${to || tenant.telegramChatId || 'default chat'}. Delivered: ${result.deliveredLive}.`
+      );
+      res.json({ ok: true, channel, delivered: result.deliveredLive, message: result.gatewayMessage });
+      return;
+    }
+
+    if (!to || to.replace(/\D/g, '').length < 7) {
+      sendError(res, 400, 'A valid recipient phone number is required.', 'invalid_recipient');
+      return;
+    }
+
+    const result =
+      channel === 'whatsapp'
+        ? await sendFacilityWhatsApp(tenant, to, `${tenant.name} WhatsApp test`, message)
+        : await sendFacilityMnotifySms(tenant, to, `${tenant.name} SMS test`, message);
+
+    await recordAuthAudit(
+      tenant.id,
+      authUser.name,
+      authUser.designation || authUser.role,
+      'Messaging Channel Tested',
+      `${channel.toUpperCase()} test sent to ${to}. Delivered: ${result.deliveredLive}.`
+    );
+    res.json({
+      ok: true,
+      channel,
+      delivered: result.deliveredLive,
+      message: result.gatewayMessage
+    });
+  } catch (err) {
+    handleRouteError(res, 'test messaging channel', err);
+  }
+});
+
+apiRouter.post('/messaging/dispatch', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (
+      !authUser ||
+      !['super_admin', 'org_admin', 'receptionist', 'cashier', 'physician'].includes(authUser.role)
+    ) {
+      sendError(res, 403, 'You are not authorised to send facility messages.', 'forbidden');
+      return;
+    }
+    const requestedTenantId = asTrimmedString(req.body?.tenantId, 120);
+    const tenantId =
+      authUser.role === 'super_admin'
+        ? requestedTenantId || authUser.tenantId
+        : authUser.tenantId;
+    if (authUser.role !== 'super_admin' && requestedTenantId && requestedTenantId !== authUser.tenantId) {
+      sendError(res, 403, 'Cross-facility messaging is not permitted.', 'tenant_forbidden');
+      return;
+    }
+    const rows = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+    const tenant = rows[0];
+    if (!tenant) {
+      sendError(res, 404, 'Facility not found.', 'not_found');
+      return;
+    }
+
+    const requestedChannels = Array.isArray(req.body?.channels)
+      ? (req.body.channels.filter((value: unknown): value is string => typeof value === 'string') as MessagingChannel[])
+      : (['sms', 'whatsapp', 'telegram', 'email'] as MessagingChannel[]);
+    const channels = Array.from(
+      new Set(requestedChannels.filter((value) => ['sms', 'whatsapp', 'telegram', 'email'].includes(value)))
+    );
+    const toPhone = asTrimmedString(req.body?.phone, 40);
+    const toEmail = asTrimmedString(req.body?.email, 200).toLowerCase();
+    const subject = asTrimmedString(req.body?.subject, 160) || `${tenant.name} notification`;
+    const message = asTrimmedString(req.body?.message, 1000);
+    if (!message) {
+      sendError(res, 400, 'A message body is required.', 'invalid_message');
+      return;
+    }
+
+    const results: Record<string, { delivered: boolean; message: string }> = {};
+    for (const channel of channels) {
+      try {
+        if (channel === 'sms' && toPhone) {
+          const result = await sendFacilityMnotifySms(tenant, toPhone, subject, message);
+          results.sms = { delivered: result.deliveredLive, message: result.gatewayMessage };
+        } else if (channel === 'whatsapp' && toPhone) {
+          const result = await sendFacilityWhatsApp(tenant, toPhone, subject, message);
+          results.whatsapp = { delivered: result.deliveredLive, message: result.gatewayMessage };
+        } else if (channel === 'telegram') {
+          const result = await sendFacilityTelegram(tenant, message, { title: subject });
+          results.telegram = { delivered: result.deliveredLive, message: result.gatewayMessage };
+        } else if (channel === 'email' && toEmail && EMAIL_RE.test(toEmail)) {
+          const result = await sendFacilityEmail(tenant, toEmail, subject, message);
+          results.email = { delivered: result.deliveredLive, message: result.gatewayMessage };
+        }
+      } catch (err) {
+        results[channel] = {
+          delivered: false,
+          message: err instanceof Error ? err.message : 'Channel delivery failed.'
+        };
+      }
+    }
+
+    await recordAuthAudit(
+      tenant.id,
+      authUser.name,
+      authUser.designation || authUser.role,
+      'Multi-Channel Message Dispatched',
+      `Channels: ${Object.keys(results).join(', ') || 'none'}.`
+    );
+    res.json({ ok: true, results });
+  } catch (err) {
+    handleRouteError(res, 'dispatch facility message', err);
+  }
+});
+
+apiRouter.get('/public/plans', async (_req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const subscriptionPlans = await getSubscriptionPlans();
+    res.json({ subscriptionPlans });
+  } catch (err) {
+    handleRouteError(res, 'fetch subscription plans', err);
+  }
+});
+
+apiRouter.put('/subscription-plans', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (authUser.role !== 'super_admin') {
+      res.status(403).json({ error: 'Only Platform Super Administrators may adjust SaaS subscription pricing.' });
+      return;
+    }
+
+    const incoming = req.body?.plans;
+    if (!Array.isArray(incoming) || incoming.length === 0) {
+      res.status(400).json({ error: 'Provide at least one subscription plan configuration.' });
+      return;
+    }
+
+    const normalized: SubscriptionPlanConfig[] = incoming.map((raw: Partial<SubscriptionPlanConfig>) => {
+      const id = asTrimmedString(raw?.id, 60) || `Plan-${Date.now()}`;
+      const fallback =
+        DEFAULT_SUBSCRIPTION_PLANS.find((d) => d.id === id) || DEFAULT_SUBSCRIPTION_PLANS[0];
+      const monthlyGHS = Number(raw?.monthlyGHS);
+      const annualGHS = Number(raw?.annualGHS);
+      const userSeats = Number(raw?.userSeats);
+      const storageGB = Number(raw?.storageGB);
+
+      if (!Number.isFinite(monthlyGHS) || monthlyGHS < 0 || !Number.isFinite(annualGHS) || annualGHS < 0) {
+        throw new Error(`Invalid price values for "${raw?.name || id}". Prices must be 0 or greater.`);
+      }
+
+      return {
+        id,
+        name: asTrimmedString(raw?.name, 80) || fallback.name,
+        tagline: asTrimmedString(raw?.tagline, 240) || fallback.tagline,
+        monthlyGHS: Math.round(monthlyGHS),
+        annualGHS: Math.round(annualGHS),
+        badge: asTrimmedString(raw?.badge, 40) || fallback.badge,
+        userSeats: Number.isFinite(userSeats) && userSeats >= 1 ? Math.round(userSeats) : fallback.userSeats,
+        storageGB: Number.isFinite(storageGB) && storageGB >= 1 ? Math.round(storageGB) : fallback.storageGB,
+        branchesAllowed: asTrimmedString(raw?.branchesAllowed, 60) || fallback.branchesAllowed,
+        includedModules:
+          Array.isArray(raw?.includedModules) && raw.includedModules.length > 0
+            ? raw.includedModules.map((m) => String(m).trim()).filter(Boolean)
+            : fallback.includedModules,
+        defaultModules:
+          Array.isArray(raw?.defaultModules) && raw.defaultModules.length > 0
+            ? (raw.defaultModules.filter((m) => m === 'lab' || m === 'radiology' || m === 'pharmacy') as SubscribedModule[])
+            : fallback.defaultModules,
+        supportTier: asTrimmedString(raw?.supportTier, 120) || fallback.supportTier,
+        features:
+          Array.isArray(raw?.features) && raw.features.length > 0
+            ? raw.features.map((f) => String(f).trim()).filter(Boolean)
+            : fallback.features,
+        popular: Boolean(raw?.popular),
+        published: raw?.published !== false
+      };
+    });
+
+    await db
+      .insert(moduleState)
+      .values({
+        key: SUBSCRIPTION_PLANS_KEY,
+        payload: normalized,
+        updatedAt: new Date()
+      })
+      .onConflictDoUpdate({
+        target: moduleState.key,
+        set: {
+          payload: normalized,
+          updatedAt: new Date()
+        }
+      });
+
+    await db.insert(auditLogs).values({
+      id: `log-plans-${Date.now()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: 'Platform Super Admin',
+      module: 'SaaS Pricing & Plans',
+      action: 'Updated Subscription Plan Pricing',
+      details: normalized.map((p) => `${p.name}: GHS ${p.monthlyGHS}/mo (GHS ${p.annualGHS}/yr)`).join(' · '),
+      timestamp: new Date().toISOString()
+    });
+
+    res.json({ ok: true, subscriptionPlans: normalized });
+  } catch (err) {
+    if ((err as Error).message?.startsWith('Invalid price')) {
+      res.status(400).json({ error: (err as Error).message });
+      return;
+    }
+    handleRouteError(res, 'update subscription plans', err);
+  }
+});
+
+apiRouter.get('/public/track-order', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const orderNumber = asTrimmedString(req.query?.orderNumber, 60).toUpperCase();
+    const phone = asTrimmedString(req.query?.phone, 40).replace(/\D/g, '');
+    if (!orderNumber || phone.length < 6) {
+      res.status(400).json({ error: 'Enter both your Order Number (e.g. ORD-2026-...) and phone number.' });
+      return;
+    }
+
+    const rows = await db.select().from(deliveryOrders);
+    const phoneSuffix = phone.slice(-7);
+    const matched = rows.find((o) => {
+      const ordMatch = o.orderNumber.toUpperCase() === orderNumber;
+      const ordPhone = o.customerPhone.replace(/\D/g, '');
+      return ordMatch && (ordPhone.endsWith(phoneSuffix) || ordPhone === phone);
+    });
+
+    if (!matched) {
+      res.status(404).json({ error: 'No matching order found for that order number and phone number.' });
+      return;
+    }
+
+    const nameParts = matched.customerName.trim().split(/\s+/);
+    const sanitizedOrder = {
+      id: matched.id,
+      orderNumber: matched.orderNumber,
+      tenantId: matched.tenantId,
+      tenantName: matched.tenantName,
+      branchName: matched.branchName,
+      customerName: maskPatientName(nameParts[0], nameParts.slice(1).join(' ')),
+      fulfilmentMode: matched.fulfilmentMode,
+      deliveryCity: matched.deliveryCity,
+      containsRxDrugs: Boolean(matched.containsRxDrugs),
+      items: matched.items,
+      subtotal: matched.subtotal,
+      deliveryFee: matched.deliveryFee,
+      total: matched.total,
+      paymentMethod: matched.paymentMethod,
+      paymentStatus: matched.paymentStatus,
+      receiptNumber: matched.receiptNumber,
+      transactionRef: matched.transactionRef,
+      trackingStatus: matched.trackingStatus,
+      estimatedEta: matched.estimatedEta,
+      riderName: matched.riderName,
+      riderPhone: matched.riderPhone,
+      verificationCode: matched.verificationCode,
+      securityHash: matched.securityHash,
+      createdAt: matched.createdAt,
+      statusTimeline: matched.statusTimeline
+    };
+
+    res.json({ order: sanitizedOrder });
+  } catch (err) {
+    handleRouteError(res, 'track marketplace order', err);
+  }
+});
+
+apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const [sessionCtx, systemBranding, subscriptionPlans] = await Promise.all([
+      getAuthenticatedSessionContext(req),
+      getSystemBranding(),
+      getSubscriptionPlans()
+    ]);
+    const authUser = sessionCtx?.user || null;
+    const impersonatedBy = sessionCtx?.impersonatedBy || null;
+
+    // 1. Unauthenticated visitors (Website & Login screen): public storefront catalog only
+    if (!authUser) {
+      const [activeTenants, allMeds] = await Promise.all([
+        db.select().from(tenants).where(eq(tenants.status, 'active')),
+        db.select().from(medicines)
+      ]);
+      const rawFacilityQuery =
+        typeof req.query?.facility === 'string' ? asTrimmedString(req.query.facility, 160) : '';
+      let visibleTenants = activeTenants;
+      if (rawFacilityQuery) {
+        const toSlug = (val: string) =>
+          val
+            .toLowerCase()
+            .trim()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '');
+        const qLower = rawFacilityQuery.toLowerCase();
+        const qSlug = toSlug(rawFacilityQuery);
+        visibleTenants = activeTenants.filter(
+          (t) =>
+            t.id === rawFacilityQuery ||
+            t.code.toLowerCase() === qLower ||
+            (qSlug.length >= 2 && toSlug(t.name) === qSlug)
+        );
+      }
+      const activeTenantIds = new Set(visibleTenants.map((t) => t.id));
+      const publicMeds = allMeds.filter((m) => activeTenantIds.has(m.tenantId));
+
+      res.json({
+        tenants: visibleTenants.map(sanitizePublicTenant),
+        patients: [],
+        medicines: publicMeds
+          .filter((m) => !m.isPartnerStock)
+          .map(({ isPartnerStock: _ignored, updatedAt: _u, ...rest }) => rest),
+        partnerMedicines: publicMeds
+          .filter((m) => m.isPartnerStock)
+          .map(({ isPartnerStock: _ignored, updatedAt: _u, ...rest }) => rest),
+        labOrders: [],
+        radiologyOrders: [],
+        prescriptions: [],
+        invoices: [],
+        deliveryOrders: [],
+        auditLogs: [],
+        notifications: [],
+        lisState: {},
+        moduleState: {},
+        users: [],
+        physicianAffiliations: [],
+        physicianReferrals: [],
+        patientAppointments: [],
+        facilityMessages: [],
+        facilityInvitations: [],
+        impersonatedBy: null,
+        systemBranding,
+        subscriptionPlans
+      });
+      return;
+    }
+
+    // 2. Platform Super Admin: full multi-tenant platform state
+    if (authUser.role === 'super_admin') {
+      const requestedStateTenant = asTrimmedString(
+        (typeof req.query?.tenantId === 'string' ? req.query.tenantId : '') ||
+          req.header('x-tenant-id') ||
+          authUser.tenantId,
+        120
+      );
+      const stateTenantId = assertValidId(requestedStateTenant) ? requestedStateTenant : authUser.tenantId;
+
+      const [
+        tenantRows,
+        patientRows,
+        medicineRows,
+        labOrderRows,
+        radOrderRows,
+        prescriptionRows,
+        invoiceRows,
+        deliveryOrderRows,
+        auditLogRows,
+        notificationRows,
+        lisStateRows,
+        moduleStateRows,
+        userRows,
+        affilRows,
+        referralRows,
+        appointmentRows,
+        messageRows,
+        invitationRows
+      ] = await Promise.all([
+        db.select().from(tenants),
+        db.select().from(patients).orderBy(desc(patients.createdAt)),
+        db.select().from(medicines),
+        db.select().from(labOrders).orderBy(desc(labOrders.createdAt)),
+        db.select().from(radiologyOrders).orderBy(desc(radiologyOrders.createdAt)),
+        db.select().from(prescriptions).orderBy(desc(prescriptions.createdAt)),
+        db.select().from(invoices).orderBy(desc(invoices.createdAt)),
+        db.select().from(deliveryOrders).orderBy(desc(deliveryOrders.createdAt)),
+        db.select().from(auditLogs).orderBy(desc(auditLogs.timestamp)).limit(120),
+        db.select().from(notifications).orderBy(desc(notifications.timestamp)).limit(120),
+        db.select().from(lisState),
+        db.select().from(moduleState),
+        db.select().from(users),
+        db.select().from(physicianAffiliations).orderBy(desc(physicianAffiliations.createdAt)),
+        db.select().from(physicianReferrals).orderBy(desc(physicianReferrals.createdAt)),
+        db.select().from(patientAppointments).orderBy(desc(patientAppointments.createdAt)),
+        db.select().from(facilityMessages).orderBy(desc(facilityMessages.createdAt)).limit(200),
+        db.select().from(facilityInvitations).orderBy(desc(facilityInvitations.createdAt))
+      ]);
+
+      const primaryMedicines = medicineRows
+        .filter((m) => !m.isPartnerStock)
+        .map(({ isPartnerStock: _ignored, updatedAt: _u, ...rest }) => rest);
+      const partnerMedicines = medicineRows
+        .filter((m) => m.isPartnerStock)
+        .map(({ isPartnerStock: _ignored, updatedAt: _u, ...rest }) => rest);
+
+      res.json({
+        tenants: tenantRows.map(({ updatedAt: _u, ...rest }) => rest),
+        patients: patientRows,
+        medicines: primaryMedicines,
+        partnerMedicines,
+        labOrders: labOrderRows,
+        radiologyOrders: radOrderRows,
+        prescriptions: prescriptionRows,
+        invoices: invoiceRows,
+        deliveryOrders: deliveryOrderRows,
+        auditLogs: auditLogRows,
+        notifications: notificationRows,
+        lisState: mapScopedStateRows(lisStateRows, stateTenantId),
+        moduleState: mapScopedStateRows(moduleStateRows, stateTenantId),
+        users: userRows.map(sanitizeUserRow),
+        physicianAffiliations: affilRows,
+        physicianReferrals: referralRows,
+        patientAppointments: appointmentRows,
+        facilityMessages: messageRows,
+        facilityInvitations: invitationRows,
+        impersonatedBy,
+        systemBranding,
+        subscriptionPlans
+      });
+      return;
+    }
+
+    // 3. Authenticated Patient: active facility directory (or strictly inviting facility if invitedFacilityOnly) + own records
+    const tid = authUser.tenantId;
+    if (authUser.role === 'patient') {
+      const [
+        activeTenants,
+        allPatients,
+        allMedicines,
+        allLabOrders,
+        allRadOrders,
+        allPrescriptions,
+        allInvoices,
+        allDeliveryOrders,
+        allNotifications,
+        allReferrals,
+        allAppointments,
+        allMessages
+      ] = await Promise.all([
+        db.select().from(tenants).where(eq(tenants.status, 'active')),
+        db.select().from(patients).orderBy(desc(patients.createdAt)),
+        db.select().from(medicines),
+        db.select().from(labOrders).orderBy(desc(labOrders.createdAt)),
+        db.select().from(radiologyOrders).orderBy(desc(radiologyOrders.createdAt)),
+        db.select().from(prescriptions).orderBy(desc(prescriptions.createdAt)),
+        db.select().from(invoices).orderBy(desc(invoices.createdAt)),
+        db.select().from(deliveryOrders).orderBy(desc(deliveryOrders.createdAt)),
+        db.select().from(notifications).orderBy(desc(notifications.timestamp)).limit(200),
+        db.select().from(physicianReferrals).orderBy(desc(physicianReferrals.createdAt)),
+        db.select().from(patientAppointments).orderBy(desc(patientAppointments.createdAt)),
+        db.select().from(facilityMessages).orderBy(desc(facilityMessages.createdAt))
+      ]);
+
+      const scopedTenants = authUser.invitedFacilityOnly
+        ? activeTenants.filter((t) => t.id === tid)
+        : activeTenants;
+
+      const ownEmail = authUser.email.toLowerCase();
+      // A patient account may only ever see the exact record it is linked to.
+      // Matching by email across facilities would permit cross-tenant access.
+      const ownPatients = authUser.patientId
+        ? allPatients.filter(
+            (p) =>
+              p.id === authUser.patientId &&
+              p.tenantId === tid &&
+              (!authUser.invitedFacilityOnly || p.tenantId === tid)
+          )
+        : [];
+      if (!authUser.patientId) {
+        logEvent('warn', 'patient_session_without_record_link', { userId: authUser.id, tenantId: tid });
+      }
+      const ownPatientIds = new Set(ownPatients.map((p) => p.id));
+
+      const activeTenantIds = new Set(scopedTenants.map((t) => t.id));
+      const sortedTenants = [...scopedTenants].sort((a, b) =>
+        a.id === tid ? -1 : b.id === tid ? 1 : a.name.localeCompare(b.name)
+      );
+      const publicMeds = allMedicines.filter((m) => activeTenantIds.has(m.tenantId));
+      const scopeMatch = (tenantIdVal: string) => !authUser.invitedFacilityOnly || tenantIdVal === tid;
+
+      res.json({
+        tenants: sortedTenants.map(sanitizePublicTenant),
+        patients: ownPatients,
+        medicines: publicMeds
+          .filter((m) => !m.isPartnerStock)
+          .map(({ isPartnerStock: _ignored, updatedAt: _u, ...rest }) => rest),
+        partnerMedicines: publicMeds
+          .filter((m) => m.isPartnerStock)
+          .map(({ isPartnerStock: _ignored, updatedAt: _u, ...rest }) => rest),
+        labOrders: allLabOrders.filter((o) => ownPatientIds.has(o.patientId) && scopeMatch(o.tenantId)),
+        radiologyOrders: allRadOrders.filter((o) => ownPatientIds.has(o.patientId) && scopeMatch(o.tenantId)),
+        prescriptions: allPrescriptions.filter((r) => ownPatientIds.has(r.patientId) && scopeMatch(r.tenantId)),
+        invoices: allInvoices.filter((i) => ownPatientIds.has(i.patientId) && scopeMatch(i.tenantId)),
+        deliveryOrders: allDeliveryOrders.filter(
+          (d) =>
+            scopeMatch(d.tenantId) &&
+            Boolean(d.customerEmail && d.customerEmail.toLowerCase() === ownEmail)
+        ),
+        auditLogs: [],
+        notifications: allNotifications.filter(
+          (n) => scopeMatch(n.tenantId) && n.recipient.toLowerCase() === ownEmail
+        ),
+        lisState: {},
+        moduleState: {},
+        users: [authUser],
+        physicianAffiliations: [],
+        physicianReferrals: allReferrals.filter(
+          (r) => scopeMatch(r.tenantId) && ownPatientIds.has(r.patientId)
+        ),
+        patientAppointments: allAppointments.filter(
+          (a) => scopeMatch(a.tenantId) && ownPatientIds.has(a.patientId)
+        ),
+        facilityMessages: allMessages.filter(
+          (m) =>
+            scopeMatch(m.tenantId) &&
+            (m.senderUserId === authUser.id || (m.patientId && ownPatientIds.has(m.patientId)))
+        ),
+        facilityInvitations: [],
+        impersonatedBy,
+        systemBranding,
+        subscriptionPlans
+      });
+      return;
+    }
+
+    // 4. Authenticated Referring Physician: active facility directory (or strictly inviting facility) + own affiliations/referrals
+    if (authUser.role === 'physician') {
+      const [
+        activeTenants,
+        ownAffiliations,
+        ownReferrals,
+        allPatients,
+        allLabOrders,
+        allRadOrders,
+        allInvoices,
+        allAppointments,
+        allMessages,
+        allNotifications
+      ] = await Promise.all([
+        db.select().from(tenants).where(eq(tenants.status, 'active')),
+        db
+          .select()
+          .from(physicianAffiliations)
+          .where(eq(physicianAffiliations.physicianUserId, authUser.id))
+          .orderBy(desc(physicianAffiliations.createdAt)),
+        db
+          .select()
+          .from(physicianReferrals)
+          .where(eq(physicianReferrals.physicianUserId, authUser.id))
+          .orderBy(desc(physicianReferrals.createdAt)),
+        db.select().from(patients).orderBy(desc(patients.createdAt)),
+        db.select().from(labOrders).orderBy(desc(labOrders.createdAt)),
+        db.select().from(radiologyOrders).orderBy(desc(radiologyOrders.createdAt)),
+        db.select().from(invoices).orderBy(desc(invoices.createdAt)),
+        db.select().from(patientAppointments).orderBy(desc(patientAppointments.createdAt)),
+        db.select().from(facilityMessages).orderBy(desc(facilityMessages.createdAt)),
+        db.select().from(notifications).orderBy(desc(notifications.timestamp)).limit(150)
+      ]);
+
+      const scopedTenants = authUser.invitedFacilityOnly
+        ? activeTenants.filter((t) => t.id === tid)
+        : activeTenants;
+      const scopedAffiliations = authUser.invitedFacilityOnly
+        ? ownAffiliations.filter((a) => a.tenantId === tid)
+        : ownAffiliations;
+      const scopedReferrals = authUser.invitedFacilityOnly
+        ? ownReferrals.filter((r) => r.tenantId === tid)
+        : ownReferrals;
+
+      const refPatientIds = new Set(scopedReferrals.map((r) => r.patientId));
+      const refLabIds = new Set(scopedReferrals.map((r) => r.labOrderId).filter(Boolean) as string[]);
+      const refRadIds = new Set(scopedReferrals.map((r) => r.radiologyOrderId).filter(Boolean) as string[]);
+      const refInvIds = new Set(scopedReferrals.map((r) => r.invoiceId).filter(Boolean) as string[]);
+      const refNumbers = new Set(scopedReferrals.map((r) => r.referralNumber));
+      const ownPatients = allPatients.filter(
+        (p) =>
+          (!authUser.invitedFacilityOnly || p.tenantId === tid) &&
+          (p.registeredByUserId === authUser.id || refPatientIds.has(p.id))
+      );
+
+      const referredRadOrders = allRadOrders.filter(
+        (o) =>
+          (!authUser.invitedFacilityOnly || o.tenantId === tid) &&
+          (refRadIds.has(o.id) || (o.invoiceId && refInvIds.has(o.invoiceId)))
+      );
+
+      res.json({
+        tenants: scopedTenants.map(sanitizePublicTenant),
+        patients: ownPatients,
+        medicines: [],
+        partnerMedicines: [],
+        labOrders: allLabOrders.filter(
+          (o) =>
+            (!authUser.invitedFacilityOnly || o.tenantId === tid) &&
+            (refLabIds.has(o.id) || (o.invoiceId && refInvIds.has(o.invoiceId)))
+        ),
+        radiologyOrders: referredRadOrders,
+        prescriptions: [],
+        invoices: allInvoices.filter(
+          (i) => (!authUser.invitedFacilityOnly || i.tenantId === tid) && refInvIds.has(i.id)
+        ),
+        deliveryOrders: [],
+        auditLogs: [],
+        notifications: allNotifications.filter(
+          (n) =>
+            (!authUser.invitedFacilityOnly || n.tenantId === tid) &&
+            (n.recipient.toLowerCase() === authUser.email.toLowerCase() ||
+              (authUser.phone && n.recipient.replace(/\s+/g, '') === authUser.phone.replace(/\s+/g, '')) ||
+              Array.from(refNumbers).some((num) => n.title.includes(num) || n.message.includes(num)))
+        ),
+        lisState: {},
+        moduleState: {},
+        users: [authUser],
+        physicianAffiliations: scopedAffiliations,
+        physicianReferrals: scopedReferrals,
+        patientAppointments: allAppointments.filter(
+          (a) =>
+            (!authUser.invitedFacilityOnly || a.tenantId === tid) &&
+            (refInvIds.has(a.invoiceId || '') || refPatientIds.has(a.patientId))
+        ),
+        facilityMessages: allMessages.filter(
+          (m) =>
+            (!authUser.invitedFacilityOnly || m.tenantId === tid) &&
+            (m.senderUserId === authUser.id ||
+              (m.referralId && scopedReferrals.some((r) => r.id === m.referralId)))
+        ),
+        facilityInvitations: [],
+        impersonatedBy,
+        systemBranding,
+        subscriptionPlans
+      });
+      return;
+    }
+
+    // 5. Authenticated Facility Staff / Facility Admin: strictly isolated to authUser.tenantId
+    const [
+      tenantRows,
+      patientRows,
+      medicineRows,
+      labOrderRows,
+      radOrderRows,
+      prescriptionRows,
+      invoiceRows,
+      deliveryOrderRows,
+      auditLogRows,
+      notificationRows,
+      lisStateRows,
+      moduleStateRows,
+      userRows,
+      affilRows,
+      referralRows,
+      appointmentRows,
+      messageRows,
+      invitationRows
+    ] = await Promise.all([
+      db.select().from(tenants).where(eq(tenants.id, tid)),
+      db.select().from(patients).where(eq(patients.tenantId, tid)).orderBy(desc(patients.createdAt)),
+      db.select().from(medicines).where(eq(medicines.tenantId, tid)),
+      db.select().from(labOrders).where(eq(labOrders.tenantId, tid)).orderBy(desc(labOrders.createdAt)),
+      db.select().from(radiologyOrders).where(eq(radiologyOrders.tenantId, tid)).orderBy(desc(radiologyOrders.createdAt)),
+      db.select().from(prescriptions).where(eq(prescriptions.tenantId, tid)).orderBy(desc(prescriptions.createdAt)),
+      db.select().from(invoices).where(eq(invoices.tenantId, tid)).orderBy(desc(invoices.createdAt)),
+      db.select().from(deliveryOrders).where(eq(deliveryOrders.tenantId, tid)).orderBy(desc(deliveryOrders.createdAt)),
+      db.select().from(auditLogs).where(eq(auditLogs.tenantId, tid)).orderBy(desc(auditLogs.timestamp)).limit(120),
+      db.select().from(notifications).where(eq(notifications.tenantId, tid)).orderBy(desc(notifications.timestamp)).limit(120),
+      db.select().from(lisState),
+      db.select().from(moduleState),
+      db.select().from(users).where(eq(users.tenantId, tid)),
+      db.select().from(physicianAffiliations).where(eq(physicianAffiliations.tenantId, tid)),
+      db.select().from(physicianReferrals).where(eq(physicianReferrals.tenantId, tid)).orderBy(desc(physicianReferrals.createdAt)),
+      db.select().from(patientAppointments).where(eq(patientAppointments.tenantId, tid)).orderBy(desc(patientAppointments.createdAt)),
+      db.select().from(facilityMessages).where(eq(facilityMessages.tenantId, tid)).orderBy(desc(facilityMessages.createdAt)),
+      ['org_admin', 'receptionist'].includes(authUser.role)
+        ? db.select().from(facilityInvitations).where(eq(facilityInvitations.tenantId, tid)).orderBy(desc(facilityInvitations.createdAt))
+        : Promise.resolve([])
+    ]);
+
+    const primaryMedicines = medicineRows
+      .filter((m) => !m.isPartnerStock)
+      .map(({ isPartnerStock: _ignored, updatedAt: _u, ...rest }) => rest);
+
+    const sanitizedRadOrders =
+      authUser.role === 'org_admin'
+        ? radOrderRows
+        : radOrderRows.map((ro) =>
+            isRadiologyStudyAssignedToUser(ro, authUser)
+              ? ro
+              : {
+                  ...ro,
+                  dicomSeries: [],
+                  findings: null,
+                  impression: null,
+                  recommendations: null,
+                  preliminaryNotes: null,
+                  annotations: [],
+                  measurements: [],
+                  presentationStates: [],
+                  keyImages: [],
+                  voiceNotes: []
+                }
+          );
+
+    res.json({
+      tenants: tenantRows.map((row) => sanitizeStaffTenant(row, authUser.role)),
+      patients: patientRows.map((p) => minimizePatientForRole(p, authUser.role)),
+      medicines: primaryMedicines,
+      partnerMedicines: [],
+      labOrders: labOrderRows,
+      radiologyOrders: sanitizedRadOrders,
+      prescriptions: prescriptionRows,
+      invoices: invoiceRows,
+      deliveryOrders: deliveryOrderRows,
+      auditLogs: auditLogRows,
+      notifications: notificationRows,
+      lisState: mapScopedStateRows(lisStateRows, tid),
+      moduleState: mapScopedStateRows(moduleStateRows, tid),
+      users: userRows.map(sanitizeUserRow),
+      physicianAffiliations: affilRows,
+      physicianReferrals: referralRows,
+      patientAppointments: appointmentRows,
+      facilityMessages: messageRows,
+      facilityInvitations: invitationRows,
+      impersonatedBy,
+      systemBranding,
+      subscriptionPlans
+    });
+  } catch (err) {
+    handleRouteError(res, 'database bootstrap', err);
+  }
+});
+
+// ==========================================
+// AUTHENTICATION & USER SESSION ROUTES
+// ==========================================
+
+apiRouter.get('/auth/session', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const ctx = await getAuthenticatedSessionContext(req);
+    if (ctx) {
+      // Periodic rotation limits the useful lifetime of a stolen cookie.
+      await rotateSessionIfDue(req, res, ctx);
+    }
+    res.json({
+      authenticated: Boolean(ctx),
+      user: ctx?.user || null,
+      impersonatedBy: ctx?.impersonatedBy || null
+    });
+  } catch (err) {
+    handleRouteError(res, 'session check', err);
+  }
+});
+
+apiRouter.get('/auth/setup-status', async (_req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const envAdminPass = process.env.SUPER_ADMIN_PASSWORD?.trim();
+    if (envAdminPass) {
+      res.json({ needsAdminSetup: false });
+      return;
+    }
+    const superRows = await db.select().from(users).where(eq(users.role, 'super_admin')).limit(1);
+    const superRow = superRows[0];
+    const needsAdminSetup = !superRow || superRow.passwordHash === '__UNCLAIMED_FIRST_RUN__';
+    res.json({ needsAdminSetup });
+  } catch (err) {
+    handleRouteError(res, 'check setup status', err);
+  }
+});
+
+apiRouter.post('/auth/claim-admin', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const envAdminPass = process.env.SUPER_ADMIN_PASSWORD?.trim();
+    if (envAdminPass) {
+      res.status(403).json({ error: 'Administrator credentials are already managed via server environment.' });
+      return;
+    }
+    const setupToken = process.env.SETUP_TOKEN?.trim();
+    if (config.isProduction || config.env === 'staging') {
+      if (!setupToken) {
+        sendError(
+          res,
+          503,
+          'First-run administrator claiming is disabled. Provision SUPER_ADMIN_PASSWORD or SETUP_TOKEN through the deployment secret manager.',
+          'setup_not_configured'
+        );
+        return;
+      }
+      if (!timingSafeStringEqual(asTrimmedString(req.body?.setupToken, 200), setupToken)) {
+        sendError(res, 403, 'Invalid setup token.', 'setup_token_invalid');
+        return;
+      }
+    }
+    const superRows = await db.select().from(users).where(eq(users.role, 'super_admin')).limit(1);
+    const superRow = superRows[0];
+    if (superRow && superRow.passwordHash !== '__UNCLAIMED_FIRST_RUN__') {
+      res.status(403).json({ error: 'Initial administrator setup has already been completed.' });
+      return;
+    }
+
+    const email = asTrimmedString(req.body?.email || superRow?.email || 'superadmin@teapcare.com', 160).toLowerCase();
+    const name = asTrimmedString(req.body?.name || superRow?.name || 'Platform Super Admin', 140);
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!email || !email.includes('@')) {
+      res.status(400).json({ error: 'A valid email address is required.' });
+      return;
+    }
+    const policyError = passwordPolicyError(password, { email, name });
+    if (policyError) {
+      sendError(res, 400, policyError, 'weak_password');
+      return;
+    }
+    const setupAge = parseAgeEvidence(req.body?.dateOfBirth, req.body?.age, { minAge: 18 });
+    if (!setupAge.ok) {
+      sendError(res, 400, setupAge.error || 'Administrator date of birth or age is required.', 'age_required');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    await setPublicRlsContext({ flow: true, tenantId: 'tenant-epahubb' });
+    let activeAdminRow: typeof users.$inferSelect;
+    if (superRow) {
+      await db
+        .update(users)
+        .set({
+          name,
+          email,
+          passwordHash: hashPassword(password),
+          dateOfBirth: setupAge.dateOfBirth || null,
+          age: setupAge.age,
+          ageVerifiedAt: nowIso,
+          termsAcceptedAt: nowIso,
+          status: 'active',
+          lastLoginAt: nowIso
+        })
+        .where(eq(users.id, superRow.id));
+      activeAdminRow = {
+        ...superRow,
+        name,
+        email,
+        passwordHash: hashPassword(password),
+        dateOfBirth: setupAge.dateOfBirth || null,
+        age: setupAge.age,
+        ageVerifiedAt: nowIso,
+        termsAcceptedAt: nowIso,
+        status: 'active',
+        lastLoginAt: nowIso
+      };
+    } else {
+      activeAdminRow = {
+        id: 'usr-super-1',
+        tenantId: 'tenant-epahubb',
+        branchId: 'br-epa-1',
+        name,
+        email,
+        passwordHash: hashPassword(password),
+        role: 'super_admin',
+        designation: 'Radiology Administrator',
+        licenseNumber: null,
+        avatarColor: 'bg-slate-900',
+        status: 'active',
+        patientId: null,
+        signatureDataUrl: null,
+        phone: null,
+        dateOfBirth: setupAge.dateOfBirth || null,
+        age: setupAge.age,
+        ageVerifiedAt: nowIso,
+        termsAcceptedAt: nowIso,
+        specialty: null,
+        institution: null,
+        payoutNetwork: null,
+        payoutAccount: null,
+        bio: null,
+        invitedFacilityOnly: false,
+        mfaEnabled: false,
+        mfaSecretEncrypted: null,
+        mfaRecoveryCodeHashes: null,
+        mfaEnrolledAt: null,
+        emailVerifiedAt: null,
+        phoneVerifiedAt: null,
+        passwordChangedAt: nowIso,
+        failedLoginCount: 0,
+        lockedUntil: null,
+        lastLoginAt: nowIso,
+        createdAt: nowIso
+      };
+      await db.insert(users).values(activeAdminRow);
+    }
+
+    const token = await createDbSession(activeAdminRow.id, {
+      ip: extractClientIp(req),
+      userAgent: req.header('user-agent') || undefined
+    });
+    setSessionCookie(res, token);
+    res.status(201).json({ user: sanitizeUserRow(activeAdminRow) });
+  } catch (err) {
+    handleRouteError(res, 'claim initial super admin', err);
+  }
+});
+
+apiRouter.post('/auth/login', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const email = asTrimmedString(req.body?.email, 160).toLowerCase();
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const key = loginKey(req, email || 'unknown');
+
+    const blocked = await limiterScopes.login.consume(key);
+    if (!blocked.allowed) {
+      res.setHeader('Retry-After', String(blocked.retryAfterSeconds));
+      await emitSecurityEvent('auth.rate_limited', 'medium', {
+        emailHash: sha256Hex(email || 'unknown'),
+        retryAfterSeconds: blocked.retryAfterSeconds,
+        backend: blocked.backend
+      });
+      sendError(res, 429, 'Too many sign-in attempts. Please wait before trying again.', 'rate_limited', {
+        retryAfterSeconds: blocked.retryAfterSeconds
+      });
+      return;
+    }
+
+    if (!email || !password) {
+      sendError(res, 400, 'Email address and password are required.', 'invalid_request');
+      return;
+    }
+
+    const foundRows = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    const userRow = foundRows[0];
+    if (userRow) {
+      await setTenantRlsContext(userRow.tenantId, userRow.id);
+    }
+    let passwordValid = false;
+
+    if (userRow) {
+      if (userRow.lockedUntil && new Date(userRow.lockedUntil).getTime() > Date.now()) {
+        const retry = Math.ceil((new Date(userRow.lockedUntil).getTime() - Date.now()) / 1000);
+        res.setHeader('Retry-After', String(retry));
+        sendError(res, 423, 'This account is temporarily locked. Try again later or contact your administrator.', 'account_locked', {
+          retryAfterSeconds: retry
+        });
+        return;
+      }
+      if (userRow.passwordHash !== '__UNCLAIMED_FIRST_RUN__') {
+        passwordValid = verifyPassword(password, userRow.passwordHash);
+      }
+    } else {
+      // Equalise timing for unknown accounts to reduce user enumeration.
+      verifyPassword(password, DUMMY_PASSWORD_HASH);
+    }
+
+    if (!userRow || !passwordValid) {
+      const failure = { remaining: Math.max(0, config.login.maxAttempts - 1), retryAfterSeconds: 0 };
+      await emitSecurityEvent('auth.login_failed', 'medium', {
+        emailHash: sha256Hex(email || 'unknown'),
+        userId: userRow?.id,
+        tenantId: userRow?.tenantId,
+        reason: 'invalid_credentials'
+      });
+      if (userRow) {
+        const nextCount = (userRow.failedLoginCount || 0) + 1;
+        const lockUntil =
+          nextCount >= config.login.maxAttempts
+            ? new Date(Date.now() + config.login.lockoutMinutes * 60_000).toISOString()
+            : null;
+        await db
+          .update(users)
+          .set({ failedLoginCount: nextCount, lockedUntil: lockUntil })
+          .where(eq(users.id, userRow.id));
+        logEvent('warn', 'auth.login_failed', {
+          userId: userRow.id,
+          tenantId: userRow.tenantId,
+          attempts: nextCount,
+          locked: Boolean(lockUntil)
+        });
+      } else {
+        logEvent('warn', 'auth.login_failed_unknown_account', { ip: clientIp(req) });
+      }
+      const delay = Math.min(
+        config.login.progressiveDelayMs * Math.max(1, config.login.maxAttempts - failure.remaining),
+        2000
+      );
+      if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+      sendError(res, 401, 'Invalid email address or password.', 'invalid_credentials');
+      return;
+    }
+
+    await limiterScopes.login.reset(key);
+
+    if (userRow.status === 'suspended') {
+      sendError(res, 403, 'This account has been suspended. Contact your facility administrator.', 'account_suspended');
+      return;
+    }
+
+    if (userRow.role !== 'super_admin') {
+      const tenantRows = await db.select().from(tenants).where(eq(tenants.id, userRow.tenantId)).limit(1);
+      const tenantRow = tenantRows[0];
+      if (!tenantRow || tenantRow.status !== 'active') {
+        sendError(
+          res,
+          403,
+          tenantRow?.status === 'pending'
+            ? 'Facility onboarding is pending platform verification.'
+            : 'Access to this facility is suspended. Contact platform administration.',
+          tenantRow?.status === 'pending' ? 'facility_pending' : 'facility_suspended'
+        );
+        return;
+      }
+      if (!isClientIpAllowedForTenant(req, tenantRow.ipAllowlist)) {
+        sendError(res, 403, 'Access blocked by facility network policy.', 'ip_not_allowed');
+        return;
+      }
+    }
+
+    // Upgrade legacy/weaker password hashes transparently after a valid login.
+    if (passwordHashNeedsUpgrade(userRow.passwordHash)) {
+      await db
+        .update(users)
+        .set({ passwordHash: hashPassword(password), passwordChangedAt: new Date().toISOString() })
+        .where(eq(users.id, userRow.id));
+    }
+
+    const nowIso = new Date().toISOString();
+    await db
+      .update(users)
+      .set({ lastLoginAt: nowIso, failedLoginCount: 0, lockedUntil: null })
+      .where(eq(users.id, userRow.id));
+
+    // Genuine server-side MFA: no session is issued until the TOTP/recovery
+    // challenge is completed by /auth/mfa/verify.
+    if (userRow.mfaEnabled) {
+      const challenge = signPurposeToken(
+        { purpose: 'mfa_challenge', subject: userRow.id, tenantId: userRow.tenantId },
+        config.secrets.session,
+        5 * 60
+      );
+      await recordAuthAudit(
+        userRow.tenantId,
+        userRow.name,
+        userRow.designation || userRow.role,
+        'Password Verified - MFA Required',
+        'Primary credential accepted; awaiting second factor.'
+      );
+      res.json({ ok: true, mfaRequired: true, mfaChallenge: challenge });
+      return;
+    }
+
+    const token = await createDbSession(userRow.id, {
+      mfaVerifiedAt: nowIso,
+      ip: extractClientIp(req),
+      userAgent: req.header('user-agent') || undefined
+    });
+    setSessionCookie(res, token);
+
+    const mfaSetupRequired =
+      config.mfa.enforceForPrivileged &&
+      ['super_admin', 'org_admin', 'branch_admin'].includes(userRow.role) &&
+      !userRow.mfaEnabled;
+
+    await recordAuthAudit(
+      userRow.tenantId,
+      userRow.name,
+      userRow.designation || userRow.role,
+      'User Sign-In',
+      'Primary credential accepted.'
+    );
+    await emitSecurityEvent('auth.login_succeeded', 'info', {
+      userId: userRow.id,
+      tenantId: userRow.tenantId,
+      role: userRow.role,
+      mfaEnabled: Boolean(userRow.mfaEnabled),
+      outcome: 'success'
+    });
+
+    res.json({
+      ok: true,
+      user: sanitizeUserRow({ ...userRow, lastLoginAt: nowIso }),
+      ...(mfaSetupRequired ? { mfaSetupRequired: true } : {})
+    });
+  } catch (err) {
+    handleRouteError(res, 'user sign-in', err);
+  }
+});
+
+apiRouter.post('/auth/register', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const fullName = asTrimmedString(req.body?.fullName, 140);
+    const email = asTrimmedString(req.body?.email, 160).toLowerCase();
+    const phone = asTrimmedString(req.body?.phone, 40);
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const requestedTenantId = asTrimmedString(req.body?.tenantId, 120);
+    const facilityScoped = Boolean(req.body?.facilityScoped);
+    const verificationToken = asTrimmedString(req.body?.verificationToken, 4000);
+
+    if (!fullName || !email || !email.includes('@') || !phone) {
+      sendError(res, 400, 'Full name, email address and phone number are required.', 'invalid_request');
+      return;
+    }
+    const policyError = passwordPolicyError(password, { email, name: fullName });
+    if (policyError) {
+      sendError(res, 400, policyError, 'weak_password');
+      return;
+    }
+
+    const ageEvidence = parseAgeEvidence(req.body?.dateOfBirth, req.body?.age);
+    if (!ageEvidence.ok) {
+      sendError(res, 400, ageEvidence.error || 'Date of birth or age is required.', 'age_required');
+      return;
+    }
+    if (req.body?.acceptTerms !== true) {
+      sendError(
+        res,
+        400,
+        'You must accept the Privacy Policy and Terms of Service to create an account.',
+        'terms_required'
+      );
+      return;
+    }
+    const guardianName = asTrimmedString(req.body?.guardianName, 140);
+    const guardianPhone = asTrimmedString(req.body?.guardianPhone, 40);
+    if (ageEvidence.age < 18 && (guardianName.length < 3 || guardianPhone.length < 7)) {
+      sendError(
+        res,
+        400,
+        'A parent or guardian name and phone number are required for a patient under 18.',
+        'guardian_required'
+      );
+      return;
+    }
+
+    const rateKey = `register:${clientIp(req)}`;
+    const blocked = await limiterScopes.publicForm.consume(rateKey);
+    if (!blocked.allowed) {
+      sendError(res, 429, 'Too many registration attempts. Please wait and try again.', 'rate_limited', {
+        retryAfterSeconds: blocked.retryAfterSeconds
+      });
+      return;
+    }
+
+    const existingUser = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+    if (existingUser.length > 0) {
+      // Generic response avoids confirming whether an address is registered.
+      sendError(
+        res,
+        409,
+        'Registration could not be completed with those details. If you already have an account, sign in or reset your password.',
+        'registration_unavailable'
+      );
+      return;
+    }
+
+    let targetTenant: typeof tenants.$inferSelect | undefined;
+    if (requestedTenantId) {
+      const rows = await db.select().from(tenants).where(eq(tenants.id, requestedTenantId)).limit(1);
+      targetTenant = rows[0];
+    } else {
+      const rows = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.status, 'active'))
+        .limit(1);
+      targetTenant = rows[0];
+    }
+    if (!targetTenant || targetTenant.status !== 'active') {
+      sendError(res, 404, 'The selected facility is not available for registration.', 'facility_unavailable');
+      return;
+    }
+    await setPublicRlsContext({ flow: true, tenantId: targetTenant.id });
+
+    const nowIso = new Date().toISOString();
+    const nameParts = fullName.split(/\s+/).filter(Boolean);
+    const firstName = nameParts[0] || fullName;
+    const lastName = nameParts.slice(1).join(' ') || 'Not Recorded';
+
+    // Clinical integrity: never invent blood group, genotype, DOB or national ID.
+    // Age evidence was validated above; when only an age is supplied the exact
+    // date of birth remains unknown rather than being fabricated.
+    const dateOfBirth = ageEvidence.dateOfBirth || 'Not Recorded';
+    const age = ageEvidence.age;
+    const genderInput = asTrimmedString(req.body?.gender, 20);
+    const gender = ['Male', 'Female', 'Other'].includes(genderInput) ? genderInput : 'Not Recorded';
+    const bloodGroupInput = asTrimmedString(req.body?.bloodGroup, 8);
+    const bloodGroup = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].includes(bloodGroupInput)
+      ? bloodGroupInput
+      : 'Unknown';
+    const genotypeInput = asTrimmedString(req.body?.genotype, 8);
+    const genotype = ['AA', 'AS', 'AC', 'SS', 'SC', 'CC'].includes(genotypeInput) ? genotypeInput : 'Not Recorded';
+
+    const normalizedPhone = normalizeContact(phone);
+    const tenantPatients = await db.select().from(patients).where(eq(patients.tenantId, targetTenant.id));
+    const candidate = tenantPatients.find(
+      (p) =>
+        !p.registeredByUserId &&
+        (p.email.toLowerCase() === email || normalizeContact(p.phone) === normalizedPhone)
+    );
+
+    let linkedPatient: (typeof tenantPatients)[number] | undefined;
+    if (candidate && verificationToken) {
+      const proof = verifyPatientLinkToken(verificationToken, {
+        patientId: candidate.id,
+        tenantId: targetTenant.id
+      });
+      const targetMatches =
+        proof.ok && (proof.target === email || (proof.target && normalizeContact(proof.target) === normalizedPhone));
+      if (!targetMatches) {
+        sendError(
+          res,
+          403,
+          'The verification code is invalid or expired. Request a new code to link an existing medical record.',
+          'identity_verification_failed'
+        );
+        return;
+      }
+      const alreadyLinked = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.patientId, candidate.id))
+        .limit(1);
+      if (alreadyLinked.length > 0) {
+        sendError(res, 409, 'That medical record is already linked to an account.', 'record_already_linked');
+        return;
+      }
+      linkedPatient = candidate;
+    }
+
+    let patientRecord: typeof tenantPatients[number] | undefined = linkedPatient;
+
+    if (!patientRecord) {
+      const year = new Date().getFullYear();
+      const mrn = `TPC-${year}-${crypto.randomInt(100000, 999999)}`;
+      const created = {
+        id: `pat-${crypto.randomUUID()}`,
+        tenantId: targetTenant.id,
+        mrn,
+        firstName,
+        lastName,
+        dateOfBirth,
+        age,
+        gender,
+        phone,
+        email,
+        nationalId: asTrimmedString(req.body?.nationalId, 40) || '',
+        address: asTrimmedString(req.body?.address, 240) || 'Not Recorded',
+        bloodGroup,
+        genotype,
+        allergies: [] as string[],
+        emergencyContact:
+          age < 18
+            ? { name: guardianName, relationship: 'Parent / Guardian', phone: guardianPhone }
+            : { name: fullName, relationship: 'Self', phone },
+        registeredByUserId: null,
+        identityVerificationStatus: 'unverified',
+        accountLinkedAt: nowIso,
+        createdAt: nowIso
+      };
+      await db.insert(patients).values(created);
+      patientRecord = created;
+
+      if (candidate) {
+        await db.insert(auditLogs).values({
+          id: `log-dup-${crypto.randomUUID()}`,
+          tenantId: targetTenant.id,
+          userName: 'System',
+          role: 'Registration',
+          module: 'Patient Identity',
+          action: 'Possible Duplicate Patient Record',
+          details:
+            'A new patient record was created because the registrant did not prove ownership of an existing record with matching contact details. Facility staff must review for duplicates.',
+          timestamp: nowIso
+        });
+      }
+    } else {
+      await db
+        .update(patients)
+        .set({
+          identityVerificationStatus: 'verified',
+          accountLinkedAt: nowIso
+        })
+        .where(and(eq(patients.id, patientRecord.id), eq(patients.tenantId, targetTenant.id)));
+      patientRecord = { ...patientRecord, identityVerificationStatus: 'verified', accountLinkedAt: nowIso };
+    }
+
+    const newUserRow = {
+      id: `usr-pt-${crypto.randomUUID()}`,
+      tenantId: targetTenant.id,
+      branchId: targetTenant.activeBranchId,
+      name: fullName,
+      email,
+      passwordHash: hashPassword(password),
+      role: 'patient',
+      designation: `Patient (${patientRecord.mrn})`,
+      licenseNumber: null,
+      avatarColor: 'bg-teal-700',
+      status: 'active',
+      patientId: patientRecord.id,
+      phone,
+      dateOfBirth: ageEvidence.dateOfBirth || null,
+      age,
+      ageVerifiedAt: nowIso,
+      termsAcceptedAt: nowIso,
+      invitedFacilityOnly: facilityScoped,
+      lastLoginAt: nowIso,
+      emailVerifiedAt: null,
+      phoneVerifiedAt: linkedPatient ? nowIso : null,
+      passwordChangedAt: nowIso,
+      createdAt: nowIso
+    };
+
+    await db.insert(users).values(newUserRow);
+    const token = await createDbSession(newUserRow.id, {
+      mfaVerifiedAt: nowIso,
+      ip: extractClientIp(req),
+      userAgent: req.header('user-agent') || undefined
+    });
+    setSessionCookie(res, token);
+
+    await db.insert(auditLogs).values({
+      id: `log-reg-${crypto.randomUUID()}`,
+      tenantId: targetTenant.id,
+      userName: fullName,
+      role: 'Patient',
+      module: 'Patient Portal',
+      action: linkedPatient ? 'Linked Verified Patient Record' : 'Patient Self-Registration',
+      details: linkedPatient
+        ? `Patient account linked to existing record ${patientRecord.mrn} after contact-channel verification.`
+        : `New patient record ${patientRecord.mrn} created (identity unverified).`,
+      timestamp: nowIso
+    });
+
+    res.status(201).json({
+      ok: true,
+      user: sanitizeUserRow(newUserRow as unknown as typeof users.$inferSelect),
+      linkedExistingRecord: Boolean(linkedPatient),
+      identityVerificationStatus: patientRecord.identityVerificationStatus
+    });
+  } catch (err) {
+    handleRouteError(res, 'patient registration', err);
+  }
+});
+
+
+apiRouter.post('/auth/logout', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const rawToken = extractSessionToken(req);
+    if (rawToken) {
+      await db.delete(sessions).where(eq(sessions.tokenHash, hashSessionToken(rawToken)));
+    }
+    clearSessionCookie(res);
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'user sign-out', err);
+  }
+});
+
+apiRouter.post('/auth/logout-all', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const ctx = await getAuthenticatedSessionContext(req);
+    if (!ctx) {
+      clearSessionCookie(res);
+      res.json({ ok: true });
+      return;
+    }
+    const revoked = await revokeAllSessionsForUser(ctx.user.id);
+    clearSessionCookie(res);
+    await recordAuthAudit(
+      ctx.user.tenantId,
+      ctx.user.name,
+      ctx.user.designation || ctx.user.role,
+      'Signed Out Of All Devices',
+      `Revoked ${revoked} active session(s).`
+    );
+    res.json({ ok: true, revoked });
+  } catch (err) {
+    handleRouteError(res, 'sign out of all devices', err);
+  }
+});
+
+apiRouter.get('/auth/sessions', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const ctx = await getAuthenticatedSessionContext(req);
+    if (!ctx) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const rows = await db.select().from(sessions).where(eq(sessions.userId, ctx.user.id));
+    res.json({
+      sessions: rows.map((row) => ({
+        current: row.tokenHash === ctx.tokenHash,
+        createdAt: row.createdAt,
+        lastSeenAt: row.lastSeenAt,
+        expiresAt: row.expiresAt,
+        absoluteExpiresAt: row.absoluteExpiresAt,
+        userAgent: row.userAgent ? row.userAgent.slice(0, 120) : null,
+        mfaVerifiedAt: row.mfaVerifiedAt
+      }))
+    });
+  } catch (err) {
+    handleRouteError(res, 'list sessions', err);
+  }
+});
+
+/* ------------------------------ MFA (TOTP) ------------------------------ */
+
+apiRouter.post('/auth/mfa/enroll', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const ctx = await getAuthenticatedSessionContext(req);
+    if (!ctx) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const rows = await db.select().from(users).where(eq(users.id, ctx.user.id)).limit(1);
+    const userRow = rows[0];
+    if (!userRow) {
+      sendError(res, 404, 'Account not found.', 'not_found');
+      return;
+    }
+    if (userRow.mfaEnabled) {
+      sendError(res, 409, 'Multi-factor authentication is already enabled.', 'mfa_already_enabled');
+      return;
+    }
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!password || !verifyPassword(password, userRow.passwordHash)) {
+      sendError(res, 401, 'Current password is required to start MFA enrolment.', 'invalid_credentials');
+      return;
+    }
+    const secret = generateMfaSecret();
+    await db
+      .update(users)
+      .set({ mfaSecretEncrypted: encryptSecret(secret) })
+      .where(eq(users.id, ctx.user.id));
+    res.json({
+      secret,
+      otpauthUrl: buildOtpAuthUrl(ctx.user.email, secret),
+      issuer: config.mfa.issuer
+    });
+  } catch (err) {
+    handleRouteError(res, 'start MFA enrolment', err);
+  }
+});
+
+apiRouter.post('/auth/mfa/activate', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const ctx = await getAuthenticatedSessionContext(req);
+    if (!ctx) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const code = asTrimmedString(req.body?.code, 10);
+    const rows = await db.select().from(users).where(eq(users.id, ctx.user.id)).limit(1);
+    const userRow = rows[0];
+    if (!userRow?.mfaSecretEncrypted) {
+      sendError(res, 400, 'Start MFA enrolment before activating it.', 'mfa_not_enrolled');
+      return;
+    }
+    const secret = decryptSecret(userRow.mfaSecretEncrypted);
+    if (!secret || !verifyTotp(secret, code)) {
+      sendError(res, 400, 'The authenticator code is invalid. Check your device clock and try again.', 'invalid_totp');
+      return;
+    }
+    const recovery = generateRecoveryCodes();
+    await db
+      .update(users)
+      .set({
+        mfaEnabled: true,
+        mfaRecoveryCodeHashes: recovery.hashes,
+        mfaEnrolledAt: new Date().toISOString()
+      })
+      .where(eq(users.id, ctx.user.id));
+    await markSessionMfaVerified(ctx.tokenHash);
+    await recordAuthAudit(
+      ctx.user.tenantId,
+      ctx.user.name,
+      ctx.user.designation || ctx.user.role,
+      'MFA Enrolled',
+      'TOTP authenticator enrolled; recovery codes issued.'
+    );
+    res.json({ ok: true, recoveryCodes: recovery.plain });
+  } catch (err) {
+    handleRouteError(res, 'activate MFA', err);
+  }
+});
+
+apiRouter.post('/auth/mfa/verify', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const challenge = asTrimmedString(req.body?.mfaChallenge, 4000);
+    const code = asTrimmedString(req.body?.code, 12);
+    const recoveryCode = asTrimmedString(req.body?.recoveryCode, 20);
+
+    const limiterKey = `mfa-verify:${clientIp(req)}`;
+    const blocked = await limiterScopes.otpVerify.consume(limiterKey);
+    if (!blocked.allowed) {
+      sendError(res, 429, 'Too many verification attempts. Please wait.', 'rate_limited', {
+        retryAfterSeconds: blocked.retryAfterSeconds
+      });
+      return;
+    }
+
+    const payload = verifyPurposeToken<{ purpose: string; subject: string; tenantId: string }>(
+      challenge,
+      config.secrets.session,
+      'mfa_challenge'
+    );
+    if (!payload) {
+      sendError(res, 401, 'The MFA challenge is invalid or has expired. Sign in again.', 'invalid_challenge');
+      return;
+    }
+
+    const rows = await db.select().from(users).where(eq(users.id, payload.subject)).limit(1);
+    const userRow = rows[0];
+    if (userRow) await setTenantRlsContext(userRow.tenantId, userRow.id);
+    if (!userRow || !userRow.mfaEnabled || userRow.status === 'suspended') {
+      sendError(res, 401, 'MFA verification could not be completed.', 'mfa_unavailable');
+      return;
+    }
+    if (userRow.lockedUntil && new Date(userRow.lockedUntil).getTime() > Date.now()) {
+      sendError(res, 423, 'This account is temporarily locked.', 'account_locked');
+      return;
+    }
+
+    let verified = false;
+    let usedRecovery = false;
+    if (code) {
+      const secret = decryptSecret(userRow.mfaSecretEncrypted);
+      verified = Boolean(secret && verifyTotp(secret, code));
+    } else if (recoveryCode) {
+      const result = consumeRecoveryCode(recoveryCode, userRow.mfaRecoveryCodeHashes);
+      if (result.ok) {
+        verified = true;
+        usedRecovery = true;
+        await db
+          .update(users)
+          .set({ mfaRecoveryCodeHashes: result.remainingHashes })
+          .where(eq(users.id, userRow.id));
+      }
+    }
+
+    if (!verified) {
+      const nextCount = (userRow.failedLoginCount || 0) + 1;
+      const lockUntil =
+        nextCount >= config.login.maxAttempts
+          ? new Date(Date.now() + config.login.lockoutMinutes * 60_000).toISOString()
+          : null;
+      await db
+        .update(users)
+        .set({ failedLoginCount: nextCount, lockedUntil: lockUntil })
+        .where(eq(users.id, userRow.id));
+      await emitSecurityEvent('mfa.verification_failed', 'high', {
+        userId: userRow.id,
+        tenantId: userRow.tenantId,
+        attempts: nextCount,
+        outcome: 'failure'
+      });
+      sendError(res, 401, 'Invalid authenticator or recovery code.', 'invalid_mfa_code');
+      return;
+    }
+
+    await limiterScopes.otpVerify.reset(limiterKey);
+    const nowIso = new Date().toISOString();
+    await db
+      .update(users)
+      .set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: nowIso })
+      .where(eq(users.id, userRow.id));
+
+    const token = await createDbSession(userRow.id, {
+      mfaVerifiedAt: nowIso,
+      ip: extractClientIp(req),
+      userAgent: req.header('user-agent') || undefined
+    });
+    setSessionCookie(res, token);
+
+    await recordAuthAudit(
+      userRow.tenantId,
+      userRow.name,
+      userRow.designation || userRow.role,
+      usedRecovery ? 'MFA Recovery Code Used' : 'MFA Verified',
+      usedRecovery ? 'A recovery code was consumed at sign-in.' : 'TOTP second factor accepted.'
+    );
+    await emitSecurityEvent(usedRecovery ? 'mfa.recovery_code_used' : 'mfa.verified', 'info', {
+      userId: userRow.id,
+      tenantId: userRow.tenantId,
+      outcome: 'success'
+    });
+
+    res.json({ ok: true, user: sanitizeUserRow({ ...userRow, lastLoginAt: nowIso }) });
+  } catch (err) {
+    handleRouteError(res, 'verify MFA', err);
+  }
+});
+
+apiRouter.post('/auth/mfa/step-up', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const ctx = await getAuthenticatedSessionContext(req);
+    if (!ctx) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const code = asTrimmedString(req.body?.code, 10);
+    const rows = await db.select().from(users).where(eq(users.id, ctx.user.id)).limit(1);
+    const userRow = rows[0];
+    if (!userRow?.mfaEnabled) {
+      sendError(res, 400, 'MFA is not enabled for this account.', 'mfa_not_enabled');
+      return;
+    }
+    const secret = decryptSecret(userRow.mfaSecretEncrypted);
+    if (!secret || !verifyTotp(secret, code)) {
+      sendError(res, 401, 'Invalid authenticator code.', 'invalid_mfa_code');
+      return;
+    }
+    await markSessionMfaVerified(ctx.tokenHash);
+    await recordAuthAudit(
+      ctx.user.tenantId,
+      ctx.user.name,
+      ctx.user.designation || ctx.user.role,
+      'MFA Step-Up Completed',
+      'Sensitive operation re-authenticated.'
+    );
+    res.json({ ok: true, verifiedAt: new Date().toISOString() });
+  } catch (err) {
+    handleRouteError(res, 'step-up authentication', err);
+  }
+});
+
+apiRouter.post('/auth/mfa/disable', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const ctx = await getAuthenticatedSessionContext(req);
+    if (!ctx) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const code = asTrimmedString(req.body?.code, 10);
+    const rows = await db.select().from(users).where(eq(users.id, ctx.user.id)).limit(1);
+    const userRow = rows[0];
+    if (!userRow) {
+      sendError(res, 404, 'Account not found.', 'not_found');
+      return;
+    }
+    if (['super_admin', 'org_admin', 'branch_admin'].includes(userRow.role) && config.mfa.enforceForPrivileged) {
+      sendError(res, 403, 'MFA cannot be disabled for privileged accounts under the current policy.', 'mfa_required_by_policy');
+      return;
+    }
+    if (!verifyPassword(password, userRow.passwordHash)) {
+      sendError(res, 401, 'Password is incorrect.', 'invalid_credentials');
+      return;
+    }
+    const secret = decryptSecret(userRow.mfaSecretEncrypted);
+    if (!secret || !verifyTotp(secret, code)) {
+      sendError(res, 401, 'Invalid authenticator code.', 'invalid_mfa_code');
+      return;
+    }
+    await db
+      .update(users)
+      .set({
+        mfaEnabled: false,
+        mfaSecretEncrypted: null,
+        mfaRecoveryCodeHashes: null,
+        mfaEnrolledAt: null
+      })
+      .where(eq(users.id, userRow.id));
+    await revokeAllSessionsForUser(userRow.id, ctx.tokenHash);
+    await recordAuthAudit(
+      ctx.user.tenantId,
+      ctx.user.name,
+      ctx.user.designation || ctx.user.role,
+      'MFA Disabled',
+      'Second factor removed after password and TOTP re-authentication; other sessions revoked.'
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'disable MFA', err);
+  }
+});
+
+/* --------------------- Password reset (token based) --------------------- */
+
+apiRouter.post('/auth/password-reset/request', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const email = asTrimmedString(req.body?.email, 160).toLowerCase();
+    const limiterKey = `reset:${clientIp(req)}`;
+    const blocked = await limiterScopes.otpRequest.consume(limiterKey);
+    if (!blocked.allowed) {
+      sendError(res, 429, 'Too many requests. Please wait before trying again.', 'rate_limited', {
+        retryAfterSeconds: blocked.retryAfterSeconds
+      });
+      return;
+    }
+
+    // Uniform response regardless of account existence.
+    const generic = {
+      ok: true,
+      message: 'If an account matches those details, password reset instructions have been sent.'
+    };
+
+    if (!email) {
+      res.json(generic);
+      return;
+    }
+    const rows = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    const userRow = rows[0];
+    if (!userRow || userRow.status === 'suspended') {
+      res.json(generic);
+      return;
+    }
+    await setTenantRlsContext(userRow.tenantId, userRow.id);
+    const token = signPurposeToken(
+      {
+        purpose: 'password_reset',
+        subject: userRow.id,
+        anchor: sha256Hex(userRow.passwordHash).slice(0, 16)
+      },
+      config.secrets.session,
+      30 * 60
+    );
+    logEvent('info', 'auth.password_reset_requested', { userId: userRow.id, tenantId: userRow.tenantId });
+
+    // Deliver through the facility's configured SMS gateway when available.
+    let delivered = false;
+    if (userRow.phone) {
+      const tenantRows = await db.select().from(tenants).where(eq(tenants.id, userRow.tenantId)).limit(1);
+      const tenant = tenantRows[0];
+      if (tenant?.mnotifyEnabled && tenant.mnotifyApiKey) {
+        const link = `${config.appUrl || 'https://teapcare.com'}/?resetToken=${encodeURIComponent(token)}`;
+        const sms = await sendFacilityMnotifySms(
+          tenant,
+          userRow.phone,
+          'TeapCare Password Reset',
+          `Use this link within 30 minutes to reset your TeapCare password: ${link}. If you did not request this, ignore the message.`
+        );
+        delivered = Boolean(sms.deliveredLive);
+      }
+    }
+    if (userRow.email) {
+      const link = `${config.appUrl || 'https://teapcare.com'}/?resetToken=${encodeURIComponent(token)}`;
+      const email = await sendTransactionalEmail({
+        to: userRow.email,
+        subject: 'Reset your TeapCare password',
+        text: `Use this link within 30 minutes to reset your TeapCare password: ${link}\n\nIf you did not request this, ignore the message.`,
+        html: `<p>Use the link below within 30 minutes to reset your TeapCare password.</p><p><a href="${link}">Reset password</a></p><p>If you did not request this, ignore the message.</p>`
+      });
+      delivered = delivered || email.ok;
+    }
+    logEvent('info', 'auth.password_reset_delivery', { userId: userRow.id, delivered });
+
+    if (!config.isProduction) {
+      // Development convenience only; never exposed in production/staging.
+      res.json({ ...generic, devResetToken: token, delivered });
+      return;
+    }
+    res.json(generic);
+  } catch (err) {
+    handleRouteError(res, 'request password reset', err);
+  }
+});
+
+apiRouter.post('/auth/password-reset/confirm', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const token = asTrimmedString(req.body?.token, 4000);
+    const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+    const payload = verifyPurposeToken<{
+      purpose: string;
+      subject: string;
+      anchor: string;
+    }>(token, config.secrets.session, 'password_reset');
+    if (!payload) {
+      sendError(res, 400, 'This password reset link is invalid or has expired.', 'invalid_reset_token');
+      return;
+    }
+    const rows = await db.select().from(users).where(eq(users.id, payload.subject)).limit(1);
+    const userRow = rows[0];
+    if (userRow) await setTenantRlsContext(userRow.tenantId, userRow.id);
+    if (!userRow || sha256Hex(userRow.passwordHash).slice(0, 16) !== payload.anchor) {
+      sendError(res, 400, 'This password reset link is no longer valid.', 'reset_token_consumed');
+      return;
+    }
+    const policyError = passwordPolicyError(newPassword, { email: userRow.email, name: userRow.name });
+    if (policyError) {
+      sendError(res, 400, policyError, 'weak_password');
+      return;
+    }
+    await db
+      .update(users)
+      .set({
+        passwordHash: hashPassword(newPassword),
+        passwordChangedAt: new Date().toISOString(),
+        failedLoginCount: 0,
+        lockedUntil: null
+      })
+      .where(eq(users.id, userRow.id));
+    const revoked = await revokeAllSessionsForUser(userRow.id);
+    await recordAuthAudit(
+      userRow.tenantId,
+      userRow.name,
+      userRow.designation || userRow.role,
+      'Password Reset Completed',
+      `Password reset via time-limited token; ${revoked} session(s) revoked.`
+    );
+    clearSessionCookie(res);
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'confirm password reset', err);
+  }
+});
+
+/* ------------------- Patient record ownership verification ------------------- */
+
+apiRouter.post('/auth/patient-link/request-otp', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const target = asTrimmedString(req.body?.target, 160);
+    const tenantId = asTrimmedString(req.body?.tenantId, 120);
+    const limiterKey = `otp-req:${clientIp(req)}:${normalizeContact(target)}`;
+    const blocked = await limiterScopes.otpRequest.consume(limiterKey);
+    if (!blocked.allowed) {
+      sendError(res, 429, 'Too many verification code requests. Please wait.', 'rate_limited', {
+        retryAfterSeconds: blocked.retryAfterSeconds
+      });
+      return;
+    }
+
+    const generic = {
+      ok: true,
+      message: 'If a matching unlinked patient record exists, a verification code has been sent to the registered contact.'
+    };
+    if (tenantId && assertValidId(tenantId)) {
+      await setPublicRlsContext({ flow: true, tenantId });
+    }
+    if (!target || !tenantId || !assertValidId(tenantId)) {
+      res.json(generic);
+      return;
+    }
+    const normalized = normalizeContact(target);
+    const tenantPatients = await db.select().from(patients).where(eq(patients.tenantId, tenantId));
+    const candidate = tenantPatients.find(
+      (p) =>
+        !p.registeredByUserId &&
+        (p.email.toLowerCase() === normalized || normalizeContact(p.phone) === normalized)
+    );
+    if (!candidate) {
+      res.json(generic);
+      return;
+    }
+    const existingLink = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.patientId, candidate.id))
+      .limit(1);
+    if (existingLink.length > 0) {
+      res.json(generic);
+      return;
+    }
+
+    const challenge = await createOtpChallenge({
+      purpose: 'patient_link',
+      tenantId,
+      target: normalized,
+      patientId: candidate.id
+    });
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+    const tenant = tenantRows[0];
+    const message = `Your TeapCare verification code is ${challenge.code}. It expires in 10 minutes. Do not share this code.`;
+
+    let delivered = false;
+    if (tenant && normalized === normalizeContact(candidate.phone) && tenant.mnotifyEnabled && tenant.mnotifyApiKey) {
+      const result = await sendFacilityMnotifySms(tenant, candidate.phone, 'TeapCare Verification', message);
+      delivered = Boolean(result?.deliveredLive);
+    }
+    logEvent('info', 'auth.patient_link_otp_created', {
+      tenantId,
+      patientId: candidate.id,
+      delivered,
+      challengeId: challenge.id
+    });
+
+    res.json({
+      ...generic,
+      ...(config.isProduction ? {} : process.env.OTP_DEBUG === 'true' ? { devCode: challenge.code } : {})
+    });
+  } catch (err) {
+    handleRouteError(res, 'request patient verification code', err);
+  }
+});
+
+apiRouter.post('/auth/patient-link/verify-otp', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const target = asTrimmedString(req.body?.target, 160);
+    const tenantId = asTrimmedString(req.body?.tenantId, 120);
+    const challengeId = asTrimmedString(req.body?.challengeId, 80);
+    const code = asTrimmedString(req.body?.code, 10);
+    const limiterKey = `otp-ver:${clientIp(req)}`;
+    const blocked = await limiterScopes.otpVerify.consume(limiterKey);
+    if (!blocked.allowed) {
+      sendError(res, 429, 'Too many attempts. Please wait.', 'rate_limited', {
+        retryAfterSeconds: blocked.retryAfterSeconds
+      });
+      return;
+    }
+
+    if (!code || !tenantId) {
+      sendError(res, 400, 'Verification code is required.', 'invalid_request');
+      return;
+    }
+    await setPublicRlsContext({ flow: true, tenantId });
+    let result: Awaited<ReturnType<typeof verifyOtpChallenge>>;
+    if (challengeId) {
+      result = await verifyOtpChallenge(challengeId, code);
+    } else {
+      // Look up the most recent challenge for this contact so clients do not
+      // need to retain a challenge identifier.
+      const target = asTrimmedString(req.body?.target, 160);
+      if (!target) {
+        sendError(res, 400, 'Contact target or challenge identifier is required.', 'invalid_request');
+        return;
+      }
+      const rows = await db
+        .select()
+        .from(otpChallenges)
+        .where(
+          and(
+            eq(otpChallenges.target, normalizeContact(target)),
+            eq(otpChallenges.purpose, 'patient_link'),
+            eq(otpChallenges.tenantId, tenantId)
+          )
+        )
+        .orderBy(desc(otpChallenges.createdAt))
+        .limit(1);
+      if (!rows[0]) {
+        sendError(res, 400, 'The verification code is invalid or has expired.', 'invalid_otp');
+        return;
+      }
+      result = await verifyOtpChallenge(rows[0].id, code);
+    }
+    if (!result.ok || result.challenge.purpose !== 'patient_link' || result.challenge.tenantId !== tenantId) {
+      sendError(res, 400, 'The verification code is invalid or has expired.', 'invalid_otp');
+      return;
+    }
+    if (target && normalizeContact(target) !== normalizeContact(result.challenge.target)) {
+      sendError(res, 400, 'The verification code does not match the supplied contact.', 'otp_target_mismatch');
+      return;
+    }
+    const patientId = result.challenge.patientId;
+    if (!patientId) {
+      sendError(res, 400, 'No patient record is associated with this verification.', 'otp_no_patient');
+      return;
+    }
+    await limiterScopes.otpVerify.reset(limiterKey);
+    const verificationToken = issuePatientLinkToken(patientId, tenantId, result.challenge.target);
+    res.json({ ok: true, verificationToken, patientId });
+  } catch (err) {
+    handleRouteError(res, 'verify patient ownership', err);
+  }
+});
+
+apiRouter.post('/auth/impersonate', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const sessionCtx = await getAuthenticatedSessionContext(req);
+    if (!sessionCtx) {
+      res.status(401).json({ error: 'Authentication required to impersonate a user.' });
+      return;
+    }
+    if (sessionCtx.impersonatedBy) {
+      res.status(400).json({ error: 'Nested impersonation is not permitted. Exit current impersonation first.' });
+      return;
+    }
+    if (sessionCtx.user.mfaEnabled) {
+      const verifiedAt = sessionCtx.mfaVerifiedAt ? new Date(sessionCtx.mfaVerifiedAt).getTime() : 0;
+      if (!verifiedAt || Date.now() - verifiedAt > config.mfa.stepUpMinutes * 60_000) {
+        sendError(
+          res,
+          403,
+          'Impersonation requires a fresh MFA step-up. Verify your authenticator code and retry.',
+          'mfa_step_up_required'
+        );
+        return;
+      }
+    }
+
+    const actor = sessionCtx.user;
+    if (actor.role !== 'super_admin' && actor.role !== 'org_admin') {
+      res.status(403).json({
+        error: 'Only Facility Administrators (for their own facility) or Platform Super Administrators may impersonate users.'
+      });
+      return;
+    }
+
+    const targetUserId = asTrimmedString(req.body?.targetUserId, 120);
+    if (!assertValidId(targetUserId)) {
+      res.status(400).json({ error: 'Valid target user ID is required.' });
+      return;
+    }
+    if (targetUserId === actor.id) {
+      res.status(400).json({ error: 'You are already signed into this account.' });
+      return;
+    }
+
+    const targetRows = await db.select().from(users).where(eq(users.id, targetUserId)).limit(1);
+    const target = targetRows[0];
+    if (!target) {
+      res.status(404).json({ error: 'Target user account not found.' });
+      return;
+    }
+    if (target.status === 'suspended') {
+      res.status(400).json({ error: 'Cannot impersonate a suspended user account.' });
+      return;
+    }
+
+    // Strict facility isolation: org_admin can ONLY impersonate users inside their own facility and never super_admin
+    if (actor.role === 'org_admin') {
+      if (target.tenantId !== actor.tenantId || target.role === 'super_admin') {
+        res.status(403).json({
+          error: 'Security Violation: Facility Administrators can only impersonate accounts belonging to their own facility.'
+        });
+        return;
+      }
+    }
+
+    await db.delete(sessions).where(eq(sessions.tokenHash, sessionCtx.tokenHash));
+    const token = await createDbSession(target.id, actor.id);
+    setSessionCookie(res, token);
+
+    const nowIso = new Date().toISOString();
+    await db.insert(auditLogs).values({
+      id: `log-imp-${Date.now()}`,
+      tenantId: target.tenantId,
+      userName: actor.name,
+      role: actor.designation || actor.role,
+      module: 'Security & Impersonation',
+      action: 'Started User Impersonation Session',
+      details: `${actor.name} (${actor.role}) started audited impersonation of ${target.name} (${target.role}, ${target.email}).`,
+      timestamp: nowIso
+    });
+
+    res.json({
+      ok: true,
+      user: sanitizeUserRow(target),
+      impersonatedBy: {
+        id: actor.id,
+        name: actor.name,
+        email: actor.email,
+        role: actor.role,
+        tenantId: actor.tenantId
+      }
+    });
+  } catch (err) {
+    handleRouteError(res, 'impersonate user', err);
+  }
+});
+
+apiRouter.post('/auth/stop-impersonation', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const sessionCtx = await getAuthenticatedSessionContext(req);
+    if (!sessionCtx || !sessionCtx.impersonatedBy) {
+      res.status(400).json({ error: 'No active impersonation session found.' });
+      return;
+    }
+
+    const adminRows = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, sessionCtx.impersonatedBy.id))
+      .limit(1);
+    const adminUser = adminRows[0];
+    if (!adminUser || adminUser.status === 'suspended') {
+      res.status(403).json({ error: 'Original administrator account is unavailable.' });
+      return;
+    }
+
+    await db.delete(sessions).where(eq(sessions.tokenHash, sessionCtx.tokenHash));
+    const token = await createDbSession(adminUser.id, {
+      ip: extractClientIp(req),
+      userAgent: req.header('user-agent') || undefined
+    });
+    setSessionCookie(res, token);
+
+    await db.insert(auditLogs).values({
+      id: `log-imp-end-${Date.now()}`,
+      tenantId: sessionCtx.user.tenantId,
+      userName: adminUser.name,
+      role: adminUser.designation || adminUser.role,
+      module: 'Security & Impersonation',
+      action: 'Ended User Impersonation Session',
+      details: `${adminUser.name} exited impersonation of ${sessionCtx.user.name} (${sessionCtx.user.email}).`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.json({
+      ok: true,
+      user: sanitizeUserRow(adminUser),
+      impersonatedBy: null
+    });
+  } catch (err) {
+    handleRouteError(res, 'stop impersonation', err);
+  }
+});
+
+// ==========================================
+// STAFF & USER MANAGEMENT ROUTES
+// ==========================================
+
+apiRouter.get('/users', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required to view users.' });
+      return;
+    }
+    if (authUser.role === 'super_admin') {
+      const rows = await db.select().from(users);
+      res.json({ users: rows.map(sanitizeUserRow) });
+      return;
+    }
+    if (authUser.role === 'patient') {
+      res.json({ users: [authUser] });
+      return;
+    }
+    const rows = await db.select().from(users).where(eq(users.tenantId, authUser.tenantId));
+    res.json({ users: rows.map(sanitizeUserRow) });
+  } catch (err) {
+    handleRouteError(res, 'list users', err);
+  }
+});
+
+apiRouter.post('/users', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required to provision staff accounts.' });
+      return;
+    }
+    if (authUser.role !== 'super_admin' && authUser.role !== 'org_admin') {
+      res.status(403).json({ error: 'Only Facility Administrators or Platform Super Admins may provision staff.' });
+      return;
+    }
+
+    const name = asTrimmedString(req.body?.name, 140);
+    const email = asTrimmedString(req.body?.email, 160).toLowerCase();
+    const role = asTrimmedString(req.body?.role || 'lab_scientist', 40);
+    const designation = asTrimmedString(req.body?.designation || 'Clinical Specialist', 140);
+    const licenseNumber = asTrimmedString(req.body?.licenseNumber || '', 80) || null;
+    const requestedTenantId = asTrimmedString(req.body?.tenantId || '', 120);
+
+    const STAFF_ROLES = new Set([
+      'org_admin', 'branch_admin', 'receptionist', 'lab_scientist', 'lab_manager',
+      'lab_quality_officer', 'radiographer', 'sonographer', 'radiologist', 'pharmacist',
+      'pharmacy_manager', 'cashier', 'finance_officer', 'physician'
+    ]);
+    if (!STAFF_ROLES.has(role) && !(authUser.role === 'super_admin' && ['super_admin', 'platform_support'].includes(role))) {
+      sendError(res, 400, 'Unknown or unauthorised staff role.', 'invalid_role');
+      return;
+    }
+    if (authUser.role !== 'super_admin') {
+      if (requestedTenantId && requestedTenantId !== authUser.tenantId) {
+        res.status(403).json({ error: 'Cannot provision staff accounts for another facility.' });
+        return;
+      }
+      if (['super_admin', 'platform_support'].includes(role)) {
+        res.status(403).json({ error: 'Facility Administrators cannot provision platform-level accounts.' });
+        return;
+      }
+    }
+
+    const tenantId =
+      authUser.role === 'super_admin'
+        ? requestedTenantId || authUser.tenantId
+        : authUser.tenantId;
+    const branchId = asTrimmedString(req.body?.branchId || authUser.branchId || 'br-main', 120);
+    const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+    const staffPasswordError = passwordPolicyError(rawPassword, { email, name });
+    if (staffPasswordError) {
+      sendError(res, 400, staffPasswordError, 'weak_password');
+      return;
+    }
+
+    if (!name || !email) {
+      res.status(400).json({ error: 'Staff name and email address are required.' });
+      return;
+    }
+    const staffAge = parseAgeEvidence(req.body?.dateOfBirth, req.body?.age, { minAge: 18 });
+    if (!staffAge.ok) {
+      sendError(res, 400, staffAge.error || 'Staff date of birth or age is required.', 'age_required');
+      return;
+    }
+    if (req.body?.signatureDataUrl !== undefined && req.body?.signatureDataUrl !== '' && !isSafeImageDataUrl(req.body.signatureDataUrl)) {
+      res.status(400).json({ error: 'Digital signature must be a valid raster image (PNG/JPEG/WebP).' });
+      return;
+    }
+
+    const existing = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    if (existing.length > 0) {
+      res.status(409).json({ error: 'A user account with this email already exists.' });
+      return;
+    }
+
+    const avatarMap: Record<string, string> = {
+      super_admin: 'bg-slate-900',
+      org_admin: 'bg-teal-600',
+      lab_scientist: 'bg-emerald-600',
+      radiologist: 'bg-indigo-600',
+      pharmacist: 'bg-amber-600',
+      receptionist: 'bg-sky-600',
+      cashier: 'bg-violet-600',
+      patient: 'bg-teal-700',
+      physician: 'bg-sky-700'
+    };
+
+    const newUserRow = {
+      id: req.body?.id && assertValidId(req.body.id) ? req.body.id : `usr-${Date.now()}`,
+      tenantId,
+      branchId,
+      name,
+      email,
+      passwordHash: hashPassword(rawPassword),
+      role,
+      designation,
+      licenseNumber,
+      avatarColor: asTrimmedString(req.body?.avatarColor || avatarMap[role] || 'bg-teal-600', 40),
+      status: 'active',
+      patientId: null,
+      dateOfBirth: staffAge.dateOfBirth || null,
+      age: staffAge.age,
+      ageVerifiedAt: new Date().toISOString(),
+      lastLoginAt: null,
+      signatureDataUrl:
+        typeof req.body?.signatureDataUrl === 'string' && isSafeImageDataUrl(req.body.signatureDataUrl)
+          ? req.body.signatureDataUrl.slice(0, 600_000)
+          : null,
+      createdAt: new Date().toISOString()
+    };
+
+    await db.insert(users).values(newUserRow);
+    res.status(201).json({ user: sanitizeUserRow(newUserRow) });
+  } catch (err) {
+    handleRouteError(res, 'create user account', err);
+  }
+});
+
+apiRouter.put('/users/me/signature', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required to update your digital signature.' });
+      return;
+    }
+    const rawSig = typeof req.body?.signatureDataUrl === 'string' ? req.body.signatureDataUrl.trim() : '';
+    if (!rawSig.startsWith('data:image/') || !isSafeImageDataUrl(rawSig)) {
+      res.status(400).json({ error: 'Signature must be a valid raster image data URL (PNG/JPEG/WebP).' });
+      return;
+    }
+    if (rawSig.length > 600_000) {
+      res.status(400).json({ error: 'Signature image exceeds 450 KB limit.' });
+      return;
+    }
+
+    await db.update(users).set({ signatureDataUrl: rawSig }).where(eq(users.id, authUser.id));
+    const updated = await db.select().from(users).where(eq(users.id, authUser.id)).limit(1);
+    res.json({ ok: true, user: updated[0] ? sanitizeUserRow(updated[0]) : { ...authUser, signatureDataUrl: rawSig } });
+  } catch (err) {
+    handleRouteError(res, 'save digital signature', err);
+  }
+});
+
+apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required to update staff accounts.' });
+      return;
+    }
+    if (authUser.role !== 'super_admin' && authUser.role !== 'org_admin') {
+      res.status(403).json({ error: 'Only Facility Administrators or Platform Super Admins may update staff.' });
+      return;
+    }
+
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      res.status(400).json({ error: 'Invalid user ID' });
+      return;
+    }
+    const existing = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (existing.length === 0) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    const cur = existing[0];
+    if (authUser.role !== 'super_admin' && cur.tenantId !== authUser.tenantId) {
+      res.status(403).json({ error: 'Cannot modify staff belonging to another healthcare facility.' });
+      return;
+    }
+
+    if (req.body?.signatureDataUrl !== undefined && req.body?.signatureDataUrl !== '' && !isSafeImageDataUrl(req.body.signatureDataUrl)) {
+      res.status(400).json({ error: 'Signature must be a valid raster image (PNG/JPEG/WebP).' });
+      return;
+    }
+    if (req.body?.password !== undefined) {
+      const replacement = typeof req.body.password === 'string' ? req.body.password : '';
+      const replacementError = passwordPolicyError(replacement, { email: cur.email, name: cur.name });
+      if (replacementError) {
+        sendError(res, 400, replacementError, 'weak_password');
+        return;
+      }
+    }
+
+    const nextStatus = req.body?.status === 'suspended' ? 'suspended' : req.body?.status === 'active' ? 'active' : cur.status;
+    const requestedRole = req.body?.role ? asTrimmedString(req.body.role, 40) : cur.role;
+    const validRoles = new Set([
+      'super_admin', 'platform_support', 'org_admin', 'branch_admin', 'receptionist',
+      'lab_scientist', 'lab_manager', 'lab_quality_officer', 'radiographer', 'sonographer',
+      'radiologist', 'pharmacist', 'pharmacy_manager', 'cashier', 'finance_officer',
+      'physician', 'patient'
+    ]);
+    if (!validRoles.has(requestedRole)) {
+      sendError(res, 400, 'Unknown role.', 'invalid_role');
+      return;
+    }
+    if (authUser.role !== 'super_admin' && ['super_admin', 'platform_support'].includes(requestedRole)) {
+      res.status(403).json({ error: 'Cannot assign platform-level privileges.' });
+      return;
+    }
+    const nextRole = requestedRole;
+    const nextBranch = req.body?.branchId ? asTrimmedString(req.body.branchId, 120) : cur.branchId;
+    const nextSignature =
+      typeof req.body?.signatureDataUrl === 'string' && isSafeImageDataUrl(req.body.signatureDataUrl)
+        ? req.body.signatureDataUrl.slice(0, 600_000)
+        : cur.signatureDataUrl;
+    const nextPasswordHash =
+      typeof req.body?.password === 'string' && req.body.password.length >= 8
+        ? hashPassword(req.body.password)
+        : cur.passwordHash;
+
+    await db
+      .update(users)
+      .set({
+        status: nextStatus,
+        role: nextRole,
+        branchId: nextBranch,
+        signatureDataUrl: nextSignature,
+        passwordHash: nextPasswordHash
+      })
+      .where(eq(users.id, id));
+
+    res.json({
+      user: sanitizeUserRow({
+        ...cur,
+        status: nextStatus,
+        role: nextRole,
+        branchId: nextBranch,
+        signatureDataUrl: nextSignature,
+        passwordHash: nextPasswordHash
+      })
+    });
+  } catch (err) {
+    handleRouteError(res, 'update user account', err);
+  }
+});
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const TENANT_CODE_RE = /^[A-Z0-9-]{2,20}$/;
+const STRONG_PASSWORD_RE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
+const VALID_MODULES = new Set<SubscribedModule>(['lab', 'radiology', 'pharmacy']);
+
+apiRouter.post('/tenants', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required. Please sign in as Super Administrator.' });
+      return;
+    }
+    if (authUser.role !== 'super_admin') {
+      res.status(403).json({ error: 'Only Platform Super Administrators may register healthcare facilities.' });
+      return;
+    }
+
+    const body = req.body as Tenant & { adminPassword?: string };
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Invalid facility registration payload.' });
+      return;
+    }
+
+    const name = asTrimmedString(body.name, 200);
+    const code = asTrimmedString(body.code, 20).toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    const facilityType = asTrimmedString(body.facilityType, 80);
+    const ownershipType = asTrimmedString(body.ownershipType || 'Private Limited', 80);
+    const licensingBody = asTrimmedString(body.licensingBody, 120);
+    const accreditationNumber = asTrimmedString(body.accreditationNumber, 80).toUpperCase();
+    const businessRegNumber = asTrimmedString(body.businessRegNumber, 80).toUpperCase();
+    const tinNumber = asTrimmedString(body.tinNumber, 60).toUpperCase();
+    const ghanaPostGps = asTrimmedString(body.ghanaPostGps, 40).toUpperCase();
+    const address = asTrimmedString(body.address, 300);
+    const city = asTrimmedString(body.city, 100);
+    const region = asTrimmedString(body.region, 100);
+    const phone = asTrimmedString(body.phone, 40);
+    const emergencyPhone = asTrimmedString(body.emergencyPhone, 40);
+    const email = asTrimmedString(body.email, 160).toLowerCase();
+    const websiteUrl = asTrimmedString(body.websiteUrl, 240);
+    const adminName = asTrimmedString(body.adminName, 140);
+    const adminEmail = asTrimmedString(body.adminEmail, 160).toLowerCase();
+    const adminPhone = asTrimmedString(body.adminPhone, 40);
+    const adminLicenseNumber = asTrimmedString(body.adminLicenseNumber, 80).toUpperCase();
+    const adminPassword = typeof body.adminPassword === 'string' ? body.adminPassword : '';
+    const validUntil = asTrimmedString(body.validUntil || '2027-12-31', 20);
+    const mfaEnforced = body.mfaEnforced !== false;
+    const dpaAct843Accepted = body.dpaAct843Accepted === true;
+    const ipAllowlist = asTrimmedString(body.ipAllowlist, 300);
+
+    if (name.length < 3) {
+      res.status(400).json({ error: 'Legal Facility Name must be at least 3 characters.' });
+      return;
+    }
+    if (!TENANT_CODE_RE.test(code)) {
+      res.status(400).json({ error: 'Facility Short Code must be 2-20 uppercase letters, numbers, or hyphens.' });
+      return;
+    }
+    if (!facilityType || !licensingBody || accreditationNumber.length < 5 || businessRegNumber.length < 4) {
+      res.status(400).json({
+        error: 'Facility type, licensing body, accreditation number, and business registration number are required.'
+      });
+      return;
+    }
+    if (address.length < 5 || city.length < 2 || region.length < 2 || ghanaPostGps.length < 5) {
+      res.status(400).json({
+        error: 'Complete street address, GhanaPost GPS digital address, city, and region are required.'
+      });
+      return;
+    }
+    if (phone.length < 7 || !EMAIL_RE.test(email)) {
+      res.status(400).json({ error: 'Valid official facility telephone number and email address are required.' });
+      return;
+    }
+    if (!dpaAct843Accepted) {
+      res.status(400).json({
+        error: 'Ghana Data Protection Act (Act 843) compliance declaration must be accepted prior to provisioning.'
+      });
+      return;
+    }
+
+    const subscribedModules = (Array.isArray(body.subscribedModules) ? body.subscribedModules : []).filter(
+      (m): m is SubscribedModule => VALID_MODULES.has(m as SubscribedModule)
+    );
+    if (subscribedModules.length === 0) {
+      res.status(400).json({ error: 'Select at least one operational module (Laboratory, Radiology, or Pharmacy).' });
+      return;
+    }
+
+    if (adminName.length < 3 || !EMAIL_RE.test(adminEmail) || adminPhone.length < 7 || adminLicenseNumber.length < 3) {
+      res.status(400).json({
+        error: 'Primary Facility Administrator full name, professional license/PIN, mobile number, and valid email are required.'
+      });
+      return;
+    }
+    const adminAge = parseAgeEvidence(body.adminDateOfBirth, body.adminAge, { minAge: 18 });
+    if (!adminAge.ok) {
+      sendError(res, 400, adminAge.error || 'Administrator date of birth or age is required.', 'age_required');
+      return;
+    }
+    if (!STRONG_PASSWORD_RE.test(adminPassword)) {
+      res.status(400).json({
+        error:
+          'Facility Admin password must be at least 8 characters and include uppercase, lowercase, a number, and a special character.'
+      });
+      return;
+    }
+
+    const existingTenants = await db.select().from(tenants);
+    if (existingTenants.some((t) => t.code.toUpperCase() === code)) {
+      res.status(409).json({ error: `Facility short code "${code}" is already registered.` });
+      return;
+    }
+    if (existingTenants.some((t) => (t.accreditationNumber || '').toUpperCase() === accreditationNumber)) {
+      res.status(409).json({
+        error: `Accreditation number "${accreditationNumber}" is already assigned to an existing facility.`
+      });
+      return;
+    }
+
+    const existingAdmin = await db.select().from(users).where(eq(users.email, adminEmail)).limit(1);
+    if (existingAdmin.length > 0) {
+      res.status(409).json({
+        error: `Administrator email "${adminEmail}" is already linked to an existing account.`
+      });
+      return;
+    }
+
+    const id = assertValidId(body?.id) ? body.id : `tenant-${Date.now()}`;
+    const mainBranchId = `br-${id}-main`;
+    const nowIso = new Date().toISOString();
+    const todayDate = nowIso.split('T')[0];
+    const plan = body.plan || 'Professional';
+    const currentPlans = await getSubscriptionPlans();
+    const matchedPlan = currentPlans.find((p) => p.id === plan);
+
+    const storageLimitMb = matchedPlan
+      ? matchedPlan.storageGB * 1000
+      : plan === 'Enterprise'
+      ? 500000
+      : plan === 'Business'
+      ? 100000
+      : plan === 'Professional'
+      ? 50000
+      : 5000;
+    const userLimit = matchedPlan
+      ? matchedPlan.userSeats
+      : plan === 'Enterprise'
+      ? 50
+      : plan === 'Business'
+      ? 30
+      : plan === 'Professional'
+      ? 20
+      : 8;
+
+    const coordinates = readFacilityCoordinates(body as unknown as Record<string, unknown>);
+    if (!coordinates) {
+      res.status(400).json({
+        error: 'Facility map coordinates are required so patients can locate the closest branch.'
+      });
+      return;
+    }
+    const mainBranch = {
+      id: mainBranchId,
+      tenantId: id,
+      name: `${city} Main Hub`,
+      code: `${code}-HQ-01`,
+      phone,
+      email,
+      address: `${address} (${ghanaPostGps})`,
+      city,
+      region,
+      latitude: coordinates?.latitude ?? null,
+      longitude: coordinates?.longitude ?? null,
+      type: 'Headquarters' as const,
+      status: body.status === 'pending' ? ('pending' as const) : ('active' as const),
+      assignedModules: subscribedModules,
+      branchAdminName: adminName,
+      branchAdminEmail: adminEmail,
+      isMain: true,
+      createdAt: todayDate
+    };
+
+    const tenantRow = {
+      id,
+      name,
+      code,
+      tagline: asTrimmedString(body.tagline || `${facilityType} · Precision Care & Diagnostics`, 300),
+      phone,
+      email,
+      address,
+      currency: body.currency || 'GHS',
+      subscribedModules,
+      plan,
+      status: body.status === 'pending' ? 'pending' : 'active',
+      verificationStatus: body.verificationStatus || (body.status === 'pending' ? 'pending_review' : 'verified'),
+      accreditationNumber,
+      facilityType,
+      ownershipType,
+      licensingBody,
+      businessRegNumber,
+      tinNumber: tinNumber || null,
+      ghanaPostGps,
+      emergencyPhone: emergencyPhone || null,
+      websiteUrl: websiteUrl || null,
+      adminName,
+      adminEmail,
+      adminPhone,
+      adminLicenseNumber,
+      mfaEnforced,
+      dpaAct843Accepted,
+      ipAllowlist: ipAllowlist || null,
+      validUntil,
+      registeredAt: todayDate,
+      region,
+      city,
+      latitude: coordinates?.latitude ?? null,
+      longitude: coordinates?.longitude ?? null,
+      locationSource: coordinates?.locationSource ?? null,
+      branches: Array.isArray(body.branches) && body.branches.length > 0 ? body.branches : [mainBranch],
+      activeBranchId: mainBranchId,
+      storageUsedMb: 120,
+      storageLimitMb,
+      userLimit,
+      logoText: asTrimmedString(body.logoText || name.split(' ')[0] || code, 40),
+      logoUrl:
+        typeof body.logoUrl === 'string' && isSafeImageDataUrl(body.logoUrl)
+          ? body.logoUrl.slice(0, 1_800_000)
+          : null,
+      paystackPublicKey: asTrimmedString(body.paystackPublicKey, 160) || null,
+      paystackSecretKey: asTrimmedString(body.paystackSecretKey, 160) || null,
+      paystackEnabled: Boolean(body.paystackEnabled || body.paystackPublicKey || body.paystackSecretKey),
+      mnotifyApiKey: asTrimmedString(body.mnotifyApiKey, 160) || null,
+      mnotifySenderId: asTrimmedString(body.mnotifySenderId || code, 11) || code.slice(0, 11),
+      mnotifyEnabled: Boolean(body.mnotifyEnabled || body.mnotifyApiKey),
+      whatsappPhoneNumberId: asTrimmedString(body.whatsappPhoneNumberId, 80) || null,
+      whatsappBusinessNumber: asTrimmedString(body.whatsappBusinessNumber, 40) || null,
+      whatsappAccessToken: asTrimmedString(body.whatsappAccessToken, 500) || null,
+      whatsappEnabled: Boolean(
+        body.whatsappEnabled && body.whatsappAccessToken && body.whatsappPhoneNumberId
+      ),
+      telegramBotToken: asTrimmedString(body.telegramBotToken, 500) || null,
+      telegramChatId: asTrimmedString(body.telegramChatId, 120) || null,
+      telegramEnabled: Boolean(
+        body.telegramEnabled && body.telegramBotToken && body.telegramChatId
+      ),
+      rolePermissions: sanitizeRolePermissions(body.rolePermissions),
+      referralCommissionMode:
+        body.referralCommissionMode === 'per_procedure' ? 'per_procedure' : 'uniform',
+      referralCommissionType: body.referralCommissionType === 'fixed' ? 'fixed' : 'percentage',
+      referralCommissionValue:
+        typeof body.referralCommissionValue === 'number' && Number.isFinite(body.referralCommissionValue) && body.referralCommissionValue >= 0
+          ? Number(body.referralCommissionValue)
+          : 10,
+      procedureCommissions: sanitizeProcedureCommissions(body.procedureCommissions)
+    };
+
+    const adminUserId = `usr-admin-${Date.now()}`;
+    const adminUserRow = {
+      id: adminUserId,
+      tenantId: id,
+      branchId: mainBranchId,
+      name: adminName,
+      email: adminEmail,
+      passwordHash: hashPassword(adminPassword),
+      role: 'org_admin',
+      designation: `Facility Director (${code})`,
+      licenseNumber: adminLicenseNumber,
+      avatarColor: 'bg-teal-600',
+      status: 'active',
+      patientId: null,
+      dateOfBirth: adminAge.dateOfBirth || null,
+      age: adminAge.age,
+      ageVerifiedAt: nowIso,
+      termsAcceptedAt: nowIso,
+      lastLoginAt: null,
+      createdAt: nowIso
+    };
+
+    await db.transaction(async (tx) => {
+      await tx.insert(tenants).values(tenantRow);
+      await tx.insert(users).values(adminUserRow);
+      await tx.insert(auditLogs).values({
+        id: `log-onboard-${Date.now()}`,
+        tenantId: id,
+        userName: authUser.name,
+        role: 'Platform Super Admin',
+        module: 'Super Admin Governance',
+        action: 'Secure Facility Registration',
+        details: `Onboarded ${name} (${code}) · ${licensingBody} ${accreditationNumber} · Org Admin ${adminEmail} · MFA ${mfaEnforced ? 'Enforced' : 'Optional'}`,
+        timestamp: nowIso
+      });
+    });
+
+    res.status(201).json({
+      ok: true,
+      tenant: tenantRow,
+      adminUser: sanitizeUserRow(adminUserRow)
+    });
+  } catch (err) {
+    handleRouteError(res, 'create tenant', err);
+  }
+});
+
+apiRouter.post('/public/register-facility', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const body = req.body as Partial<Tenant> & { adminPassword?: string };
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Invalid facility onboarding payload.' });
+      return;
+    }
+
+    const name = asTrimmedString(body.name, 200);
+    const rawCode = asTrimmedString(body.code, 20).toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    const code =
+      rawCode.length >= 2
+        ? rawCode
+        : `${name
+            .replace(/[^A-Za-z0-9]/g, '')
+            .slice(0, 4)
+            .toUpperCase() || 'FAC'}-${String(Date.now()).slice(-3)}`;
+    const facilityType = asTrimmedString(body.facilityType || 'Diagnostic Centre', 80);
+    const ownershipType = asTrimmedString(body.ownershipType || 'Private Limited', 80);
+    const licensingBody = asTrimmedString(body.licensingBody || 'HeFRA Ghana', 120);
+    // Never fabricate regulatory identifiers. Missing values remain blank and
+    // the facility stays in pending_review until a human verifies them.
+    const accreditationNumber = asTrimmedString(body.accreditationNumber, 80).toUpperCase();
+    const businessRegNumber = asTrimmedString(body.businessRegNumber, 80).toUpperCase();
+    const ghanaPostGps = asTrimmedString(body.ghanaPostGps, 40).toUpperCase();
+    const address = asTrimmedString(body.address, 300);
+    const city = asTrimmedString(body.city, 100);
+    const region = asTrimmedString(body.region, 100);
+    const phone = asTrimmedString(body.phone, 40);
+    const email = asTrimmedString(body.email, 160).toLowerCase();
+    const adminName = asTrimmedString(body.adminName, 140);
+    const adminEmail = asTrimmedString(body.adminEmail, 160).toLowerCase();
+    const adminPhone = asTrimmedString(body.adminPhone || phone, 40);
+    const adminLicenseNumber = asTrimmedString(body.adminLicenseNumber, 80).toUpperCase();
+    const adminPassword = typeof body.adminPassword === 'string' ? body.adminPassword : '';
+    const dpaAct843Accepted = body.dpaAct843Accepted === true;
+
+    if (name.length < 3) {
+      res.status(400).json({ error: 'Facility name must be at least 3 characters.' });
+      return;
+    }
+    if (!TENANT_CODE_RE.test(code)) {
+      res.status(400).json({ error: 'Facility code must be 2–20 uppercase letters, numbers, or hyphens.' });
+      return;
+    }
+    if (phone.length < 7 || !EMAIL_RE.test(email)) {
+      res.status(400).json({ error: 'Please provide a valid official facility phone number and email address.' });
+      return;
+    }
+    if (adminName.length < 3 || !EMAIL_RE.test(adminEmail)) {
+      res.status(400).json({ error: 'Administrator full name and valid work email are required.' });
+      return;
+    }
+    const adminAge = parseAgeEvidence(req.body?.adminDateOfBirth, req.body?.adminAge, {
+      minAge: 18
+    });
+    if (!adminAge.ok) {
+      sendError(res, 400, adminAge.error || 'Administrator date of birth or age is required.', 'age_required');
+      return;
+    }
+    const registrationPasswordError = passwordPolicyError(adminPassword, {
+      email: adminEmail,
+      name: adminName
+    });
+    if (registrationPasswordError) {
+      sendError(res, 400, registrationPasswordError, 'weak_password');
+      return;
+    }
+    if (!dpaAct843Accepted) {
+      res.status(400).json({ error: 'Please accept the Ghana Data Protection Act (Act 843) & Terms of Service.' });
+      return;
+    }
+
+    const subscribedModules = (Array.isArray(body.subscribedModules) ? body.subscribedModules : ['lab']).filter(
+      (m): m is SubscribedModule => VALID_MODULES.has(m as SubscribedModule)
+    );
+    if (subscribedModules.length === 0) {
+      res.status(400).json({ error: 'Select at least one core module (Laboratory, Radiology, or Pharmacy).' });
+      return;
+    }
+
+    const existingTenants = await db.select().from(tenants);
+    if (existingTenants.some((t) => t.code.toUpperCase() === code)) {
+      res.status(409).json({ error: `Facility short code "${code}" is already taken. Please choose another.` });
+      return;
+    }
+    const existingAdmin = await db.select().from(users).where(eq(users.email, adminEmail)).limit(1);
+    if (existingAdmin.length > 0) {
+      res.status(409).json({ error: `An account with "${adminEmail}" already exists. Sign in instead.` });
+      return;
+    }
+
+    const id = `tenant-${Date.now()}`;
+    await setPublicRlsContext({ flow: true, tenantId: id });
+    const mainBranchId = `br-${id}-main`;
+    const nowIso = new Date().toISOString();
+    const todayDate = nowIso.split('T')[0];
+    const plan = body.plan === 'Enterprise' || body.plan === 'Starter' || body.plan === 'Business' ? body.plan : 'Professional';
+    const currentPlans = await getSubscriptionPlans();
+    const matchedPlan = currentPlans.find((p) => p.id === plan);
+
+    const storageLimitMb = matchedPlan
+      ? matchedPlan.storageGB * 1000
+      : plan === 'Enterprise'
+      ? 500000
+      : plan === 'Business'
+      ? 100000
+      : plan === 'Professional'
+      ? 50000
+      : 5000;
+    const userLimit = matchedPlan
+      ? matchedPlan.userSeats
+      : plan === 'Enterprise'
+      ? 50
+      : plan === 'Business'
+      ? 30
+      : plan === 'Professional'
+      ? 20
+      : 8;
+
+    const coordinates = readFacilityCoordinates(body as unknown as Record<string, unknown>);
+    if (!coordinates) {
+      res.status(400).json({
+        error: 'Facility map coordinates are required so patients can locate the closest branch.'
+      });
+      return;
+    }
+    const mainBranch = {
+      id: mainBranchId,
+      tenantId: id,
+      name: `${city} Main Hub`,
+      code: `${code}-HQ-01`,
+      phone,
+      email,
+      address: `${address} (${ghanaPostGps})`,
+      city,
+      region,
+      latitude: coordinates?.latitude ?? null,
+      longitude: coordinates?.longitude ?? null,
+      type: 'Headquarters' as const,
+      status: 'pending' as const,
+      assignedModules: subscribedModules,
+      branchAdminName: adminName,
+      branchAdminEmail: adminEmail,
+      isMain: true,
+      createdAt: todayDate
+    };
+
+    const tenantRow = {
+      id,
+      name,
+      code,
+      tagline: `${facilityType} · Integrated Diagnostic Operations`,
+      phone,
+      email,
+      address,
+      currency: body.currency || 'GHS',
+      subscribedModules,
+      plan,
+      status: 'pending',
+      verificationStatus: 'pending_review',
+      accreditationNumber,
+      facilityType,
+      ownershipType,
+      licensingBody,
+      businessRegNumber,
+      tinNumber: null,
+      ghanaPostGps,
+      emergencyPhone: null,
+      websiteUrl: null,
+      adminName,
+      adminEmail,
+      adminPhone,
+      adminLicenseNumber,
+      mfaEnforced: true,
+      dpaAct843Accepted: true,
+      ipAllowlist: null,
+      validUntil: `${new Date().getFullYear() + 1}-${todayDate.slice(5)}`,
+      registeredAt: todayDate,
+      region,
+      city,
+      latitude: coordinates?.latitude ?? null,
+      longitude: coordinates?.longitude ?? null,
+      locationSource: coordinates?.locationSource ?? null,
+      branches: [mainBranch],
+      activeBranchId: mainBranchId,
+      storageUsedMb: 0,
+      storageLimitMb,
+      userLimit,
+      logoText: name.split(' ')[0] || code,
+      logoUrl:
+        typeof body.logoUrl === 'string' && isSafeImageDataUrl(body.logoUrl)
+          ? body.logoUrl.slice(0, 1_800_000)
+          : null,
+      paystackPublicKey: asTrimmedString(body.paystackPublicKey, 160) || null,
+      paystackSecretKey: asTrimmedString(body.paystackSecretKey, 160) || null,
+      paystackEnabled: Boolean(body.paystackEnabled || body.paystackPublicKey || body.paystackSecretKey),
+      mnotifyApiKey: asTrimmedString(body.mnotifyApiKey, 160) || null,
+      mnotifySenderId: asTrimmedString(body.mnotifySenderId || code, 11) || code.slice(0, 11),
+      mnotifyEnabled: Boolean(body.mnotifyEnabled || body.mnotifyApiKey),
+      whatsappPhoneNumberId: asTrimmedString(body.whatsappPhoneNumberId, 80) || null,
+      whatsappBusinessNumber: asTrimmedString(body.whatsappBusinessNumber, 40) || null,
+      whatsappAccessToken: asTrimmedString(body.whatsappAccessToken, 500) || null,
+      whatsappEnabled: Boolean(
+        body.whatsappEnabled && body.whatsappAccessToken && body.whatsappPhoneNumberId
+      ),
+      telegramBotToken: asTrimmedString(body.telegramBotToken, 500) || null,
+      telegramChatId: asTrimmedString(body.telegramChatId, 120) || null,
+      telegramEnabled: Boolean(
+        body.telegramEnabled && body.telegramBotToken && body.telegramChatId
+      ),
+      rolePermissions: sanitizeRolePermissions(body.rolePermissions),
+      referralCommissionMode:
+        body.referralCommissionMode === 'per_procedure' ? 'per_procedure' : 'uniform',
+      referralCommissionType: body.referralCommissionType === 'fixed' ? 'fixed' : 'percentage',
+      referralCommissionValue:
+        typeof body.referralCommissionValue === 'number' && Number.isFinite(body.referralCommissionValue) && body.referralCommissionValue >= 0
+          ? Number(body.referralCommissionValue)
+          : 10,
+      procedureCommissions: sanitizeProcedureCommissions(body.procedureCommissions)
+    };
+
+    const adminUserId = `usr-admin-${Date.now()}`;
+    const adminUserRow = {
+      id: adminUserId,
+      tenantId: id,
+      branchId: mainBranchId,
+      name: adminName,
+      email: adminEmail,
+      passwordHash: hashPassword(adminPassword),
+      role: 'org_admin',
+      designation: `Facility Director (${code})`,
+      licenseNumber: adminLicenseNumber,
+      avatarColor: 'bg-teal-600',
+      status: 'active',
+      patientId: null,
+      dateOfBirth: adminAge.dateOfBirth || null,
+      age: adminAge.age,
+      ageVerifiedAt: nowIso,
+      termsAcceptedAt: nowIso,
+      lastLoginAt: null,
+      createdAt: nowIso
+    };
+
+    await db.transaction(async (tx) => {
+      await tx.insert(tenants).values(tenantRow);
+      await tx.insert(users).values(adminUserRow);
+      await tx.insert(auditLogs).values({
+        id: `log-selfreg-${Date.now()}`,
+        tenantId: id,
+        userName: adminName,
+        role: 'Facility Director',
+        module: 'Self-Serve Facility Onboarding',
+        action: 'Facility Application Submitted (Pending Review)',
+        details: `Submitted ${name} (${code}) on ${plan} plan for Super Admin verification · Modules: ${subscribedModules.join(', ')}`,
+        timestamp: nowIso
+      });
+    });
+
+    res.status(201).json({
+      ok: true,
+      pendingVerification: true,
+      adminEmail,
+      tenant: sanitizePublicTenant(tenantRow as typeof tenants.$inferSelect)
+    });
+  } catch (err) {
+    handleRouteError(res, 'public facility registration', err);
+  }
+});
+
+apiRouter.post('/public/sales-inquiry', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    await setPublicRlsContext({ flow: true, tenantId: 'tenant-epahubb' });
+    const facilityName = asTrimmedString(req.body?.facilityName, 180);
+    const contactName = asTrimmedString(req.body?.contactName, 140);
+    const workEmail = asTrimmedString(req.body?.workEmail, 160).toLowerCase();
+    const phone = asTrimmedString(req.body?.phone, 40);
+    const inquiryType = asTrimmedString(req.body?.inquiryType || 'demo', 40);
+    const modules = Array.isArray(req.body?.modules) ? req.body.modules.slice(0, 5) : ['lab', 'radiology', 'pharmacy'];
+    const message = asTrimmedString(req.body?.message, 1000);
+
+    if (facilityName.length < 2 || contactName.length < 2 || !EMAIL_RE.test(workEmail) || phone.length < 7) {
+      res.status(400).json({ error: 'Please complete facility name, contact person, work email, and phone number.' });
+      return;
+    }
+
+    const ref = `INQ-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+    const nowIso = new Date().toISOString();
+
+    await db.insert(notifications).values({
+      id: `notif-inq-${Date.now()}`,
+      tenantId: 'tenant-epahubb',
+      type: 'email',
+      recipient: workEmail,
+      title: `TeapCare ${inquiryType === 'sales' ? 'Sales Enquiry' : 'Product Demo Request'} (${ref})`,
+      message: `${contactName} (${facilityName}) · Modules: ${modules.join(', ')} · Phone: ${phone}${message ? ` · Notes: ${message}` : ''}`,
+      timestamp: nowIso,
+      status: 'logged'
+    });
+
+    res.status(201).json({ ok: true, reference: ref });
+  } catch (err) {
+    handleRouteError(res, 'submit sales or demo inquiry', err);
+  }
+});
+
+// ==========================================
+// PHYSICIAN REGISTRATION, AFFILIATIONS & REFERRALS
+// ==========================================
+
+apiRouter.post('/public/register-physician', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const name = asTrimmedString(req.body?.name, 140);
+    const email = asTrimmedString(req.body?.email, 160).toLowerCase();
+    const phone = asTrimmedString(req.body?.phone, 40);
+    const licenseNumber = asTrimmedString(req.body?.licenseNumber, 80).toUpperCase();
+    const specialty = asTrimmedString(req.body?.specialty || 'General Practice', 100);
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const facilityScoped = Boolean(req.body?.facilityScoped);
+    const rawFacilityIds = Array.isArray(req.body?.facilityIds)
+      ? (req.body.facilityIds.filter((id: unknown): id is string => typeof id === 'string' && assertValidId(id)))
+      : [];
+    const facilityIds = facilityScoped ? rawFacilityIds.slice(0, 1) : rawFacilityIds;
+
+    if (name.length < 3 || !EMAIL_RE.test(email) || phone.length < 7 || licenseNumber.length < 3) {
+      res.status(400).json({
+        error: 'Full name, valid email, phone number, and medical license number (MDC PIN) are required.'
+      });
+      return;
+    }
+    const physicianAge = parseAgeEvidence(req.body?.dateOfBirth, req.body?.age, { minAge: 18 });
+    if (!physicianAge.ok) {
+      sendError(res, 400, physicianAge.error || 'Date of birth or age is required.', 'age_required');
+      return;
+    }
+    if (req.body?.acceptTerms !== true) {
+      sendError(
+        res,
+        400,
+        'You must accept the Privacy Policy and Terms of Service to register as a physician.',
+        'terms_required'
+      );
+      return;
+    }
+    const physicianPasswordError = passwordPolicyError(password, { email, name });
+    if (physicianPasswordError) {
+      sendError(res, 400, physicianPasswordError, 'weak_password');
+      return;
+    }
+    if (facilityIds.length === 0) {
+      res.status(400).json({ error: 'Please select at least one Laboratory or Radiology facility to affiliate with.' });
+      return;
+    }
+
+    const existingUser = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    if (existingUser.length > 0) {
+      res.status(409).json({ error: `An account with "${email}" already exists. Please sign in instead.` });
+      return;
+    }
+
+    const activeTenants = await db.select().from(tenants).where(eq(tenants.status, 'active'));
+    const validFacilities = activeTenants.filter(
+      (t) =>
+        facilityIds.includes(t.id) &&
+        (t.subscribedModules.includes('lab') || t.subscribedModules.includes('radiology'))
+    );
+    if (validFacilities.length === 0) {
+      res.status(400).json({ error: 'Selected facilities could not be verified as active Lab or Radiology centres.' });
+      return;
+    }
+
+    const primaryTenant = validFacilities[0];
+    await setPublicRlsContext({ flow: true, tenantId: primaryTenant.id });
+    const nowIso = new Date().toISOString();
+    const newUserId = `usr-phys-${Date.now()}`;
+    const newUserRow = {
+      id: newUserId,
+      tenantId: primaryTenant.id,
+      branchId: primaryTenant.activeBranchId,
+      name,
+      email,
+      passwordHash: hashPassword(password),
+      role: 'physician',
+      designation: `${specialty} (${licenseNumber})`,
+      licenseNumber,
+      avatarColor: 'bg-sky-700',
+      status: 'active',
+      patientId: null,
+      phone,
+      dateOfBirth: physicianAge.dateOfBirth || null,
+      age: physicianAge.age,
+      ageVerifiedAt: nowIso,
+      termsAcceptedAt: nowIso,
+      specialty,
+      invitedFacilityOnly: facilityScoped,
+      lastLoginAt: nowIso,
+      createdAt: nowIso
+    };
+
+    const createdAffiliations: PhysicianAffiliation[] = validFacilities.map((fac, idx) => ({
+      id: `affil-${Date.now()}-${idx}`,
+      physicianUserId: newUserId,
+      physicianName: name,
+      physicianEmail: email,
+      licenseNumber,
+      specialty,
+      phone,
+      tenantId: fac.id,
+      tenantName: fac.name,
+      // Facility staff must verify the licence and approve the affiliation.
+      status: 'pending',
+      createdAt: nowIso
+    }));
+
+    await db.transaction(async (tx) => {
+      await tx.insert(users).values(newUserRow);
+      for (const aff of createdAffiliations) {
+        await tx.insert(physicianAffiliations).values(aff);
+      }
+      await tx.insert(auditLogs).values({
+        id: `log-physreg-${Date.now()}`,
+        tenantId: primaryTenant.id,
+        userName: name,
+        role: 'Referring Physician',
+        module: 'Physician Network',
+        action: 'Physician Registration Submitted',
+        details: `${name} (${licenseNumber}, ${specialty}) requested affiliation with ${validFacilities
+          .map((f) => f.name)
+          .join(', ')}; awaiting facility verification.`,
+        timestamp: nowIso
+      });
+    });
+
+    const token = await createDbSession(newUserId);
+    setSessionCookie(res, token);
+
+    res.status(201).json({
+      ok: true,
+      user: sanitizeUserRow(newUserRow),
+      affiliations: createdAffiliations
+    });
+  } catch (err) {
+    handleRouteError(res, 'physician registration', err);
+  }
+});
+
+apiRouter.post('/physician/affiliations', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'physician') {
+      res.status(403).json({ error: 'Only registered referring physicians may manage facility affiliations.' });
+      return;
+    }
+
+    const tenantId = asTrimmedString(req.body?.tenantId, 120);
+    if (!assertValidId(tenantId)) {
+      res.status(400).json({ error: 'Valid facility ID is required.' });
+      return;
+    }
+    if (authUser.invitedFacilityOnly && tenantId !== authUser.tenantId) {
+      res.status(403).json({
+        error: 'This referring clinician account was invited exclusively to a single facility and cannot link other facilities.'
+      });
+      return;
+    }
+
+    const tenantRows = await db
+      .select()
+      .from(tenants)
+      .where(and(eq(tenants.id, tenantId), eq(tenants.status, 'active')))
+      .limit(1);
+    const targetTenant = tenantRows[0];
+    if (
+      !targetTenant ||
+      (!targetTenant.subscribedModules.includes('lab') && !targetTenant.subscribedModules.includes('radiology'))
+    ) {
+      res.status(404).json({ error: 'Active Laboratory or Radiology facility not found.' });
+      return;
+    }
+
+    const existing = await db
+      .select()
+      .from(physicianAffiliations)
+      .where(
+        and(
+          eq(physicianAffiliations.physicianUserId, authUser.id),
+          eq(physicianAffiliations.tenantId, targetTenant.id)
+        )
+      )
+      .limit(1);
+
+    if (existing[0]) {
+      res.json({ ok: true, affiliation: existing[0] });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const affiliation: PhysicianAffiliation = {
+      id: `affil-${Date.now()}`,
+      physicianUserId: authUser.id,
+      physicianName: authUser.name,
+      physicianEmail: authUser.email,
+      licenseNumber: authUser.licenseNumber || '',
+      specialty: asTrimmedString(req.body?.specialty, 100) || authUser.designation.split('(')[0].trim() || 'Physician',
+      phone: asTrimmedString(req.body?.phone, 40) || authUser.phone || '',
+      tenantId: targetTenant.id,
+      tenantName: targetTenant.name,
+      status: 'pending',
+      createdAt: nowIso
+    };
+
+    await db.insert(physicianAffiliations).values(affiliation);
+    res.status(201).json({ ok: true, affiliation });
+  } catch (err) {
+    handleRouteError(res, 'add physician affiliation', err);
+  }
+});
+
+/**
+ * Facility decision on a referring-physician affiliation. Only facility staff
+ * with referral management permission may approve, and only for their own
+ * facility. The decision is audited with the previous and new status.
+ */
+apiRouter.patch('/physician/affiliations/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid affiliation identifier.', 'invalid_request');
+      return;
+    }
+    const authz = await requirePermission(req, res, 'referral.manage');
+    if (!authz) return;
+    const status = asTrimmedString(req.body?.status, 20);
+    if (!['approved', 'rejected', 'suspended'].includes(status)) {
+      sendError(res, 400, 'Status must be approved, rejected or suspended.', 'invalid_status');
+      return;
+    }
+    const rows = await db
+      .select()
+      .from(physicianAffiliations)
+      .where(and(eq(physicianAffiliations.id, id), eq(physicianAffiliations.tenantId, authz.user.tenantId)))
+      .limit(1);
+    const affiliation = rows[0];
+    if (!affiliation) {
+      sendError(res, 404, 'Affiliation request not found in your facility.', 'not_found');
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    await db
+      .update(physicianAffiliations)
+      .set({ status })
+      .where(and(eq(physicianAffiliations.id, id), eq(physicianAffiliations.tenantId, authz.user.tenantId)));
+    await db.insert(auditLogs).values({
+      id: `log-affil-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Physician Network',
+      action: 'Physician Affiliation Decision',
+      details: `${affiliation.physicianName} (${affiliation.licenseNumber || 'licence not supplied'}): ${affiliation.status} → ${status}.`,
+      timestamp: nowIso
+    });
+    res.json({ ok: true, status });
+  } catch (err) {
+    handleRouteError(res, 'review physician affiliation', err);
+  }
+});
+
+apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    await ensureReportHmacSecret();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'physician') {
+      res.status(403).json({ error: 'Only signed-in physicians may create diagnostic referrals.' });
+      return;
+    }
+
+    const tenantId = asTrimmedString(req.body?.tenantId, 120);
+    const existingPatientId = asTrimmedString(req.body?.existingPatientId, 120);
+    const appointmentDate = asTrimmedString(req.body?.appointmentDate, 40);
+    let patientFirstName = asTrimmedString(req.body?.patientFirstName, 100);
+    let patientLastName = asTrimmedString(req.body?.patientLastName, 100);
+    let patientPhone = asTrimmedString(req.body?.patientPhone, 40);
+    let patientEmail = asTrimmedString(req.body?.patientEmail || '', 160).toLowerCase();
+    let patientGender: 'Male' | 'Female' | 'Other' | 'Not Recorded' =
+      req.body?.patientGender === 'Male' || req.body?.patientGender === 'Other'
+        ? req.body.patientGender
+        : 'Female';
+    let patientAge = Math.max(1, Math.min(115, Number(req.body?.patientAge || 32)));
+    const clinicalIndication = asTrimmedString(req.body?.clinicalIndication, 1000);
+    const priority =
+      req.body?.priority === 'urgent' || req.body?.priority === 'stat' ? req.body.priority : 'routine';
+    const labTestIds = Array.isArray(req.body?.labTestIds)
+      ? (req.body.labTestIds.filter((id: unknown): id is string => typeof id === 'string') as string[])
+      : [];
+    const radExamIds = Array.isArray(req.body?.radExamIds)
+      ? (req.body.radExamIds.filter((id: unknown): id is string => typeof id === 'string') as string[])
+      : [];
+
+    if (!assertValidId(tenantId)) {
+      res.status(400).json({ error: 'Please select an affiliated facility.' });
+      return;
+    }
+    if (authUser.invitedFacilityOnly && tenantId !== authUser.tenantId) {
+      res.status(403).json({
+        error: 'Your invited physician account can only submit referrals to the inviting facility.'
+      });
+      return;
+    }
+
+    if (existingPatientId) {
+      if (!assertValidId(existingPatientId)) {
+        res.status(400).json({ error: 'Invalid patient identifier.' });
+        return;
+      }
+      const existingPatRows = await db.select().from(patients).where(eq(patients.id, existingPatientId)).limit(1);
+      const foundPat = existingPatRows[0];
+      if (!foundPat || foundPat.tenantId !== tenantId) {
+        res.status(404).json({ error: 'Selected patient was not found at this facility.' });
+        return;
+      }
+      let authorizedPatient = foundPat.registeredByUserId === authUser.id;
+      if (!authorizedPatient) {
+        const priorRefs = await db
+          .select({ id: physicianReferrals.id })
+          .from(physicianReferrals)
+          .where(and(eq(physicianReferrals.physicianUserId, authUser.id), eq(physicianReferrals.patientId, foundPat.id)))
+          .limit(1);
+        authorizedPatient = priorRefs.length > 0;
+      }
+      if (!authorizedPatient) {
+        res.status(403).json({ error: 'Access denied: you can only refer patients registered or previously referred by you.' });
+        return;
+      }
+      patientFirstName = foundPat.firstName;
+      patientLastName = foundPat.lastName;
+      patientPhone = foundPat.phone;
+      patientEmail = foundPat.email.toLowerCase();
+      patientGender = (foundPat.gender as 'Male' | 'Female' | 'Other' | 'Not Recorded') || 'Not Recorded';
+      patientAge = foundPat.age;
+    }
+
+    if (!patientFirstName || !patientLastName || patientPhone.length < 7) {
+      res.status(400).json({ error: 'Patient first name, last name, and valid phone number are required.' });
+      return;
+    }
+    if (labTestIds.length === 0 && radExamIds.length === 0) {
+      res.status(400).json({ error: 'Select at least one Laboratory test or Radiology examination to refer.' });
+      return;
+    }
+    if (clinicalIndication.length < 3) {
+      res.status(400).json({ error: 'Please provide clinical indication or provisional diagnosis.' });
+      return;
+    }
+
+    const affRows = await db
+      .select()
+      .from(physicianAffiliations)
+      .where(
+        and(
+          eq(physicianAffiliations.physicianUserId, authUser.id),
+          eq(physicianAffiliations.tenantId, tenantId)
+        )
+      )
+      .limit(1);
+
+    if (!affRows[0] || affRows[0].status !== 'approved') {
+      res.status(403).json({ error: 'You must be affiliated with this facility before referring patients.' });
+      return;
+    }
+
+    const tenantRows = await db
+      .select()
+      .from(tenants)
+      .where(and(eq(tenants.id, tenantId), eq(tenants.status, 'active')))
+      .limit(1);
+    const targetTenant = tenantRows[0];
+    if (!targetTenant) {
+      res.status(404).json({ error: 'Target diagnostic facility is unavailable.' });
+      return;
+    }
+    await setPublicRlsContext({ flow: true, tenantId: targetTenant.id });
+
+    if (labTestIds.length > 0 && !targetTenant.subscribedModules.includes('lab')) {
+      res.status(400).json({ error: `${targetTenant.name} does not offer Laboratory services.` });
+      return;
+    }
+    if (radExamIds.length > 0 && !targetTenant.subscribedModules.includes('radiology')) {
+      res.status(400).json({ error: `${targetTenant.name} does not offer Radiology imaging services.` });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const normPhone = patientPhone.replace(/\s+/g, '');
+
+    const result = await db.transaction(async (tx) => {
+      const tenantPatients = await tx.select().from(patients).where(eq(patients.tenantId, targetTenant.id));
+      let matchedPatient = tenantPatients.find(
+        (p) =>
+          (existingPatientId && p.id === existingPatientId) ||
+          (p.registeredByUserId === authUser.id &&
+            (p.phone.replace(/\s+/g, '') === normPhone ||
+              (patientEmail && p.email.toLowerCase() === patientEmail)))
+      );
+
+      if (!matchedPatient) {
+        const count = tenantPatients.length + 1;
+        const birthYear = Math.max(1910, new Date().getFullYear() - patientAge);
+        const createdPatRow = {
+          id: `pat-ref-${Date.now()}`,
+          tenantId: targetTenant.id,
+          mrn: `TPC-${new Date().getFullYear()}-${String(count + Math.floor(Math.random() * 900)).padStart(4, '0')}`,
+          firstName: patientFirstName,
+          lastName: patientLastName,
+          dateOfBirth: 'Not Recorded',
+          age: patientAge,
+          gender: patientGender,
+          phone: patientPhone,
+          email: patientEmail || '',
+          nationalId: '',
+          address: `Referred by ${authUser.name}`,
+          bloodGroup: 'Unknown',
+          genotype: 'Not Recorded',
+          allergies: [] as string[],
+          emergencyContact: {
+            name: `${patientFirstName} ${patientLastName}`,
+            relationship: 'Self',
+            phone: patientPhone
+          },
+          registeredByUserId: authUser.id,
+          identityVerificationStatus: 'unverified',
+          accountLinkedAt: null,
+          createdAt: nowIso
+        };
+        await tx.insert(patients).values(createdPatRow);
+        matchedPatient = createdPatRow;
+      }
+
+      const refPatient = matchedPatient!;
+      const invoiceId = `inv-ref-${Date.now()}`;
+      const invoiceNumber = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+      const invoiceItems: Invoice['items'] = [];
+      const summaryParts: string[] = [];
+
+      let createdLabOrder: LabOrder | null = null;
+      if (labTestIds.length > 0) {
+        const activeLabCatalog = (await getActiveLabCatalog(targetTenant.id)) as ActiveLabCatalogEntry[];
+        const matchedTests = labTestIds
+          .map((tid) => activeLabCatalog.find((t) => t.id === tid))
+          .filter((t: ActiveLabCatalogEntry | undefined): t is ActiveLabCatalogEntry => Boolean(t));
+        if (matchedTests.length > 0) {
+          const labOrderId = `lo-ref-${Date.now()}`;
+          createdLabOrder = {
+            id: labOrderId,
+            tenantId: targetTenant.id,
+            branchId: targetTenant.activeBranchId,
+            orderNumber: `LIS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
+            patientId: refPatient.id,
+            testIds: matchedTests.map((t) => t.id),
+            testNames: matchedTests.map((t) => t.name),
+            doctorName: `${authUser.name} (${authUser.licenseNumber || 'Referring MD'})`,
+            clinicalIndication,
+            priority,
+            status: 'ordered',
+            sampleBarcode: `SMP-${Math.floor(100000 + Math.random() * 900000)}`,
+            specimenType: matchedTests[0].specimenType,
+            results: {},
+            invoiceId,
+            createdAt: nowIso
+          };
+          await tx.insert(labOrders).values(createdLabOrder);
+          matchedTests.forEach((t, idx) => {
+            summaryParts.push(t.name);
+            invoiceItems.push({
+              id: `ref-ii-lab-${Date.now()}-${idx}`,
+              module: 'lab',
+              serviceCode: t.code,
+              description: t.name,
+              quantity: 1,
+              unitPrice: t.price,
+              total: t.price,
+              referenceId: labOrderId
+            });
+          });
+        }
+      }
+
+      const createdRadOrders: RadiologyOrder[] = [];
+      if (radExamIds.length > 0) {
+        const activeRadCatalog = (await getActiveRadCatalog(targetTenant.id)) as ActiveRadCatalogEntry[];
+        const matchedExams = radExamIds
+          .map((eid) => activeRadCatalog.find((e) => e.id === eid))
+          .filter((e: ActiveRadCatalogEntry | undefined): e is ActiveRadCatalogEntry => Boolean(e));
+        for (let rIdx = 0; rIdx < matchedExams.length; rIdx += 1) {
+          const exam = matchedExams[rIdx];
+          const radOrderId = `ro-ref-${Date.now()}-${rIdx}`;
+          const studyUid = `1.2.826.0.1.3680043.8.498.${Date.now()}${rIdx}`;
+          const radOrder: RadiologyOrder = {
+            id: radOrderId,
+            tenantId: targetTenant.id,
+            branchId: targetTenant.activeBranchId,
+            accessionNumber: `ACC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
+            studyInstanceUid: studyUid,
+            patientId: refPatient.id,
+            examId: exam.id,
+            examName: exam.name,
+            modality: exam.modality,
+            referringDoctor: `${authUser.name} (${authUser.licenseNumber || 'Referring MD'})`,
+            clinicalHistory: clinicalIndication,
+            priority,
+            status: 'scheduled',
+            scheduledDate: appointmentDate || new Date(Date.now() + 86400000).toISOString().slice(0, 16),
+            dicomSeries: [
+              {
+                seriesUid: `${studyUid}.1`,
+                seriesDescription: `${exam.name} Diagnostic Series`,
+                modality: exam.modality,
+                slicesCount: 1,
+                defaultWindowWidth: 1500,
+                defaultWindowCenter: -600,
+                slices: [
+                  {
+                    sliceIndex: 1,
+                    thickness: '1.0 mm',
+                    description: `Image 1 · ${exam.name}`,
+                    kvp: 120,
+                    mas: 3.2,
+                    renderPreset:
+                      exam.modality === 'US'
+                        ? 'abdomen_us'
+                        : exam.modality === 'CT'
+                        ? 'brain_ct'
+                        : exam.modality === 'MR'
+                        ? 'spine_mri'
+                        : 'chest_xray'
+                  }
+                ]
+              }
+            ],
+            invoiceId,
+            createdAt: nowIso
+          };
+          await tx.insert(radiologyOrders).values(radOrder);
+          createdRadOrders.push(radOrder);
+          summaryParts.push(exam.name);
+          invoiceItems.push({
+            id: `ref-ii-rad-${Date.now()}-${rIdx}`,
+            module: 'radiology',
+            serviceCode: exam.code,
+            description: `${exam.name} (${exam.modality})`,
+            quantity: 1,
+            unitPrice: exam.price,
+            total: exam.price,
+            referenceId: radOrderId
+          });
+        }
+      }
+
+      if (invoiceItems.length === 0) {
+        throw new Error('No recognized laboratory tests or radiology procedures selected.');
+      }
+
+      const totalCost = invoiceItems.reduce((sum, item) => sum + item.total, 0);
+      const commission = computeReferralCommission(
+        targetTenant,
+        totalCost,
+        invoiceItems.map((item) => ({
+          serviceCode: item.serviceCode,
+          serviceName: item.description,
+          module: item.module,
+          total: item.total
+        }))
+      );
+
+      const patientRecord = matchedPatient!;
+      const newInvoice: Invoice = {
+        id: invoiceId,
+        tenantId: targetTenant.id,
+        branchId: targetTenant.activeBranchId,
+        invoiceNumber,
+        patientId: patientRecord.id,
+        patientName: `${patientRecord.firstName} ${patientRecord.lastName}`,
+        items: invoiceItems,
+        subtotal: totalCost,
+        discount: 0,
+        tax: 0,
+        total: totalCost,
+        amountPaid: 0,
+        balance: totalCost,
+        status: 'unpaid',
+        createdAt: nowIso,
+        payments: []
+      };
+      await tx.insert(invoices).values(newInvoice);
+
+      const referral: PhysicianReferral = {
+        id: `ref-${Date.now()}`,
+        referralNumber: `REF-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
+        physicianUserId: authUser.id,
+        physicianName: authUser.name,
+        physicianEmail: authUser.email,
+        licenseNumber: authUser.licenseNumber || 'MDC-VERIFIED',
+        tenantId: targetTenant.id,
+        tenantName: targetTenant.name,
+        branchId: targetTenant.activeBranchId,
+        patientId: patientRecord.id,
+        patientName: `${patientRecord.firstName} ${patientRecord.lastName}`,
+        patientPhone: patientRecord.phone,
+        clinicalIndication,
+        priority,
+        labOrderId: createdLabOrder?.id,
+        radiologyOrderId: createdRadOrders[0]?.id,
+        invoiceId,
+        serviceSummary: summaryParts.join(', '),
+        totalCost,
+        quotationStatus: 'quoted',
+        quotedAmount: totalCost,
+        quotationNotes: 'Standard facility schedule tariff applied.',
+        commissionType: commission.commissionType,
+        commissionRate: commission.commissionRate,
+        commissionAmount: commission.commissionAmount,
+        commissionBreakdown: commission.commissionBreakdown,
+        commissionStatus: 'pending',
+        appointmentDate: appointmentDate || undefined,
+        createdAt: nowIso
+      };
+      await tx.insert(physicianReferrals).values(referral);
+
+      let createdAppointment: PatientAppointment | null = null;
+      if (appointmentDate) {
+        const apptBranch =
+          targetTenant.branches.find((b) => b.id === targetTenant.activeBranchId) || targetTenant.branches[0];
+        createdAppointment = {
+          id: `appt-ref-${Date.now()}`,
+          tenantId: targetTenant.id,
+          tenantName: targetTenant.name,
+          branchId: targetTenant.activeBranchId,
+          branchName: apptBranch?.name || 'Main Hub',
+          patientId: patientRecord.id,
+          patientName: `${patientRecord.firstName} ${patientRecord.lastName}`,
+          patientPhone: patientRecord.phone,
+          serviceType: createdRadOrders.length > 0 && !createdLabOrder ? 'radiology' : 'lab',
+          serviceName: summaryParts.join(', '),
+          catalogId: labTestIds[0] || radExamIds[0],
+          scheduledDate: appointmentDate.includes('T') ? appointmentDate : `${appointmentDate}T09:30`,
+          visitMode: 'walk_in',
+          status: 'confirmed',
+          amount: totalCost,
+          invoiceId,
+          notes: clinicalIndication,
+          createdAt: nowIso
+        };
+        await tx.insert(patientAppointments).values(createdAppointment);
+      }
+
+      await tx.insert(notifications).values({
+        id: `notif-ref-${Date.now()}`,
+        tenantId: targetTenant.id,
+        type: 'system',
+        recipient: targetTenant.email,
+        title: `Physician Referral ${referral.referralNumber}`,
+        message: `${authUser.name} referred ${referral.patientName} for ${referral.serviceSummary} (${formatCurrency(totalCost, targetTenant.currency)}).`,
+        timestamp: nowIso,
+        status: 'logged'
+      });
+
+      await tx.insert(auditLogs).values({
+        id: `log-ref-${Date.now()}`,
+        tenantId: targetTenant.id,
+        userName: authUser.name,
+        role: 'Referring Physician',
+        module: 'Physician Referrals',
+        action: 'Created Patient Referral',
+        details: `${referral.referralNumber} -> ${referral.patientName}: ${referral.serviceSummary} (${formatCurrency(totalCost, targetTenant.currency)}, Comm: ${formatCurrency(commission.commissionAmount, targetTenant.currency)})`,
+        timestamp: nowIso
+      });
+
+      return {
+        referral,
+        patient: patientRecord,
+        labOrder: createdLabOrder,
+        radiologyOrder: createdRadOrders[0] || null,
+        radiologyOrders: createdRadOrders,
+        invoice: newInvoice,
+        appointment: createdAppointment
+      };
+    });
+
+    await sendFacilityMnotifySms(
+      targetTenant,
+      result.patient.phone,
+      `Diagnostic Referral ${result.referral.referralNumber}`,
+      `Dear ${result.patient.firstName}, ${authUser.name} referred you to ${targetTenant.name} for ${result.referral.serviceSummary}. Est. Fee: ${formatCurrency(result.referral.totalCost, targetTenant.currency)}.`
+    );
+
+    res.status(201).json({ ok: true, ...result });
+  } catch (err) {
+    handleRouteError(res, 'create physician referral', err);
+  }
+});
+
+apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      res.status(400).json({ error: 'Invalid tenant ID' });
+      return;
+    }
+
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required to update facility settings.' });
+      return;
+    }
+    if (authUser.role !== 'super_admin' && !(authUser.role === 'org_admin' && authUser.tenantId === id)) {
+      res.status(403).json({ error: 'Insufficient permissions to modify this facility.' });
+      return;
+    }
+
+    const body = req.body as Tenant;
+    if (!body || typeof body.name !== 'string' || !body.code) {
+      res.status(400).json({ error: 'Invalid tenant payload' });
+      return;
+    }
+
+    const existingRows = await db.select().from(tenants).where(eq(tenants.id, id)).limit(1);
+    const existingTenant = existingRows[0];
+    if (!existingTenant && authUser.role !== 'super_admin') {
+      res.status(403).json({ error: 'Only Platform Super Administrators may create facilities.' });
+      return;
+    }
+
+    const isSuper = authUser.role === 'super_admin';
+    const nextPlan = isSuper ? body.plan || 'Professional' : existingTenant?.plan || 'Professional';
+    const nextStatus = isSuper ? body.status || 'active' : existingTenant?.status || 'active';
+    const nextVerificationStatus = isSuper
+      ? body.verificationStatus
+      : existingTenant?.verificationStatus ?? body.verificationStatus;
+    const nextValidUntil = isSuper ? body.validUntil || '2027-12-31' : existingTenant?.validUntil || '2027-12-31';
+    const nextStorageLimitMb = isSuper
+      ? Number(body.storageLimitMb || 50000)
+      : existingTenant?.storageLimitMb ?? 50000;
+    const nextStorageUsedMb = isSuper
+      ? Number(body.storageUsedMb || 0)
+      : existingTenant?.storageUsedMb ?? 0;
+    const nextUserLimit = isSuper ? Number(body.userLimit || 20) : existingTenant?.userLimit ?? 20;
+    const nextSubscribedModules = isSuper
+      ? Array.isArray(body.subscribedModules) && body.subscribedModules.length > 0
+        ? body.subscribedModules.filter((m): m is SubscribedModule => VALID_MODULES.has(m as SubscribedModule))
+        : existingTenant?.subscribedModules || ['lab']
+      : existingTenant?.subscribedModules || ['lab'];
+    const safeLogoUrl =
+      typeof body.logoUrl === 'string' && isSafeImageDataUrl(body.logoUrl)
+        ? body.logoUrl.slice(0, 1_800_000)
+        : body.logoUrl === ''
+        ? null
+        : existingTenant?.logoUrl ?? null;
+    const suppliedCoordinates = readFacilityCoordinates(body as unknown as Record<string, unknown>);
+    const nextLatitude = suppliedCoordinates?.latitude ?? existingTenant?.latitude ?? null;
+    const nextLongitude = suppliedCoordinates?.longitude ?? existingTenant?.longitude ?? null;
+    const nextLocationSource = suppliedCoordinates?.locationSource ?? existingTenant?.locationSource ?? null;
+
+    const nextPaystackPublicKey =
+      body.paystackPublicKey !== undefined
+        ? asTrimmedString(body.paystackPublicKey, 160) || null
+        : existingTenant?.paystackPublicKey ?? null;
+    const nextPaystackSecretKey =
+      body.paystackSecretKey !== undefined
+        ? asTrimmedString(body.paystackSecretKey, 160) || null
+        : existingTenant?.paystackSecretKey ?? null;
+    const nextPaystackEnabled =
+      typeof body.paystackEnabled === 'boolean'
+        ? body.paystackEnabled
+        : existingTenant?.paystackEnabled ?? Boolean(nextPaystackPublicKey || nextPaystackSecretKey);
+    const nextMnotifyApiKey =
+      body.mnotifyApiKey !== undefined
+        ? asTrimmedString(body.mnotifyApiKey, 160) || null
+        : existingTenant?.mnotifyApiKey ?? null;
+    const nextMnotifySenderId =
+      body.mnotifySenderId !== undefined
+        ? asTrimmedString(body.mnotifySenderId, 11) || null
+        : existingTenant?.mnotifySenderId ?? existingTenant?.code?.slice(0, 11) ?? null;
+    const nextMnotifyEnabled =
+      typeof body.mnotifyEnabled === 'boolean'
+        ? body.mnotifyEnabled
+        : existingTenant?.mnotifyEnabled ?? Boolean(nextMnotifyApiKey);
+    const nextWhatsAppPhoneNumberId =
+      body.whatsappPhoneNumberId !== undefined
+        ? asTrimmedString(body.whatsappPhoneNumberId, 80) || null
+        : existingTenant?.whatsappPhoneNumberId ?? null;
+    const nextWhatsAppBusinessNumber =
+      body.whatsappBusinessNumber !== undefined
+        ? asTrimmedString(body.whatsappBusinessNumber, 40) || null
+        : existingTenant?.whatsappBusinessNumber ?? null;
+    const nextWhatsAppToken =
+      asTrimmedString(body.whatsappAccessToken, 500) ||
+      existingTenant?.whatsappAccessToken ||
+      null;
+    const nextWhatsAppEnabled =
+      typeof body.whatsappEnabled === 'boolean'
+        ? body.whatsappEnabled
+        : existingTenant?.whatsappEnabled ??
+          Boolean(nextWhatsAppToken && nextWhatsAppPhoneNumberId);
+    const nextTelegramBotToken =
+      asTrimmedString(body.telegramBotToken, 500) ||
+      existingTenant?.telegramBotToken ||
+      null;
+    const nextTelegramChatId =
+      body.telegramChatId !== undefined
+        ? asTrimmedString(body.telegramChatId, 120) || null
+        : existingTenant?.telegramChatId ?? null;
+    const nextTelegramEnabled =
+      typeof body.telegramEnabled === 'boolean'
+        ? body.telegramEnabled
+        : existingTenant?.telegramEnabled ??
+          Boolean(nextTelegramBotToken && nextTelegramChatId);
+    const nextRolePermissions =
+      body.rolePermissions !== undefined
+        ? sanitizeRolePermissions(body.rolePermissions)
+        : (existingTenant?.rolePermissions as Record<string, string[]> | undefined) ?? {};
+    const nextCommissionType =
+      body.referralCommissionType === 'fixed' || body.referralCommissionType === 'percentage'
+        ? body.referralCommissionType
+        : existingTenant?.referralCommissionType === 'fixed'
+        ? 'fixed'
+        : 'percentage';
+    const nextCommissionValue =
+      typeof body.referralCommissionValue === 'number' && Number.isFinite(body.referralCommissionValue) && body.referralCommissionValue >= 0
+        ? Number(body.referralCommissionValue)
+        : existingTenant?.referralCommissionValue ?? 10;
+    const nextCommissionMode =
+      body.referralCommissionMode === 'per_procedure' || body.referralCommissionMode === 'uniform'
+        ? body.referralCommissionMode
+        : existingTenant?.referralCommissionMode === 'per_procedure'
+        ? 'per_procedure'
+        : 'uniform';
+    const nextProcedureCommissions =
+      body.procedureCommissions !== undefined
+        ? sanitizeProcedureCommissions(body.procedureCommissions)
+        : existingTenant?.procedureCommissions ?? [];
+
+    await db
+      .insert(tenants)
+      .values({
+        id,
+        name: asTrimmedString(body.name, 200),
+        code: asTrimmedString(existingTenant?.code || body.code, 40),
+        tagline: asTrimmedString(body.tagline || 'Healthcare Diagnostics & Clinical Services', 300),
+        phone: asTrimmedString(body.phone, 40),
+        email: asTrimmedString(body.email, 160),
+        address: asTrimmedString(body.address, 300),
+        currency: body.currency || 'GHS',
+        subscribedModules: nextSubscribedModules,
+        plan: nextPlan,
+        status: nextStatus,
+        verificationStatus: nextVerificationStatus,
+        accreditationNumber: body.accreditationNumber,
+        facilityType: body.facilityType,
+        ownershipType: body.ownershipType,
+        licensingBody: body.licensingBody,
+        businessRegNumber: body.businessRegNumber,
+        tinNumber: body.tinNumber,
+        ghanaPostGps: body.ghanaPostGps,
+        emergencyPhone: body.emergencyPhone,
+        websiteUrl: body.websiteUrl,
+        adminName: body.adminName,
+        adminEmail: body.adminEmail,
+        adminPhone: body.adminPhone,
+        adminLicenseNumber: body.adminLicenseNumber,
+        mfaEnforced: body.mfaEnforced ?? true,
+        dpaAct843Accepted: body.dpaAct843Accepted ?? true,
+        ipAllowlist: body.ipAllowlist,
+        validUntil: nextValidUntil,
+        registeredAt: body.registeredAt,
+        region: body.region,
+        city: body.city,
+        latitude: nextLatitude,
+        longitude: nextLongitude,
+        locationSource: nextLocationSource,
+        branches: Array.isArray(body.branches) ? body.branches : [],
+        activeBranchId: body.activeBranchId || 'br-main',
+        storageUsedMb: nextStorageUsedMb,
+        storageLimitMb: nextStorageLimitMb,
+        userLimit: nextUserLimit,
+        logoText: asTrimmedString(body.logoText || body.name, 40),
+        logoUrl: safeLogoUrl,
+        paystackPublicKey: nextPaystackPublicKey,
+        paystackSecretKey: nextPaystackSecretKey,
+        paystackEnabled: nextPaystackEnabled,
+        mnotifyApiKey: nextMnotifyApiKey,
+        mnotifySenderId: nextMnotifySenderId,
+        mnotifyEnabled: nextMnotifyEnabled,
+        whatsappPhoneNumberId: nextWhatsAppPhoneNumberId,
+        whatsappBusinessNumber: nextWhatsAppBusinessNumber,
+        whatsappAccessToken: nextWhatsAppToken,
+        whatsappEnabled: nextWhatsAppEnabled,
+        telegramBotToken: nextTelegramBotToken,
+        telegramChatId: nextTelegramChatId,
+        telegramEnabled: nextTelegramEnabled,
+        rolePermissions: nextRolePermissions,
+        referralCommissionMode: nextCommissionMode,
+        referralCommissionType: nextCommissionType,
+        referralCommissionValue: nextCommissionValue,
+        procedureCommissions: nextProcedureCommissions
+      })
+      .onConflictDoUpdate({
+        target: tenants.id,
+        set: {
+          name: asTrimmedString(body.name, 200),
+          tagline: asTrimmedString(body.tagline || 'Healthcare Diagnostics & Clinical Services', 300),
+          phone: asTrimmedString(body.phone, 40),
+          email: asTrimmedString(body.email, 160),
+          address: asTrimmedString(body.address, 300),
+          currency: body.currency || existingTenant?.currency || 'GHS',
+          subscribedModules: nextSubscribedModules,
+          plan: nextPlan,
+          status: nextStatus,
+          verificationStatus: nextVerificationStatus,
+          accreditationNumber: body.accreditationNumber,
+          facilityType: body.facilityType,
+          ownershipType: body.ownershipType,
+          licensingBody: body.licensingBody,
+          businessRegNumber: body.businessRegNumber,
+          tinNumber: body.tinNumber,
+          ghanaPostGps: body.ghanaPostGps,
+          emergencyPhone: body.emergencyPhone,
+          websiteUrl: body.websiteUrl,
+          adminName: body.adminName,
+          adminEmail: body.adminEmail,
+          adminPhone: body.adminPhone,
+          adminLicenseNumber: body.adminLicenseNumber,
+          mfaEnforced: body.mfaEnforced ?? true,
+          dpaAct843Accepted: body.dpaAct843Accepted ?? true,
+          ipAllowlist: body.ipAllowlist,
+          validUntil: nextValidUntil,
+          region: body.region,
+          city: body.city,
+          latitude: nextLatitude,
+          longitude: nextLongitude,
+          locationSource: nextLocationSource,
+          branches: Array.isArray(body.branches) ? body.branches : [],
+          activeBranchId: body.activeBranchId || 'br-main',
+          storageUsedMb: nextStorageUsedMb,
+          storageLimitMb: nextStorageLimitMb,
+          userLimit: nextUserLimit,
+          logoText: asTrimmedString(body.logoText || body.name, 40),
+          logoUrl: safeLogoUrl,
+          paystackPublicKey: nextPaystackPublicKey,
+          paystackSecretKey: nextPaystackSecretKey,
+          paystackEnabled: nextPaystackEnabled,
+          mnotifyApiKey: nextMnotifyApiKey,
+          mnotifySenderId: nextMnotifySenderId,
+          mnotifyEnabled: nextMnotifyEnabled,
+          whatsappPhoneNumberId: nextWhatsAppPhoneNumberId,
+          whatsappBusinessNumber: nextWhatsAppBusinessNumber,
+          whatsappAccessToken: nextWhatsAppToken,
+          whatsappEnabled: nextWhatsAppEnabled,
+          telegramBotToken: nextTelegramBotToken,
+          telegramChatId: nextTelegramChatId,
+          telegramEnabled: nextTelegramEnabled,
+          rolePermissions: nextRolePermissions,
+          referralCommissionMode: nextCommissionMode,
+          referralCommissionType: nextCommissionType,
+          referralCommissionValue: nextCommissionValue,
+          procedureCommissions: nextProcedureCommissions,
+          updatedAt: new Date()
+        }
+      });
+
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'save tenant', err);
+  }
+});
+
+apiRouter.get('/facility/role-permissions', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'facility.user.manage');
+    if (!authz) return;
+    const rows = await db
+      .select({ rolePermissions: tenants.rolePermissions })
+      .from(tenants)
+      .where(eq(tenants.id, authz.user.tenantId))
+      .limit(1);
+    res.json({
+      ok: true,
+      roles: CONFIGURABLE_FACILITY_ROLES.map((role) => ({
+        role,
+        defaultPermissions: permissionsForRole(role)
+      })),
+      overrides: rows[0]?.rolePermissions ?? {}
+    });
+  } catch (err) {
+    handleRouteError(res, 'read facility role permissions', err);
+  }
+});
+
+apiRouter.post('/tenants/:id/reset-admin-password', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'platform.facility.manage');
+    if (!authz) return;
+    const tenantId = req.params.id;
+    if (!assertValidId(tenantId)) {
+      sendError(res, 400, 'Invalid facility ID.', 'invalid_request');
+      return;
+    }
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+    const tenant = tenantRows[0];
+    if (!tenant) {
+      sendError(res, 404, 'Facility not found.', 'not_found');
+      return;
+    }
+    const adminRows = await db
+      .select()
+      .from(users)
+      .where(and(eq(users.tenantId, tenantId), eq(users.role, 'org_admin')))
+      .limit(1);
+    const admin = adminRows[0];
+    if (!admin) {
+      sendError(
+        res,
+        404,
+        'This facility has no Organisation Administrator account to reset.',
+        'admin_not_found'
+      );
+      return;
+    }
+
+    const temporaryPassword = `Tc!${crypto.randomBytes(8).toString('base64url')}${crypto.randomInt(
+      10,
+      99
+    )}`;
+    const nowIso = new Date().toISOString();
+    await db
+      .update(users)
+      .set({
+        passwordHash: hashPassword(temporaryPassword),
+        passwordChangedAt: nowIso,
+        failedLoginCount: 0,
+        lockedUntil: null
+      })
+      .where(eq(users.id, admin.id));
+    await revokeAllSessionsForUser(admin.id);
+
+    await db.insert(auditLogs).values({
+      id: `log-pwreset-${crypto.randomUUID()}`,
+      tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Platform Governance',
+      action: 'Facility Admin Password Reset',
+      details: `Password reset for ${admin.email} (${admin.name}) and all active sessions revoked.`,
+      timestamp: nowIso
+    });
+    await emitSecurityEvent('facility.admin_password_reset', 'high', {
+      actorUserId: authz.user.id,
+      tenantId,
+      targetUserId: admin.id,
+      outcome: 'success'
+    });
+
+    res.json({
+      ok: true,
+      email: admin.email,
+      name: admin.name,
+      temporaryPassword,
+      message:
+        'Share this temporary password with the facility administrator through a secure channel. All previous sessions were revoked.'
+    });
+  } catch (err) {
+    handleRouteError(res, 'reset facility administrator password', err);
+  }
+});
+
+apiRouter.post('/patients', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const p = req.body as Patient;
+    if (!p || !assertValidId(p.id) || !p.firstName || !p.phone) {
+      res.status(400).json({ error: 'Invalid patient record' });
+      return;
+    }
+
+    const authUser = await requireClinicalAuth(req, res, p.tenantId, [
+      'super_admin',
+      'org_admin',
+      'receptionist',
+      'lab_scientist',
+      'radiologist',
+      'pharmacist'
+    ]);
+    if (!authUser) return;
+
+    const existing = await db.select({ tenantId: patients.tenantId }).from(patients).where(eq(patients.id, p.id)).limit(1);
+    if (existing[0] && !isTenantAllowed(authUser, existing[0].tenantId)) {
+      res.status(403).json({ error: 'Access denied: cannot modify another facility patient record.' });
+      return;
+    }
+    const targetTenantId = authUser.role === 'super_admin' ? p.tenantId || authUser.tenantId : authUser.tenantId;
+
+    await db
+      .insert(patients)
+      .values({
+        id: p.id,
+        tenantId: targetTenantId,
+        mrn: p.mrn,
+        firstName: asTrimmedString(p.firstName, 120),
+        lastName: asTrimmedString(p.lastName, 120),
+        dateOfBirth: /^\d{4}-\d{2}-\d{2}$/.test(p.dateOfBirth || '') ? p.dateOfBirth : 'Not Recorded',
+        age: Number.isFinite(Number(p.age)) && Number(p.age) >= 0 && Number(p.age) <= 130 ? Math.round(Number(p.age)) : 0,
+        gender: ['Male', 'Female', 'Other'].includes(p.gender) ? p.gender : 'Not Recorded',
+        phone: asTrimmedString(p.phone, 40),
+        email: asTrimmedString(p.email, 160),
+        nationalId: asTrimmedString(p.nationalId, 80),
+        address: asTrimmedString(p.address, 300) || 'Not Recorded',
+        bloodGroup: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].includes(p.bloodGroup)
+          ? p.bloodGroup
+          : 'Unknown',
+        genotype: ['AA', 'AS', 'AC', 'SS', 'SC', 'CC'].includes(p.genotype) ? p.genotype : 'Not Recorded',
+        allergies: Array.isArray(p.allergies) ? p.allergies.map((a) => asTrimmedString(a, 120)).filter(Boolean) : [],
+        emergencyContact: p.emergencyContact || { name: '', relationship: '', phone: '' },
+        createdAt: p.createdAt || new Date().toISOString()
+      })
+      .onConflictDoNothing();
+
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'save patient', err);
+  }
+});
+
+apiRouter.put('/patients/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const id = req.params.id;
+    const p = req.body as Patient;
+    if (!assertValidId(id) || !p) {
+      res.status(400).json({ error: 'Invalid patient update payload' });
+      return;
+    }
+
+    const authUser = await requireClinicalAuth(req, res, undefined, [
+      'super_admin',
+      'org_admin',
+      'receptionist',
+      'lab_scientist',
+      'radiologist',
+      'pharmacist'
+    ]);
+    if (!authUser) return;
+
+    const existing = await db.select({ tenantId: patients.tenantId }).from(patients).where(eq(patients.id, id)).limit(1);
+    if (!existing[0]) {
+      res.status(404).json({ error: 'Patient not found' });
+      return;
+    }
+    if (!isTenantAllowed(authUser, existing[0].tenantId)) {
+      res.status(403).json({ error: 'Access denied: patient belongs to another facility.' });
+      return;
+    }
+
+    await db
+      .update(patients)
+      .set({
+        firstName: asTrimmedString(p.firstName, 120),
+        lastName: asTrimmedString(p.lastName, 120),
+        dateOfBirth: p.dateOfBirth,
+        age: Number(p.age),
+        gender: p.gender,
+        phone: asTrimmedString(p.phone, 40),
+        email: asTrimmedString(p.email, 160),
+        nationalId: asTrimmedString(p.nationalId, 80),
+        address: asTrimmedString(p.address, 300),
+        bloodGroup: p.bloodGroup,
+        genotype: p.genotype,
+        allergies: Array.isArray(p.allergies) ? p.allergies : [],
+        emergencyContact: p.emergencyContact
+      })
+      .where(and(eq(patients.id, id), eq(patients.tenantId, existing[0].tenantId)));
+
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'update patient', err);
+  }
+});
+
+apiRouter.post('/lab-orders', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    await ensureReportHmacSecret();
+    const o = req.body as LabOrder & { amendmentReason?: string };
+    if (!o || !assertValidId(o.id) || !o.patientId) {
+      res.status(400).json({ error: 'Invalid lab order payload' });
+      return;
+    }
+
+    const authUser = await requireClinicalAuth(req, res, o.tenantId, [
+      'super_admin',
+      'org_admin',
+      'lab_scientist',
+      'lab_manager',
+      'lab_quality_officer',
+      'receptionist'
+    ]);
+    if (!authUser) return;
+
+    const existing = await db.select().from(labOrders).where(eq(labOrders.id, o.id)).limit(1);
+    if (existing[0] && !isTenantAllowed(authUser, existing[0].tenantId)) {
+      res.status(403).json({ error: 'Access denied: cannot modify another facility lab order.' });
+      return;
+    }
+
+    const canAmendLab = hasPermission(authUser.role, 'lab.result.verify');
+    if ((o.status === 'verified' || o.status === 'delivered') && !canAmendLab) {
+      res.status(403).json({ error: 'Only authorised Laboratory Scientists or Facility Admins may verify laboratory reports.' });
+      return;
+    }
+
+    const amendmentReason = asTrimmedString(o.amendmentReason, 400);
+    let isAmendment = false;
+    if (existing[0] && (existing[0].status === 'verified' || existing[0].status === 'delivered')) {
+      const resultsChanged = JSON.stringify(existing[0].results || {}) !== JSON.stringify(o.results || {});
+      const notesChanged = (existing[0].pathologistNotes || '') !== (o.pathologistNotes || '');
+      const statusReverted = o.status !== 'verified' && o.status !== 'delivered';
+      isAmendment = resultsChanged || notesChanged;
+      if (!canAmendLab || statusReverted || (isAmendment && amendmentReason.length < 3)) {
+        res.status(403).json({
+          error: 'Verified laboratory results are clinically locked. Provide an authorised amendmentReason (3+ chars) to issue an amendment.'
+        });
+        return;
+      }
+    }
+
+    const newlyVerified = o.status === 'verified' && existing[0]?.status !== 'verified';
+    const verifiedBy = isAmendment
+      ? `${authUser.name} (Amended: ${amendmentReason})`
+      : newlyVerified
+      ? authUser.name
+      : existing[0]?.verifiedBy ?? (o.status === 'verified' ? authUser.name : o.verifiedBy);
+    const verifiedByLicense =
+      isAmendment || newlyVerified
+        ? authUser.licenseNumber ?? existing[0]?.verifiedByLicense ?? o.verifiedByLicense
+        : existing[0]?.verifiedByLicense ?? o.verifiedByLicense;
+    const verifiedBySignature =
+      isAmendment || newlyVerified
+        ? authUser.signatureDataUrl ?? existing[0]?.verifiedBySignature ?? o.verifiedBySignature
+        : existing[0]?.verifiedBySignature ?? o.verifiedBySignature;
+
+    const targetTenantId = authUser.role === 'super_admin' ? o.tenantId || authUser.tenantId : authUser.tenantId;
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, targetTenantId)).limit(1);
+    const vCode = existing[0]?.verificationCode || buildVerificationCode('LAB');
+    const secHash = computeServerReportSha256({
+      type: 'lab',
+      id: o.id,
+      tenantId: targetTenantId,
+      orderNumber: o.orderNumber,
+      patientId: o.patientId,
+      results: o.results || {},
+      verifiedBy: verifiedBy || ''
+    });
+
+    if (isAmendment && existing[0]) {
+      await snapshotReportVersion({
+        tenantId: existing[0].tenantId,
+        documentType: 'lab',
+        documentId: o.id,
+        status: existing[0].status,
+        securityHash: existing[0].securityHash,
+        signedByUserId: null,
+        amendmentReason,
+        snapshot: existing[0]
+      });
+    }
+
+    await db
+      .insert(labOrders)
+      .values({
+        id: o.id,
+        tenantId: targetTenantId,
+        branchId: o.branchId,
+        orderNumber: o.orderNumber,
+        patientId: o.patientId,
+        testIds: o.testIds,
+        testNames: o.testNames,
+        doctorName: asTrimmedString(o.doctorName, 160),
+        clinicalIndication: asTrimmedString(o.clinicalIndication, 1000),
+        priority: o.priority,
+        status: o.status,
+        sampleBarcode: o.sampleBarcode,
+        specimenType: o.specimenType,
+        collectedAt: o.collectedAt,
+        collectedBy: o.collectedBy,
+        performedBy: o.performedBy || o.collectedBy,
+        performedByLicense: o.performedByLicense,
+        performedBySignature: o.performedBySignature,
+        results: o.results || {},
+        pathologistNotes: o.pathologistNotes,
+        verifiedBy,
+        verifiedByLicense,
+        verifiedBySignature,
+        verifiedAt: newlyVerified || isAmendment ? new Date().toISOString() : o.verifiedAt,
+        verificationCode: vCode,
+        securityHash: secHash,
+        signingKeyId: config.secrets.reportSigningKeyId,
+        invoiceId: o.invoiceId,
+        createdAt: o.createdAt || new Date().toISOString()
+      })
+      .onConflictDoUpdate({
+        target: labOrders.id,
+        set: {
+          status: o.status,
+          collectedAt: o.collectedAt,
+          collectedBy: o.collectedBy,
+          performedBy: o.performedBy || o.collectedBy,
+          performedByLicense: o.performedByLicense,
+          performedBySignature: o.performedBySignature,
+          results: o.results || {},
+          pathologistNotes: o.pathologistNotes,
+          verifiedBy,
+          verifiedByLicense,
+          verifiedBySignature,
+          verifiedAt: newlyVerified || isAmendment ? new Date().toISOString() : o.verifiedAt ?? existing[0]?.verifiedAt,
+          verificationCode: vCode,
+          securityHash: secHash,
+        signingKeyId: config.secrets.reportSigningKeyId,
+          invoiceId: o.invoiceId
+        }
+      });
+
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'save lab order', err);
+  }
+});
+
+apiRouter.put('/lab-orders/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    await ensureReportHmacSecret();
+    const id = req.params.id;
+    const o = req.body as LabOrder & { amendmentReason?: string };
+    if (!assertValidId(id) || !o) {
+      res.status(400).json({ error: 'Invalid lab order update' });
+      return;
+    }
+
+    const authUser = await requireClinicalAuth(req, res, undefined, [
+      'super_admin',
+      'org_admin',
+      'lab_scientist',
+      'lab_manager',
+      'lab_quality_officer',
+      'receptionist'
+    ]);
+    if (!authUser) return;
+
+    const existing = await db.select().from(labOrders).where(eq(labOrders.id, id)).limit(1);
+    if (!existing[0]) {
+      res.status(404).json({ error: 'Lab order not found' });
+      return;
+    }
+    if (!isTenantAllowed(authUser, existing[0].tenantId)) {
+      res.status(403).json({ error: 'Access denied: lab order belongs to another facility.' });
+      return;
+    }
+
+    const canAmendLab = hasPermission(authUser.role, 'lab.result.verify');
+    if ((o.status === 'verified' || o.status === 'delivered') && !canAmendLab) {
+      res.status(403).json({ error: 'Only authorised Laboratory Scientists or Facility Admins may verify laboratory reports.' });
+      return;
+    }
+
+    const amendmentReason = asTrimmedString(o.amendmentReason, 400);
+    let isAmendment = false;
+    if (existing[0].status === 'verified' || existing[0].status === 'delivered') {
+      const resultsChanged = JSON.stringify(existing[0].results || {}) !== JSON.stringify(o.results || {});
+      const notesChanged = (existing[0].pathologistNotes || '') !== (o.pathologistNotes || '');
+      const statusReverted = o.status !== 'verified' && o.status !== 'delivered';
+      isAmendment = resultsChanged || notesChanged;
+      if (!canAmendLab || statusReverted || (isAmendment && amendmentReason.length < 3)) {
+        res.status(403).json({
+          error: 'Verified laboratory results are clinically locked. Provide an authorised amendmentReason (3+ chars) to issue an amendment.'
+        });
+        return;
+      }
+    }
+
+    const newlyVerified = o.status === 'verified' && existing[0].status !== 'verified';
+    const verifiedBy = isAmendment
+      ? `${authUser.name} (Amended: ${amendmentReason})`
+      : newlyVerified
+      ? authUser.name
+      : existing[0].verifiedBy ?? (o.status === 'verified' ? authUser.name : o.verifiedBy);
+    const verifiedByLicense =
+      isAmendment || newlyVerified
+        ? authUser.licenseNumber ?? existing[0].verifiedByLicense
+        : existing[0].verifiedByLicense;
+    const verifiedBySignature =
+      isAmendment || newlyVerified
+        ? authUser.signatureDataUrl ?? existing[0].verifiedBySignature
+        : existing[0].verifiedBySignature;
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, existing[0].tenantId)).limit(1);
+    // Verification references are generated on the server; client-supplied
+    // codes and hashes are never trusted.
+    const vCode = existing[0].verificationCode || buildVerificationCode('LAB');
+    const secHash = computeServerReportSha256({
+      type: 'lab',
+      id,
+      tenantId: existing[0].tenantId,
+      orderNumber: existing[0].orderNumber,
+      patientId: existing[0].patientId,
+      results: o.results || {},
+      verifiedBy: verifiedBy || ''
+    });
+
+    if (isAmendment) {
+      await snapshotReportVersion({
+        tenantId: existing[0].tenantId,
+        documentType: 'lab',
+        documentId: id,
+        status: existing[0].status,
+        securityHash: existing[0].securityHash,
+        signedByUserId: null,
+        amendmentReason,
+        snapshot: existing[0]
+      });
+    }
+
+    await db
+      .update(labOrders)
+      .set({
+        testIds: o.testIds,
+        testNames: o.testNames,
+        doctorName: asTrimmedString(o.doctorName, 160),
+        clinicalIndication: asTrimmedString(o.clinicalIndication, 1000),
+        priority: o.priority,
+        status: o.status,
+        specimenType: o.specimenType,
+        collectedAt: o.collectedAt,
+        collectedBy: o.collectedBy,
+        performedBy: o.performedBy ?? existing[0].performedBy ?? o.collectedBy,
+        performedByLicense: o.performedByLicense ?? existing[0].performedByLicense,
+        performedBySignature: o.performedBySignature ?? existing[0].performedBySignature,
+        results: o.results || {},
+        pathologistNotes: o.pathologistNotes,
+        verifiedBy,
+        verifiedByLicense,
+        verifiedBySignature,
+        verifiedAt: newlyVerified || isAmendment ? new Date().toISOString() : existing[0].verifiedAt ?? o.verifiedAt,
+        verificationCode: vCode,
+        securityHash: secHash,
+        signingKeyId: config.secrets.reportSigningKeyId,
+        invoiceId: o.invoiceId
+      })
+      .where(and(eq(labOrders.id, id), eq(labOrders.tenantId, existing[0].tenantId)));
+
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'update lab order', err);
+  }
+});
+
+apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    await ensureReportHmacSecret();
+    const o = req.body as RadiologyOrder & { amendmentReason?: string };
+    if (!o || !assertValidId(o.id) || !o.patientId) {
+      res.status(400).json({ error: 'Invalid radiology order payload' });
+      return;
+    }
+
+    const authUser = await requireClinicalAuth(req, res, o.tenantId, [
+      'super_admin',
+      'org_admin',
+      'radiologist',
+      'radiographer',
+      'sonographer',
+      'receptionist'
+    ]);
+    if (!authUser) return;
+
+    const existing = await db.select().from(radiologyOrders).where(eq(radiologyOrders.id, o.id)).limit(1);
+    if (existing[0] && !isTenantAllowed(authUser, existing[0].tenantId)) {
+      res.status(403).json({ error: 'Access denied: cannot modify another facility radiology order.' });
+      return;
+    }
+
+    const isAdminAssigner = await hasTenantPermission(
+      authUser.role,
+      existing[0]?.tenantId || o.tenantId || authUser.tenantId,
+      'radiology.study.assign'
+    );
+    if (existing[0]) {
+      const assignmentChanged =
+        (o.assignedRadiologistId || null) !== (existing[0].assignedRadiologistId || null) ||
+        (o.assignedRadiologist || null) !== (existing[0].assignedRadiologist || null);
+      if (assignmentChanged && !isAdminAssigner) {
+        res.status(403).json({
+          error:
+            'Your role does not permit radiology study assignment. Ask a Facility Administrator to grant the assignment permission.'
+        });
+        return;
+      }
+    }
+
+    const canWriteRadReport = ['super_admin', 'org_admin', 'radiologist'].includes(authUser.role);
+    if ((o.status === 'reported' || o.status === 'verified') && !canWriteRadReport) {
+      res.status(403).json({ error: 'Only authorised Radiologists or Facility Admins may submit or verify imaging reports.' });
+      return;
+    }
+
+    if (existing[0]) {
+      const reportFieldsChanged =
+        (o.findings || '') !== (existing[0].findings || '') ||
+        (o.impression || '') !== (existing[0].impression || '') ||
+        (o.recommendations || '') !== (existing[0].recommendations || '') ||
+        ((o.status === 'reported' || o.status === 'verified') && existing[0].status !== o.status);
+      const dicomInterpretationChanged =
+        JSON.stringify(o.annotations || []) !== JSON.stringify(existing[0].annotations || []) ||
+        JSON.stringify(o.measurements || []) !== JSON.stringify(existing[0].measurements || []) ||
+        JSON.stringify(o.presentationStates || []) !== JSON.stringify(existing[0].presentationStates || []) ||
+        JSON.stringify(o.keyImages || []) !== JSON.stringify(existing[0].keyImages || []) ||
+        JSON.stringify(o.voiceNotes || []) !== JSON.stringify(existing[0].voiceNotes || []);
+      if ((reportFieldsChanged || dicomInterpretationChanged) && !isRadiologyStudyAssignedToUser(existing[0], authUser)) {
+        res.status(403).json({
+          error: `Access denied: only the assigned radiologist (${existing[0].assignedRadiologist || 'Unassigned'}) may access DICOM reporting or author reports for this study.`
+        });
+        return;
+      }
+    }
+
+    let isAmendment = false;
+    if (existing[0] && existing[0].status === 'verified') {
+      const reportMutated =
+        (o.findings || '') !== (existing[0].findings || '') ||
+        (o.impression || '') !== (existing[0].impression || '') ||
+        (o.recommendations || '') !== (existing[0].recommendations || '') ||
+        o.status !== 'verified';
+      const hasNewVersion =
+        (o.reportVersions?.length || 0) > (existing[0].reportVersions?.length || 0);
+      const lastVerReason = asTrimmedString(o.reportVersions?.[o.reportVersions.length - 1]?.amendmentReason, 400);
+      const bodyReason = asTrimmedString(o.amendmentReason, 400);
+      const hasAddendumReason = bodyReason.length >= 3 || lastVerReason.length >= 3;
+      const canAmendRad = hasPermission(authUser.role, 'radiology.report.amend');
+      isAmendment = reportMutated;
+      if (reportMutated && (!canAmendRad || !hasNewVersion || !hasAddendumReason || o.status !== 'verified')) {
+        res.status(403).json({
+          error: 'Verified radiology reports are locked and cannot be edited without an authorised addendum and reason.'
+        });
+        return;
+      }
+    }
+
+    const nextAssignedId = isAdminAssigner
+      ? o.assignedRadiologistId || null
+      : existing[0]?.assignedRadiologistId ?? null;
+    const nextAssignedName = isAdminAssigner
+      ? o.assignedRadiologist ?? null
+      : existing[0]?.assignedRadiologist ?? null;
+
+    const newlyReported = o.status === 'reported' && existing[0]?.status !== 'reported';
+    const newlyVerified = o.status === 'verified' && existing[0]?.status !== 'verified';
+    const reportedBy = newlyReported ? authUser.name : existing[0]?.reportedBy ?? o.reportedBy;
+    const verifiedBy =
+      newlyVerified || isAmendment
+        ? authUser.name
+        : existing[0]?.verifiedBy ?? (o.status === 'verified' ? authUser.name : o.verifiedBy);
+    const verifiedByLicense =
+      newlyVerified || isAmendment
+        ? authUser.licenseNumber ?? existing[0]?.verifiedByLicense ?? o.verifiedByLicense
+        : existing[0]?.verifiedByLicense ?? o.verifiedByLicense;
+    const verifiedBySignature =
+      newlyVerified || isAmendment
+        ? authUser.signatureDataUrl ?? existing[0]?.verifiedBySignature ?? o.verifiedBySignature
+        : existing[0]?.verifiedBySignature ?? o.verifiedBySignature;
+
+    const targetTenantId = authUser.role === 'super_admin' ? o.tenantId || authUser.tenantId : authUser.tenantId;
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, targetTenantId)).limit(1);
+    const vCode = existing[0]?.verificationCode || buildVerificationCode('RAD');
+    const secHash = computeServerReportSha256({
+      type: 'radiology',
+      id: o.id,
+      tenantId: targetTenantId,
+      accessionNumber: o.accessionNumber,
+      patientId: o.patientId,
+      findings: o.findings || '',
+      impression: o.impression || '',
+      verifiedBy: verifiedBy || ''
+    });
+
+    if (isAmendment && existing[0]) {
+      await snapshotReportVersion({
+        tenantId: existing[0].tenantId,
+        documentType: 'radiology',
+        documentId: o.id,
+        status: existing[0].status,
+        securityHash: existing[0].securityHash,
+        signedByUserId: null,
+        amendmentReason: asTrimmedString(o.amendmentReason, 400) || 'Addendum issued',
+        snapshot: existing[0]
+      });
+    }
+
+    await db
+      .insert(radiologyOrders)
+      .values({
+        id: o.id,
+        tenantId: targetTenantId,
+        branchId: o.branchId,
+        accessionNumber: o.accessionNumber,
+        studyInstanceUid: o.studyInstanceUid,
+        patientId: o.patientId,
+        examId: o.examId,
+        examName: o.examName,
+        modality: o.modality,
+        referringDoctor: o.referringDoctor,
+        clinicalHistory: o.clinicalHistory,
+        priority: o.priority,
+        status: o.status,
+        scheduledDate: o.scheduledDate,
+        checkedInAt: o.checkedInAt,
+        acquiredAt: o.acquiredAt,
+        technologistName: o.technologistName,
+        technologistSignature: o.technologistSignature,
+        sonographerName: o.sonographerName,
+        assignedRadiologistId: nextAssignedId,
+        assignedRadiologist: nextAssignedName,
+        dicomSeries: o.dicomSeries || [],
+        findings: o.findings,
+        impression: o.impression,
+        recommendations: o.recommendations,
+        preliminaryNotes: o.preliminaryNotes,
+        ultrasoundMeasurements: o.ultrasoundMeasurements,
+        isCriticalFinding: o.isCriticalFinding,
+        criticalNotifiedAt: o.criticalNotifiedAt,
+        reportedBy,
+        reportedAt: newlyReported ? new Date().toISOString() : o.reportedAt,
+        verifiedBy,
+        verifiedByLicense,
+        verifiedBySignature,
+        verifiedAt: newlyVerified || isAmendment ? new Date().toISOString() : o.verifiedAt,
+        verificationCode: vCode,
+        securityHash: secHash,
+        signingKeyId: config.secrets.reportSigningKeyId,
+        reportVersions: o.reportVersions,
+        annotations: o.annotations,
+        measurements: o.measurements,
+        presentationStates: o.presentationStates,
+        keyImages: o.keyImages,
+        voiceNotes: o.voiceNotes,
+        pacsArchived: o.pacsArchived,
+        compressionSyntax: o.compressionSyntax,
+        rawSizeMb: o.rawSizeMb,
+        compressedSizeMb: o.compressedSizeMb,
+        interBranchAuthorized: o.interBranchAuthorized,
+        insuranceProvider: o.insuranceProvider,
+        insurancePolicyNo: o.insurancePolicyNo,
+        invoiceId: o.invoiceId,
+        createdAt: o.createdAt || new Date().toISOString()
+      })
+      .onConflictDoUpdate({
+        target: radiologyOrders.id,
+        set: {
+          status: o.status,
+          checkedInAt: o.checkedInAt,
+          acquiredAt: o.acquiredAt,
+          technologistName: o.technologistName,
+          technologistSignature: o.technologistSignature,
+          sonographerName: o.sonographerName,
+          assignedRadiologistId: nextAssignedId,
+          assignedRadiologist: nextAssignedName,
+          dicomSeries: o.dicomSeries || [],
+          findings: o.findings,
+          impression: o.impression,
+          recommendations: o.recommendations,
+          preliminaryNotes: o.preliminaryNotes,
+          ultrasoundMeasurements: o.ultrasoundMeasurements,
+          isCriticalFinding: o.isCriticalFinding,
+          criticalNotifiedAt: o.criticalNotifiedAt,
+          reportedBy,
+          reportedAt: newlyReported ? new Date().toISOString() : existing[0]?.reportedAt ?? o.reportedAt,
+          verifiedBy,
+          verifiedByLicense,
+          verifiedBySignature,
+          verifiedAt: newlyVerified || isAmendment ? new Date().toISOString() : existing[0]?.verifiedAt ?? o.verifiedAt,
+          verificationCode: vCode,
+          securityHash: secHash,
+        signingKeyId: config.secrets.reportSigningKeyId,
+          reportVersions: o.reportVersions,
+          annotations: o.annotations,
+          measurements: o.measurements,
+          presentationStates: o.presentationStates,
+          keyImages: o.keyImages,
+          voiceNotes: o.voiceNotes,
+          pacsArchived: o.pacsArchived,
+          compressionSyntax: o.compressionSyntax,
+          rawSizeMb: o.rawSizeMb,
+          compressedSizeMb: o.compressedSizeMb,
+          interBranchAuthorized: o.interBranchAuthorized,
+          invoiceId: o.invoiceId
+        }
+      });
+
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'save radiology order', err);
+  }
+});
+
+apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    await ensureReportHmacSecret();
+    const id = req.params.id;
+    const o = req.body as RadiologyOrder & { amendmentReason?: string };
+    if (!assertValidId(id) || !o) {
+      res.status(400).json({ error: 'Invalid radiology update payload' });
+      return;
+    }
+
+    const authUser = await requireClinicalAuth(req, res, undefined, [
+      'super_admin',
+      'org_admin',
+      'radiologist',
+      'radiographer',
+      'sonographer',
+      'receptionist'
+    ]);
+    if (!authUser) return;
+
+    const existing = await db.select().from(radiologyOrders).where(eq(radiologyOrders.id, id)).limit(1);
+    if (!existing[0]) {
+      res.status(404).json({ error: 'Radiology order not found' });
+      return;
+    }
+    if (!isTenantAllowed(authUser, existing[0].tenantId)) {
+      res.status(403).json({ error: 'Access denied: radiology study belongs to another facility.' });
+      return;
+    }
+
+    const isAdminAssigner = await hasTenantPermission(
+      authUser.role,
+      existing[0].tenantId,
+      'radiology.study.assign'
+    );
+    const assignmentChanged =
+      (o.assignedRadiologistId || null) !== (existing[0].assignedRadiologistId || null) ||
+      (o.assignedRadiologist || null) !== (existing[0].assignedRadiologist || null);
+    if (assignmentChanged && !isAdminAssigner) {
+      res.status(403).json({
+        error:
+          'Your role does not permit radiology study assignment. Ask a Facility Administrator to grant the assignment permission.'
+      });
+      return;
+    }
+
+    const canWriteRadReport = ['super_admin', 'org_admin', 'radiologist'].includes(authUser.role);
+    if ((o.status === 'reported' || o.status === 'verified') && !canWriteRadReport) {
+      res.status(403).json({ error: 'Only authorised Radiologists or Facility Admins may submit or verify imaging reports.' });
+      return;
+    }
+
+    // Strict Radiology Assignment Access Control: only the clinician assigned to this study may write/verify reports or save DICOM annotations
+    const reportFieldsChanged =
+      (o.findings || '') !== (existing[0].findings || '') ||
+      (o.impression || '') !== (existing[0].impression || '') ||
+      (o.recommendations || '') !== (existing[0].recommendations || '') ||
+      ((o.status === 'reported' || o.status === 'verified') && existing[0].status !== o.status);
+    const dicomInterpretationChanged =
+      JSON.stringify(o.annotations || []) !== JSON.stringify(existing[0].annotations || []) ||
+      JSON.stringify(o.measurements || []) !== JSON.stringify(existing[0].measurements || []) ||
+      JSON.stringify(o.presentationStates || []) !== JSON.stringify(existing[0].presentationStates || []) ||
+      JSON.stringify(o.keyImages || []) !== JSON.stringify(existing[0].keyImages || []) ||
+      JSON.stringify(o.voiceNotes || []) !== JSON.stringify(existing[0].voiceNotes || []);
+
+    if ((reportFieldsChanged || dicomInterpretationChanged) && !isRadiologyStudyAssignedToUser(existing[0], authUser)) {
+      res.status(403).json({
+        error: `Access denied: only the assigned radiologist (${existing[0].assignedRadiologist || 'Unassigned'}) may access DICOM interpretation or author/verify reports for this study.`
+      });
+      return;
+    }
+
+    let isAmendment = false;
+    if (existing[0].status === 'verified') {
+      const reportMutated =
+        (o.findings || '') !== (existing[0].findings || '') ||
+        (o.impression || '') !== (existing[0].impression || '') ||
+        (o.recommendations || '') !== (existing[0].recommendations || '') ||
+        o.status !== 'verified';
+      const hasNewVersion =
+        (o.reportVersions?.length || 0) > (existing[0].reportVersions?.length || 0);
+      const lastVerReason = asTrimmedString(o.reportVersions?.[o.reportVersions.length - 1]?.amendmentReason, 400);
+      const bodyReason = asTrimmedString(o.amendmentReason, 400);
+      const hasAddendumReason = bodyReason.length >= 3 || lastVerReason.length >= 3;
+      const canAmendRad = hasPermission(authUser.role, 'radiology.report.amend');
+      isAmendment = reportMutated;
+      if (reportMutated && (!canAmendRad || !hasNewVersion || !hasAddendumReason || o.status !== 'verified')) {
+        res.status(403).json({
+          error: 'Verified radiology reports are locked and cannot be edited without an authorised addendum and reason.'
+        });
+        return;
+      }
+    }
+
+    const nextAssignedId = isAdminAssigner
+      ? o.assignedRadiologistId !== undefined
+        ? o.assignedRadiologistId
+        : existing[0].assignedRadiologistId
+      : existing[0].assignedRadiologistId;
+    const nextAssignedName = isAdminAssigner
+      ? o.assignedRadiologist !== undefined
+        ? o.assignedRadiologist
+        : existing[0].assignedRadiologist
+      : existing[0].assignedRadiologist;
+
+    const newlyReported = o.status === 'reported' && existing[0].status !== 'reported';
+    const newlyVerified = o.status === 'verified' && existing[0].status !== 'verified';
+    const reportedBy = newlyReported ? authUser.name : existing[0].reportedBy ?? o.reportedBy;
+    const verifiedBy =
+      newlyVerified || isAmendment ? authUser.name : existing[0].verifiedBy ?? o.verifiedBy;
+    const verifiedByLicense =
+      newlyVerified || isAmendment
+        ? authUser.licenseNumber ?? existing[0].verifiedByLicense
+        : existing[0].verifiedByLicense;
+    const verifiedBySignature =
+      newlyVerified || isAmendment
+        ? authUser.signatureDataUrl ?? existing[0].verifiedBySignature
+        : existing[0].verifiedBySignature;
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, existing[0].tenantId)).limit(1);
+    const vCode = existing[0].verificationCode || buildVerificationCode('RAD');
+    const secHash = computeServerReportSha256({
+      type: 'radiology',
+      id,
+      tenantId: existing[0].tenantId,
+      accessionNumber: existing[0].accessionNumber,
+      patientId: existing[0].patientId,
+      findings: o.findings || '',
+      impression: o.impression || '',
+      verifiedBy: verifiedBy || ''
+    });
+
+    if (isAmendment) {
+      await snapshotReportVersion({
+        tenantId: existing[0].tenantId,
+        documentType: 'radiology',
+        documentId: id,
+        status: existing[0].status,
+        securityHash: existing[0].securityHash,
+        signedByUserId: null,
+        amendmentReason: asTrimmedString(o.amendmentReason, 400) || 'Addendum issued',
+        snapshot: existing[0]
+      });
+    }
+
+    await db
+      .update(radiologyOrders)
+      .set({
+        status: o.status,
+        checkedInAt: o.checkedInAt,
+        acquiredAt: o.acquiredAt,
+        technologistName: o.technologistName,
+        technologistSignature: o.technologistSignature ?? existing[0].technologistSignature,
+        sonographerName: o.sonographerName,
+        assignedRadiologistId: nextAssignedId,
+        assignedRadiologist: nextAssignedName,
+        dicomSeries: o.dicomSeries || [],
+        findings: o.findings,
+        impression: o.impression,
+        recommendations: o.recommendations,
+        preliminaryNotes: o.preliminaryNotes,
+        ultrasoundMeasurements: o.ultrasoundMeasurements,
+        isCriticalFinding: o.isCriticalFinding,
+        criticalNotifiedAt: o.criticalNotifiedAt,
+        reportedBy,
+        reportedAt: newlyReported ? new Date().toISOString() : existing[0].reportedAt ?? o.reportedAt,
+        verifiedBy,
+        verifiedByLicense,
+        verifiedBySignature,
+        verifiedAt: newlyVerified || isAmendment ? new Date().toISOString() : existing[0].verifiedAt ?? o.verifiedAt,
+        verificationCode: vCode,
+        securityHash: secHash,
+        signingKeyId: config.secrets.reportSigningKeyId,
+        reportVersions: o.reportVersions,
+        annotations: o.annotations,
+        measurements: o.measurements,
+        presentationStates: o.presentationStates,
+        keyImages: o.keyImages,
+        voiceNotes: o.voiceNotes,
+        pacsArchived: o.pacsArchived,
+        compressionSyntax: o.compressionSyntax,
+        rawSizeMb: o.rawSizeMb,
+        compressedSizeMb: o.compressedSizeMb,
+        interBranchAuthorized: o.interBranchAuthorized,
+        invoiceId: o.invoiceId
+      })
+      .where(and(eq(radiologyOrders.id, id), eq(radiologyOrders.tenantId, existing[0].tenantId)));
+
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'update radiology order', err);
+  }
+});
+
+apiRouter.post('/medicines', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const m = req.body as Medicine & { isPartnerStock?: boolean };
+    if (!m || !assertValidId(m.id) || !m.brandName) {
+      res.status(400).json({ error: 'Invalid medicine payload' });
+      return;
+    }
+    if (m.imageUrl !== undefined && m.imageUrl !== '' && !isSafeImageDataUrl(m.imageUrl)) {
+      res.status(400).json({ error: 'Medicine image must be a valid raster image URL or PNG/JPEG/WebP upload.' });
+      return;
+    }
+
+    const authUser = await requireClinicalAuth(req, res, m.tenantId, [
+      'super_admin',
+      'org_admin',
+      'pharmacist'
+    ]);
+    if (!authUser) return;
+
+    const existing = await db.select({ tenantId: medicines.tenantId }).from(medicines).where(eq(medicines.id, m.id)).limit(1);
+    if (existing[0] && !isTenantAllowed(authUser, existing[0].tenantId)) {
+      res.status(403).json({ error: 'Access denied: cannot modify another facility medicine inventory.' });
+      return;
+    }
+    const targetTenantId = authUser.role === 'super_admin' ? m.tenantId || authUser.tenantId : authUser.tenantId;
+    const safeImageUrl =
+      typeof m.imageUrl === 'string' && isSafeImageDataUrl(m.imageUrl)
+        ? m.imageUrl.slice(0, 1_800_000)
+        : undefined;
+
+    await db
+      .insert(medicines)
+      .values({
+        id: m.id,
+        tenantId: targetTenantId,
+        sku: m.sku,
+        brandName: m.brandName,
+        genericName: m.genericName,
+        category: m.category,
+        dosageForm: m.dosageForm,
+        strength: m.strength,
+        retailPrice: Number(m.retailPrice),
+        reorderLevel: Number(m.reorderLevel),
+        batches: m.batches || [],
+        rackLocation: m.rackLocation,
+        barcode: m.barcode,
+        classification: m.classification || 'Rx',
+        discountPct: m.discountPct,
+        alternatives: m.alternatives,
+        branchPrices: m.branchPrices,
+        manufacturer: m.manufacturer,
+        requiresColdChain: m.requiresColdChain,
+        packSize: m.packSize,
+        imageUrl: safeImageUrl,
+        activeIngredients: m.activeIngredients,
+        indications: m.indications,
+        dosageInstructions: m.dosageInstructions,
+        sideEffects: m.sideEffects,
+        warnings: m.warnings,
+        storageInstructions: m.storageInstructions,
+        isPartnerStock: Boolean(m.isPartnerStock)
+      })
+      .onConflictDoUpdate({
+        target: medicines.id,
+        set: {
+          brandName: m.brandName,
+          genericName: m.genericName,
+          category: m.category,
+          dosageForm: m.dosageForm,
+          strength: m.strength,
+          retailPrice: Number(m.retailPrice),
+          reorderLevel: Number(m.reorderLevel),
+          batches: m.batches || [],
+          rackLocation: m.rackLocation,
+          barcode: m.barcode,
+          classification: m.classification || 'Rx',
+          discountPct: m.discountPct,
+          alternatives: m.alternatives,
+          branchPrices: m.branchPrices,
+          manufacturer: m.manufacturer,
+          requiresColdChain: m.requiresColdChain,
+          packSize: m.packSize,
+          imageUrl: safeImageUrl,
+          activeIngredients: m.activeIngredients,
+          indications: m.indications,
+          dosageInstructions: m.dosageInstructions,
+          sideEffects: m.sideEffects,
+          warnings: m.warnings,
+          storageInstructions: m.storageInstructions,
+          updatedAt: new Date()
+        }
+      });
+
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'save medicine', err);
+  }
+});
+
+apiRouter.put('/medicines/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const id = req.params.id;
+    const m = req.body as Medicine;
+    if (!assertValidId(id) || !m) {
+      res.status(400).json({ error: 'Invalid medicine update payload' });
+      return;
+    }
+    if (m.imageUrl !== undefined && m.imageUrl !== '' && !isSafeImageDataUrl(m.imageUrl)) {
+      res.status(400).json({ error: 'Medicine image must be a valid raster image URL or PNG/JPEG/WebP upload.' });
+      return;
+    }
+
+    const authUser = await requireClinicalAuth(req, res, undefined, [
+      'super_admin',
+      'org_admin',
+      'pharmacist',
+      'pharmacy_manager'
+    ]);
+    if (!authUser) return;
+
+    const existing = await db.select({ tenantId: medicines.tenantId }).from(medicines).where(eq(medicines.id, id)).limit(1);
+    if (!existing[0]) {
+      res.status(404).json({ error: 'Medicine record not found' });
+      return;
+    }
+    if (!isTenantAllowed(authUser, existing[0].tenantId)) {
+      res.status(403).json({ error: 'Access denied: medicine inventory belongs to another facility.' });
+      return;
+    }
+    const safeImageUrl =
+      typeof m.imageUrl === 'string' && isSafeImageDataUrl(m.imageUrl)
+        ? m.imageUrl.slice(0, 1_800_000)
+        : undefined;
+
+    await db
+      .update(medicines)
+      .set({
+        brandName: m.brandName,
+        genericName: m.genericName,
+        category: m.category,
+        dosageForm: m.dosageForm,
+        strength: m.strength,
+        retailPrice: Number(m.retailPrice),
+        reorderLevel: Number(m.reorderLevel),
+        batches: m.batches || [],
+        rackLocation: m.rackLocation,
+        barcode: m.barcode,
+        classification: m.classification || 'Rx',
+        discountPct: m.discountPct,
+        alternatives: m.alternatives,
+        branchPrices: m.branchPrices,
+        manufacturer: m.manufacturer,
+        requiresColdChain: m.requiresColdChain,
+        packSize: m.packSize,
+        imageUrl: safeImageUrl,
+        activeIngredients: m.activeIngredients,
+        indications: m.indications,
+        dosageInstructions: m.dosageInstructions,
+        sideEffects: m.sideEffects,
+        warnings: m.warnings,
+        storageInstructions: m.storageInstructions,
+        updatedAt: new Date()
+      })
+      .where(and(eq(medicines.id, id), eq(medicines.tenantId, existing[0].tenantId)));
+
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'update medicine', err);
+  }
+});
+
+apiRouter.post('/prescriptions', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    await ensureReportHmacSecret();
+    const rx = req.body as Prescription;
+    if (!rx || !assertValidId(rx.id) || !rx.patientId) {
+      res.status(400).json({ error: 'Invalid prescription payload' });
+      return;
+    }
+    if (rx.prescriptionFormDataUrl !== undefined && rx.prescriptionFormDataUrl !== '' && !isSafeDocumentDataUrl(rx.prescriptionFormDataUrl)) {
+      res.status(400).json({ error: 'Prescription attachment must be a valid PDF or raster image (PNG/JPEG/WebP).' });
+      return;
+    }
+
+    const authUser = await requireClinicalAuth(req, res, rx.tenantId, [
+      'super_admin',
+      'org_admin',
+      'pharmacist',
+      'pharmacy_manager',
+      'receptionist'
+    ]);
+    if (!authUser) return;
+
+    const canPharmVerify = hasPermission(authUser.role, 'pharmacy.prescription.verify');
+    const triggersPharmAction =
+      rx.validationStatus === 'verified' ||
+      rx.validationStatus === 'flagged' ||
+      rx.status === 'dispensed' ||
+      rx.status === 'partially_dispensed';
+    if (triggersPharmAction && !canPharmVerify) {
+      res.status(403).json({ error: 'Only authorised Pharmacists or Facility Admins may verify or dispense prescriptions.' });
+      return;
+    }
+
+    const existing = await db.select().from(prescriptions).where(eq(prescriptions.id, rx.id)).limit(1);
+    if (existing[0] && !isTenantAllowed(authUser, existing[0].tenantId)) {
+      res.status(403).json({ error: 'Access denied: cannot modify another facility prescription.' });
+      return;
+    }
+    const targetTenantId = authUser.role === 'super_admin' ? rx.tenantId || authUser.tenantId : authUser.tenantId;
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, targetTenantId)).limit(1);
+    const newlyVerified = rx.validationStatus === 'verified' && existing[0]?.validationStatus !== 'verified';
+    const verifiedBy = newlyVerified ? authUser.name : existing[0]?.verifiedBy ?? rx.verifiedBy;
+    const verifiedByLicense = newlyVerified
+      ? authUser.licenseNumber ?? existing[0]?.verifiedByLicense ?? rx.verifiedByLicense
+      : existing[0]?.verifiedByLicense ?? rx.verifiedByLicense;
+    const verifiedBySignature = newlyVerified
+      ? authUser.signatureDataUrl ?? existing[0]?.verifiedBySignature ?? rx.verifiedBySignature
+      : existing[0]?.verifiedBySignature ?? rx.verifiedBySignature;
+    const vCode = existing[0]?.verificationCode || buildVerificationCode('RX');
+    const secHash = computeServerReportSha256({
+      type: 'prescription',
+      id: rx.id,
+      tenantId: targetTenantId,
+      rxNumber: rx.rxNumber,
+      patientId: rx.patientId,
+      items: rx.items || [],
+      verifiedBy: verifiedBy || ''
+    });
+
+    const safeFormDataUrl =
+      typeof rx.prescriptionFormDataUrl === 'string' && isSafeDocumentDataUrl(rx.prescriptionFormDataUrl)
+        ? rx.prescriptionFormDataUrl.slice(0, 2_500_000)
+        : existing[0]?.prescriptionFormDataUrl ?? undefined;
+
+    await db
+      .insert(prescriptions)
+      .values({
+        id: rx.id,
+        tenantId: targetTenantId,
+        branchId: rx.branchId,
+        rxNumber: rx.rxNumber,
+        patientId: rx.patientId,
+        doctorName: rx.doctorName,
+        diagnosis: rx.diagnosis,
+        items: rx.items || [],
+        status: rx.status,
+        validationStatus: rx.validationStatus,
+        verifiedBy,
+        verifiedByLicense,
+        verifiedBySignature,
+        verifiedAt: newlyVerified ? new Date().toISOString() : rx.verifiedAt,
+        dispensedBy: rx.dispensedBy,
+        dispensedBySignature: rx.dispensedBySignature,
+        notes: rx.notes,
+        attachmentName: rx.attachmentName,
+        prescriptionFormDataUrl: safeFormDataUrl,
+        verificationCode: vCode,
+        securityHash: secHash,
+        signingKeyId: config.secrets.reportSigningKeyId,
+        dispenseHistory: rx.dispenseHistory,
+        createdAt: rx.createdAt || new Date().toISOString()
+      })
+      .onConflictDoUpdate({
+        target: prescriptions.id,
+        set: {
+          items: rx.items || [],
+          status: rx.status,
+          validationStatus: rx.validationStatus,
+          verifiedBy,
+          verifiedByLicense,
+          verifiedBySignature,
+          verifiedAt: newlyVerified ? new Date().toISOString() : existing[0]?.verifiedAt ?? rx.verifiedAt,
+          dispensedBy: rx.dispensedBy,
+          dispensedBySignature: rx.dispensedBySignature,
+          notes: rx.notes,
+          attachmentName: rx.attachmentName,
+          prescriptionFormDataUrl: safeFormDataUrl,
+          verificationCode: vCode,
+          securityHash: secHash,
+        signingKeyId: config.secrets.reportSigningKeyId,
+          dispenseHistory: rx.dispenseHistory
+        }
+      });
+
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'save prescription', err);
+  }
+});
+
+apiRouter.put('/prescriptions/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    await ensureReportHmacSecret();
+    const id = req.params.id;
+    const rx = req.body as Prescription;
+    if (!assertValidId(id) || !rx) {
+      res.status(400).json({ error: 'Invalid prescription update payload' });
+      return;
+    }
+
+    const authUser = await requireClinicalAuth(req, res, undefined, [
+      'super_admin',
+      'org_admin',
+      'pharmacist',
+      'pharmacy_manager',
+      'receptionist'
+    ]);
+    if (!authUser) return;
+
+    const existing = await db.select().from(prescriptions).where(eq(prescriptions.id, id)).limit(1);
+    if (!existing[0]) {
+      res.status(404).json({ error: 'Prescription not found' });
+      return;
+    }
+    if (!isTenantAllowed(authUser, existing[0].tenantId)) {
+      res.status(403).json({ error: 'Access denied: prescription belongs to another facility.' });
+      return;
+    }
+
+    const canPharmVerify = hasPermission(authUser.role, 'pharmacy.prescription.verify');
+    const triggersPharmAction =
+      rx.validationStatus === 'verified' ||
+      rx.validationStatus === 'flagged' ||
+      rx.status === 'dispensed' ||
+      rx.status === 'partially_dispensed';
+    if (triggersPharmAction && !canPharmVerify) {
+      res.status(403).json({ error: 'Only authorised Pharmacists or Facility Admins may verify or dispense prescriptions.' });
+      return;
+    }
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, existing[0].tenantId)).limit(1);
+    const newlyVerified = rx.validationStatus === 'verified' && existing[0].validationStatus !== 'verified';
+    const verifiedBy = newlyVerified ? authUser.name : existing[0].verifiedBy ?? rx.verifiedBy;
+    const verifiedByLicense = newlyVerified
+      ? authUser.licenseNumber ?? existing[0].verifiedByLicense
+      : existing[0].verifiedByLicense;
+    const verifiedBySignature = newlyVerified
+      ? authUser.signatureDataUrl ?? existing[0].verifiedBySignature
+      : existing[0].verifiedBySignature;
+    const vCode = existing[0].verificationCode || buildVerificationCode('RX');
+    const secHash = computeServerReportSha256({
+      type: 'prescription',
+      id,
+      tenantId: existing[0].tenantId,
+      rxNumber: existing[0].rxNumber,
+      patientId: existing[0].patientId,
+      items: rx.items || [],
+      verifiedBy: verifiedBy || ''
+    });
+
+    await db
+      .update(prescriptions)
+      .set({
+        items: rx.items || [],
+        status: rx.status,
+        validationStatus: rx.validationStatus,
+        verifiedBy,
+        verifiedByLicense,
+        verifiedBySignature,
+        verifiedAt: newlyVerified ? new Date().toISOString() : existing[0].verifiedAt ?? rx.verifiedAt,
+        dispensedBy: rx.dispensedBy ?? existing[0].dispensedBy,
+        dispensedBySignature: rx.dispensedBySignature ?? existing[0].dispensedBySignature,
+        notes: rx.notes,
+        verificationCode: vCode,
+        securityHash: secHash,
+        signingKeyId: config.secrets.reportSigningKeyId,
+        dispenseHistory: rx.dispenseHistory
+      })
+      .where(and(eq(prescriptions.id, id), eq(prescriptions.tenantId, existing[0].tenantId)));
+
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'update prescription', err);
+  }
+});
+
+apiRouter.post('/invoices', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const inv = req.body as Invoice;
+    if (!inv || !assertValidId(inv.id) || !Array.isArray(inv.items)) {
+      sendError(res, 400, 'Invalid invoice payload.', 'invalid_request');
+      return;
+    }
+    const authz = await requirePermission(req, res, 'finance.invoice.create');
+    if (!authz) return;
+    const authUser = authz.user;
+    const targetTenantId =
+      authUser.role === 'super_admin' ? asTrimmedString(inv.tenantId, 120) || authUser.tenantId : authUser.tenantId;
+    if (!isTenantAllowed(authUser, targetTenantId)) {
+      sendError(res, 403, 'Cannot create invoices for another facility.', 'tenant_forbidden');
+      return;
+    }
+
+    const existing = await db.select({ id: invoices.id }).from(invoices).where(eq(invoices.id, inv.id)).limit(1);
+    if (existing[0]) {
+      sendError(res, 409, 'An invoice with this identifier already exists.', 'invoice_exists');
+      return;
+    }
+
+    const items = inv.items
+      .map((it, idx) => {
+        const quantity = Math.max(0, Math.min(100000, Number(it.quantity) || 0));
+        const unitPrice = Math.max(0, Math.min(100000000, Number(it.unitPrice) || 0));
+        return {
+          ...it,
+          id: asTrimmedString(it.id, 120) || `item-${idx}`,
+          quantity,
+          unitPrice,
+          total: Number((quantity * unitPrice).toFixed(2))
+        };
+      })
+      .filter((it) => it.quantity > 0 && it.description);
+    if (items.length === 0) {
+      sendError(res, 400, 'An invoice must contain at least one billable item.', 'empty_invoice');
+      return;
+    }
+
+    const subtotal = Number(items.reduce((sum, it) => sum + it.total, 0).toFixed(2));
+    const discount = Math.min(subtotal, Math.max(0, Number(inv.discount) || 0));
+    const tax = Math.max(0, Number(inv.tax) || 0);
+    const total = Number(Math.max(0, subtotal - discount + tax).toFixed(2));
+
+    const tenantCurrencyRows = await db
+      .select({ currency: tenants.currency })
+      .from(tenants)
+      .where(eq(tenants.id, targetTenantId))
+      .limit(1);
+    const tenantCurrency = tenantCurrencyRows[0]?.currency || 'GHS';
+
+    await db.insert(invoices).values({
+      id: inv.id,
+      tenantId: targetTenantId,
+      branchId: asTrimmedString(inv.branchId, 120) || authUser.branchId,
+      invoiceNumber: asTrimmedString(inv.invoiceNumber, 60) || `INV-${Date.now()}`,
+      patientId: asTrimmedString(inv.patientId, 120) || 'walkin',
+      patientName: asTrimmedString(inv.patientName, 180) || 'Walk-in Patient',
+      items,
+      subtotal,
+      discount,
+      tax,
+      total,
+      amountPaid: 0,
+      balance: total,
+      status: 'unpaid',
+      payments: [],
+      createdAt: new Date().toISOString()
+    });
+
+    await db.insert(auditLogs).values({
+      id: `log-inv-${crypto.randomUUID()}`,
+      tenantId: targetTenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Finance & Billing',
+      action: 'Invoice Created',
+      details: `Invoice issued with server-calculated total ${formatCurrency(total, tenantCurrency)}.`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.status(201).json({
+      ok: true,
+      invoice: {
+        id: inv.id,
+        subtotal,
+        discount,
+        tax,
+        total,
+        amountPaid: 0,
+        balance: total,
+        status: 'unpaid',
+        payments: []
+      }
+    });
+  } catch (err) {
+    handleRouteError(res, 'save invoice', err);
+  }
+});
+
+apiRouter.put('/invoices/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid invoice identifier.', 'invalid_request');
+      return;
+    }
+    const authz = await requirePermission(req, res, 'finance.invoice.edit');
+    if (!authz) return;
+    const authUser = authz.user;
+
+    const rows = await db.select().from(invoices).where(eq(invoices.id, id)).limit(1);
+    const invoice = rows[0];
+    if (!invoice) {
+      sendError(res, 404, 'Invoice not found.', 'not_found');
+      return;
+    }
+    if (!isTenantAllowed(authUser, invoice.tenantId)) {
+      sendError(res, 403, 'Access denied: invoice belongs to another facility.', 'tenant_forbidden');
+      return;
+    }
+    if (invoice.amountPaid > 0 || (invoice.payments || []).length > 0) {
+      sendError(
+        res,
+        409,
+        'Paid or partially paid invoices cannot be edited. Record an adjustment or credit note instead.',
+        'invoice_locked'
+      );
+      return;
+    }
+
+    const inv = req.body as Partial<Invoice>;
+    const items = Array.isArray(inv.items)
+      ? inv.items.map((it, idx) => {
+          const quantity = Math.max(0, Math.min(100000, Number(it.quantity) || 0));
+          const unitPrice = Math.max(0, Math.min(100000000, Number(it.unitPrice) || 0));
+          return {
+            ...it,
+            id: asTrimmedString(it.id, 120) || `item-${idx}`,
+            quantity,
+            unitPrice,
+            total: Number((quantity * unitPrice).toFixed(2))
+          };
+        }).filter((it) => it.quantity > 0 && it.description)
+      : invoice.items;
+
+    const subtotal = Number(items.reduce((sum, it) => sum + it.total, 0).toFixed(2));
+    const discount = Math.min(subtotal, Math.max(0, Number(inv.discount ?? invoice.discount) || 0));
+    const tax = Math.max(0, Number(inv.tax ?? invoice.tax) || 0);
+    const total = Number(Math.max(0, subtotal - discount + tax).toFixed(2));
+
+    await db
+      .update(invoices)
+      .set({
+        items,
+        subtotal,
+        discount,
+        tax,
+        total,
+        amountPaid: 0,
+        balance: total,
+        status: total <= 0 ? 'paid' : 'unpaid',
+        payments: []
+      })
+      .where(and(eq(invoices.id, id), eq(invoices.tenantId, invoice.tenantId)));
+
+    res.json({ ok: true, invoice: { id, subtotal, discount, tax, total, balance: total } });
+  } catch (err) {
+    handleRouteError(res, 'update invoice', err);
+  }
+});
+
+/**
+ * Authoritative payment recording. Receipts, balances and status are derived
+ * on the server; client-supplied totals are never trusted.
+ */
+apiRouter.post('/invoices/:id/payments', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    await ensureReportHmacSecret();
+    const invoiceId = req.params.id;
+    if (!assertValidId(invoiceId)) {
+      sendError(res, 400, 'Invalid invoice identifier.', 'invalid_request');
+      return;
+    }
+    const authz = await requirePermission(req, res, 'finance.payment.record');
+    if (!authz) return;
+    const authUser = authz.user;
+
+    const amount = Number(req.body?.amount);
+    const method = asTrimmedString(req.body?.method, 40) || 'cash';
+    const allowedMethods = new Set<PaymentMethod>([
+      'cash',
+      'card',
+      'momo_mtn',
+      'momo_telecel',
+      'bank_transfer',
+      'insurance',
+      'ussd'
+    ]);
+    if (!allowedMethods.has(method as PaymentMethod)) {
+      sendError(
+        res,
+        400,
+        'Unsupported payment method. Use cash, card, mobile money, bank transfer, insurance or verified USSD.',
+        'invalid_payment_method'
+      );
+      return;
+    }
+    const idempotencyKey = asTrimmedString(req.body?.idempotencyKey, 80);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      sendError(res, 400, 'A positive payment amount is required.', 'invalid_amount');
+      return;
+    }
+    if (method === 'ussd' && !asTrimmedString(req.body?.transactionRef, 80)) {
+      sendError(
+        res,
+        400,
+        'A verified Paystack USSD transaction reference is required before recording a USSD payment.',
+        'ussd_reference_required'
+      );
+      return;
+    }
+
+    const result = await db.transaction(async (tx) => {
+      const rows = await tx
+        .select()
+        .from(invoices)
+        .where(eq(invoices.id, invoiceId))
+        .for('update');
+      const invoice = rows[0];
+      if (!invoice) return { error: 'not_found' as const };
+      if (!isTenantAllowed(authUser, invoice.tenantId)) return { error: 'tenant_forbidden' as const };
+      if (invoice.balance <= 0) return { error: 'already_paid' as const };
+
+      const appliedAmount = Number(Math.min(invoice.balance, amount).toFixed(2));
+      const providerRef = idempotencyKey
+        ? `manual:${invoice.id}:${idempotencyKey}`
+        : `manual:${invoice.id}:${crypto.randomUUID()}`;
+
+      const duplicate = await tx
+        .select({ id: paymentEvents.id })
+        .from(paymentEvents)
+        .where(eq(paymentEvents.providerReference, providerRef))
+        .limit(1);
+      if (duplicate[0]) return { error: 'duplicate' as const };
+
+      const receiptNumber = `RCP-${new Date().getFullYear()}-${crypto.randomInt(100000, 999999)}`;
+      const nowIso = new Date().toISOString();
+      const receipt: PaymentReceipt = {
+        id: `rcp-${crypto.randomUUID()}`,
+        receiptNumber,
+        invoiceId: invoice.id,
+        tenantId: invoice.tenantId,
+        amount: appliedAmount,
+        method: method as PaymentMethod,
+        momoPhoneNumber: asTrimmedString(req.body?.momoPhoneNumber, 40) || undefined,
+        momoNetwork: asTrimmedString(req.body?.momoNetwork, 60) || undefined,
+        insuranceProvider: asTrimmedString(req.body?.insuranceProvider, 120) || undefined,
+        insuranceMemberNumber: asTrimmedString(req.body?.insuranceMemberNumber, 80) || undefined,
+        transactionRef: asTrimmedString(req.body?.transactionRef, 80) || `MAN-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+        cashierName: authUser.name,
+        paidAt: nowIso,
+        verificationCode: buildVerificationCode('RCP'),
+        securityHash: computeServerReportSha256({
+          type: 'receipt',
+          receiptNumber,
+          invoiceId: invoice.id,
+          tenantId: invoice.tenantId,
+          amount: appliedAmount,
+          transactionRef: providerRef
+        }),
+        signingKeyId: config.secrets.reportSigningKeyId
+      };
+
+      const nextAmountPaid = Number((invoice.amountPaid + appliedAmount).toFixed(2));
+      const nextBalance = Number(Math.max(0, invoice.total - nextAmountPaid).toFixed(2));
+      const nextStatus: Invoice['status'] = nextBalance <= 0.01 ? 'paid' : 'partial';
+
+      await tx
+        .update(invoices)
+        .set({
+          amountPaid: nextAmountPaid,
+          balance: nextBalance,
+          status: nextStatus,
+          payments: [...(invoice.payments || []), receipt]
+        })
+        .where(and(eq(invoices.id, invoice.id), eq(invoices.tenantId, invoice.tenantId)));
+
+      const facilityCurrencyRows = await tx
+        .select({ currency: tenants.currency })
+        .from(tenants)
+        .where(eq(tenants.id, invoice.tenantId))
+        .limit(1);
+      const invoiceCurrency = facilityCurrencyRows[0]?.currency || 'GHS';
+
+      await tx.insert(paymentEvents).values({
+        id: `pmt-${crypto.randomUUID()}`,
+        tenantId: invoice.tenantId,
+        invoiceId: invoice.id,
+        provider: 'manual',
+        providerReference: providerRef,
+        amount: appliedAmount,
+        currency: invoiceCurrency,
+        status: 'recorded',
+        direction: 'credit',
+        metadata: { method, receiptNumber },
+        createdAt: nowIso
+      });
+
+      return {
+        receipt,
+        invoice: {
+          ...invoice,
+          amountPaid: nextAmountPaid,
+          balance: nextBalance,
+          status: nextStatus,
+          payments: [...(invoice.payments || []), receipt]
+        }
+      };
+    });
+
+    if ('error' in result) {
+      const map: Record<string, [number, string, string]> = {
+        not_found: [404, 'Invoice not found.', 'not_found'],
+        tenant_forbidden: [403, 'Access denied to this invoice.', 'tenant_forbidden'],
+        already_paid: [409, 'This invoice is already settled.', 'already_paid'],
+        duplicate: [409, 'This payment has already been recorded.', 'duplicate_payment']
+      };
+      const errorCode = (result as { error?: string }).error || 'not_found';
+      const entry = map[errorCode] || map.not_found;
+      const [status, message, code] = entry;
+      sendError(res, status, message, code);
+      return;
+    }
+
+    const receiptCurrencyRows = await db
+      .select({ currency: tenants.currency })
+      .from(tenants)
+      .where(eq(tenants.id, result.receipt.tenantId))
+      .limit(1);
+    const receiptCurrency = receiptCurrencyRows[0]?.currency || 'GHS';
+
+    await db.insert(auditLogs).values({
+      id: `log-pay-${crypto.randomUUID()}`,
+      tenantId: result.receipt.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Finance & Billing',
+      action: 'Payment Recorded',
+      details: `Receipt ${result.receipt.receiptNumber} for ${formatCurrency(result.receipt.amount, receiptCurrency)} (${method}).`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.status(201).json({ ok: true, receipt: result.receipt, invoice: result.invoice });
+  } catch (err) {
+    handleRouteError(res, 'record invoice payment', err);
+  }
+});
+
+// Atomic PostgreSQL transaction for Marketplace Order Checkout & Dispatch
+apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    await ensureReportHmacSecret();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    // Public multi-tenant marketplace: the route validates catalogue prices
+    // server-side. Platform context is required because a cart may span
+    // facilities; this exception is explicit and audited by the checkout flow.
+    await setRlsContext({ platformAdmin: true, publicFlow: true, branchScope: 'all' });
+    const payload = req.body as {
+      customerName: string;
+      customerPhone: string;
+      customerEmail?: string;
+      fulfilmentMode: MarketplaceFulfilmentMode;
+      deliveryAddress?: string;
+      deliveryCity?: string;
+      deliveryLandmark?: string;
+      paymentMethod: PaymentMethod;
+      momoPhone?: string;
+      prescriptionFormName?: string;
+      prescriptionFormDataUrl?: string;
+      items: MarketplaceOrderItem[];
+      activeTenantId?: string;
+      clientPatientId?: string;
+      clientRefs?: Record<
+        string,
+        {
+          orderId: string;
+          orderNumber: string;
+          invoiceId: string;
+          invoiceNumber: string;
+          receiptNumber: string;
+          transactionRef: string;
+        }
+      >;
+    };
+
+    if (
+      !payload ||
+      !payload.customerName ||
+      !payload.customerPhone ||
+      !Array.isArray(payload.items) ||
+      payload.items.length === 0 ||
+      payload.items.length > 50
+    ) {
+      res.status(400).json({ error: 'Invalid marketplace checkout payload' });
+      return;
+    }
+
+    if (authUser?.invitedFacilityOnly && payload.items.some((it) => it.tenantId !== authUser.tenantId)) {
+      res.status(403).json({
+        error: 'Invited facility accounts can only place orders with their inviting diagnostic facility.'
+      });
+      return;
+    }
+
+    const [allTenants, allMedsRows] = await Promise.all([
+      db.select().from(tenants),
+      db.select().from(medicines)
+    ]);
+    const tenantMap = new Map(allTenants.map((t) => [t.id, t]));
+    const catalogMedById = new Map(allMedsRows.map((m) => [m.id, m]));
+
+    // Validate every item against authoritative catalogs & tenant inventory and recompute prices server-side
+    const verifiedItems: MarketplaceOrderItem[] = [];
+    const medQtyById = new Map<string, number>();
+    let containsRxDrugs = false;
+
+    for (const rawItem of payload.items) {
+      if (!rawItem || !assertValidId(rawItem.tenantId) || typeof rawItem.catalogId !== 'string') {
+        res.status(400).json({ error: 'Each cart item must reference a valid facility and catalog ID.' });
+        return;
+      }
+      const targetTenant = tenantMap.get(rawItem.tenantId);
+      if (!targetTenant || targetTenant.status !== 'active') {
+        res.status(400).json({ error: 'Selected healthcare facility is inactive or unavailable.' });
+        return;
+      }
+      const qty = Number(rawItem.quantity);
+      if (!Number.isInteger(qty) || qty <= 0 || qty > 100) {
+        res.status(400).json({ error: 'Item quantity must be a positive whole number (1–100).' });
+        return;
+      }
+
+      if (rawItem.itemType === 'medicine') {
+        const med = catalogMedById.get(rawItem.catalogId);
+        if (!med || med.tenantId !== targetTenant.id) {
+          res.status(400).json({ error: `Medication "${rawItem.name || rawItem.catalogId}" is unavailable at ${targetTenant.name}.` });
+          return;
+        }
+        const totalAvailable = (med.batches || [])
+          .filter((b) => b.status === 'active' && b.quantity > 0)
+          .reduce((s, b) => s + Number(b.quantity), 0);
+        const cumulativeQty = (medQtyById.get(med.id) || 0) + qty;
+        if (cumulativeQty > totalAvailable) {
+          res.status(400).json({ error: `Insufficient active stock for ${med.brandName} at ${targetTenant.name}.` });
+          return;
+        }
+        medQtyById.set(med.id, cumulativeQty);
+        if ((med.classification || 'Rx') === 'Rx') {
+          containsRxDrugs = true;
+        }
+        const discountPct = Number(med.discountPct || 0);
+        const authoritativeUnitPrice = Number(
+          (Number(med.retailPrice) * (1 - Math.max(0, Math.min(90, discountPct)) / 100)).toFixed(2)
+        );
+        verifiedItems.push({
+          ...rawItem,
+          tenantName: targetTenant.name,
+          name: med.brandName,
+          classification: (med.classification || 'Rx') as 'Rx' | 'OTC',
+          quantity: qty,
+          unitPrice: authoritativeUnitPrice,
+          lineTotal: Number((authoritativeUnitPrice * qty).toFixed(2))
+        });
+      } else if (rawItem.itemType === 'lab') {
+        if (!targetTenant.subscribedModules.includes('lab')) {
+          res.status(400).json({ error: `${targetTenant.name} does not offer laboratory testing.` });
+          return;
+        }
+        const labTest = MASTER_LAB_CATALOGUE.find((t) => t.id === rawItem.catalogId);
+        if (!labTest) {
+          res.status(400).json({ error: `Unrecognized laboratory test catalog ID (${rawItem.catalogId}).` });
+          return;
+        }
+        const authoritativeUnitPrice = Number(labTest.price.toFixed(2));
+        verifiedItems.push({
+          ...rawItem,
+          tenantName: targetTenant.name,
+          name: labTest.name,
+          quantity: qty,
+          unitPrice: authoritativeUnitPrice,
+          lineTotal: Number((authoritativeUnitPrice * qty).toFixed(2))
+        });
+      } else if (rawItem.itemType === 'radiology') {
+        if (!targetTenant.subscribedModules.includes('radiology')) {
+          res.status(400).json({ error: `${targetTenant.name} does not offer radiology imaging.` });
+          return;
+        }
+        const radExam = MASTER_RADIOLOGY_CATALOGUE.find((r) => r.id === rawItem.catalogId);
+        if (!radExam) {
+          res.status(400).json({ error: `Unrecognized radiology procedure catalog ID (${rawItem.catalogId}).` });
+          return;
+        }
+        const authoritativeUnitPrice = Number(radExam.price.toFixed(2));
+        verifiedItems.push({
+          ...rawItem,
+          tenantName: targetTenant.name,
+          name: radExam.name,
+          quantity: qty,
+          unitPrice: authoritativeUnitPrice,
+          lineTotal: Number((authoritativeUnitPrice * qty).toFixed(2))
+        });
+      } else {
+        res.status(400).json({ error: 'Unsupported marketplace item type.' });
+        return;
+      }
+    }
+
+    if (payload.prescriptionFormDataUrl && !isSafeDocumentDataUrl(payload.prescriptionFormDataUrl)) {
+      res.status(400).json({ error: 'Prescription upload must be a valid PDF or raster image (PNG/JPEG/WebP).' });
+      return;
+    }
+
+    if (containsRxDrugs) {
+      if (payload.fulfilmentMode === 'delivery') {
+        res.status(400).json({
+          error:
+            'Regulatory restriction: Prescription (Rx) medications cannot be delivered. Only Over-the-Counter (OTC) medications qualify for courier delivery — please select Facility Pickup.'
+        });
+        return;
+      }
+      const rxData = typeof payload.prescriptionFormDataUrl === 'string' ? payload.prescriptionFormDataUrl.trim() : '';
+      const rxName = asTrimmedString(payload.prescriptionFormName || '', 180);
+      if (!rxData || !rxName) {
+        res.status(400).json({
+          error: 'Prescription upload required: Please upload a signed prescription form before purchasing Rx medications.'
+        });
+        return;
+      }
+      if (rxData.length > 3_000_000) {
+        res.status(400).json({
+          error: 'Prescription upload exceeds 2 MB file size limit.'
+        });
+        return;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const trimmedName = asTrimmedString(payload.customerName, 140);
+    const trimmedPhone = asTrimmedString(payload.customerPhone, 40);
+    const trimmedEmail = asTrimmedString(payload.customerEmail || '', 160).toLowerCase();
+    const parts = trimmedName.split(/\s+/);
+    const firstName = parts[0] || 'Customer';
+    const lastName = parts.slice(1).join(' ') || 'Guest';
+
+    const result = await db.transaction(async (tx) => {
+      const txPatients = await tx.select().from(patients);
+
+      let customerPatientId: string | undefined;
+      let createdPatient: Patient | null = null;
+
+      if (authUser?.role === 'patient') {
+        const ownMatch = authUser.patientId
+          ? txPatients.find((p) => p.id === authUser.patientId)
+          : undefined;
+        customerPatientId = ownMatch?.id;
+      }
+
+      if (!customerPatientId) {
+        const count = txPatients.length + 1;
+        const mrn = `TPC-${new Date().getFullYear()}-${count.toString().padStart(4, '0')}`;
+        customerPatientId = `pat-mkt-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`;
+        const defaultTenantId = verifiedItems[0].tenantId;
+        createdPatient = {
+          id: customerPatientId,
+          tenantId: defaultTenantId,
+          mrn,
+          firstName,
+          lastName,
+          dateOfBirth: 'Not Recorded',
+          age: 0,
+          gender: 'Not Recorded',
+          phone: trimmedPhone,
+          email: trimmedEmail || authUser?.email || '',
+          nationalId: '',
+          address: asTrimmedString(payload.deliveryAddress || 'Online Marketplace Order', 300),
+          bloodGroup: 'Unknown',
+          genotype: 'Not Recorded',
+          allergies: [],
+          emergencyContact: {
+            name: trimmedName,
+            relationship: 'Self',
+            phone: trimmedPhone
+          },
+          createdAt: nowIso
+        };
+
+        await tx.insert(patients).values(createdPatient).onConflictDoNothing();
+      }
+
+      // Deduct medicine batch inventory in PostgreSQL
+      const medItems = verifiedItems.filter((it) => it.itemType === 'medicine');
+      if (medItems.length > 0) {
+        const medRows = await tx.select().from(medicines);
+        for (const m of medRows) {
+          const matching = medItems.filter((it) => it.catalogId === m.id);
+          if (matching.length === 0) continue;
+          let remainingToDeduct = matching.reduce((s, it) => s + Math.max(1, Number(it.quantity)), 0);
+          const updatedBatches = m.batches.map((b) => {
+            if (remainingToDeduct <= 0 || b.status !== 'active' || b.quantity <= 0) return b;
+            const preferredMatch = matching.find((it) => it.batchNumber === b.batchNumber);
+            if (preferredMatch || remainingToDeduct > 0) {
+              const deductQty = Math.min(b.quantity, remainingToDeduct);
+              remainingToDeduct -= deductQty;
+              return { ...b, quantity: Math.max(0, b.quantity - deductQty) };
+            }
+            return b;
+          });
+          await tx
+            .update(medicines)
+            .set({ batches: updatedBatches, updatedAt: new Date() })
+            .where(eq(medicines.id, m.id));
+        }
+      }
+
+      const groupedByTenant = verifiedItems.reduce<Record<string, MarketplaceOrderItem[]>>((acc, item) => {
+        if (!acc[item.tenantId]) acc[item.tenantId] = [];
+        acc[item.tenantId].push(item);
+        return acc;
+      }, {});
+
+      const riders = [
+        { name: 'Emmanuel Boateng', phone: '+233 24 819 3021' },
+        { name: 'Isaac Mensah', phone: '+233 50 412 9980' },
+        { name: 'Yaw Osei-Bonsu', phone: '+233 20 677 1405' }
+      ];
+
+      const createdOrders: DeliveryOrder[] = [];
+      const createdInvoices: Invoice[] = [];
+      const createdLabOrders: LabOrder[] = [];
+      const createdRadOrders: RadiologyOrder[] = [];
+
+      const entries = Object.entries(groupedByTenant);
+      for (let idx = 0; idx < entries.length; idx += 1) {
+        const [tenantId, tenantItems] = entries[idx];
+        const tenant = tenantMap.get(tenantId);
+        const branchName = tenantItems[0]?.branchName || tenant?.branches[0]?.name || 'Main Branch';
+        const branchId = tenantItems[0]?.branchId || tenant?.activeBranchId || 'br-main';
+        const subtotal = Number(tenantItems.reduce((sum, it) => sum + Number(it.lineTotal), 0).toFixed(2));
+        const isCod = payload.paymentMethod === 'cash';
+        const deliveryFee = payload.fulfilmentMode === 'delivery' ? (subtotal >= 250 ? 0 : 20) : 0;
+        const total = Number((subtotal + deliveryFee).toFixed(2));
+
+        const refs = payload.clientRefs?.[tenantId];
+        const invoiceId = refs?.invoiceId && assertValidId(refs.invoiceId) ? refs.invoiceId : `inv-mkt-${Date.now()}-${idx}`;
+        const invoiceNumber = refs?.invoiceNumber || `MKT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+        const receiptNumber = refs?.receiptNumber || `REC-${Date.now().toString().slice(-6)}${idx}`;
+        const transactionRef =
+          refs?.transactionRef ||
+          (payload.paymentMethod === 'momo_mtn'
+            ? `MTN-${Math.floor(10000000 + Math.random() * 89999999)}`
+            : payload.paymentMethod === 'momo_telecel'
+            ? `TCASH-${Math.floor(10000000 + Math.random() * 89999999)}`
+            : payload.paymentMethod === 'paystack'
+            ? `PSK-${Math.floor(10000000 + Math.random() * 89999999)}`
+            : `COD-${Math.floor(1000000 + Math.random() * 8999999)}`);
+
+        const invoiceItems = tenantItems.map((it, itemIdx) => ({
+          id: `mkt-ii-${idx}-${itemIdx}`,
+          module: (it.itemType === 'medicine' ? 'pharmacy' : it.itemType) as SubscribedModule,
+          serviceCode: it.catalogId.toUpperCase(),
+          description: `${it.name} (${it.tenantName})`,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          total: it.lineTotal,
+          referenceId: invoiceId
+        }));
+
+        if (deliveryFee > 0) {
+          invoiceItems.push({
+            id: `mkt-ii-${idx}-deliv`,
+            module: 'pharmacy',
+            serviceCode: 'DELIV-EXP',
+            description: `Express Courier Delivery (${payload.deliveryCity || 'Metro'})`,
+            quantity: 1,
+            unitPrice: deliveryFee,
+            total: deliveryFee,
+            referenceId: invoiceId
+          });
+        }
+
+        const newInvoice: Invoice = {
+          id: invoiceId,
+          tenantId,
+          branchId,
+          invoiceNumber,
+          patientId: customerPatientId,
+          patientName: trimmedName,
+          items: invoiceItems,
+          subtotal,
+          discount: 0,
+          tax: 0,
+          total,
+          amountPaid: 0,
+          balance: total,
+          status: 'unpaid',
+          createdAt: nowIso,
+          payments: []
+        };
+        await tx.insert(invoices).values(newInvoice);
+        createdInvoices.push(newInvoice);
+
+        // Auto-create pharmacist verification prescription record if tenant order contains Rx medicine(s)
+        const tenantMedItems = tenantItems.filter((it) => it.itemType === 'medicine');
+        const tenantHasRx = tenantMedItems.some((it) => {
+          const catalogMed = catalogMedById.get(it.catalogId);
+          return it.classification === 'Rx' || catalogMed?.classification === 'Rx';
+        });
+        if (tenantHasRx && payload.prescriptionFormDataUrl && payload.prescriptionFormName) {
+          const rxNum = `RX-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+          const rxRecord: Prescription = {
+            id: `rx-mkt-${Date.now()}-${idx}`,
+            tenantId,
+            branchId,
+            rxNumber: rxNum,
+            patientId: customerPatientId,
+            doctorName: 'Uploaded Client Prescription Form',
+            diagnosis: 'Online Rx Pickup — Pharmacist Verification Required',
+            items: tenantMedItems.map((it) => {
+              const medMeta = catalogMedById.get(it.catalogId);
+              return {
+                medicineId: it.catalogId,
+                medicineName: medMeta?.brandName || it.name,
+                strength: medMeta?.strength || '',
+                dosage: 'As prescribed on uploaded Rx',
+                frequency: 'Per uploaded prescription',
+                duration: 'Per prescription',
+                quantityRequested: it.quantity,
+                quantityDispensed: 0,
+                directions: medMeta?.dosageInstructions || 'Dispense in-facility after pharmacist review'
+              };
+            }),
+            status: 'pending',
+            validationStatus: 'pending_review',
+            notes: `Uploaded online by ${trimmedName} (${trimmedPhone}) for counter pickup`,
+            attachmentName: asTrimmedString(payload.prescriptionFormName, 180),
+            prescriptionFormDataUrl: payload.prescriptionFormDataUrl.slice(0, 2_500_000),
+            verificationCode: makeVerificationCode('RX', rxNum, tenant?.code),
+            securityHash: computeServerReportSha256({
+              type: 'prescription',
+              rxNumber: rxNum,
+              tenantId,
+              patientId: customerPatientId,
+              items: tenantMedItems
+            }),
+            createdAt: nowIso
+          };
+          await tx.insert(prescriptions).values(rxRecord);
+        }
+
+        // Lab Orders
+        const labItems = tenantItems.filter((it) => it.itemType === 'lab');
+        if (labItems.length > 0) {
+          const matchedTest = MASTER_LAB_CATALOGUE.find((t) => t.id === labItems[0].catalogId);
+          const scheduledSlot = labItems.find((it) => it.scheduledDate)?.scheduledDate;
+          const slotNote = scheduledSlot ? ` · Appt: ${scheduledSlot.replace('T', ' ')}` : '';
+          const orderNum = `LIS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+          const labOrder: LabOrder = {
+            id: `lo-mkt-${Date.now()}-${idx}`,
+            tenantId,
+            branchId,
+            orderNumber: orderNum,
+            patientId: customerPatientId,
+            testIds: labItems.map((it) => it.catalogId),
+            testNames: labItems.map((it) => it.name),
+            doctorName: 'Self-Requested / Online Storefront',
+            clinicalIndication:
+              (payload.fulfilmentMode === 'delivery'
+                ? `Home Sample Collection (${payload.deliveryAddress || payload.deliveryCity || 'Customer Address'})`
+                : `Walk-In Sample Collection at ${branchName}`) + slotNote,
+            priority: 'routine',
+            status: 'ordered',
+            sampleBarcode: `SMP-${Math.floor(100000 + Math.random() * 900000)}`,
+            specimenType: matchedTest?.specimenType || 'Whole Blood (EDTA)',
+            results: {},
+            verificationCode: makeVerificationCode('LAB', orderNum, tenant?.code),
+            invoiceId,
+            createdAt: nowIso
+          };
+          await tx.insert(labOrders).values(labOrder);
+          createdLabOrders.push(labOrder);
+        }
+
+        // Radiology Orders
+        const radItems = tenantItems.filter((it) => it.itemType === 'radiology');
+        for (let rIdx = 0; rIdx < radItems.length; rIdx += 1) {
+          const it = radItems[rIdx];
+          const exam = MASTER_RADIOLOGY_CATALOGUE.find((r) => r.id === it.catalogId);
+          const modality = exam?.modality || 'DX';
+          const studyUid = `1.2.826.0.1.3680043.8.498.${Date.now()}${rIdx}`;
+          const accNum = `ACC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+          const radOrder: RadiologyOrder = {
+            id: `ro-mkt-${Date.now()}-${idx}-${rIdx}`,
+            tenantId,
+            branchId,
+            accessionNumber: accNum,
+            studyInstanceUid: studyUid,
+            patientId: customerPatientId,
+            examId: it.catalogId,
+            examName: it.name,
+            modality,
+            referringDoctor: 'Online Booking / Self-Referral',
+            clinicalHistory: `Online marketplace booking at ${branchName}${
+              it.appointmentNotes ? ` (${it.appointmentNotes})` : ''
+            }`,
+            priority: 'routine',
+            status: 'scheduled',
+            scheduledDate: it.scheduledDate || new Date(Date.now() + 86400000).toISOString().slice(0, 16),
+            dicomSeries: [
+              {
+                seriesUid: `${studyUid}.1`,
+                seriesDescription: `${it.name} Diagnostic Series`,
+                modality,
+                slicesCount: 1,
+                defaultWindowWidth: 1500,
+                defaultWindowCenter: -600,
+                slices: [
+                  {
+                    sliceIndex: 1,
+                    thickness: '1.0 mm',
+                    description: `Image 1 · ${it.name}`,
+                    kvp: 120,
+                    mas: 3.2,
+                    renderPreset: modality === 'US' ? 'abdomen_us' : modality === 'CT' ? 'brain_ct' : 'chest_xray'
+                  }
+                ]
+              }
+            ],
+            verificationCode: makeVerificationCode('RAD', accNum, tenant?.code),
+            invoiceId,
+            createdAt: nowIso
+          };
+          await tx.insert(radiologyOrders).values(radOrder);
+          createdRadOrders.push(radOrder);
+        }
+
+        const orderId = refs?.orderId && assertValidId(refs.orderId) ? refs.orderId : `ord-${Date.now()}-${idx}`;
+        const orderNumber = refs?.orderNumber || `ORD-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+        const assignedRider = riders[(createdOrders.length + idx) % riders.length];
+        const hasOnlyServices = tenantItems.every((it) => it.itemType !== 'medicine');
+        const orderVCode = makeVerificationCode('RCP', receiptNumber, tenant?.code);
+        const orderHash = computeServerReportSha256({
+          type: 'marketplace_order',
+          orderNumber,
+          receiptNumber,
+          tenantId,
+          total
+        });
+
+        const deliveryOrder: DeliveryOrder = {
+          id: orderId,
+          orderNumber,
+          tenantId,
+          tenantName: tenant?.name || tenantItems[0].tenantName,
+          branchName,
+          customerName: trimmedName,
+          customerPhone: trimmedPhone,
+          customerEmail: trimmedEmail || authUser?.email || undefined,
+          fulfilmentMode: payload.fulfilmentMode,
+          deliveryAddress: asTrimmedString(payload.deliveryAddress || '', 300) || undefined,
+          deliveryCity: asTrimmedString(payload.deliveryCity || '', 80) || undefined,
+          deliveryLandmark: asTrimmedString(payload.deliveryLandmark || '', 200) || undefined,
+          containsRxDrugs: tenantHasRx || containsRxDrugs,
+          prescriptionFormName: tenantHasRx ? asTrimmedString(payload.prescriptionFormName || '', 180) || undefined : undefined,
+          prescriptionFormDataUrl: tenantHasRx && payload.prescriptionFormDataUrl ? payload.prescriptionFormDataUrl.slice(0, 2_500_000) : undefined,
+          verificationCode: orderVCode,
+          securityHash: orderHash,
+          items: tenantItems,
+          subtotal,
+          deliveryFee,
+          total,
+          paymentMethod: payload.paymentMethod,
+          paymentStatus: isCod ? 'cod_pending' : 'pending_verification',
+          invoiceId,
+          receiptNumber,
+          transactionRef,
+          trackingStatus: 'confirmed',
+          estimatedEta:
+            payload.fulfilmentMode === 'pickup'
+              ? tenantHasRx
+                ? 'Pharmacist Verification & Pickup in 15–20 mins'
+                : 'Ready in 15–20 mins'
+              : hasOnlyServices
+              ? 'Phlebotomist / Appointment within 2 hrs'
+              : '35–50 mins Express Dispatch',
+          riderName: payload.fulfilmentMode === 'delivery' ? assignedRider.name : undefined,
+          riderPhone: payload.fulfilmentMode === 'delivery' ? assignedRider.phone : undefined,
+          createdAt: nowIso,
+          statusTimeline: [
+            {
+              status: 'confirmed',
+              label: isCod ? 'Order Confirmed (Cash on Delivery)' : 'Order Confirmed (Awaiting Payment Verification)',
+              timestamp: nowIso,
+              note: `${tenant?.name || tenantItems[0].tenantName} (${branchName}) received your order (${invoiceNumber}).${
+                tenantHasRx ? ' Rx prescription form attached for pharmacist verification.' : ''
+              }`
+            }
+          ]
+        };
+
+        await tx.insert(deliveryOrders).values(deliveryOrder);
+        createdOrders.push(deliveryOrder);
+
+        await tx.insert(notifications).values({
+          id: `notif-mkt-${Date.now()}-${idx}`,
+          tenantId,
+          type: 'sms',
+          recipient: trimmedPhone,
+          title: `Order ${orderNumber} Confirmed`,
+          message: `Order ${orderNumber} at ${deliveryOrder.tenantName} (${formatCurrency(total, tenant?.currency)}) is confirmed. Ref: ${transactionRef}.`,
+          timestamp: nowIso,
+          status: 'logged'
+        });
+
+        await tx.insert(auditLogs).values({
+          id: `log-mkt-${Date.now()}-${idx}`,
+          tenantId,
+          userName: trimmedName,
+          role: 'Customer',
+          module: 'Online Storefront',
+          action: 'Marketplace Order & Dispatch',
+          details: `${orderNumber} placed by ${trimmedName} at ${deliveryOrder.tenantName} for ${formatCurrency(total, tenant?.currency)} (${payload.paymentMethod}, status: ${isCod ? 'cod_pending' : 'pending_verification'})${
+            tenantHasRx ? ' [Rx Pickup + Prescription Form]' : ''
+          }`,
+          timestamp: nowIso
+        });
+      }
+
+      return {
+        orders: createdOrders,
+        invoices: createdInvoices,
+        labOrders: createdLabOrders,
+        radiologyOrders: createdRadOrders,
+        createdPatient
+      };
+    });
+
+    res.status(201).json(result);
+  } catch (err) {
+    handleRouteError(res, 'marketplace checkout transaction', err);
+  }
+});
+
+apiRouter.post('/delivery-orders/:id/advance', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      res.status(400).json({ error: 'Invalid delivery order ID' });
+      return;
+    }
+
+    const authUser = await requireClinicalAuth(req, res, undefined, [
+      'super_admin',
+      'org_admin',
+      'pharmacist',
+      'receptionist',
+      'lab_scientist'
+    ]);
+    if (!authUser) return;
+
+    const rows = await db.select().from(deliveryOrders).where(eq(deliveryOrders.id, id)).limit(1);
+    const existing = rows[0];
+    if (!existing) {
+      res.status(404).json({ error: 'Delivery order not found' });
+      return;
+    }
+    if (!isTenantAllowed(authUser, existing.tenantId)) {
+      res.status(403).json({ error: 'Access denied: delivery order belongs to another facility.' });
+      return;
+    }
+
+    const flow: Array<{ status: DeliveryTrackingStatus; label: string; notePickup: string; noteDelivery: string }> = [
+      {
+        status: 'confirmed',
+        label: 'Order Confirmed',
+        notePickup: 'Order logged at facility dispensary.',
+        noteDelivery: 'Order logged and queued for pharmacy packing.'
+      },
+      {
+        status: 'preparing',
+        label: 'Preparing at Facility',
+        notePickup: 'Pharmacist / clinical team is packaging and verifying batch seals.',
+        noteDelivery: 'Pharmacist verified batch labels and sealed tamper-proof package.'
+      },
+      {
+        status: 'dispatched',
+        label: 'Ready / Rider Dispatched',
+        notePickup: 'Ready for express collection at Facility Counter 1.',
+        noteDelivery: 'Courier rider picked up parcel from the facility dispensary.'
+      },
+      {
+        status: 'in_transit',
+        label: 'Out for Delivery',
+        notePickup: 'Awaiting patient pickup confirmation at counter.',
+        noteDelivery: 'Courier rider is en route to your delivery address.'
+      },
+      {
+        status: 'delivered',
+        label: 'Delivered & Completed',
+        notePickup: 'Collected by customer and signed off at dispensary counter.',
+        noteDelivery: 'Package delivered and signed off at customer destination.'
+      }
+    ];
+
+    const currentIdx = flow.findIndex((s) => s.status === existing.trackingStatus);
+    if (currentIdx === -1 || currentIdx >= flow.length - 1) {
+      res.json({ order: existing });
+      return;
+    }
+
+    const nextStep = flow[currentIdx + 1];
+    const nowIso = new Date().toISOString();
+    const note = existing.fulfilmentMode === 'pickup' ? nextStep.notePickup : nextStep.noteDelivery;
+    const nextPaymentStatus =
+      nextStep.status === 'delivered' && existing.paymentMethod === 'cash'
+        ? 'paid'
+        : existing.paymentStatus;
+    const nextEta =
+      nextStep.status === 'delivered'
+        ? 'Delivered'
+        : nextStep.status === 'in_transit'
+        ? '10–15 mins away'
+        : existing.estimatedEta;
+    const nextTimeline = [
+      ...existing.statusTimeline,
+      { status: nextStep.status, label: nextStep.label, timestamp: nowIso, note }
+    ];
+
+    await db
+      .update(deliveryOrders)
+      .set({
+        trackingStatus: nextStep.status,
+        paymentStatus: nextPaymentStatus,
+        estimatedEta: nextEta,
+        statusTimeline: nextTimeline
+      })
+      .where(and(eq(deliveryOrders.id, id), eq(deliveryOrders.tenantId, existing.tenantId)));
+
+    if (nextStep.status === 'in_transit' || nextStep.status === 'delivered') {
+      await db.insert(notifications).values({
+        id: `notif-adv-${Date.now()}`,
+        tenantId: existing.tenantId,
+        type: 'sms',
+        recipient: existing.customerPhone,
+        title: `Order ${existing.orderNumber}: ${nextStep.label}`,
+        message: `${existing.tenantName}: ${note}`,
+        timestamp: nowIso,
+        status: 'logged'
+      });
+    }
+
+    res.json({
+      order: {
+        ...existing,
+        trackingStatus: nextStep.status,
+        paymentStatus: nextPaymentStatus,
+        estimatedEta: nextEta,
+        statusTimeline: nextTimeline
+      }
+    });
+  } catch (err) {
+    handleRouteError(res, 'advance delivery status', err);
+  }
+});
+
+apiRouter.post('/audit-logs', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    const log = req.body;
+    if (!log || !assertValidId(log.id)) {
+      res.status(400).json({ error: 'Invalid audit log payload' });
+      return;
+    }
+    const requestedTenantId = asTrimmedString(log.tenantId || '', 120);
+    if (authUser.role !== 'super_admin' && requestedTenantId && requestedTenantId !== authUser.tenantId) {
+      res.status(403).json({ error: 'Cannot write audit log for another facility.' });
+      return;
+    }
+    const targetTenantId =
+      authUser.role === 'super_admin' ? requestedTenantId || authUser.tenantId : authUser.tenantId;
+
+    await db
+      .insert(auditLogs)
+      .values({
+        id: log.id,
+        tenantId: targetTenantId,
+        // Identity and timestamp are server-controlled; clients cannot forge
+        // who performed an action or when.
+        userName: authUser.name,
+        role: authUser.designation || authUser.role,
+        module: asTrimmedString(log.module || 'System', 120),
+        action: asTrimmedString(log.action || 'Action', 200),
+        details: asTrimmedString(log.details || '', 1000),
+        timestamp: new Date().toISOString()
+      })
+      .onConflictDoNothing();
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'save audit log', err);
+  }
+});
+
+apiRouter.post('/notifications', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await requireClinicalAuth(req, res);
+    if (!authUser) return;
+
+    const n = req.body;
+    if (!n || !assertValidId(n.id)) {
+      res.status(400).json({ error: 'Invalid notification payload' });
+      return;
+    }
+    const requestedTenantId = asTrimmedString(n.tenantId || '', 120);
+    if (authUser.role !== 'super_admin' && requestedTenantId && requestedTenantId !== authUser.tenantId) {
+      res.status(403).json({ error: 'Cannot dispatch notification for another facility.' });
+      return;
+    }
+    const targetTenantId =
+      authUser.role === 'super_admin' ? requestedTenantId || authUser.tenantId : authUser.tenantId;
+
+    await db
+      .insert(notifications)
+      .values({
+        id: n.id,
+        tenantId: targetTenantId,
+        type: n.type || 'system',
+        recipient: asTrimmedString(n.recipient || '', 160),
+        title: asTrimmedString(n.title || '', 200),
+        message: asTrimmedString(n.message || '', 1000),
+        timestamp: new Date().toISOString(),
+        // This endpoint records an in-app notification only; it must not claim
+        // an external SMS/email was delivered.
+        status: 'logged'
+      })
+      .onConflictDoNothing();
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'save notification', err);
+  }
+});
+
+apiRouter.put('/lis-state/:key', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await requireClinicalAuth(req, res, undefined, [
+      'super_admin',
+      'org_admin',
+      'lab_scientist',
+      'receptionist',
+      'cashier'
+    ]);
+    if (!authUser) return;
+
+    if (req.params.key === 'tests') {
+      const canManageLabCatalogue =
+        (await hasTenantPermission(authUser.role, authUser.tenantId, 'lab.catalog.manage')) ||
+        (await hasTenantPermission(authUser.role, authUser.tenantId, 'facility.settings.manage'));
+      if (!canManageLabCatalogue) {
+        sendError(
+          res,
+          403,
+          'Your role does not permit laboratory catalogue or price changes.',
+          'permission_denied'
+        );
+        return;
+      }
+    }
+
+    const target = resolveStateWriteTarget(authUser, req, req.params.key);
+    if (!target.ok) {
+      res.status(target.status).json({ error: target.error });
+      return;
+    }
+
+    await db
+      .insert(lisState)
+      .values({
+        key: target.dbKey,
+        payload: req.body?.payload ?? null,
+        updatedAt: new Date()
+      })
+      .onConflictDoUpdate({
+        target: lisState.key,
+        set: {
+          payload: req.body?.payload ?? null,
+          updatedAt: new Date()
+        }
+      });
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'save LIS state', err);
+  }
+});
+
+apiRouter.put('/module-state/:key', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await requireClinicalAuth(req, res, undefined, [
+      'super_admin',
+      'org_admin',
+      'radiologist',
+      'pharmacist',
+      'receptionist',
+      'cashier'
+    ]);
+    if (!authUser) return;
+
+    if (req.params.key === 'rad_catalogue' || req.params.key === 'rad_catalogue_modalities') {
+      const canManageRadiologyCatalogue =
+        (await hasTenantPermission(authUser.role, authUser.tenantId, 'radiology.catalog.manage')) ||
+        (await hasTenantPermission(authUser.role, authUser.tenantId, 'facility.settings.manage'));
+      if (!canManageRadiologyCatalogue) {
+        sendError(
+          res,
+          403,
+          'Your role does not permit radiology catalogue or price changes.',
+          'permission_denied'
+        );
+        return;
+      }
+    }
+
+    const target = resolveStateWriteTarget(authUser, req, req.params.key);
+    if (!target.ok) {
+      res.status(target.status).json({ error: target.error });
+      return;
+    }
+
+    await db
+      .insert(moduleState)
+      .values({
+        key: target.dbKey,
+        payload: req.body?.payload ?? null,
+        updatedAt: new Date()
+      })
+      .onConflictDoUpdate({
+        target: moduleState.key,
+        set: {
+          payload: req.body?.payload ?? null,
+          updatedAt: new Date()
+        }
+      });
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'save module state', err);
+  }
+});
+
+// ==========================================
+// ACCOUNT SECURITY, PATIENT PORTAL, PHYSICIAN CRM,
+// APPOINTMENTS, MESSAGING, PAYSTACK & MNOTIFY SMS
+// ==========================================
+
+apiRouter.post('/auth/change-password', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const ctx = await getAuthenticatedSessionContext(req);
+    if (!ctx) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+    if (!currentPassword) {
+      sendError(res, 400, 'Current password is required.', 'invalid_request');
+      return;
+    }
+    const rows = await db.select().from(users).where(eq(users.id, ctx.user.id)).limit(1);
+    const userRow = rows[0];
+    if (!userRow || !verifyPassword(currentPassword, userRow.passwordHash)) {
+      sendError(res, 401, 'Current password is incorrect.', 'invalid_credentials');
+      return;
+    }
+    const policyError = passwordPolicyError(newPassword, { email: userRow.email, name: userRow.name });
+    if (policyError) {
+      sendError(res, 400, policyError, 'weak_password');
+      return;
+    }
+    if (verifyPassword(newPassword, userRow.passwordHash)) {
+      sendError(res, 400, 'The new password must differ from the current password.', 'password_reused');
+      return;
+    }
+
+    await db
+      .update(users)
+      .set({
+        passwordHash: hashPassword(newPassword),
+        passwordChangedAt: new Date().toISOString(),
+        failedLoginCount: 0,
+        lockedUntil: null
+      })
+      .where(eq(users.id, userRow.id));
+
+    // Revoke every other session, then rotate the current one so the caller
+    // stays signed in with a fresh token (prevents session fixation).
+    const revoked = await revokeAllSessionsForUser(userRow.id, ctx.tokenHash);
+    await rotateSessionIfDue(req, res, ctx, true);
+
+    await recordAuthAudit(
+      userRow.tenantId,
+      userRow.name,
+      userRow.designation || userRow.role,
+      'Password Changed',
+      `Password updated; ${revoked} other session(s) revoked and current session rotated.`
+    );
+
+    res.json({ ok: true, revokedSessions: revoked });
+  } catch (err) {
+    handleRouteError(res, 'change password', err);
+  }
+});
+
+apiRouter.patch('/patient/profile', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'patient') {
+      res.status(403).json({ error: 'Only signed-in patients can update their patient profile.' });
+      return;
+    }
+
+    if (
+      req.body?.email !== undefined &&
+      asTrimmedString(req.body.email, 160).toLowerCase() !== authUser.email.toLowerCase()
+    ) {
+      res.status(403).json({ error: 'Registered account email cannot be reassigned through profile update.' });
+      return;
+    }
+
+    const firstName = asTrimmedString(req.body?.firstName, 100);
+    const lastName = asTrimmedString(req.body?.lastName, 100);
+    const phone = asTrimmedString(req.body?.phone, 40);
+    const email = authUser.email.toLowerCase();
+    const dateOfBirthInput = asTrimmedString(req.body?.dateOfBirth, 20);
+    const dateOfBirth = /^\d{4}-\d{2}-\d{2}$/.test(dateOfBirthInput) ? dateOfBirthInput : '';
+    const genderInput = asTrimmedString(req.body?.gender, 20);
+    const gender = ['Male', 'Female', 'Other', 'Not Recorded'].includes(genderInput) ? genderInput : '';
+    const address = asTrimmedString(req.body?.address, 300);
+    // Blood group and genotype are clinical findings. Patients cannot set or
+    // silently change them through self-service; only authorised staff can.
+    const allergies = Array.isArray(req.body?.allergies)
+      ? req.body.allergies.map((a: unknown) => String(a).trim()).filter(Boolean)
+      : typeof req.body?.allergies === 'string'
+      ? req.body.allergies.split(',').map((s: string) => s.trim()).filter(Boolean)
+      : [];
+    const emergencyContact =
+      req.body?.emergencyContact && typeof req.body.emergencyContact === 'object'
+        ? {
+            name: asTrimmedString(req.body.emergencyContact.name, 120),
+            relationship: asTrimmedString(req.body.emergencyContact.relationship, 60),
+            phone: asTrimmedString(req.body.emergencyContact.phone, 40)
+          }
+        : undefined;
+
+    if (!firstName || !lastName || phone.length < 7) {
+      res.status(400).json({ error: 'First name, last name, and valid phone number are required.' });
+      return;
+    }
+
+    const fullName = `${firstName} ${lastName}`.trim();
+    const birthYear = Number(dateOfBirth.slice(0, 4)) || 1992;
+    const computedAge = Math.max(1, Math.min(115, new Date().getFullYear() - birthYear));
+
+    await db
+      .update(users)
+      .set({ name: fullName, phone })
+      .where(eq(users.id, authUser.id));
+
+    if (!authUser.patientId) {
+      sendError(res, 409, 'Your account is not linked to a medical record. Contact your facility.', 'record_not_linked');
+      return;
+    }
+    const allPats = await db
+      .select()
+      .from(patients)
+      .where(and(eq(patients.id, authUser.patientId), eq(patients.tenantId, authUser.tenantId)));
+    const matched = allPats;
+
+    let updatedPatient: Patient | null = null;
+    if (matched.length > 0) {
+      for (const pat of matched) {
+        const nextRecord: Patient = {
+          id: pat.id,
+          tenantId: pat.tenantId,
+          mrn: pat.mrn,
+          nationalId: pat.nationalId,
+          registeredByUserId: pat.registeredByUserId ?? undefined,
+          createdAt: pat.createdAt,
+          firstName,
+          lastName,
+          phone,
+          email: email || pat.email,
+          dateOfBirth: dateOfBirth || pat.dateOfBirth,
+          age: dateOfBirth ? computedAge : pat.age,
+          gender: (gender as Patient['gender']) || (pat.gender as Patient['gender']),
+          address: address || pat.address,
+          bloodGroup: pat.bloodGroup as Patient['bloodGroup'],
+          genotype: pat.genotype as Patient['genotype'],
+          allergies,
+          emergencyContact: emergencyContact || pat.emergencyContact
+        };
+        await db
+          .update(patients)
+          .set({
+            firstName: nextRecord.firstName,
+            lastName: nextRecord.lastName,
+            phone: nextRecord.phone,
+            email: nextRecord.email,
+            dateOfBirth: nextRecord.dateOfBirth,
+            age: nextRecord.age,
+            gender: nextRecord.gender,
+            address: nextRecord.address,
+            bloodGroup: nextRecord.bloodGroup,
+            genotype: nextRecord.genotype,
+            allergies: nextRecord.allergies,
+            emergencyContact: nextRecord.emergencyContact
+          })
+          .where(eq(patients.id, pat.id));
+        if (!updatedPatient || pat.id === authUser.patientId) {
+          updatedPatient = nextRecord;
+        }
+      }
+    }
+
+    const refreshedUserRows = await db.select().from(users).where(eq(users.id, authUser.id)).limit(1);
+    res.json({
+      ok: true,
+      user: refreshedUserRows[0] ? sanitizeUserRow(refreshedUserRows[0]) : { ...authUser, name: fullName, phone },
+      patient: updatedPatient
+    });
+  } catch (err) {
+    handleRouteError(res, 'update patient profile', err);
+  }
+});
+
+apiRouter.post('/appointments', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required to book an appointment.' });
+      return;
+    }
+
+    const tenantId = asTrimmedString(req.body?.tenantId, 120);
+    const branchIdInput = asTrimmedString(req.body?.branchId, 120);
+    const department = req.body?.department === 'radiology' ? 'radiology' : 'lab';
+    const serviceIds = Array.isArray(req.body?.serviceIds)
+      ? req.body.serviceIds.filter((s: unknown): s is string => typeof s === 'string')
+      : [];
+    const scheduledDate = asTrimmedString(req.body?.scheduledDate, 20);
+    const scheduledTime = asTrimmedString(req.body?.scheduledTime || '09:30', 20);
+    const visitMode = req.body?.visitMode === 'home_collection' ? 'home_collection' : 'walk_in';
+    const notes = asTrimmedString(req.body?.notes, 500);
+
+    if (!assertValidId(tenantId) || serviceIds.length === 0 || !scheduledDate) {
+      res.status(400).json({ error: 'Facility, investigation service, and appointment date are required.' });
+      return;
+    }
+    if (authUser.invitedFacilityOnly && tenantId !== authUser.tenantId) {
+      res.status(403).json({ error: 'Your invited account can only book appointments at the inviting facility.' });
+      return;
+    }
+
+    const tenantRows = await db
+      .select()
+      .from(tenants)
+      .where(and(eq(tenants.id, tenantId), eq(tenants.status, 'active')))
+      .limit(1);
+    const targetTenant = tenantRows[0];
+    if (!targetTenant) {
+      res.status(404).json({ error: 'Selected diagnostic facility not found.' });
+      return;
+    }
+    await setPublicRlsContext({ flow: true, tenantId: targetTenant.id });
+    if (!targetTenant.subscribedModules.includes(department)) {
+      res.status(400).json({ error: `${targetTenant.name} does not offer ${department} services.` });
+      return;
+    }
+
+    const targetBranch =
+      targetTenant.branches.find((b) => b.id === branchIdInput) ||
+      targetTenant.branches.find((b) => b.id === targetTenant.activeBranchId) ||
+      targetTenant.branches[0];
+
+    const nowIso = new Date().toISOString();
+    const result = await db.transaction(async (tx) => {
+      const tenantPats = await tx.select().from(patients).where(eq(patients.tenantId, targetTenant.id));
+      const isFacilityClinical =
+        authUser.role === 'super_admin' ||
+        (!['patient', 'physician'].includes(authUser.role) && authUser.tenantId === targetTenant.id);
+      const requestedPatientId = asTrimmedString(req.body?.patientId, 120);
+      const matchedRow =
+        isFacilityClinical && requestedPatientId && assertValidId(requestedPatientId)
+          ? tenantPats.find((p) => p.id === requestedPatientId)
+          : tenantPats.find(
+              (p) =>
+                (authUser.patientId && p.id === authUser.patientId) ||
+                p.email.toLowerCase() === authUser.email.toLowerCase()
+            );
+
+      let patientRecord: Patient;
+      if (matchedRow) {
+        patientRecord = {
+          ...matchedRow,
+          gender: matchedRow.gender as Patient['gender'],
+          bloodGroup: matchedRow.bloodGroup as Patient['bloodGroup'],
+          genotype: matchedRow.genotype as Patient['genotype'],
+          identityVerificationStatus: matchedRow.identityVerificationStatus as Patient['identityVerificationStatus'],
+          accountLinkedAt: matchedRow.accountLinkedAt,
+          registeredByUserId: matchedRow.registeredByUserId ?? undefined
+        };
+      } else {
+        const nameParts = authUser.name.split(/\s+/);
+        const createdPat: Patient = {
+          id: `pat-appt-${Date.now()}`,
+          tenantId: targetTenant.id,
+          mrn: `TPC-${new Date().getFullYear()}-${String(tenantPats.length + Math.floor(100 + Math.random() * 899)).padStart(4, '0')}`,
+          firstName: nameParts[0] || 'Patient',
+          lastName: nameParts.slice(1).join(' ') || 'Client',
+          dateOfBirth: 'Not Recorded',
+          age: 0,
+          gender: 'Not Recorded',
+          phone: authUser.phone || '',
+          email: authUser.email,
+          nationalId: '',
+          address: 'Self-Booked Patient Portal',
+          bloodGroup: 'Unknown',
+          genotype: 'Not Recorded',
+          allergies: [],
+          emergencyContact: {
+            name: authUser.name,
+            relationship: 'Self',
+            phone: authUser.phone || ''
+          },
+          identityVerificationStatus: 'verified' as const,
+          accountLinkedAt: nowIso,
+          createdAt: nowIso
+        };
+        await tx.insert(patients).values(createdPat);
+        patientRecord = createdPat;
+      }
+
+      const invoiceId = `inv-apt-${Date.now()}`;
+      const invoiceNumber = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+      const invoiceItems: Invoice['items'] = [];
+      const serviceNames: string[] = [];
+      let createdLabOrder: LabOrder | null = null;
+      const createdRadOrders: RadiologyOrder[] = [];
+
+      if (department === 'lab') {
+        const activeLabCatalog = (await getActiveLabCatalog(targetTenant.id)) as ActiveLabCatalogEntry[];
+        const matchedTests = serviceIds
+          .map((sid: string) => activeLabCatalog.find((t: ActiveLabCatalogEntry) => t.id === sid))
+          .filter((t: ActiveLabCatalogEntry | undefined): t is ActiveLabCatalogEntry => Boolean(t));
+        if (matchedTests.length === 0) {
+          throw new Error('No recognized laboratory tests selected.');
+        }
+        const labOrderId = `lo-apt-${Date.now()}`;
+        createdLabOrder = {
+          id: labOrderId,
+          tenantId: targetTenant.id,
+          branchId: targetBranch?.id || targetTenant.activeBranchId,
+          orderNumber: `LIS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
+          patientId: patientRecord.id,
+          testIds: matchedTests.map((t: ActiveLabCatalogEntry) => t.id),
+          testNames: matchedTests.map((t: ActiveLabCatalogEntry) => t.name),
+          doctorName: 'Self-Requested Appointment',
+          clinicalIndication: notes || `Appointment on ${scheduledDate} ${scheduledTime}`,
+          priority: 'routine',
+          status: 'ordered',
+          sampleBarcode: `SMP-${Math.floor(100000 + Math.random() * 900000)}`,
+          specimenType: matchedTests[0].specimenType,
+          results: {},
+          invoiceId,
+          createdAt: nowIso
+        };
+        await tx.insert(labOrders).values(createdLabOrder);
+        matchedTests.forEach((t: ActiveLabCatalogEntry, idx: number) => {
+          serviceNames.push(t.name);
+          invoiceItems.push({
+            id: `apt-ii-lab-${Date.now()}-${idx}`,
+            module: 'lab',
+            serviceCode: t.code,
+            description: t.name,
+            quantity: 1,
+            unitPrice: t.price,
+            total: t.price,
+            referenceId: labOrderId
+          });
+        });
+      } else {
+        const activeRadCatalog = (await getActiveRadCatalog(targetTenant.id)) as ActiveRadCatalogEntry[];
+        const matchedExams = serviceIds
+          .map((sid: string) => activeRadCatalog.find((e: ActiveRadCatalogEntry) => e.id === sid))
+          .filter((e: ActiveRadCatalogEntry | undefined): e is ActiveRadCatalogEntry => Boolean(e));
+        if (matchedExams.length === 0) {
+          throw new Error('No recognized radiology procedures selected.');
+        }
+        for (let rIdx = 0; rIdx < matchedExams.length; rIdx += 1) {
+          const exam = matchedExams[rIdx];
+          const radOrderId = `ro-apt-${Date.now()}-${rIdx}`;
+          const studyUid = `1.2.826.0.1.3680043.8.498.${Date.now()}${rIdx}`;
+          const radOrder: RadiologyOrder = {
+            id: radOrderId,
+            tenantId: targetTenant.id,
+            branchId: targetBranch?.id || targetTenant.activeBranchId,
+            accessionNumber: `ACC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
+            studyInstanceUid: studyUid,
+            patientId: patientRecord.id,
+            examId: exam.id,
+            examName: exam.name,
+            modality: exam.modality,
+            referringDoctor: 'Self-Requested Appointment',
+            clinicalHistory: notes || `Scheduled imaging on ${scheduledDate} ${scheduledTime}`,
+            priority: 'routine',
+            status: 'scheduled',
+            scheduledDate: `${scheduledDate}T${scheduledTime}`,
+            dicomSeries: [
+              {
+                seriesUid: `${studyUid}.1`,
+                seriesDescription: `${exam.name} Diagnostic Series`,
+                modality: exam.modality,
+                slicesCount: 1,
+                defaultWindowWidth: 1500,
+                defaultWindowCenter: -600,
+                slices: [
+                  {
+                    sliceIndex: 1,
+                    thickness: '1.0 mm',
+                    description: `Image 1 · ${exam.name}`,
+                    kvp: 120,
+                    mas: 3.2,
+                    renderPreset:
+                      exam.modality === 'US'
+                        ? 'abdomen_us'
+                        : exam.modality === 'CT'
+                        ? 'brain_ct'
+                        : exam.modality === 'MR'
+                        ? 'spine_mri'
+                        : 'chest_xray'
+                  }
+                ]
+              }
+            ],
+            invoiceId,
+            createdAt: nowIso
+          };
+          await tx.insert(radiologyOrders).values(radOrder);
+          createdRadOrders.push(radOrder);
+          serviceNames.push(exam.name);
+          invoiceItems.push({
+            id: `apt-ii-rad-${Date.now()}-${rIdx}`,
+            module: 'radiology',
+            serviceCode: exam.code,
+            description: `${exam.name} (${exam.modality})`,
+            quantity: 1,
+            unitPrice: exam.price,
+            total: exam.price,
+            referenceId: radOrderId
+          });
+        }
+      }
+
+      const estimatedCost = invoiceItems.reduce((sum, item) => sum + item.total, 0);
+      const newInvoice: Invoice = {
+        id: invoiceId,
+        tenantId: targetTenant.id,
+        branchId: targetBranch?.id || targetTenant.activeBranchId,
+        invoiceNumber,
+        patientId: patientRecord.id,
+        patientName: `${patientRecord.firstName} ${patientRecord.lastName}`,
+        items: invoiceItems,
+        subtotal: estimatedCost,
+        discount: 0,
+        tax: 0,
+        total: estimatedCost,
+        amountPaid: 0,
+        balance: estimatedCost,
+        status: 'unpaid',
+        createdAt: nowIso,
+        payments: []
+      };
+      await tx.insert(invoices).values(newInvoice);
+
+      const appointment: PatientAppointment = {
+        id: `appt-${Date.now()}`,
+        tenantId: targetTenant.id,
+        tenantName: targetTenant.name,
+        branchId: targetBranch?.id || targetTenant.activeBranchId,
+        branchName: targetBranch?.name || 'Main Hub',
+        patientId: patientRecord.id,
+        patientName: `${patientRecord.firstName} ${patientRecord.lastName}`,
+        patientPhone: patientRecord.phone,
+        serviceType: department,
+        serviceName: serviceNames.join(', '),
+        catalogId: serviceIds[0],
+        scheduledDate: `${scheduledDate}T${scheduledTime || '09:30'}`,
+        visitMode,
+        status: 'confirmed',
+        amount: estimatedCost,
+        invoiceId,
+        notes: notes || undefined,
+        createdAt: nowIso
+      };
+      await tx.insert(patientAppointments).values(appointment);
+
+      return {
+        appointment,
+        patient: patientRecord,
+        invoice: newInvoice,
+        labOrder: createdLabOrder,
+        radiologyOrders: createdRadOrders
+      };
+    });
+
+    await sendFacilityMnotifySms(
+      targetTenant,
+      result.patient.phone,
+      `Appointment Confirmed`,
+      `Confirmed at ${targetTenant.name} on ${scheduledDate} at ${scheduledTime} for ${result.appointment.serviceName}. Fee: ${formatCurrency(result.appointment.amount, targetTenant.currency)}.`
+    );
+
+    res.status(201).json({ ok: true, ...result });
+  } catch (err) {
+    handleRouteError(res, 'create appointment', err);
+  }
+});
+
+apiRouter.patch('/appointments/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      res.status(400).json({ error: 'Invalid appointment ID.' });
+      return;
+    }
+    const rows = await db.select().from(patientAppointments).where(eq(patientAppointments.id, id)).limit(1);
+    const existing = rows[0];
+    if (!existing) {
+      res.status(404).json({ error: 'Appointment not found.' });
+      return;
+    }
+
+    const isStaffAllowed =
+      !['patient', 'physician'].includes(authUser.role) && isTenantAllowed(authUser, existing.tenantId);
+    const isOwner = Boolean(authUser.patientId && existing.patientId === authUser.patientId);
+    if (!isOwner && !isStaffAllowed) {
+      res.status(403).json({ error: 'Access denied to modify this appointment.' });
+      return;
+    }
+
+    if (!isStaffAllowed && req.body?.status && req.body.status !== 'cancelled' && req.body.status !== existing.status) {
+      res.status(403).json({ error: 'Patients may only cancel or reschedule their appointment date.' });
+      return;
+    }
+
+    const nextStatus =
+      req.body?.status === 'cancelled' ||
+      req.body?.status === 'completed' ||
+      req.body?.status === 'confirmed' ||
+      req.body?.status === 'scheduled'
+        ? req.body.status
+        : existing.status;
+    const rawDate = asTrimmedString(req.body?.scheduledDate, 40);
+    const rawTime = asTrimmedString(req.body?.scheduledTime, 20);
+    const nextDate = rawDate
+      ? rawDate.includes('T')
+        ? rawDate
+        : `${rawDate}T${rawTime || '09:30'}`
+      : existing.scheduledDate;
+    const nextNotes = req.body?.notes !== undefined ? asTrimmedString(req.body.notes, 500) : existing.notes;
+
+    await db
+      .update(patientAppointments)
+      .set({
+        status: nextStatus,
+        scheduledDate: nextDate,
+        notes: nextNotes || null
+      })
+      .where(eq(patientAppointments.id, id));
+
+    res.json({
+      ok: true,
+      appointment: {
+        ...existing,
+        status: nextStatus,
+        scheduledDate: nextDate,
+        notes: nextNotes
+      }
+    });
+  } catch (err) {
+    handleRouteError(res, 'update appointment', err);
+  }
+});
+
+apiRouter.post('/messages', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required to send messages.' });
+      return;
+    }
+
+    const tenantId = asTrimmedString(req.body?.tenantId || authUser.tenantId, 120);
+    const subject = asTrimmedString(req.body?.subject, 160);
+    const bodyText = asTrimmedString(req.body?.body, 1500);
+    const patientId = asTrimmedString(req.body?.patientId || authUser.patientId || '', 120) || undefined;
+    const referralId = asTrimmedString(req.body?.referralId, 120) || undefined;
+
+    if (!assertValidId(tenantId) || !subject || !bodyText) {
+      res.status(400).json({ error: 'Facility, subject, and message text are required.' });
+      return;
+    }
+    if (authUser.invitedFacilityOnly && tenantId !== authUser.tenantId) {
+      res.status(403).json({ error: 'Your invited account can only message your inviting facility.' });
+      return;
+    }
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+    const targetTenant = tenantRows[0];
+    if (!targetTenant) {
+      res.status(404).json({ error: 'Facility not found.' });
+      return;
+    }
+
+    const senderRole: FacilityMessage['senderRole'] =
+      authUser.role === 'patient'
+        ? 'patient'
+        : authUser.role === 'physician'
+        ? 'physician'
+        : 'facility';
+
+    if (senderRole === 'facility' && !isTenantAllowed(authUser, tenantId)) {
+      res.status(403).json({ error: 'Cannot reply from another facility workspace.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const messageRow: FacilityMessage = {
+      id: `msg-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      tenantId: targetTenant.id,
+      tenantName: targetTenant.name,
+      senderUserId: authUser.id,
+      senderRole,
+      senderName: senderRole === 'facility' ? `${authUser.name} (${targetTenant.name})` : authUser.name,
+      patientId,
+      referralId,
+      subject,
+      body: bodyText,
+      read: false,
+      createdAt: nowIso
+    };
+
+    await db.insert(facilityMessages).values(messageRow);
+    res.status(201).json({ ok: true, message: messageRow });
+  } catch (err) {
+    handleRouteError(res, 'send facility message', err);
+  }
+});
+
+apiRouter.patch('/messages/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      res.status(400).json({ error: 'Invalid message ID.' });
+      return;
+    }
+    const rows = await db.select().from(facilityMessages).where(eq(facilityMessages.id, id)).limit(1);
+    const msg = rows[0];
+    if (!msg) {
+      res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+    const isStaffParticipant =
+      !['patient', 'physician'].includes(authUser.role) && isTenantAllowed(authUser, msg.tenantId);
+    const canModifyMsg =
+      isStaffParticipant ||
+      msg.senderUserId === authUser.id ||
+      Boolean(authUser.patientId && msg.patientId === authUser.patientId);
+    if (!canModifyMsg) {
+      res.status(403).json({ error: 'Access denied to update this message.' });
+      return;
+    }
+
+    const nextRead = req.body?.read !== false && req.body?.isRead !== false;
+    await db
+      .update(facilityMessages)
+      .set({ read: nextRead })
+      .where(eq(facilityMessages.id, id));
+
+    res.json({ ok: true, message: { ...msg, read: nextRead } });
+  } catch (err) {
+    handleRouteError(res, 'update facility message', err);
+  }
+});
+
+apiRouter.post('/physician/patients', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'physician') {
+      res.status(403).json({ error: 'Only registered referring physicians may register patients here.' });
+      return;
+    }
+    const firstName = asTrimmedString(req.body?.firstName, 100);
+    const lastName = asTrimmedString(req.body?.lastName, 100);
+    const phone = asTrimmedString(req.body?.phone, 40);
+    const email = asTrimmedString(req.body?.email, 160).toLowerCase();
+    const patientAge = parseAgeEvidence(req.body?.dateOfBirth, req.body?.age);
+    if (!patientAge.ok) {
+      sendError(
+        res,
+        400,
+        patientAge.error || 'Patient date of birth or age is required.',
+        'age_required'
+      );
+      return;
+    }
+    const dateOfBirth = patientAge.dateOfBirth || 'Not Recorded';
+    const gender = req.body?.gender === 'Male' || req.body?.gender === 'Other' ? req.body.gender : 'Female';
+    const nationalId = asTrimmedString(req.body?.nationalId, 80);
+    const address = asTrimmedString(req.body?.address, 300) || 'Not Recorded';
+    const bloodGroupInput = asTrimmedString(req.body?.bloodGroup, 10);
+    const bloodGroup: Patient['bloodGroup'] = /^(A|B|AB|O)[+-]$/.test(bloodGroupInput)
+      ? (bloodGroupInput as Patient['bloodGroup'])
+      : 'Unknown';
+    const genotypeInput = asTrimmedString(req.body?.genotype, 10);
+    const genotype: Patient['genotype'] = /^(AA|AS|AC|SS|SC|CC)$/.test(genotypeInput)
+      ? (genotypeInput as Patient['genotype'])
+      : 'Not Recorded';
+    const allergies = Array.isArray(req.body?.allergies)
+      ? req.body.allergies.map((a: unknown) => String(a).trim()).filter(Boolean)
+      : [];
+    const requestedTenantId = asTrimmedString(req.body?.tenantId || authUser.tenantId, 120);
+
+    if (!firstName || !lastName || phone.length < 7) {
+      res.status(400).json({ error: 'First name, last name, and valid phone number are required.' });
+      return;
+    }
+    if (!assertValidId(requestedTenantId)) {
+      res.status(400).json({ error: 'Valid facility identifier is required.' });
+      return;
+    }
+    if (authUser.invitedFacilityOnly && requestedTenantId !== authUser.tenantId) {
+      res.status(403).json({ error: 'Your invited clinician account may only register patients under your inviting facility.' });
+      return;
+    }
+    const affRows = await db
+      .select()
+      .from(physicianAffiliations)
+      .where(
+        and(
+          eq(physicianAffiliations.physicianUserId, authUser.id),
+          eq(physicianAffiliations.tenantId, requestedTenantId)
+        )
+      )
+      .limit(1);
+    if (!affRows[0] || affRows[0].status !== 'approved') {
+      res.status(403).json({ error: 'You must hold an approved affiliation with this facility before registering patients.' });
+      return;
+    }
+
+    const computedAge = patientAge.age;
+    const nowIso = new Date().toISOString();
+    const mrn = `TPC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+
+    const newPatient: Patient = {
+      id: `pat-md-${Date.now()}`,
+      tenantId: requestedTenantId,
+      mrn,
+      firstName,
+      lastName,
+      dateOfBirth,
+      age: computedAge,
+      gender,
+      phone,
+      email,
+      nationalId,
+      address,
+      bloodGroup,
+      genotype,
+      allergies,
+      emergencyContact:
+        req.body?.emergencyContact && typeof req.body.emergencyContact === 'object'
+          ? {
+              name: asTrimmedString(req.body.emergencyContact.name || `${firstName} ${lastName}`, 120),
+              relationship: asTrimmedString(req.body.emergencyContact.relationship || 'Next of Kin', 60),
+              phone: asTrimmedString(req.body.emergencyContact.phone || phone, 40)
+            }
+          : {
+              name: `${firstName} ${lastName}`,
+              relationship: 'Self',
+              phone
+            },
+      registeredByUserId: authUser.id,
+      createdAt: nowIso
+    };
+
+    await db.insert(patients).values(newPatient);
+    res.status(201).json({ ok: true, patient: newPatient });
+  } catch (err) {
+    handleRouteError(res, 'register physician patient', err);
+  }
+});
+
+apiRouter.put('/physician/patients/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'physician') {
+      res.status(403).json({ error: 'Only registered referring physicians may update their patient records.' });
+      return;
+    }
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      res.status(400).json({ error: 'Invalid patient ID.' });
+      return;
+    }
+    const rows = await db.select().from(patients).where(eq(patients.id, id)).limit(1);
+    const existing = rows[0];
+    if (!existing) {
+      res.status(404).json({ error: 'Patient not found.' });
+      return;
+    }
+
+    const ownRefs = await db
+      .select({ patientId: physicianReferrals.patientId })
+      .from(physicianReferrals)
+      .where(and(eq(physicianReferrals.physicianUserId, authUser.id), eq(physicianReferrals.patientId, id)))
+      .limit(1);
+
+    if (existing.registeredByUserId !== authUser.id && ownRefs.length === 0) {
+      res.status(403).json({ error: 'You may only modify patients registered or referred under your account.' });
+      return;
+    }
+
+    const firstName = asTrimmedString(req.body?.firstName, 100) || existing.firstName;
+    const lastName = asTrimmedString(req.body?.lastName, 100) || existing.lastName;
+    const phone = asTrimmedString(req.body?.phone, 40) || existing.phone;
+    const email = asTrimmedString(req.body?.email, 160).toLowerCase() || existing.email;
+    const dateOfBirth = asTrimmedString(req.body?.dateOfBirth, 20) || existing.dateOfBirth;
+    const gender =
+      req.body?.gender === 'Male' || req.body?.gender === 'Female' || req.body?.gender === 'Other'
+        ? req.body.gender
+        : existing.gender;
+    const address = asTrimmedString(req.body?.address, 300) || existing.address;
+    const bloodGroup = asTrimmedString(req.body?.bloodGroup, 10) || existing.bloodGroup;
+    const genotype = asTrimmedString(req.body?.genotype, 10) || existing.genotype;
+    const birthYear = Number(dateOfBirth.slice(0, 4)) || 1992;
+    const age = Math.max(1, Math.min(115, Number(req.body?.age) || new Date().getFullYear() - birthYear));
+    const allergies = Array.isArray(req.body?.allergies)
+      ? req.body.allergies.map((a: unknown) => String(a).trim()).filter(Boolean)
+      : existing.allergies;
+
+    await db
+      .update(patients)
+      .set({
+        firstName,
+        lastName,
+        phone,
+        email,
+        dateOfBirth,
+        age,
+        gender,
+        address,
+        bloodGroup,
+        genotype,
+        allergies
+      })
+      .where(eq(patients.id, id));
+
+    res.json({
+      ok: true,
+      patient: {
+        ...existing,
+        firstName,
+        lastName,
+        phone,
+        email,
+        dateOfBirth,
+        age,
+        gender,
+        address,
+        bloodGroup,
+        genotype,
+        allergies
+      }
+    });
+  } catch (err) {
+    handleRouteError(res, 'update physician patient', err);
+  }
+});
+
+apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      res.status(400).json({ error: 'Invalid referral ID.' });
+      return;
+    }
+
+    const rows = await db.select().from(physicianReferrals).where(eq(physicianReferrals.id, id)).limit(1);
+    const existing = rows[0];
+    if (!existing) {
+      res.status(404).json({ error: 'Referral not found.' });
+      return;
+    }
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, existing.tenantId)).limit(1);
+    const targetTenant = tenantRows[0];
+
+    if (authUser.role === 'physician') {
+      if (existing.physicianUserId !== authUser.id) {
+        res.status(403).json({ error: 'Access denied: referral belongs to another physician.' });
+        return;
+      }
+      const nextQuotationStatus =
+        req.body?.quotationStatus === 'approved' ? 'approved' : existing.quotationStatus || 'quoted';
+      const nextApptDate = asTrimmedString(req.body?.appointmentDate, 40) || existing.appointmentDate;
+      await db
+        .update(physicianReferrals)
+        .set({
+          quotationStatus: nextQuotationStatus,
+          appointmentDate: nextApptDate || null
+        })
+        .where(eq(physicianReferrals.id, id));
+
+      res.json({
+        ok: true,
+        referral: {
+          ...existing,
+          quotationStatus: nextQuotationStatus,
+          appointmentDate: nextApptDate
+        }
+      });
+      return;
+    }
+
+    if (
+      authUser.role !== 'super_admin' &&
+      !(['org_admin', 'cashier', 'receptionist'].includes(authUser.role) && authUser.tenantId === existing.tenantId)
+    ) {
+      res.status(403).json({ error: 'Only facility billing or administration may update referral quotations or commissions.' });
+      return;
+    }
+
+    const nextQuotedAmount =
+      typeof req.body?.quotedAmount === 'number' && Number.isFinite(req.body.quotedAmount) && req.body.quotedAmount >= 0
+        ? Number(req.body.quotedAmount.toFixed(2))
+        : existing.quotedAmount ?? existing.totalCost;
+    const nextNotes =
+      req.body?.quotationNotes !== undefined
+        ? asTrimmedString(req.body.quotationNotes, 500)
+        : existing.quotationNotes;
+    const nextQuotationStatus =
+      req.body?.quotationStatus === 'pending' ||
+      req.body?.quotationStatus === 'quoted' ||
+      req.body?.quotationStatus === 'approved' ||
+      req.body?.quotationStatus === 'paid'
+        ? req.body.quotationStatus
+        : existing.quotationStatus || 'quoted';
+    const nextCommissionStatus =
+      req.body?.commissionStatus === 'pending' ||
+      req.body?.commissionStatus === 'earned' ||
+      req.body?.commissionStatus === 'paid'
+        ? req.body.commissionStatus
+        : existing.commissionStatus || 'pending';
+
+    let linkedInvoice: Invoice | undefined;
+    if (existing.invoiceId) {
+      const invRows = await db.select().from(invoices).where(eq(invoices.id, existing.invoiceId)).limit(1);
+      linkedInvoice = invRows[0] as Invoice | undefined;
+    }
+    const commissionSourceItems: ReferralCommissionItem[] | undefined = linkedInvoice?.items?.map(
+      (item) => ({
+        serviceCode: item.serviceCode,
+        serviceName: item.description,
+        module: item.module,
+        total: item.total
+      })
+    );
+    const comm = computeReferralCommission(targetTenant, nextQuotedAmount, commissionSourceItems);
+
+    await db
+      .update(physicianReferrals)
+      .set({
+        totalCost: nextQuotedAmount,
+        quotedAmount: nextQuotedAmount,
+        quotationNotes: nextNotes || null,
+        quotationStatus: nextQuotationStatus,
+        commissionType: comm.commissionType,
+        commissionRate: comm.commissionRate,
+        commissionAmount: comm.commissionAmount,
+        commissionBreakdown: comm.commissionBreakdown,
+        commissionStatus: nextCommissionStatus
+      })
+      .where(eq(physicianReferrals.id, id));
+
+    let updatedInvoice: Invoice | null = null;
+    if (linkedInvoice && typeof req.body?.quotedAmount === 'number') {
+      const inv = linkedInvoice;
+      if (inv) {
+        const discount = Math.max(0, Number((inv.subtotal - nextQuotedAmount).toFixed(2)));
+        const balance = Math.max(0, Number((nextQuotedAmount - inv.amountPaid).toFixed(2)));
+        const invStatus: Invoice['status'] =
+          balance <= 0.01 ? 'paid' : inv.amountPaid > 0 ? 'partial' : 'unpaid';
+        await db
+          .update(invoices)
+          .set({
+            total: nextQuotedAmount,
+            discount,
+            balance,
+            status: invStatus
+          })
+          .where(eq(invoices.id, inv.id));
+        updatedInvoice = { ...inv, total: nextQuotedAmount, discount, balance, status: invStatus };
+      }
+    }
+
+    if (targetTenant && req.body?.quotedAmount !== undefined) {
+      await sendFacilityMnotifySms(
+        targetTenant,
+        existing.patientPhone,
+        `Quotation Updated: ${existing.referralNumber}`,
+        `Quotation for ${existing.referralNumber} at ${targetTenant.name} is ${formatCurrency(nextQuotedAmount, targetTenant.currency)}. ${nextNotes || ''}`.trim()
+      );
+    }
+
+    res.json({
+      ok: true,
+      referral: {
+        ...existing,
+        totalCost: nextQuotedAmount,
+        quotedAmount: nextQuotedAmount,
+        quotationNotes: nextNotes,
+        quotationStatus: nextQuotationStatus,
+        commissionType: comm.commissionType,
+        commissionRate: comm.commissionRate,
+        commissionAmount: comm.commissionAmount,
+        commissionBreakdown: comm.commissionBreakdown,
+        commissionStatus: nextCommissionStatus
+      },
+      invoice: updatedInvoice
+    });
+  } catch (err) {
+    handleRouteError(res, 'update referral quotation', err);
+  }
+});
+
+apiRouter.patch('/physician/profile', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'physician') {
+      res.status(403).json({ error: 'Only registered physicians may update their professional profile.' });
+      return;
+    }
+
+    const name = asTrimmedString(req.body?.name, 140) || authUser.name;
+    const phone = asTrimmedString(req.body?.phone, 40) || authUser.phone || '';
+    const licenseNumber =
+      asTrimmedString(req.body?.licenseNumber, 80).toUpperCase() || authUser.licenseNumber || '';
+    const specialty = asTrimmedString(req.body?.specialty, 100) || authUser.specialty || 'General Practice';
+    const institution = asTrimmedString(req.body?.institution, 160) || authUser.institution || '';
+    const payoutNetwork = asTrimmedString(req.body?.payoutNetwork, 60) || authUser.payoutNetwork || '';
+    const payoutAccount = asTrimmedString(req.body?.payoutAccount, 100) || authUser.payoutAccount || '';
+    const bio = asTrimmedString(req.body?.bio, 600) || authUser.bio || '';
+    const designation = `${specialty} (${licenseNumber || 'MDC'})`;
+
+    await db
+      .update(users)
+      .set({
+        name,
+        phone: phone || null,
+        licenseNumber: licenseNumber || null,
+        designation,
+        specialty: specialty || null,
+        institution: institution || null,
+        payoutNetwork: payoutNetwork || null,
+        payoutAccount: payoutAccount || null,
+        bio: bio || null
+      })
+      .where(eq(users.id, authUser.id));
+
+    await db
+      .update(physicianAffiliations)
+      .set({
+        physicianName: name,
+        licenseNumber,
+        specialty,
+        phone
+      })
+      .where(eq(physicianAffiliations.physicianUserId, authUser.id));
+
+    const refreshedRows = await db.select().from(users).where(eq(users.id, authUser.id)).limit(1);
+    res.json({
+      ok: true,
+      user: refreshedRows[0] ? sanitizeUserRow(refreshedRows[0]) : authUser
+    });
+  } catch (err) {
+    handleRouteError(res, 'update physician profile', err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Paystack: server-initiated, server-verified, idempotent settlement  */
+/* ------------------------------------------------------------------ */
+
+interface PendingPaystackTx {
+  invoiceId: string;
+  tenantId: string;
+  amount: number;
+  currency: string;
+  createdByUserId: string;
+  status: 'pending' | 'used' | 'failed';
+  createdAt: string;
+  usedAt?: string;
+}
+
+async function paystackRequest<T>(
+  path: string,
+  secretKey: string,
+  init: RequestInit = {},
+  timeoutMs = 10_000
+): Promise<{ ok: boolean; status: number; body: T | null; error?: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${config.payments.apiBase}${path}`, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/json',
+        ...(init.headers || {})
+      },
+      signal: controller.signal
+    });
+    const body = (await res.json().catch(() => null)) as T | null;
+    return { ok: res.ok, status: res.status, body };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      body: null,
+      error: err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'unreachable'
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface PaystackVerifyData {
+  status?: string;
+  reference?: string;
+  amount?: number;
+  currency?: string;
+  metadata?: { invoiceId?: string; tenantId?: string; invoiceNumber?: string } | string;
+}
+
+async function applyVerifiedPaystackPayment(params: {
+  invoice: typeof invoices.$inferSelect;
+  facility: typeof tenants.$inferSelect | undefined;
+  reference: string;
+  amount: number;
+  currency: string;
+  channelLabel: string;
+  actorName: string;
+  actorUserId: string;
+  verifiedViaGateway: boolean;
+  providerMetadata?: Record<string, unknown>;
+}): Promise<
+  | { ok: true; receipt: PaymentReceipt; invoice: typeof invoices.$inferSelect; duplicate: boolean }
+  | { ok: false; code: string; message: string; status: number }
+> {
+  const { invoice, facility, reference, amount, currency, channelLabel, actorName, actorUserId } = params;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, code: 'invalid_amount', message: 'Invalid payment amount.', status: 400 };
+  }
+  if (currency !== (facility?.currency || 'GHS')) {
+    return { ok: false, code: 'currency_mismatch', message: 'Payment currency does not match the invoice.', status: 402 };
+  }
+
+  return db.transaction(async (tx) => {
+    const rows = await tx.select().from(invoices).where(eq(invoices.id, invoice.id)).for('update');
+    const current = rows[0];
+    if (!current) {
+      return { ok: false as const, code: 'not_found', message: 'Invoice not found.', status: 404 };
+    }
+    if (current.balance <= 0) {
+      const prior = (current.payments || []).find((p) => p.transactionRef === reference);
+      if (prior) {
+        return { ok: true as const, receipt: prior, invoice: current, duplicate: true };
+      }
+      return { ok: false as const, code: 'already_paid', message: 'Invoice is already settled.', status: 409 };
+    }
+
+    const duplicate = await tx
+      .select({ id: paymentEvents.id })
+      .from(paymentEvents)
+      .where(eq(paymentEvents.providerReference, `paystack:${reference}`))
+      .limit(1);
+    if (duplicate[0]) {
+      const prior = (current.payments || []).find((p) => p.transactionRef === reference);
+      if (prior) return { ok: true as const, receipt: prior, invoice: current, duplicate: true };
+      return { ok: false as const, code: 'duplicate_payment', message: 'This payment was already processed.', status: 409 };
+    }
+
+    if (Number(amount.toFixed(2)) > Number(current.balance.toFixed(2)) + 0.01) {
+      return { ok: false as const, code: 'overpayment', message: 'Verified amount exceeds the invoice balance.', status: 402 };
+    }
+
+    const appliedAmount = Number(Math.min(current.balance, amount).toFixed(2));
+    const nowIso = new Date().toISOString();
+    const receiptNumber = `RCP-${new Date().getFullYear()}-${crypto.randomInt(100000, 999999)}`;
+    const receipt: PaymentReceipt = {
+      id: `rcp-psk-${crypto.randomUUID()}`,
+      receiptNumber,
+      invoiceId: current.id,
+      tenantId: current.tenantId,
+      amount: appliedAmount,
+      method: /ussd/i.test(channelLabel) ? 'ussd' : 'paystack',
+      transactionRef: reference,
+      momoNetwork: channelLabel,
+      cashierName: `Paystack (${actorName})`,
+      paidAt: nowIso,
+      verificationCode: buildVerificationCode('RCP'),
+      securityHash: computeServerReportSha256({
+        type: 'receipt',
+        receiptNumber,
+        invoiceId: current.id,
+        tenantId: current.tenantId,
+        amount: appliedAmount,
+        transactionRef: reference
+      }),
+      signingKeyId: config.secrets.reportSigningKeyId
+    };
+
+    const nextAmountPaid = Number((current.amountPaid + appliedAmount).toFixed(2));
+    const nextBalance = Number(Math.max(0, current.total - nextAmountPaid).toFixed(2));
+    const nextStatus: Invoice['status'] = nextBalance <= 0.01 ? 'paid' : 'partial';
+
+    await tx
+      .update(invoices)
+      .set({
+        amountPaid: nextAmountPaid,
+        balance: nextBalance,
+        status: nextStatus,
+        payments: [...(current.payments || []), receipt]
+      })
+      .where(and(eq(invoices.id, current.id), eq(invoices.tenantId, current.tenantId)));
+
+    await tx.insert(paymentEvents).values({
+      id: `pmt-${crypto.randomUUID()}`,
+      tenantId: current.tenantId,
+      invoiceId: current.id,
+      provider: 'paystack',
+      providerReference: `paystack:${reference}`,
+      amount: appliedAmount,
+      currency,
+      status: 'success',
+      direction: 'credit',
+      metadata: {
+        ...params.providerMetadata,
+        verifiedViaGateway: params.verifiedViaGateway,
+        actorUserId
+      },
+      createdAt: nowIso
+    });
+
+    return {
+      ok: true as const,
+      receipt,
+      invoice: { ...current, amountPaid: nextAmountPaid, balance: nextBalance, status: nextStatus, payments: [...(current.payments || []), receipt] },
+      duplicate: false
+    };
+  });
+}
+
+apiRouter.post('/payments/paystack/initialize', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+
+    const invoiceId = asTrimmedString(req.body?.invoiceId, 120);
+    if (!assertValidId(invoiceId)) {
+      sendError(res, 400, 'A valid invoice ID is required.', 'invalid_request');
+      return;
+    }
+
+    const invRows = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+    const invoice = invRows[0];
+    if (!invoice) {
+      sendError(res, 404, 'Invoice not found.', 'not_found');
+      return;
+    }
+
+    // Patients may only pay their own invoice; staff need an explicit
+    // finance permission. Email matching is deliberately not used.
+    const isOwnerPatient = authUser.role === 'patient' && authUser.patientId === invoice.patientId;
+    if (!isOwnerPatient && !isTenantAllowed(authUser, invoice.tenantId)) {
+      sendError(res, 403, 'Access denied to this invoice.', 'forbidden');
+      return;
+    }
+    if (!isOwnerPatient && !hasPermission(authUser.role, 'finance.payment.record')) {
+      sendError(res, 403, 'You do not have permission to initiate payments.', 'permission_denied');
+      return;
+    }
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, invoice.tenantId)).limit(1);
+    const facility = tenantRows[0];
+
+    const requestedAmount = Number(req.body?.amount);
+    const payableAmount =
+      Number.isFinite(requestedAmount) && requestedAmount > 0
+        ? Number(Math.min(invoice.balance, requestedAmount).toFixed(2))
+        : invoice.balance;
+
+    if (invoice.balance <= 0 || payableAmount <= 0) {
+      sendError(res, 400, 'This invoice has already been paid in full.', 'already_paid');
+      return;
+    }
+
+    const secretKey = facility?.paystackSecretKey?.startsWith('sk_') ? facility.paystackSecretKey : '';
+    const providerConfigured = Boolean(facility?.paystackEnabled && secretKey);
+    const sandboxAllowed = !config.isProduction && config.env !== 'staging' && config.payments.allowSandbox;
+
+    if (!providerConfigured && !sandboxAllowed) {
+      sendError(
+        res,
+        503,
+        'Online card/mobile-money payment is not configured for this facility. Contact the facility to arrange payment.',
+        'payment_provider_unavailable'
+      );
+      return;
+    }
+
+    const currency = facility?.currency || 'GHS';
+    const reference = `PSK-${(facility?.code || 'TPC').replace(/[^A-Z0-9]/gi, '').slice(0, 8)}-${Date.now()}-${crypto
+      .randomBytes(4)
+      .toString('hex')
+      .toUpperCase()}`;
+
+    let mode: 'live' | 'sandbox' = 'sandbox';
+    let authorizationUrl: string | null = null;
+    let gatewayNotice = 'Development sandbox: no live payment provider is configured.';
+
+    if (providerConfigured) {
+      const init = await paystackRequest<{
+        status?: boolean;
+        message?: string;
+        data?: { authorization_url?: string };
+      }>('/transaction/initialize', secretKey, {
+        method: 'POST',
+        body: JSON.stringify({
+          email: authUser.email,
+          amount: Math.round(payableAmount * 100),
+          currency,
+          reference,
+          channels: ['card', 'bank', 'ussd', 'mobile_money', 'bank_transfer'],
+          metadata: {
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber,
+            tenantId: invoice.tenantId
+          }
+        })
+      });
+      if (!init.ok || !init.body?.status || !init.body.data?.authorization_url) {
+        logEvent('error', 'paystack.initialize_failed', {
+          status: init.status,
+          error: init.error,
+          message: init.body?.message
+        });
+        sendError(
+          res,
+          502,
+          'The payment provider could not be reached. No payment has been taken.',
+          'payment_provider_error'
+        );
+        return;
+      }
+      mode = 'live';
+      authorizationUrl = init.body.data.authorization_url;
+      gatewayNotice =
+        'Secure Paystack checkout created. Card, bank transfer, mobile money and USSD are processed by Paystack.';
+    }
+
+    const pending: PendingPaystackTx = {
+      invoiceId: invoice.id,
+      tenantId: invoice.tenantId,
+      amount: payableAmount,
+      currency,
+      createdByUserId: authUser.id,
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    };
+
+    await db
+      .insert(moduleState)
+      .values({
+        key: `paystack_tx__${reference}`,
+        payload: pending,
+        updatedAt: new Date()
+      })
+      .onConflictDoNothing();
+
+    res.json({
+      ok: true,
+      mode,
+      reference,
+      publicKey: providerConfigured ? facility?.paystackPublicKey || null : null,
+      amount: payableAmount,
+      currency,
+      email: authUser.email,
+      facilityName: facility?.name || 'TeapCare Facility',
+      authorizationUrl,
+      gatewayNotice
+    });
+  } catch (err) {
+    handleRouteError(res, 'initialize Paystack payment', err);
+  }
+});
+
+apiRouter.post('/payments/paystack/verify', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+
+    const invoiceId = asTrimmedString(req.body?.invoiceId, 120);
+    const reference = asTrimmedString(req.body?.reference, 140);
+    if (!assertValidId(invoiceId) || !reference) {
+      sendError(res, 400, 'Invoice ID and transaction reference are required.', 'invalid_request');
+      return;
+    }
+
+    const txRows = await db.select().from(moduleState).where(eq(moduleState.key, `paystack_tx__${reference}`)).limit(1);
+    const pendingTx = txRows[0]?.payload as PendingPaystackTx | undefined;
+    if (!pendingTx || pendingTx.invoiceId !== invoiceId || pendingTx.status !== 'pending') {
+      sendError(res, 400, 'This transaction reference is invalid or has already been used.', 'invalid_reference');
+      return;
+    }
+
+    const invRows = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+    const invoice = invRows[0];
+    if (!invoice || invoice.tenantId !== pendingTx.tenantId) {
+      sendError(res, 404, 'Invoice not found.', 'not_found');
+      return;
+    }
+
+    const isOwnerPatient = authUser.role === 'patient' && authUser.patientId === invoice.patientId;
+    if (!isOwnerPatient && !isTenantAllowed(authUser, invoice.tenantId)) {
+      sendError(res, 403, 'Access denied to this invoice.', 'forbidden');
+      return;
+    }
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, invoice.tenantId)).limit(1);
+    const facility = tenantRows[0];
+    const secretKey = facility?.paystackSecretKey?.startsWith('sk_') ? facility.paystackSecretKey : '';
+    const providerConfigured = Boolean(facility?.paystackEnabled && secretKey);
+    const sandboxAllowed = !config.isProduction && config.env !== 'staging' && config.payments.allowSandbox;
+
+    let verifiedViaGateway = false;
+
+    if (providerConfigured) {
+      const verify = await paystackRequest<{ status?: boolean; message?: string; data?: PaystackVerifyData }>(
+        `/transaction/verify/${encodeURIComponent(reference)}`,
+        secretKey,
+        { method: 'GET' }
+      );
+      const data = verify.body?.data;
+      const metadata =
+        typeof data?.metadata === 'string'
+          ? (JSON.parse(data.metadata || '{}') as PaystackVerifyData['metadata'])
+          : data?.metadata;
+      const expectedPesewas = Math.round(pendingTx.amount * 100);
+
+      if (
+        !verify.ok ||
+        !verify.body?.status ||
+        data?.status !== 'success' ||
+        data?.reference !== reference ||
+        Number(data?.amount) !== expectedPesewas ||
+        (data?.currency || '').toUpperCase() !== pendingTx.currency.toUpperCase() ||
+        (metadata && typeof metadata === 'object' && metadata.invoiceId && metadata.invoiceId !== invoice.id)
+      ) {
+        logEvent('warn', 'paystack.verification_rejected', {
+          invoiceId,
+          reference,
+          providerStatus: data?.status,
+          providerAmount: data?.amount,
+          expectedAmount: expectedPesewas
+        });
+        sendError(
+          res,
+          402,
+          'Payment could not be verified with the provider. No invoice balance was changed.',
+          'payment_verification_failed'
+        );
+        return;
+      }
+      verifiedViaGateway = true;
+    } else if (!sandboxAllowed) {
+      sendError(res, 503, 'Payment verification is not configured for this facility.', 'payment_provider_unavailable');
+      return;
+    }
+
+    const applied = await applyVerifiedPaystackPayment({
+      invoice,
+      facility,
+      reference,
+      amount: pendingTx.amount,
+      currency: pendingTx.currency,
+      channelLabel: asTrimmedString(req.body?.channel || 'Paystack Card / Mobile Money', 80),
+      actorName: authUser.name,
+      actorUserId: authUser.id,
+      verifiedViaGateway,
+      providerMetadata: { source: 'client_verify', invoiceId }
+    });
+
+    if (!applied.ok) {
+      sendError(res, applied.status, applied.message, applied.code);
+      return;
+    }
+
+    await db
+      .update(moduleState)
+      .set({
+        payload: { ...pendingTx, status: 'used', usedAt: new Date().toISOString() },
+        updatedAt: new Date()
+      })
+      .where(eq(moduleState.key, `paystack_tx__${reference}`));
+
+    await db.insert(auditLogs).values({
+      id: `log-psk-${crypto.randomUUID()}`,
+      tenantId: invoice.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Paystack Billing',
+      action: 'Paystack Settlement Verified',
+      details: `Receipt ${applied.receipt.receiptNumber} · ${formatCurrency(applied.receipt.amount, facility?.currency)} for ${invoice.invoiceNumber} (Ref: ${reference}). Gateway verified: ${verifiedViaGateway}.`,
+      timestamp: new Date().toISOString()
+    });
+
+    if (facility && applied.invoice.patientId) {
+      const patRows = await db.select().from(patients).where(eq(patients.id, applied.invoice.patientId)).limit(1);
+      if (patRows[0]?.phone) {
+        await sendFacilityMnotifySms(
+          facility,
+          patRows[0].phone,
+          `Payment Receipt ${applied.receipt.receiptNumber}`,
+          `Payment of ${formatCurrency(applied.receipt.amount, facility?.currency)} received at ${facility.name} for ${invoice.invoiceNumber}. Balance: ${formatCurrency(applied.invoice.balance, facility?.currency)}.`
+        );
+      }
+    }
+
+    await emitSecurityEvent('payment.verified', 'info', {
+      tenantId: invoice.tenantId,
+      invoiceId: invoice.id,
+      receiptId: applied.receipt.id,
+      amount: applied.receipt.amount,
+      verifiedViaGateway,
+      duplicate: applied.duplicate,
+      outcome: 'success'
+    });
+
+    res.json({
+      ok: true,
+      verifiedViaGateway,
+      duplicate: applied.duplicate,
+      receipt: applied.receipt,
+      invoice: applied.invoice
+    });
+  } catch (err) {
+    handleRouteError(res, 'verify Paystack payment', err);
+  }
+});
+
+/**
+ * Paystack webhook. The raw request body is required for signature
+ * verification and is mounted with express.raw in server.ts.
+ */
+apiRouter.post('/payments/paystack/webhook', async (req: Request, res: Response) => {
+  try {
+    const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from(typeof req.body === 'string' ? req.body : '');
+    if (raw.length === 0) {
+      res.status(400).json({ error: 'Empty webhook body.' });
+      return;
+    }
+    const signature = req.header('x-paystack-signature') || '';
+    const event = JSON.parse(raw.toString('utf8')) as {
+      event?: string;
+      data?: PaystackVerifyData & { id?: number; paid_at?: string };
+    };
+    const data = event.data;
+    if (!data?.reference) {
+      res.status(200).json({ ok: true, ignored: true });
+      return;
+    }
+
+    // Locate the tenant via the pending transaction created at initialize time.
+    const txRows = await db
+      .select()
+      .from(moduleState)
+      .where(eq(moduleState.key, `paystack_tx__${data.reference}`))
+      .limit(1);
+    const pendingTx = txRows[0]?.payload as PendingPaystackTx | undefined;
+    if (!pendingTx) {
+      res.status(200).json({ ok: true, ignored: true });
+      return;
+    }
+    await setTenantRlsContext(pendingTx.tenantId);
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, pendingTx.tenantId)).limit(1);
+    const facility = tenantRows[0];
+    const secretKey = facility?.paystackSecretKey?.startsWith('sk_') ? facility.paystackSecretKey : '';
+    if (!facility || !secretKey) {
+      res.status(200).json({ ok: true, ignored: true });
+      return;
+    }
+    const expectedSignature = crypto.createHmac('sha512', secretKey).update(raw).digest('hex');
+    if (!timingSafeStringEqual(signature, expectedSignature)) {
+      logEvent('warn', 'paystack.webhook_bad_signature', { reference: data.reference });
+      res.status(401).json({ error: 'Invalid webhook signature.' });
+      return;
+    }
+
+    if (event.event !== 'charge.success') {
+      res.status(200).json({ ok: true, ignored: true });
+      return;
+    }
+
+    const invoiceRows = await db.select().from(invoices).where(eq(invoices.id, pendingTx.invoiceId)).limit(1);
+    const invoice = invoiceRows[0];
+    if (!invoice) {
+      res.status(200).json({ ok: true, ignored: true });
+      return;
+    }
+
+    const expectedPesewas = Math.round(pendingTx.amount * 100);
+    if (
+      data.status !== 'success' ||
+      Number(data.amount) !== expectedPesewas ||
+      (data.currency || '').toUpperCase() !== pendingTx.currency.toUpperCase()
+    ) {
+      logEvent('warn', 'paystack.webhook_amount_mismatch', { reference: data.reference });
+      res.status(200).json({ ok: true, ignored: true });
+      return;
+    }
+
+    const applied = await applyVerifiedPaystackPayment({
+      invoice,
+      facility,
+      reference: data.reference,
+      amount: pendingTx.amount,
+      currency: pendingTx.currency,
+      channelLabel: 'Paystack Webhook',
+      actorName: 'Paystack Webhook',
+      actorUserId: 'system',
+      verifiedViaGateway: true,
+      providerMetadata: { source: 'webhook', eventId: data.id }
+    });
+
+    if (applied.ok) {
+      await db
+        .update(moduleState)
+        .set({
+          payload: { ...pendingTx, status: 'used', usedAt: new Date().toISOString() },
+          updatedAt: new Date()
+        })
+        .where(eq(moduleState.key, `paystack_tx__${data.reference}`));
+      await db.insert(auditLogs).values({
+        id: `log-psk-wh-${crypto.randomUUID()}`,
+        tenantId: invoice.tenantId,
+        userName: 'Paystack Webhook',
+        role: 'Payment Provider',
+        module: 'Paystack Billing',
+        action: applied.duplicate ? 'Duplicate Webhook Ignored' : 'Webhook Settlement Applied',
+        details: `Reference ${data.reference} for ${invoice.invoiceNumber}.`,
+        timestamp: new Date().toISOString()
+      });
+    } else if (applied.code !== 'duplicate_payment' && applied.code !== 'already_paid') {
+      logEvent('error', 'paystack.webhook_settlement_failed', {
+        reference: data.reference,
+        code: applied.code
+      });
+    }
+
+    // Always acknowledge processed provider events to stop retries, except
+    // genuine configuration errors which are logged for reconciliation.
+    res.status(200).json({ ok: true });
+  } catch (err) {
+    logEvent('error', 'paystack.webhook_processing_error', {
+      message: err instanceof Error ? err.message : 'unknown'
+    });
+    res.status(200).json({ ok: true });
+  }
+});
+
+apiRouter.post('/integrations/mnotify/test', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || (authUser.role !== 'super_admin' && authUser.role !== 'org_admin')) {
+      res.status(403).json({ error: 'Only Facility Admins or Super Admins may test mNotify SMS.' });
+      return;
+    }
+
+    const tenantId =
+      authUser.role === 'super_admin'
+        ? asTrimmedString(req.body?.tenantId || authUser.tenantId, 120)
+        : authUser.tenantId;
+    const phone = asTrimmedString(req.body?.phone, 40);
+    const customMsg =
+      asTrimmedString(req.body?.message, 400) ||
+      'TeapCare Diagnostics: Your mNotify SMS gateway integration test succeeded.';
+
+    if (!phone || phone.length < 7) {
+      res.status(400).json({ error: 'Enter a valid destination phone number for SMS test.' });
+      return;
+    }
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+    const targetTenant = tenantRows[0];
+    if (!targetTenant) {
+      res.status(404).json({ error: 'Facility not found.' });
+      return;
+    }
+
+    const testTenant = {
+      ...targetTenant,
+      mnotifyApiKey:
+        req.body?.mnotifyApiKey !== undefined
+          ? asTrimmedString(req.body.mnotifyApiKey, 160)
+          : targetTenant.mnotifyApiKey,
+      mnotifySenderId:
+        req.body?.mnotifySenderId !== undefined
+          ? asTrimmedString(req.body.mnotifySenderId, 11)
+          : targetTenant.mnotifySenderId,
+      mnotifyEnabled: true
+    };
+
+    const result = await sendFacilityMnotifySms(
+      testTenant,
+      phone,
+      `mNotify Test (${testTenant.code})`,
+      customMsg
+    );
+
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    handleRouteError(res, 'test mNotify SMS gateway', err);
+  }
+});
+
+// ==========================================
+// HYBRID DICOM STORAGE, COMPRESSION & LOCAL SERVER INFRASTRUCTURE
+// ==========================================
+
+/* ------------------------------------------------------------------ */
+/* Hybrid PACS (Orthanc). No simulated transfers or backups.           */
+/* ------------------------------------------------------------------ */
+
+async function getOrProvisionLocalPacsNode(tenantId: string): Promise<LocalPacsNode> {
+  const existing = await db
+    .select()
+    .from(localPacsNodes)
+    .where(eq(localPacsNodes.tenantId, tenantId))
+    .limit(1);
+  if (existing[0]) {
+    // Never present a node as online when no PACS endpoint is configured.
+    if (!isPacsConfigured() && existing[0].status !== 'not_configured') {
+      await db
+        .update(localPacsNodes)
+        .set({ status: 'not_configured', updatedAt: new Date().toISOString() })
+        .where(eq(localPacsNodes.tenantId, tenantId));
+      return { ...(existing[0] as LocalPacsNode), status: 'not_configured' };
+    }
+    return existing[0] as LocalPacsNode;
+  }
+
+  const tenantRows = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+  const t = tenantRows[0];
+  const cleanCode = (t?.code || 'FAC').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'FAC';
+  const nowIso = new Date().toISOString();
+  const configured = isPacsConfigured();
+  const created: typeof localPacsNodes.$inferInsert = {
+    id: `pacs-node-${tenantId}`,
+    tenantId,
+    nodeName: `${t?.name || 'Facility'} PACS node`,
+    aeTitle: `${cleanCode}_PACS`,
+    localIp: configured ? new URL(config.orthanc.url).hostname : 'Not configured',
+    dicomPort: 4242,
+    orthancLocalUrl: config.orthanc.url || '',
+    // Connectivity is established by a live probe, never assumed.
+    status: configured ? 'unknown' : 'not_configured',
+    offlineMode: false,
+    // Only lossless transfer syntaxes are permitted for diagnostic storage.
+    compressionPolicy: 'JPEG-LS Lossless',
+    autoCompressOnIngest: false,
+    encryptionStandard: config.orthanc.url.startsWith('https://') ? 'TLS' : 'Not configured',
+    tlsEnabled: config.orthanc.url.startsWith('https://'),
+    localNvmeCapacityGb: 0,
+    localNvmeUsedGb: 0,
+    cloudArchiveUsedGb: 0,
+    retentionDaysLocal: 365,
+    cloudArchiveRetentionYears: 7,
+    duplicateStudiesDetected: 0,
+    dedupSavedMb: 0,
+    lastSyncAt: null,
+    lastBackupAt: null,
+    queuedSyncItems: [],
+    updatedAt: nowIso
+  };
+  await db.insert(localPacsNodes).values(created).onConflictDoNothing();
+  const inserted = await db
+    .select()
+    .from(localPacsNodes)
+    .where(eq(localPacsNodes.tenantId, tenantId))
+    .limit(1);
+  return (inserted[0] || created) as LocalPacsNode;
+}
+
+function resolvePacsTargetTenant(authUser: User, req: Request): string {
+  const requested = asTrimmedString(
+    (typeof req.query?.tenantId === 'string' ? req.query.tenantId : '') ||
+      req.body?.tenantId ||
+      req.header('x-tenant-id') ||
+      '',
+    120
+  );
+  if (authUser.role === 'super_admin' && requested && assertValidId(requested)) {
+    return requested;
+  }
+  return authUser.tenantId;
+}
+
+async function refreshPacsStatus(tenantId: string): Promise<{
+  node: LocalPacsNode;
+  probe: Awaited<ReturnType<typeof probePacs>>;
+  statistics: Awaited<ReturnType<typeof getOrthancStatistics>>;
+}> {
+  const node = await getOrProvisionLocalPacsNode(tenantId);
+  if (!isPacsConfigured()) {
+    return { node, probe: { ok: false, configured: false, error: 'PACS_NOT_CONFIGURED' }, statistics: { ok: false, configured: false, error: 'PACS_NOT_CONFIGURED' } };
+  }
+  const [probe, statistics] = await Promise.all([probePacs(), getOrthancStatistics()]);
+  const nextStatus = probe.ok ? 'online' : 'unreachable';
+  if (node.status !== nextStatus) {
+    await db
+      .update(localPacsNodes)
+      .set({ status: nextStatus, updatedAt: new Date().toISOString() })
+      .where(eq(localPacsNodes.tenantId, tenantId));
+    node.status = nextStatus;
+  }
+  return { node, probe, statistics };
+}
+
+/* ------------------------------------------------------------------ */
+/* Authenticated DICOMweb proxy (Orthanc credentials stay server-side) */
+/* ------------------------------------------------------------------ */
+
+const DICOMWEB_CLINICAL_ROLES = [
+  'super_admin',
+  'org_admin',
+  'branch_admin',
+  'radiologist',
+  'radiographer',
+  'sonographer'
+];
+
+async function authorizeDicomStudy(
+  req: Request,
+  res: Response,
+  studyUid: string
+): Promise<{ tenantId: string } | null> {
+  const authUser = await requireClinicalAuth(req, res, undefined, DICOMWEB_CLINICAL_ROLES);
+  if (!authUser) return null;
+  const rows = await db
+    .select()
+    .from(radiologyOrders)
+    .where(
+      sql`(${radiologyOrders.studyInstanceUid} = ${studyUid} OR ${radiologyOrders.orthancStudyId} = ${studyUid})`
+    )
+    .limit(1);
+  const order = rows[0];
+  if (!order) {
+    sendError(res, 404, 'DICOM study not found.', 'study_not_found');
+    return null;
+  }
+  if (!isTenantAllowed(authUser, order.tenantId)) {
+    sendError(res, 403, 'Access denied: study belongs to another facility.', 'tenant_forbidden');
+    return null;
+  }
+  return { tenantId: order.tenantId };
+}
+
+apiRouter.get('/pacs/wado', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await requireClinicalAuth(req, res, undefined, DICOMWEB_CLINICAL_ROLES);
+    if (!authUser) return;
+    if (!isPacsConfigured()) {
+      sendError(res, 503, 'No PACS node is configured.', 'pacs_not_configured');
+      return;
+    }
+    const studyUid = asTrimmedString(typeof req.query?.studyUID === 'string' ? req.query.studyUID : '', 200);
+    const seriesUid = asTrimmedString(typeof req.query?.seriesUID === 'string' ? req.query.seriesUID : '', 200);
+    const objectUid = asTrimmedString(typeof req.query?.objectUID === 'string' ? req.query.objectUID : '', 200);
+    if (!studyUid || !seriesUid || !objectUid) {
+      sendError(res, 400, 'Study, series and object UIDs are required.', 'invalid_request');
+      return;
+    }
+    const access = await authorizeDicomStudy(req, res, studyUid);
+    if (!access) return;
+    const query = new URLSearchParams({
+      requestType: 'WADO',
+      studyUID: studyUid,
+      seriesUID: seriesUid,
+      objectUID: objectUid,
+      contentType: 'application/dicom'
+    });
+    const proxied = await proxyWado(query.toString());
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(proxied.status).type(proxied.contentType).send(proxied.body);
+  } catch (err) {
+    handleRouteError(res, 'proxy WADO request', err);
+  }
+});
+
+apiRouter.get('/pacs/dicom-web/*', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await requireClinicalAuth(req, res, undefined, DICOMWEB_CLINICAL_ROLES);
+    if (!authUser) return;
+    if (!isPacsConfigured()) {
+      sendError(res, 503, 'No PACS node is configured.', 'pacs_not_configured');
+      return;
+    }
+
+    const relative = req.originalUrl.replace(/^.*?\/api\/pacs\/dicom-web/, '');
+    const pathOnly = relative.split('?')[0];
+    const segments = pathOnly.split('/').filter(Boolean);
+
+    // QIDO-RS study search: filter results to studies owned by this tenant.
+    if (segments[0] === 'studies' && segments.length === 1) {
+      const orders = await db
+        .select({ studyInstanceUid: radiologyOrders.studyInstanceUid, orthancStudyId: radiologyOrders.orthancStudyId })
+        .from(radiologyOrders)
+        .where(eq(radiologyOrders.tenantId, authUser.tenantId));
+      const allowed = new Set(
+        orders
+          .flatMap((o) => [o.studyInstanceUid, o.orthancStudyId])
+          .filter((v): v is string => Boolean(v))
+      );
+      if (authUser.role === 'super_admin') {
+        for (const row of await db
+          .select({ studyInstanceUid: radiologyOrders.studyInstanceUid, orthancStudyId: radiologyOrders.orthancStudyId })
+          .from(radiologyOrders)) {
+          if (row.studyInstanceUid) allowed.add(row.studyInstanceUid);
+          if (row.orthancStudyId) allowed.add(row.orthancStudyId);
+        }
+      }
+      const proxied = await proxyDicomWeb(relative, {
+        accept: req.header('accept') || 'application/dicom+json',
+        range: req.header('range')
+      });
+      if (!proxied.ok) {
+        res.status(proxied.status).type(proxied.contentType).send(proxied.body);
+        return;
+      }
+      if (proxied.contentType.includes('json')) {
+        let parsed: unknown = [];
+        try {
+          parsed = JSON.parse(proxied.body.toString('utf8'));
+        } catch {
+          parsed = [];
+        }
+        const filtered = Array.isArray(parsed)
+          ? parsed.filter((study) => {
+              const tags = (study as Record<string, unknown>)?.['0020000D'] as
+                | Array<{ Value?: string[] }>
+                | undefined;
+              const uid = tags?.[0]?.Value?.[0];
+              return uid ? allowed.has(uid) : false;
+            })
+          : parsed;
+        res.status(200).type(proxied.contentType).send(Buffer.from(JSON.stringify(filtered)));
+        return;
+      }
+      res.status(proxied.status).type(proxied.contentType).send(proxied.body);
+      return;
+    }
+
+    // Study-scoped requests must map to a facility-owned order.
+    if (segments[0] === 'studies' && segments[1]) {
+      const studyUid = decodeURIComponent(segments[1]);
+      const access = await authorizeDicomStudy(req, res, studyUid);
+      if (!access) return;
+    } else {
+      sendError(res, 400, 'Unsupported DICOMweb path.', 'invalid_dicomweb_path');
+      return;
+    }
+
+    const proxied = await proxyDicomWeb(relative, {
+      accept: req.header('accept') || 'application/dicom+json',
+      range: req.header('range'),
+      method: req.method === 'HEAD' ? 'HEAD' : 'GET'
+    });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(proxied.status).type(proxied.contentType).send(proxied.body);
+  } catch (err) {
+    handleRouteError(res, 'proxy DICOMweb request', err);
+  }
+});
+
+apiRouter.get('/pacs/orders/:id/dicomweb-info', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await requireClinicalAuth(req, res, undefined, DICOMWEB_CLINICAL_ROLES);
+    if (!authUser) return;
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid order identifier.', 'invalid_request');
+      return;
+    }
+    const rows = await db.select().from(radiologyOrders).where(eq(radiologyOrders.id, id)).limit(1);
+    const order = rows[0];
+    if (!order || !isTenantAllowed(authUser, order.tenantId)) {
+      sendError(res, 404, 'Radiology order not found.', 'not_found');
+      return;
+    }
+    if (!order.pacsArchived || !order.studyInstanceUid) {
+      sendError(res, 409, 'No archived DICOM study is associated with this order.', 'study_not_archived');
+      return;
+    }
+    if (!isPacsConfigured()) {
+      sendError(res, 503, 'No PACS node is configured.', 'pacs_not_configured');
+      return;
+    }
+    const series = await proxyDicomWeb(
+      `/studies/${encodeURIComponent(order.studyInstanceUid)}/series`,
+      { accept: 'application/dicom+json' }
+    );
+    res.json({
+      ok: true,
+      orderId: order.id,
+      studyInstanceUid: order.studyInstanceUid,
+      orthancStudyId: order.orthancStudyId,
+      seriesStatus: series.status,
+      series: series.ok ? JSON.parse(series.body.toString('utf8')) : null
+    });
+  } catch (err) {
+    handleRouteError(res, 'fetch DICOMweb study information', err);
+  }
+});
+
+apiRouter.get('/pacs/hybrid-node', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'radiology.pacs.manage');
+    if (!authz) return;
+    const targetTenantId = resolvePacsTargetTenant(authz.user, req);
+    if (!isTenantAllowed(authz.user, targetTenantId)) {
+      sendError(res, 403, 'Cross-facility PACS access denied.', 'tenant_forbidden');
+      return;
+    }
+
+    const { node, probe, statistics } = await refreshPacsStatus(targetTenantId);
+    const orders = await db.select().from(radiologyOrders).where(eq(radiologyOrders.tenantId, targetTenantId));
+
+    res.json({
+      ok: true,
+      configured: isPacsConfigured(),
+      connectivity: {
+        ok: probe.ok,
+        status: probe.status ?? null,
+        error: probe.error ?? null,
+        server: probe.data?.Name,
+        version: probe.data?.Version
+      },
+      node,
+      metrics: {
+        totalStudies: orders.length,
+        archivedStudies: orders.filter((o) => Boolean(o.pacsArchived)).length,
+        // Sizes are only reported when actually recorded; never estimated.
+        totalRawMb: Number(orders.reduce((s, o) => s + (o.rawSizeMb || 0), 0).toFixed(1)),
+        totalCompressedMb: Number(orders.reduce((s, o) => s + (o.compressedSizeMb || 0), 0).toFixed(1)),
+        storage: statistics.ok ? statistics.data : null
+      }
+    });
+  } catch (err) {
+    handleRouteError(res, 'fetch hybrid PACS node', err);
+  }
+});
+
+apiRouter.put('/pacs/hybrid-node', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'radiology.pacs.manage');
+    if (!authz) return;
+    const targetTenantId = resolvePacsTargetTenant(authz.user, req);
+    if (!isTenantAllowed(authz.user, targetTenantId)) {
+      sendError(res, 403, 'Cross-facility PACS configuration is forbidden.', 'tenant_forbidden');
+      return;
+    }
+
+    const existing = await getOrProvisionLocalPacsNode(targetTenantId);
+    const body = req.body as Partial<LocalPacsNode>;
+    const allowedPolicies = ['JPEG 2000 Lossless', 'RLE Lossless', 'JPEG-LS Lossless'];
+    if (body.compressionPolicy && !allowedPolicies.includes(body.compressionPolicy)) {
+      sendError(res, 400, 'Only lossless transfer syntaxes are permitted for diagnostic image storage.', 'lossy_compression_refused');
+      return;
+    }
+    if (typeof body.autoCompressOnIngest === 'boolean' && body.autoCompressOnIngest && !isPacsConfigured()) {
+      sendError(res, 409, 'Configure ORTHANC_URL before enabling ingest compression.', 'pacs_not_configured');
+      return;
+    }
+
+    const offlineMode = typeof body.offlineMode === 'boolean' ? body.offlineMode : existing.offlineMode;
+    const nowIso = new Date().toISOString();
+    const updated: LocalPacsNode = {
+      ...existing,
+      nodeName: asTrimmedString(body.nodeName, 140) || existing.nodeName,
+      aeTitle: asTrimmedString(body.aeTitle, 40).toUpperCase().replace(/[^A-Z0-9_]/g, '') || existing.aeTitle,
+      // Connection details are deployment configuration, not browser settings.
+      offlineMode,
+      status: !isPacsConfigured() ? 'not_configured' : offlineMode ? 'offline_declared' : existing.status,
+      compressionPolicy: (body.compressionPolicy as LocalPacsNode['compressionPolicy']) || existing.compressionPolicy,
+      autoCompressOnIngest:
+        typeof body.autoCompressOnIngest === 'boolean' ? body.autoCompressOnIngest : existing.autoCompressOnIngest,
+      retentionDaysLocal:
+        typeof body.retentionDaysLocal === 'number' && body.retentionDaysLocal >= 30
+          ? Math.min(3650, Math.round(body.retentionDaysLocal))
+          : existing.retentionDaysLocal,
+      cloudArchiveRetentionYears:
+        typeof body.cloudArchiveRetentionYears === 'number' && body.cloudArchiveRetentionYears >= 1
+          ? Math.min(30, Math.round(body.cloudArchiveRetentionYears))
+          : existing.cloudArchiveRetentionYears,
+      updatedAt: nowIso
+    };
+
+    await db
+      .update(localPacsNodes)
+      .set({
+        nodeName: updated.nodeName,
+        aeTitle: updated.aeTitle,
+        offlineMode: updated.offlineMode,
+        status: updated.status,
+        compressionPolicy: updated.compressionPolicy,
+        autoCompressOnIngest: updated.autoCompressOnIngest,
+        retentionDaysLocal: updated.retentionDaysLocal,
+        cloudArchiveRetentionYears: updated.cloudArchiveRetentionYears,
+        updatedAt: nowIso
+      })
+      .where(eq(localPacsNodes.tenantId, targetTenantId));
+
+    await db.insert(auditLogs).values({
+      id: `log-pacs-cfg-${crypto.randomUUID()}`,
+      tenantId: targetTenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'PACS Configuration',
+      action: 'Updated PACS Settings',
+      details: `Node ${updated.aeTitle}; compression ${updated.compressionPolicy}; offline declared: ${offlineMode}.`,
+      timestamp: nowIso
+    });
+
+    res.json({ ok: true, node: updated, configured: isPacsConfigured() });
+  } catch (err) {
+    handleRouteError(res, 'update hybrid PACS node', err);
+  }
+});
+
+apiRouter.post('/pacs/hybrid-node/ingest-compress', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'radiology.pacs.manage');
+    if (!authz) return;
+    const targetTenantId = resolvePacsTargetTenant(authz.user, req);
+    if (!isTenantAllowed(authz.user, targetTenantId)) {
+      sendError(res, 403, 'Cross-facility PACS ingest denied.', 'tenant_forbidden');
+      return;
+    }
+    if (!isPacsConfigured()) {
+      sendError(
+        res,
+        503,
+        'No PACS node is configured. Set ORTHANC_URL, ORTHANC_USERNAME and ORTHANC_PASSWORD on the server before ingesting DICOM.',
+        'pacs_not_configured'
+      );
+      return;
+    }
+
+    // Raw application/dicom bodies arrive as a Buffer; JSON base64 is also
+    // accepted for integration clients that cannot send binary bodies.
+    let dicom: Buffer | null = null;
+    if (Buffer.isBuffer(req.body)) {
+      dicom = req.body;
+    } else if (typeof req.body?.dicomBase64 === 'string') {
+      try {
+        dicom = Buffer.from(req.body.dicomBase64, 'base64');
+      } catch {
+        dicom = null;
+      }
+    }
+    if (!dicom || dicom.length === 0) {
+      sendError(res, 400, 'A DICOM Part 10 file is required (binary body or dicomBase64).', 'invalid_dicom_payload');
+      return;
+    }
+    if (dicom.length > 200 * 1024 * 1024) {
+      sendError(res, 413, 'DICOM study exceeds the 200 MB request limit.', 'payload_too_large');
+      return;
+    }
+
+    // Parse the uploaded object itself for authoritative identifiers. Never
+    // trust client-provided StudyInstanceUID/SeriesInstanceUID.
+    let parsedStudyUid: string | null = null;
+    let parsedSeriesUid: string | null = null;
+    let parsedSopUid: string | null = null;
+    try {
+      const dataSet = dicomParser.parseDicom(new Uint8Array(dicom));
+      parsedStudyUid = dataSet.string('x0020000d') || null;
+      parsedSeriesUid = dataSet.string('x0020000e') || null;
+      parsedSopUid = dataSet.string('x00080018') || null;
+    } catch {
+      sendError(
+        res,
+        400,
+        'The uploaded file is not a valid DICOM Part 10 object and was rejected before storage.',
+        'invalid_dicom_payload'
+      );
+      return;
+    }
+    if (!parsedStudyUid || !parsedSeriesUid || !parsedSopUid) {
+      sendError(
+        res,
+        400,
+        'The DICOM object is missing required Study/Series/SOP Instance UID attributes.',
+        'invalid_dicom_identifiers'
+      );
+      return;
+    }
+
+    const upload = await uploadDicomInstance(dicom);
+    if (!upload.ok) {
+      logEvent('error', 'pacs.ingest_failed', { tenantId: targetTenantId, error: upload.error, status: upload.status });
+      sendError(
+        res,
+        502,
+        'The PACS node rejected or could not receive the DICOM object. Nothing was marked as archived.',
+        'pacs_ingest_failed',
+        { providerError: upload.error }
+      );
+      return;
+    }
+
+    const orthancStudyId = upload.data?.ParentStudy || null;
+    const storedStudyUid = parsedStudyUid;
+    const orderId = asTrimmedString(
+      (typeof req.query?.orderId === 'string' ? req.query.orderId : '') || req.body?.orderId,
+      120
+    );
+    let linkedOrderId: string | null = null;
+    if (orderId) {
+      const orderRows = await db
+        .select()
+        .from(radiologyOrders)
+        .where(and(eq(radiologyOrders.id, orderId), eq(radiologyOrders.tenantId, targetTenantId)))
+        .limit(1);
+      if (orderRows[0] && orthancStudyId) {
+        await db
+          .update(radiologyOrders)
+          .set({
+            pacsArchived: true,
+            orthancStudyId,
+            ...(storedStudyUid ? { studyInstanceUid: storedStudyUid } : {}),
+            rawSizeMb: Number((dicom.length / (1024 * 1024)).toFixed(2)),
+            compressedSizeMb: Number((dicom.length / (1024 * 1024)).toFixed(2))
+          })
+          .where(and(eq(radiologyOrders.id, orderRows[0].id), eq(radiologyOrders.tenantId, targetTenantId)));
+        linkedOrderId = orderRows[0].id;
+      } else if (!orderRows[0]) {
+        sendError(res, 404, 'Radiology order not found in this facility.', 'order_not_found');
+        return;
+      }
+    }
+
+    await db.insert(auditLogs).values({
+      id: `log-pacs-ing-${crypto.randomUUID()}`,
+      tenantId: targetTenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'PACS Ingest',
+      action: 'DICOM Instance Stored',
+      details: `Orthanc instance ${upload.data?.ID || 'unknown'}, study ${orthancStudyId || 'unknown'}, ${(dicom.length / 1024).toFixed(0)} KB. Compression not applied at ingest; original preserved.`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.status(201).json({
+      ok: true,
+      orthancInstanceId: upload.data?.ID || null,
+      orthancStudyId,
+      orderId: linkedOrderId,
+      originalBytes: dicom.length,
+      compressionApplied: false,
+      message: 'Original DICOM object stored on the PACS node. No lossy transformation was performed.'
+    });
+  } catch (err) {
+    handleRouteError(res, 'ingest DICOM study', err);
+  }
+});
+
+apiRouter.post('/pacs/hybrid-node/sync', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'radiology.pacs.manage');
+    if (!authz) return;
+    const targetTenantId = resolvePacsTargetTenant(authz.user, req);
+    if (!isTenantAllowed(authz.user, targetTenantId)) {
+      sendError(res, 403, 'Cross-facility PACS sync denied.', 'tenant_forbidden');
+      return;
+    }
+    if (!isPacsConfigured()) {
+      sendError(res, 503, 'No PACS node is configured.', 'pacs_not_configured');
+      return;
+    }
+    const probe = await probePacs();
+    if (!probe.ok) {
+      sendError(res, 502, 'The PACS node is unreachable. Synchronisation was not performed.', 'pacs_unreachable');
+      return;
+    }
+
+    // Verify archive integrity for studies recorded as archived.
+    const orders = await db.select().from(radiologyOrders).where(eq(radiologyOrders.tenantId, targetTenantId));
+    const archived = orders.filter((o) => o.pacsArchived && o.orthancStudyId);
+    let verified = 0;
+    let failed = 0;
+    const failures: string[] = [];
+    for (const order of archived.slice(0, 100)) {
+      const study = await getStudy(order.orthancStudyId!);
+      if (study.ok) verified += 1;
+      else {
+        failed += 1;
+        failures.push(order.accessionNumber);
+        await db
+          .update(radiologyOrders)
+          .set({ pacsArchived: false })
+          .where(and(eq(radiologyOrders.id, order.id), eq(radiologyOrders.tenantId, targetTenantId)));
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    await db
+      .update(localPacsNodes)
+      .set({ lastSyncAt: nowIso, status: 'online', updatedAt: nowIso })
+      .where(eq(localPacsNodes.tenantId, targetTenantId));
+
+    res.json({
+      ok: true,
+      checked: archived.length,
+      verified,
+      failed,
+      failures,
+      message: `PACS reachable. Verified ${verified} archived study record(s).`
+    });
+  } catch (err) {
+    handleRouteError(res, 'synchronise hybrid PACS node', err);
+  }
+});
+
+apiRouter.post('/pacs/hybrid-node/backup', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'radiology.pacs.manage');
+    if (!authz) return;
+    const targetTenantId = resolvePacsTargetTenant(authz.user, req);
+    if (!isTenantAllowed(authz.user, targetTenantId)) {
+      sendError(res, 403, 'Cross-facility PACS backup denied.', 'tenant_forbidden');
+      return;
+    }
+    if (!isPacsConfigured()) {
+      sendError(res, 503, 'No PACS node is configured; there is no imaging archive to back up.', 'pacs_not_configured');
+      return;
+    }
+
+    const orders = await db.select().from(radiologyOrders).where(eq(radiologyOrders.tenantId, targetTenantId));
+    const archived = orders.filter((o) => o.pacsArchived && o.orthancStudyId);
+    if (archived.length === 0) {
+      res.json({ ok: true, backedUp: 0, message: 'No archived studies to back up.' });
+      return;
+    }
+
+    let backedUp = 0;
+    let bytes = 0;
+    const failures: Array<{ accessionNumber: string; error?: string }> = [];
+    for (const order of archived.slice(0, 50)) {
+      const archive = await getStudyArchive(order.orthancStudyId!);
+      if (!archive.ok || !archive.data) {
+        failures.push({ accessionNumber: order.accessionNumber, error: archive.error });
+        continue;
+      }
+      const buffer = Buffer.from(archive.data);
+      const stored = await storeFile({
+        tenantId: targetTenantId,
+        ownerUserId: authz.user.id,
+        category: `pacs-backup/${order.accessionNumber}`,
+        originalName: `${order.accessionNumber}.zip`,
+        mimeType: 'application/zip',
+        data: buffer
+      }).catch((err) => {
+        failures.push({ accessionNumber: order.accessionNumber, error: err instanceof Error ? err.message : 'storage_error' });
+        return null;
+      });
+      if (stored) {
+        backedUp += 1;
+        bytes += buffer.length;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    if (backedUp > 0) {
+      await db
+        .update(localPacsNodes)
+        .set({ lastBackupAt: nowIso, updatedAt: nowIso })
+        .where(eq(localPacsNodes.tenantId, targetTenantId));
+    }
+
+    await db.insert(auditLogs).values({
+      id: `log-pacs-backup-${crypto.randomUUID()}`,
+      tenantId: targetTenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'PACS Backup',
+      action: 'PACS Archive Backup',
+      details: `${backedUp} study archive(s), ${(bytes / (1024 * 1024)).toFixed(1)} MB written to private storage. Failures: ${failures.length}.`,
+      timestamp: nowIso
+    });
+
+    res.json({
+      ok: failures.length === 0,
+      backedUp,
+      bytes,
+      failures,
+      message: `${backedUp} study archive(s) copied to private storage with checksums.`
+    });
+  } catch (err) {
+    handleRouteError(res, 'backup PACS archive', err);
+  }
+});
+
+apiRouter.get('/facility-invitations', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (!['super_admin', 'org_admin', 'receptionist'].includes(authUser.role)) {
+      res.status(403).json({ error: 'Only Facility Admins or Front Desk Staff may manage facility invitations.' });
+      return;
+    }
+
+    const requestedTenantId =
+      authUser.role === 'super_admin' && typeof req.query?.tenantId === 'string' && assertValidId(req.query.tenantId)
+        ? req.query.tenantId
+        : authUser.tenantId;
+
+    const rows =
+      authUser.role === 'super_admin' && !req.query?.tenantId
+        ? await db.select().from(facilityInvitations).orderBy(desc(facilityInvitations.createdAt))
+        : await db
+            .select()
+            .from(facilityInvitations)
+            .where(eq(facilityInvitations.tenantId, requestedTenantId))
+            .orderBy(desc(facilityInvitations.createdAt));
+
+    res.json({ ok: true, invitations: rows });
+  } catch (err) {
+    handleRouteError(res, 'list facility invitations', err);
+  }
+});
+
+apiRouter.post('/facility-invitations', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (!['super_admin', 'org_admin', 'receptionist'].includes(authUser.role)) {
+      res.status(403).json({ error: 'Only Facility Admins or Front Desk Staff may send facility invitations.' });
+      return;
+    }
+
+    const role = req.body?.role === 'physician' ? 'physician' : req.body?.role === 'patient' ? 'patient' : null;
+    const inviteeName = asTrimmedString(req.body?.inviteeName, 140);
+    const inviteeEmail = asTrimmedString(req.body?.inviteeEmail || '', 160).toLowerCase() || undefined;
+    const inviteePhone = asTrimmedString(req.body?.inviteePhone || '', 40) || undefined;
+    const requestedTenantId = asTrimmedString(req.body?.tenantId || authUser.tenantId, 120);
+
+    if (!role || !inviteeName) {
+      res.status(400).json({ error: 'Invitee name and role (Patient or Referring Clinician) are required.' });
+      return;
+    }
+    if (!isTenantAllowed(authUser, requestedTenantId)) {
+      res.status(403).json({ error: 'Cannot generate invitation links for another facility.' });
+      return;
+    }
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, requestedTenantId)).limit(1);
+    const facility = tenantRows[0];
+    if (!facility) {
+      res.status(404).json({ error: 'Facility not found.' });
+      return;
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const expiresAt = new Date(now.getTime() + 1000 * 60 * 60 * 24 * 7).toISOString();
+    const token = crypto.randomBytes(18).toString('hex');
+    const branchId = asTrimmedString(req.body?.branchId || facility.activeBranchId || 'br-main', 120);
+
+    const record: FacilityInvitation = {
+      id: `inv-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      token,
+      tenantId: facility.id,
+      branchId,
+      role,
+      inviteeName,
+      inviteeEmail,
+      inviteePhone,
+      invitedByUserId: authUser.id,
+      invitedByName: authUser.name,
+      status: 'pending',
+      expiresAt,
+      createdAt: nowIso
+    };
+
+    await db.insert(facilityInvitations).values({
+      ...record,
+      inviteeEmail: inviteeEmail || null,
+      inviteePhone: inviteePhone || null,
+      acceptedByUserId: null,
+      acceptedAt: null
+    });
+
+    const headerOrigin = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
+      ? req.headers.origin
+      : `${req.protocol}://${req.get('host')}`;
+    const inviteUrl = `${headerOrigin}/?invite=${token}`;
+
+    let smsSent = false;
+    if (inviteePhone) {
+      const roleLabel = role === 'physician' ? 'Referring Clinician' : 'Patient';
+      const smsRes = await sendFacilityMnotifySms(
+        facility,
+        inviteePhone,
+        `${facility.name} ${roleLabel} Invitation`,
+        `Hello ${inviteeName}, ${facility.name} has invited you to their ${roleLabel} portal. Join cleanly via: ${inviteUrl}`
+      );
+      smsSent = smsRes.deliveredLive;
+    }
+
+    await db.insert(auditLogs).values({
+      id: `log-inv-${Date.now()}`,
+      tenantId: facility.id,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Facility Invitations',
+      action: `Created ${role === 'physician' ? 'Clinician' : 'Patient'} Invitation Link`,
+      details: `Generated facility-scoped invitation for ${inviteeName} (${role}) valid strictly for ${facility.name}.`,
+      timestamp: nowIso
+    });
+
+    res.status(201).json({ ok: true, invitation: record, inviteUrl, smsSent });
+  } catch (err) {
+    handleRouteError(res, 'create facility invitation', err);
+  }
+});
+
+apiRouter.delete('/facility-invitations/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || !['super_admin', 'org_admin', 'receptionist'].includes(authUser.role)) {
+      res.status(403).json({ error: 'Insufficient permissions to revoke facility invitations.' });
+      return;
+    }
+
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      res.status(400).json({ error: 'Invalid invitation ID.' });
+      return;
+    }
+
+    const rows = await db.select().from(facilityInvitations).where(eq(facilityInvitations.id, id)).limit(1);
+    const existing = rows[0];
+    if (!existing) {
+      res.status(404).json({ error: 'Invitation not found.' });
+      return;
+    }
+    if (!isTenantAllowed(authUser, existing.tenantId)) {
+      res.status(403).json({ error: 'Cannot revoke invitations belonging to another facility.' });
+      return;
+    }
+
+    await db
+      .update(facilityInvitations)
+      .set({ status: 'revoked' })
+      .where(eq(facilityInvitations.id, id));
+
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'revoke facility invitation', err);
+  }
+});
+
+apiRouter.get('/public/facility/:identifier', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const rawIdentifier = asTrimmedString(decodeURIComponent(req.params.identifier || ''), 160);
+    if (!rawIdentifier) {
+      res.status(400).json({ error: 'Facility identifier is required.' });
+      return;
+    }
+
+    const toSlug = (val: string) =>
+      val
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+
+    const targetLower = rawIdentifier.toLowerCase();
+    const targetSlug = toSlug(rawIdentifier);
+    const allTenants = await db.select().from(tenants);
+
+    const matched = allTenants.find(
+      (t) =>
+        t.id === rawIdentifier ||
+        t.code.toLowerCase() === targetLower ||
+        (targetSlug.length >= 2 && toSlug(t.name) === targetSlug)
+    );
+
+    if (!matched) {
+      res.status(404).json({
+        error: `No diagnostic facility matched "${rawIdentifier}". Please verify the portal link.`
+      });
+      return;
+    }
+
+    if (matched.status !== 'active') {
+      res.status(403).json({
+        error:
+          matched.status === 'pending'
+            ? `${matched.name} portal onboarding is pending verification.`
+            : `${matched.name} portal is currently suspended. Please contact the facility directly.`
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      facility: sanitizePublicTenant(matched)
+    });
+  } catch (err) {
+    handleRouteError(res, 'lookup public facility link', err);
+  }
+});
+
+apiRouter.get('/public/invitation/:token', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const token = asTrimmedString(req.params.token, 120);
+    if (!token) {
+      res.status(400).json({ error: 'Invitation token is required.' });
+      return;
+    }
+
+    const rows = await db.select().from(facilityInvitations).where(eq(facilityInvitations.token, token)).limit(1);
+    const invite = rows[0];
+    if (!invite) {
+      res.status(404).json({ error: 'This invitation link is invalid or does not exist.' });
+      return;
+    }
+    if (invite.status !== 'pending') {
+      res.status(410).json({ error: `This invitation has already been ${invite.status}.` });
+      return;
+    }
+    if (new Date(invite.expiresAt).getTime() <= Date.now()) {
+      res.status(410).json({ error: 'This invitation link has expired. Please request a fresh link from the facility.' });
+      return;
+    }
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, invite.tenantId)).limit(1);
+    const facility = tenantRows[0];
+    if (!facility || facility.status !== 'active') {
+      res.status(404).json({ error: 'The inviting healthcare facility is currently inactive.' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      invitation: {
+        id: invite.id,
+        token: invite.token,
+        tenantId: invite.tenantId,
+        branchId: invite.branchId,
+        role: invite.role,
+        inviteeName: invite.inviteeName,
+        inviteeEmail: invite.inviteeEmail,
+        inviteePhone: invite.inviteePhone,
+        invitedByName: invite.invitedByName,
+        expiresAt: invite.expiresAt
+      },
+      facility: sanitizePublicTenant(facility)
+    });
+  } catch (err) {
+    handleRouteError(res, 'lookup facility invitation', err);
+  }
+});
+
+apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const token = asTrimmedString(req.body?.token, 120);
+    const fullNameInput = asTrimmedString(req.body?.fullName, 140);
+    const email = asTrimmedString(req.body?.email, 160).toLowerCase();
+    const phone = asTrimmedString(req.body?.phone, 40);
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const licenseNumber = asTrimmedString(req.body?.licenseNumber || '', 80).toUpperCase();
+    const specialty = asTrimmedString(req.body?.specialty || 'General Practice', 100);
+    const gender = req.body?.gender === 'Male' || req.body?.gender === 'Other' ? req.body.gender : 'Female';
+    const inviteAge = parseAgeEvidence(req.body?.dateOfBirth, req.body?.age, { minAge: 18 });
+    if (!inviteAge.ok) {
+      res.status(400).json({
+        error: inviteAge.error || 'Date of birth or age is required to accept this invitation.'
+      });
+      return;
+    }
+    if (req.body?.acceptTerms !== true) {
+      res.status(400).json({
+        error: 'You must accept the Privacy Policy and Terms of Service to accept this invitation.'
+      });
+      return;
+    }
+    const dateOfBirth = inviteAge.dateOfBirth || 'Not Recorded';
+    const computedAge = inviteAge.age;
+
+    if (!token || !email || !phone || password.length < 8) {
+      res.status(400).json({ error: 'Invitation token, email, phone number, and password (8+ characters) are required.' });
+      return;
+    }
+
+    const inviteRows = await db.select().from(facilityInvitations).where(eq(facilityInvitations.token, token)).limit(1);
+    const invite = inviteRows[0];
+    if (!invite) {
+      res.status(404).json({ error: 'Invitation link not found.' });
+      return;
+    }
+    if (invite.status !== 'pending') {
+      res.status(410).json({ error: `This invitation has already been ${invite.status}.` });
+      return;
+    }
+    if (new Date(invite.expiresAt).getTime() <= Date.now()) {
+      res.status(410).json({ error: 'This invitation link has expired.' });
+      return;
+    }
+    if (invite.inviteeEmail && email !== invite.inviteeEmail.toLowerCase()) {
+      res.status(403).json({
+        error: `This invitation link was issued exclusively for ${invite.inviteeEmail}. Please register using the invited email address.`
+      });
+      return;
+    }
+
+    const existingUser = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    if (existingUser.length > 0) {
+      res.status(409).json({ error: 'An account with this email already exists. Please sign in instead.' });
+      return;
+    }
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, invite.tenantId)).limit(1);
+    const facility = tenantRows[0];
+    if (!facility) {
+      res.status(404).json({ error: 'Inviting facility no longer exists.' });
+      return;
+    }
+    await setPublicRlsContext({ flow: true, tenantId: facility.id });
+
+    const finalName = fullNameInput || invite.inviteeName;
+    const nowIso = new Date().toISOString();
+    const newUserId = `usr-inv-${Date.now()}-${Math.floor(Math.random() * 900)}`;
+
+    const result = await db.transaction(async (tx) => {
+      let linkedPatientId: string | null = null;
+      if (invite.role === 'patient') {
+        const nameParts = finalName.split(/\s+/);
+        const firstName = nameParts[0] || 'Patient';
+        const lastName = nameParts.slice(1).join(' ') || 'Guest';
+        const mrn = `TPC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+        linkedPatientId = `pat-inv-${Date.now()}`;
+        await tx.insert(patients).values({
+          id: linkedPatientId,
+          tenantId: facility.id,
+          mrn,
+          firstName,
+          lastName,
+          dateOfBirth,
+          age: computedAge,
+          gender,
+          phone,
+          email,
+          nationalId: '',
+          address: `Invited Patient · ${facility.name}`,
+          bloodGroup: 'Unknown',
+          genotype: 'Not Recorded',
+          allergies: [],
+          emergencyContact: { name: finalName, relationship: 'Self', phone },
+          registeredByUserId: invite.invitedByUserId,
+          identityVerificationStatus: 'verified',
+          accountLinkedAt: nowIso,
+          createdAt: nowIso
+        });
+      }
+
+      const newUserRow = {
+        id: newUserId,
+        tenantId: facility.id,
+        branchId: invite.branchId || facility.activeBranchId,
+        name: finalName,
+        email,
+        passwordHash: hashPassword(password),
+        role: invite.role,
+        designation:
+          invite.role === 'physician'
+            ? `${specialty} (${licenseNumber || 'MDC-INVITED'})`
+            : `Invited Patient (${facility.code})`,
+        licenseNumber: invite.role === 'physician' ? licenseNumber || 'MDC-INVITED' : null,
+        avatarColor: invite.role === 'physician' ? 'bg-sky-700' : 'bg-teal-700',
+        status: 'active',
+        patientId: linkedPatientId,
+        lastLoginAt: nowIso,
+        phone,
+        dateOfBirth: inviteAge.dateOfBirth || null,
+        age: computedAge,
+        ageVerifiedAt: nowIso,
+        termsAcceptedAt: nowIso,
+        specialty: invite.role === 'physician' ? specialty : null,
+        invitedFacilityOnly: true,
+        createdAt: nowIso
+      };
+
+      await tx.insert(users).values(newUserRow);
+
+      if (invite.role === 'physician') {
+        await tx.insert(physicianAffiliations).values({
+          id: `affil-inv-${Date.now()}`,
+          physicianUserId: newUserId,
+          physicianName: finalName,
+          physicianEmail: email,
+          licenseNumber: licenseNumber || 'MDC-INVITED',
+          specialty,
+          phone,
+          tenantId: facility.id,
+          tenantName: facility.name,
+          status: 'approved',
+          createdAt: nowIso
+        });
+      }
+
+      await tx
+        .update(facilityInvitations)
+        .set({
+          status: 'accepted',
+          acceptedByUserId: newUserId,
+          acceptedAt: nowIso
+        })
+        .where(eq(facilityInvitations.id, invite.id));
+
+      await tx.insert(auditLogs).values({
+        id: `log-inv-acc-${Date.now()}`,
+        tenantId: facility.id,
+        userName: finalName,
+        role: invite.role === 'physician' ? 'Referring Physician' : 'Patient',
+        module: 'Facility Invitations',
+        action: 'Accepted Facility-Scoped Invitation',
+        details: `${finalName} (${email}) joined strictly scoped to ${facility.name}.`,
+        timestamp: nowIso
+      });
+
+      return newUserRow;
+    });
+
+    const authToken = await createDbSession(newUserId);
+    setSessionCookie(res, authToken);
+
+    res.status(201).json({
+      ok: true,
+      user: sanitizeUserRow(result),
+      facilityId: facility.id
+    });
+  } catch (err) {
+    handleRouteError(res, 'accept facility invitation', err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Private documents, consent records and data-subject requests        */
+/* ------------------------------------------------------------------ */
+
+apiRouter.post('/documents', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const allowed =
+      hasPermission(authUser.role, 'patient.edit') ||
+      hasPermission(authUser.role, 'report.verify') ||
+      hasPermission(authUser.role, 'facility.settings.manage');
+    if (!allowed) {
+      sendError(res, 403, 'You do not have permission to upload documents.', 'permission_denied');
+      return;
+    }
+
+    const category = asTrimmedString(req.body?.category, 80) || 'general';
+    const originalName = asTrimmedString(req.body?.originalName, 200);
+    const mimeType = asTrimmedString(req.body?.mimeType, 80).toLowerCase();
+    const base64 = typeof req.body?.base64 === 'string' ? req.body.base64 : '';
+    if (!originalName || !mimeType || !base64) {
+      sendError(res, 400, 'originalName, mimeType and base64 content are required.', 'invalid_request');
+      return;
+    }
+    if (base64.length > Math.ceil((config.storage.maxFileBytes * 4) / 3) + 1024) {
+      sendError(res, 413, 'Uploaded file exceeds the configured size limit.', 'payload_too_large');
+      return;
+    }
+    const data = Buffer.from(base64, 'base64');
+    const problem = validateUpload({ originalName, mimeType, size: data.length, data });
+    if (problem) {
+      sendError(res, 400, problem, 'invalid_upload');
+      return;
+    }
+
+    const stored = await storeFile({
+      tenantId: authUser.tenantId,
+      ownerUserId: authUser.id,
+      category,
+      originalName,
+      mimeType,
+      data
+    });
+    const signedToken = createSignedDownloadToken(stored.id, authUser.tenantId);
+    const url = `/api/documents/${encodeURIComponent(stored.id)}?token=${encodeURIComponent(signedToken)}`;
+
+    await db.insert(auditLogs).values({
+      id: `log-file-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Document Storage',
+      action: 'Document Uploaded',
+      details: `Category ${category}; ${stored.sizeBytes} bytes; scan verdict ${stored.scanVerdict}.`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.status(201).json({
+      ok: true,
+      document: { id: stored.id, mimeType: stored.mimeType, sizeBytes: stored.sizeBytes, sha256: stored.sha256, scanVerdict: stored.scanVerdict },
+      url,
+      expiresInSeconds: config.storage.signedUrlTtlSeconds
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : '';
+    if (message.includes('quarantined') || message.includes('failed malware scanning')) {
+      await emitSecurityEvent('upload.malware_detected', 'critical', {
+        tenantId: (await getAuthenticatedUserFromRequest(req))?.tenantId,
+        outcome: 'blocked'
+      });
+      sendError(res, 400, message, 'malware_detected');
+      return;
+    }
+    if (message.includes('malware scanning could not be completed')) {
+      await emitSecurityEvent('upload.scanner_unavailable', 'high', {
+        tenantId: (await getAuthenticatedUserFromRequest(req))?.tenantId,
+        outcome: 'blocked'
+      });
+      sendError(res, 503, message, 'malware_scanner_unavailable');
+      return;
+    }
+    if (message.includes('Unsupported') || message.includes('does not match') || message.includes('executable')) {
+      sendError(res, 400, message, 'invalid_upload');
+      return;
+    }
+    handleRouteError(res, 'upload document', err);
+  }
+});
+
+apiRouter.get('/documents/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid document identifier.', 'invalid_request');
+      return;
+    }
+    const token = typeof req.query?.token === 'string' ? req.query.token : '';
+    let tenantId: string | null = null;
+    if (token) {
+      const proof = verifySignedDownloadToken(token, id);
+      if (!proof.ok || !proof.tenantId) {
+        sendError(res, 403, 'This download link is invalid or has expired.', 'invalid_download_token');
+        return;
+      }
+      tenantId = proof.tenantId;
+    } else {
+      const authUser = await getAuthenticatedUserFromRequest(req);
+      if (!authUser) {
+        sendError(res, 401, 'Authentication required.', 'unauthenticated');
+        return;
+      }
+      tenantId = authUser.tenantId;
+    }
+
+    const record = await getFileRecord(id);
+    if (!record || record.tenantId !== tenantId) {
+      sendError(res, 404, 'Document not found.', 'not_found');
+      return;
+    }
+    const file = await readFileForTenant(id, tenantId);
+    if (!file) {
+      sendError(res, 404, 'Document not found.', 'not_found');
+      return;
+    }
+
+    res.setHeader('Content-Type', record.mimeType);
+    res.setHeader('Content-Length', String(file.data.length));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader(
+      'Content-Disposition',
+      `${record.mimeType.startsWith('image/') ? 'inline' : 'attachment'}; filename="${record.originalName.replace(/["\\\r\n]/g, '_')}"`
+    );
+    res.send(file.data);
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('integrity')) {
+      sendError(res, 500, 'Stored document integrity verification failed.', 'integrity_failure');
+      return;
+    }
+    handleRouteError(res, 'download document', err);
+  }
+});
+
+apiRouter.delete('/documents/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!hasPermission(authUser.role, 'patient.edit') && !hasPermission(authUser.role, 'facility.settings.manage')) {
+      sendError(res, 403, 'You do not have permission to delete documents.', 'permission_denied');
+      return;
+    }
+    const removed = await deleteFileForTenant(req.params.id, authUser.tenantId);
+    if (!removed) {
+      sendError(res, 404, 'Document not found.', 'not_found');
+      return;
+    }
+    await db.insert(auditLogs).values({
+      id: `log-file-del-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Document Storage',
+      action: 'Document Deleted',
+      details: `Document ${req.params.id} removed from private storage.`,
+      timestamp: new Date().toISOString()
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'delete document', err);
+  }
+});
+
+apiRouter.post('/patients/:id/link-account', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'patient.link');
+    if (!authz) return;
+    const patientId = req.params.id;
+    const userEmail = asTrimmedString(req.body?.email, 160).toLowerCase();
+    const identityNotes = asTrimmedString(req.body?.identityNotes, 600);
+    if (!assertValidId(patientId) || !userEmail || identityNotes.length < 10) {
+      sendError(res, 400, 'Patient ID, account email and identity verification notes (10+ characters) are required.', 'invalid_request');
+      return;
+    }
+    const patRows = await db
+      .select()
+      .from(patients)
+      .where(and(eq(patients.id, patientId), eq(patients.tenantId, authz.user.tenantId)))
+      .limit(1);
+    const patient = patRows[0];
+    if (!patient) {
+      sendError(res, 404, 'Patient not found in your facility.', 'not_found');
+      return;
+    }
+    const userRows = await db
+      .select()
+      .from(users)
+      .where(and(eq(users.email, userEmail), eq(users.role, 'patient')))
+      .limit(1);
+    const targetUser = userRows[0];
+    if (!targetUser || targetUser.tenantId !== authz.user.tenantId) {
+      sendError(res, 404, 'Patient account not found in your facility.', 'account_not_found');
+      return;
+    }
+    if (targetUser.patientId && targetUser.patientId !== patientId) {
+      sendError(res, 409, 'That account is already linked to a different patient record.', 'account_already_linked');
+      return;
+    }
+    const linked = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.patientId, patientId), eq(users.tenantId, authz.user.tenantId)))
+      .limit(1);
+    if (linked[0] && linked[0].id !== targetUser.id) {
+      sendError(res, 409, 'That patient record is already linked to another account.', 'record_already_linked');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    await db.transaction(async (tx) => {
+      await tx
+        .update(users)
+        .set({ patientId })
+        .where(and(eq(users.id, targetUser.id), eq(users.tenantId, authz.user.tenantId)));
+      await tx
+        .update(patients)
+        .set({ identityVerificationStatus: 'verified', accountLinkedAt: nowIso })
+        .where(and(eq(patients.id, patientId), eq(patients.tenantId, authz.user.tenantId)));
+    });
+    await revokeAllSessionsForUser(targetUser.id);
+    await db.insert(auditLogs).values({
+      id: `log-link-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Patient Identity',
+      action: 'Patient Account Linked',
+      details: `Account ${targetUser.id} linked to record ${patient.mrn} after documented identity verification. Sessions revoked.`,
+      timestamp: nowIso
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'link patient account', err);
+  }
+});
+
+apiRouter.get('/patients/duplicates', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'patient.view');
+    if (!authz) return;
+    const rows = await db.select().from(patients).where(eq(patients.tenantId, authz.user.tenantId));
+    const groups = new Map<string, typeof rows>();
+    for (const patient of rows) {
+      const keys = [
+        patient.email ? `e:${patient.email.toLowerCase()}` : '',
+        patient.phone ? `p:${normalizeContact(patient.phone)}` : '',
+        `n:${patient.firstName.toLowerCase()}|${patient.lastName.toLowerCase()}|${patient.dateOfBirth}`
+      ].filter(Boolean);
+      for (const key of keys) {
+        const list = groups.get(key) || [];
+        list.push(patient);
+        groups.set(key, list);
+      }
+    }
+    const seen = new Set<string>();
+    const duplicates: Array<{ reason: string; patients: Array<{ id: string; mrn: string; name: string; status: string | null }> }> = [];
+    for (const [key, list] of groups) {
+      if (list.length < 2) continue;
+      const ids = list.map((p) => p.id).sort().join(',');
+      if (seen.has(ids)) continue;
+      seen.add(ids);
+      duplicates.push({
+        reason: key.startsWith('e:') ? 'email' : key.startsWith('p:') ? 'phone' : 'name_and_dob',
+        patients: list.map((p) => ({
+          id: p.id,
+          mrn: p.mrn,
+          name: maskPatientName(p.firstName, p.lastName),
+          status: p.identityVerificationStatus
+        }))
+      });
+    }
+    res.json({ duplicates: duplicates.slice(0, 50) });
+  } catch (err) {
+    handleRouteError(res, 'detect duplicate patients', err);
+  }
+});
+
+apiRouter.post('/patients/:id/consents', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const patientId = req.params.id;
+    const purpose = asTrimmedString(req.body?.purpose, 120);
+    const lawfulBasis = asTrimmedString(req.body?.lawfulBasis, 80) || 'consent';
+    if (!assertValidId(patientId) || !purpose) {
+      sendError(res, 400, 'Patient ID and processing purpose are required.', 'invalid_request');
+      return;
+    }
+    const patientRows = await db
+      .select()
+      .from(patients)
+      .where(and(eq(patients.id, patientId), eq(patients.tenantId, authUser.tenantId)))
+      .limit(1);
+    if (!patientRows[0]) {
+      sendError(res, 404, 'Patient not found.', 'not_found');
+      return;
+    }
+    const isOwner = authUser.role === 'patient' && authUser.patientId === patientId;
+    if (!isOwner && !hasPermission(authUser.role, 'patient.consent.manage')) {
+      sendError(res, 403, 'You do not have permission to record consent.', 'permission_denied');
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const consentId = `consent-${crypto.randomUUID()}`;
+    await db.insert(dataConsents).values({
+      id: consentId,
+      tenantId: authUser.tenantId,
+      patientId,
+      purpose,
+      lawfulBasis,
+      grantedAt: nowIso,
+      recordedByUserId: authUser.id,
+      notes: asTrimmedString(req.body?.notes, 500) || null,
+      createdAt: nowIso
+    });
+    await db.insert(auditLogs).values({
+      id: `log-consent-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Data Protection',
+      action: 'Consent Recorded',
+      details: `Purpose: ${purpose}; lawful basis: ${lawfulBasis}.`,
+      timestamp: nowIso
+    });
+    res.status(201).json({ ok: true, consentId });
+  } catch (err) {
+    handleRouteError(res, 'record patient consent', err);
+  }
+});
+
+apiRouter.post('/patients/:id/consents/:consentId/withdraw', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const { id: patientId, consentId } = req.params;
+    const isOwner = authUser.role === 'patient' && authUser.patientId === patientId;
+    if (!isOwner && !hasPermission(authUser.role, 'patient.consent.manage')) {
+      sendError(res, 403, 'You do not have permission to withdraw consent.', 'permission_denied');
+      return;
+    }
+    const rows = await db
+      .select()
+      .from(dataConsents)
+      .where(and(eq(dataConsents.id, consentId), eq(dataConsents.tenantId, authUser.tenantId)))
+      .limit(1);
+    if (!rows[0] || rows[0].patientId !== patientId) {
+      sendError(res, 404, 'Consent record not found.', 'not_found');
+      return;
+    }
+    await db
+      .update(dataConsents)
+      .set({ withdrawnAt: new Date().toISOString() })
+      .where(and(eq(dataConsents.id, consentId), eq(dataConsents.tenantId, authUser.tenantId)));
+    await db.insert(auditLogs).values({
+      id: `log-consent-wd-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Data Protection',
+      action: 'Consent Withdrawn',
+      details: `Consent ${consentId} withdrawn for patient ${patientId}. Retention obligations still apply to clinical records.`,
+      timestamp: new Date().toISOString()
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'withdraw consent', err);
+  }
+});
+
+apiRouter.get('/patients/:id/export', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const patientId = req.params.id;
+    const isOwner = authUser.role === 'patient' && authUser.patientId === patientId;
+    if (!isOwner && !hasPermission(authUser.role, 'patient.export')) {
+      sendError(res, 403, 'You do not have permission to export patient records.', 'permission_denied');
+      return;
+    }
+    const patRows = await db
+      .select()
+      .from(patients)
+      .where(and(eq(patients.id, patientId), eq(patients.tenantId, authUser.tenantId)))
+      .limit(1);
+    if (!patRows[0]) {
+      sendError(res, 404, 'Patient not found.', 'not_found');
+      return;
+    }
+    const [labs, rads, rxs, invs, consents] = await Promise.all([
+      db.select().from(labOrders).where(and(eq(labOrders.patientId, patientId), eq(labOrders.tenantId, authUser.tenantId))),
+      db.select().from(radiologyOrders).where(and(eq(radiologyOrders.patientId, patientId), eq(radiologyOrders.tenantId, authUser.tenantId))),
+      db.select().from(prescriptions).where(and(eq(prescriptions.patientId, patientId), eq(prescriptions.tenantId, authUser.tenantId))),
+      db.select().from(invoices).where(and(eq(invoices.patientId, patientId), eq(invoices.tenantId, authUser.tenantId))),
+      db.select().from(dataConsents).where(and(eq(dataConsents.patientId, patientId), eq(dataConsents.tenantId, authUser.tenantId)))
+    ]);
+    await db.insert(auditLogs).values({
+      id: `log-export-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Data Protection',
+      action: 'Patient Data Export',
+      details: `Export for patient ${patRows[0].mrn}: ${labs.length} lab, ${rads.length} radiology, ${rxs.length} prescriptions, ${invs.length} invoices.`,
+      timestamp: new Date().toISOString()
+    });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({
+      exportedAt: new Date().toISOString(),
+      patient: patRows[0],
+      laboratoryOrders: labs,
+      radiologyOrders: rads,
+      prescriptions: rxs,
+      invoices: invs,
+      consents
+    });
+  } catch (err) {
+    handleRouteError(res, 'export patient record', err);
+  }
+});
+
+apiRouter.post('/system/backup', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'super_admin') {
+      sendError(res, 403, 'Only platform super administrators may run backups.', 'permission_denied');
+      return;
+    }
+    const result = await runDatabaseBackup();
+    await db.insert(auditLogs).values({
+      id: `log-backup-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Operations',
+      action: result.ok ? 'Database Backup Completed' : 'Database Backup Failed',
+      details: result.ok
+        ? `pg_dump completed (${result.bytes} bytes, sha256 ${result.sha256}).`
+        : `Backup failed: ${result.error}`,
+      timestamp: new Date().toISOString()
+    });
+    res.status(result.ok ? 201 : 500).json(result);
+  } catch (err) {
+    handleRouteError(res, 'run database backup', err);
+  }
+});
+
+apiRouter.post('/system/backup/verify', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'super_admin') {
+      sendError(res, 403, 'Only platform super administrators may verify backups.', 'permission_denied');
+      return;
+    }
+    const file = asTrimmedString(req.body?.file, 400);
+    if (!file) {
+      sendError(res, 400, 'Backup file path is required.', 'invalid_request');
+      return;
+    }
+    const result = await verifyBackupFile(file);
+    res.status(result.ok ? 200 : 422).json(result);
+  } catch (err) {
+    handleRouteError(res, 'verify backup', err);
+  }
+});
+
+apiRouter.get('/system/config-status', async (req: Request, res: Response) => {
+  try {
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'super_admin') {
+      sendError(res, 403, 'Only platform super administrators may inspect integration configuration.', 'permission_denied');
+      return;
+    }
+    res.json({
+      environment: config.env,
+      database: { driver: config.database.url ? 'postgres' : 'embedded', sslMode: config.database.sslMode },
+      pacsConfigured: isPacsConfigured(),
+      storage: { driver: 'private-filesystem', maxFileBytes: config.storage.maxFileBytes },
+      mfaEnforcedForPrivileged: config.mfa.enforceForPrivileged,
+      payments: { sandboxAllowed: config.payments.allowSandbox },
+      backupDirConfigured: Boolean(config.backupDir)
+    });
+  } catch (err) {
+    handleRouteError(res, 'read configuration status', err);
+  }
+});
+
+apiRouter.post('/reset-demo', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    if (!config.destructiveResetEnabled) {
+      sendError(
+        res,
+        404,
+        'This operation is not available in this environment.',
+        'not_available'
+      );
+      return;
+    }
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (authUser.role !== 'super_admin') {
+      sendError(res, 403, 'Only platform super administrators may reset database state.', 'permission_denied');
+      return;
+    }
+    const confirmation = asTrimmedString(req.body?.confirmation, 80);
+    if (confirmation !== 'RESET-DEMO-DATA') {
+      sendError(res, 400, 'Confirmation phrase is required for destructive reset.', 'confirmation_required');
+      return;
+    }
+    logEvent('warn', 'database.destructive_reset', { actorUserId: authUser.id, tenantId: authUser.tenantId });
+    await resetDatabaseToSeed();
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'reset database', err);
+    }
+});
+
+apiRouter.use((_req: Request, res: Response) => {
+  res.status(404).json({ error: 'API endpoint not found' });
+});
+
+
+
+
+
+

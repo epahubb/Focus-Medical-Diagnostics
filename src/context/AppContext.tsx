@@ -1,0 +1,3463 @@
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import {
+  Tenant,
+  Patient,
+  LabOrder,
+  RadiologyOrder,
+  Medicine,
+  Prescription,
+  Invoice,
+  PaymentReceipt,
+  PaymentMethod,
+  AuditLog,
+  NotificationLog,
+  User,
+  UserRole,
+  PortalType,
+  SubscribedModule,
+  DeliveryOrder,
+  DeliveryTrackingStatus,
+  MarketplaceFulfilmentMode,
+  MarketplaceOrderItem,
+  RadiologyExamItem,
+  SystemBranding,
+  PhysicianAffiliation,
+  PhysicianReferral,
+  SubscriptionPlanConfig,
+  PatientAppointment,
+  FacilityMessage,
+  FacilityInvitation,
+  ImpersonatedByInfo
+} from '../types';
+import {
+  buildReportVerificationCode,
+  computeDeterministicHexDigest,
+  resolveStaffProfile
+} from '../utils/reportSecurity';
+import {
+  DEFAULT_SUBSCRIPTION_PLANS
+} from '../config/clinicalCatalogs';
+import { getAuthToken, setAuthToken } from '../utils/authTokenStore';
+import { formatCurrency } from '../utils/currency';
+import type { LisTestDefinition } from '../types/laboratory';
+
+const GUEST_USER_FALLBACK: User = {
+  id: 'usr-guest',
+  tenantId: 'tenant-epahubb',
+  branchId: 'br-epahubb-main',
+  name: 'Guest User',
+  email: '',
+  role: 'patient',
+  designation: 'Visitor',
+  avatarColor: 'bg-slate-700'
+};
+
+export interface CatalogLabTestItem {
+  id: string;
+  code: string;
+  name: string;
+  department: string;
+  specimenType: string;
+  tatHours: number;
+  price: number;
+  enabled?: boolean;
+}
+
+export interface FacilityPortalTarget {
+  identifier: string;
+  portalMode: 'choose' | 'patient' | 'physician';
+  tenant: Tenant | null;
+  loading: boolean;
+  error: string | null;
+  modalOpen: boolean;
+}
+
+interface AppContextType {
+  tenants: Tenant[];
+  currentTenant: Tenant;
+  setCurrentTenantId: (id: string) => void;
+  updateTenant: (updated: Tenant) => void;
+  registerFacility: (
+    payload: Partial<Tenant> & { adminPassword: string }
+  ) => Promise<{ ok: boolean; error?: string; tenant?: Tenant; adminUser?: User }>;
+  publicRegisterFacility: (
+    payload: Partial<Tenant> & { adminPassword: string }
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    tenant?: Tenant;
+    adminUser?: User;
+    pendingVerification?: boolean;
+    adminEmail?: string;
+  }>;
+  toggleTenantModule: (tenantId: string, module: SubscribedModule) => void;
+  moduleState: Record<string, unknown>;
+  lisStateMap: Record<string, unknown>;
+  saveModuleState: (key: string, payload: unknown) => Promise<void>;
+  syncModuleStateLocal: (key: string, payload: unknown) => void;
+  syncLisStateLocal: (key: string, payload: unknown) => void;
+  labTestCatalog: CatalogLabTestItem[];
+  radExamCatalog: RadiologyExamItem[];
+  saveLabTestCatalog: (items: LisTestDefinition[]) => Promise<boolean>;
+  saveRadExamCatalog: (items: RadiologyExamItem[]) => Promise<boolean>;
+  currentPortal: PortalType;
+  setCurrentPortal: (portal: PortalType) => void;
+  currentUser: User;
+  setCurrentUser: (user: User) => void;
+  availableUsers: User[];
+  authenticatedUser: User | null;
+  authLoading: boolean;
+  intendedPortal: PortalType | null;
+  setIntendedPortal: (portal: PortalType | null) => void;
+  login: (
+    email: string,
+    password: string
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    user?: User;
+    mfaRequired?: boolean;
+    mfaChallenge?: string;
+    mfaSetupRequired?: boolean;
+  }>;
+  completeMfaLogin: (
+    challenge: string,
+    code: string,
+    recoveryCode?: string
+  ) => Promise<{ ok: boolean; error?: string; user?: User }>;
+  registerPatientAccount: (payload: {
+    fullName: string;
+    email: string;
+    phone: string;
+    password: string;
+    gender?: 'Male' | 'Female' | 'Other' | 'Not Recorded';
+    dateOfBirth?: string;
+    age?: number;
+    guardianName?: string;
+    guardianPhone?: string;
+    acceptTerms?: boolean;
+    tenantId?: string;
+    facilityScoped?: boolean;
+  }) => Promise<{ ok: boolean; error?: string; user?: User }>;
+  logout: () => Promise<void>;
+  createStaffUser: (payload: {
+    name: string;
+    email: string;
+    role: UserRole;
+    designation: string;
+    licenseNumber?: string;
+    password?: string;
+    branchId?: string;
+    tenantId?: string;
+    dateOfBirth?: string;
+    age?: number;
+  }) => Promise<{ ok: boolean; error?: string; user?: User }>;
+  toggleUserStatus: (userId: string) => Promise<void>;
+  saveUserSignature: (signatureDataUrl: string) => Promise<{ ok: boolean; error?: string }>;
+  refreshBootstrap: () => Promise<void>;
+
+  // Global White / Dark Theme Mode
+  theme: 'light' | 'dark';
+  setTheme: (next: 'light' | 'dark') => void;
+  toggleTheme: () => void;
+
+  // Role-Scoped Impersonation & Facility Invitations
+  impersonatedBy: ImpersonatedByInfo | null;
+  impersonateUser: (targetUserId: string) => Promise<{ ok: boolean; error?: string }>;
+  stopImpersonation: () => Promise<{ ok: boolean; error?: string }>;
+  requestStepUp: () => Promise<boolean>;
+  stepUpOpen: boolean;
+  stepUpBusy: boolean;
+  stepUpError: string;
+  submitStepUp: (code: string) => Promise<void>;
+  cancelStepUp: () => void;
+  facilityInvitations: FacilityInvitation[];
+  createFacilityInvitation: (payload: {
+    role: 'patient' | 'physician';
+    inviteeName: string;
+    inviteeEmail?: string;
+    inviteePhone?: string;
+    branchId?: string;
+    tenantId?: string;
+  }) => Promise<{
+    ok: boolean;
+    error?: string;
+    invitation?: FacilityInvitation;
+    inviteUrl?: string;
+    smsSent?: boolean;
+  }>;
+  revokeFacilityInvitation: (invitationId: string) => Promise<void>;
+  acceptFacilityInvitation: (payload: {
+    token: string;
+    fullName?: string;
+    email: string;
+    phone: string;
+    password: string;
+    licenseNumber?: string;
+    specialty?: string;
+    gender?: 'Male' | 'Female' | 'Other' | 'Not Recorded';
+    dateOfBirth?: string;
+    age?: number;
+    acceptTerms?: boolean;
+  }) => Promise<{ ok: boolean; error?: string; user?: User }>;
+  facilityTarget: FacilityPortalTarget | null;
+  clearFacilityTarget: () => void;
+  dismissFacilityTargetModal: () => void;
+  openFacilityTargetLink: (tenant: Tenant, portalMode?: 'choose' | 'patient' | 'physician') => void;
+  buildFacilityPortalLink: (tenant: Tenant, portalMode?: 'choose' | 'patient' | 'physician') => string;
+
+  // Global White-Label System Branding
+  systemBranding: SystemBranding;
+  updateSystemBranding: (next: SystemBranding) => Promise<{ ok: boolean; error?: string }>;
+
+  // Global Subscription Plans & Pricing
+  subscriptionPlans: SubscriptionPlanConfig[];
+  updateSubscriptionPlans: (plans: SubscriptionPlanConfig[]) => Promise<{ ok: boolean; error?: string }>;
+
+  // Physician Network & Referrals
+  physicianAffiliations: PhysicianAffiliation[];
+  physicianReferrals: PhysicianReferral[];
+  publicRegisterPhysician: (payload: {
+    name: string;
+    email: string;
+    phone: string;
+    licenseNumber: string;
+    specialty: string;
+    password: string;
+    dateOfBirth?: string;
+    age?: number;
+    acceptTerms?: boolean;
+    facilityIds: string[];
+    facilityScoped?: boolean;
+  }) => Promise<{ ok: boolean; error?: string; user?: User; affiliations?: PhysicianAffiliation[] }>;
+  addPhysicianAffiliation: (tenantId: string) => Promise<{ ok: boolean; error?: string; affiliation?: PhysicianAffiliation }>;
+  submitPhysicianReferral: (payload: {
+    tenantId: string;
+    existingPatientId?: string;
+    appointmentDate?: string;
+    patientFirstName: string;
+    patientLastName: string;
+    patientPhone: string;
+    patientEmail?: string;
+    patientGender?: 'Male' | 'Female' | 'Other' | 'Not Recorded';
+    patientAge?: number;
+    clinicalIndication: string;
+    priority: 'routine' | 'urgent' | 'stat';
+    labTestIds: string[];
+    radExamIds: string[];
+  }) => Promise<{ ok: boolean; error?: string; referral?: PhysicianReferral }>;
+
+  // Patient Appointments, Facility Messaging, Paystack & mNotify Gateways
+  patientAppointments: PatientAppointment[];
+  facilityMessages: FacilityMessage[];
+  updatePatientSelfProfile: (payload: {
+    firstName: string;
+    lastName: string;
+    phone: string;
+    email?: string;
+    dateOfBirth?: string;
+    gender?: 'Male' | 'Female' | 'Other' | 'Not Recorded';
+    address?: string;
+    bloodGroup?: Patient['bloodGroup'];
+    genotype?: Patient['genotype'];
+    allergies?: string[];
+    emergencyContact?: { name: string; relationship: string; phone: string };
+  }) => Promise<{ ok: boolean; error?: string; user?: User; patient?: Patient | null }>;
+  changeAccountPassword: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  createAppointment: (payload: {
+    tenantId: string;
+    branchId?: string;
+    patientId?: string;
+    department: 'lab' | 'radiology';
+    serviceIds: string[];
+    scheduledDate: string;
+    scheduledTime?: string;
+    visitMode?: 'walk_in' | 'home_collection';
+    notes?: string;
+  }) => Promise<{ ok: boolean; error?: string; appointment?: PatientAppointment; invoice?: Invoice }>;
+  updateAppointmentStatus: (
+    appointmentId: string,
+    patch: {
+      status?: PatientAppointment['status'];
+      scheduledDate?: string;
+      scheduledTime?: string;
+      notes?: string;
+    }
+  ) => Promise<{ ok: boolean; error?: string; appointment?: PatientAppointment }>;
+  initializePaystackPayment: (payload: {
+    invoiceId: string;
+    amount?: number;
+    email?: string;
+  }) => Promise<{
+    ok: boolean;
+    error?: string;
+    data?: {
+      mode: 'live' | 'sandbox';
+      reference: string;
+      publicKey: string;
+      amount: number;
+      currency: string;
+      email: string;
+      facilityName: string;
+      authorizationUrl: string | null;
+      gatewayNotice: string;
+    };
+  }>;
+  verifyPaystackPayment: (payload: {
+    invoiceId: string;
+    reference: string;
+    amount?: number;
+    channel?: string;
+  }) => Promise<{
+    ok: boolean;
+    error?: string;
+    receipt?: PaymentReceipt;
+    invoice?: Invoice;
+    referral?: PhysicianReferral | null;
+  }>;
+  sendFacilityMessage: (payload: {
+    tenantId: string;
+    subject: string;
+    body: string;
+    patientId?: string;
+    physicianUserId?: string;
+    referralId?: string;
+  }) => Promise<{ ok: boolean; error?: string; message?: FacilityMessage }>;
+  markFacilityMessageRead: (messageId: string) => Promise<void>;
+  createPhysicianPatient: (payload: {
+    firstName: string;
+    lastName: string;
+    phone: string;
+    email?: string;
+    dateOfBirth?: string;
+    age?: number;
+    gender?: 'Male' | 'Female' | 'Other' | 'Not Recorded';
+    nationalId?: string;
+    address?: string;
+    bloodGroup?: Patient['bloodGroup'];
+    genotype?: Patient['genotype'];
+    allergies?: string[];
+    emergencyContact?: { name: string; relationship: string; phone: string };
+    tenantId?: string;
+  }) => Promise<{ ok: boolean; error?: string; patient?: Patient }>;
+  updatePhysicianPatient: (
+    patientId: string,
+    payload: Partial<Patient>
+  ) => Promise<{ ok: boolean; error?: string; patient?: Patient }>;
+  updatePhysicianProfile: (payload: {
+    name: string;
+    phone?: string;
+    licenseNumber?: string;
+    specialty?: string;
+    institution?: string;
+    payoutNetwork?: string;
+    payoutAccount?: string;
+    bio?: string;
+  }) => Promise<{ ok: boolean; error?: string; user?: User }>;
+  updateReferralQuotation: (
+    referralId: string,
+    payload: {
+      quotedAmount?: number;
+      quotationNotes?: string;
+      quotationStatus?: PhysicianReferral['quotationStatus'];
+      commissionStatus?: PhysicianReferral['commissionStatus'];
+      appointmentDate?: string;
+    }
+  ) => Promise<{ ok: boolean; error?: string; referral?: PhysicianReferral }>;
+  testFacilityMnotifySms: (payload: {
+    tenantId?: string;
+    phone: string;
+    message?: string;
+    mnotifyApiKey?: string;
+    mnotifySenderId?: string;
+  }) => Promise<{ ok: boolean; deliveredLive?: boolean; gatewayMessage?: string; error?: string }>;
+
+  // Support Session (Audited Workspace Access)
+  supportSessionTenant: Tenant | null;
+  startSupportSession: (tenant: Tenant, reason: string) => void;
+  endSupportSession: () => void;
+
+  // Facility Lifecycle
+  suspendTenant: (tenantId: string, reason: string) => void;
+  reactivateTenant: (tenantId: string) => void;
+  verifyTenant: (tenantId: string, accreditationNumber?: string) => void;
+
+  // Branch Operations
+  addBranch: (tenantId: string, branchData: any) => any;
+  updateBranch: (tenantId: string, branch: any) => void;
+  deleteBranch: (tenantId: string, branchId: string) => void;
+  
+  // Patient state
+  patients: Patient[];
+  addPatient: (data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>) => Patient;
+  updatePatient: (patient: Patient) => void;
+  checkDuplicatePatient: (firstName: string, lastName: string, phone: string, nationalId: string) => Patient | null;
+  selectedPatientId: string | null;
+  setSelectedPatientId: (id: string | null) => void;
+
+  // Laboratory state
+  labOrders: LabOrder[];
+  addLabOrder: (data: { patientId: string; testIds: string[]; testNames: string[]; doctorName: string; clinicalIndication: string; priority: 'routine' | 'urgent' | 'stat'; specimenType: string }) => LabOrder;
+  updateLabOrder: (order: LabOrder) => void;
+  verifyLabOrder: (orderId: string, notes: string, verifier: string) => void;
+
+  // Radiology state
+  radiologyOrders: RadiologyOrder[];
+  addRadiologyOrder: (data: {
+    patientId: string;
+    examId: string;
+    examName: string;
+    modality: any;
+    referringDoctor: string;
+    clinicalHistory: string;
+    priority: 'routine' | 'urgent' | 'stat';
+    scheduledDate: string;
+    status?: RadiologyOrder['status'];
+    branchId?: string;
+    insuranceProvider?: string;
+    insurancePolicyNo?: string;
+    invoiceId?: string;
+  }) => RadiologyOrder;
+  updateRadiologyOrder: (order: RadiologyOrder) => void;
+  verifyRadiologyOrder: (
+    orderId: string,
+    findings: string,
+    impression: string,
+    recommendations: string,
+    radiologist: string,
+    options?: { isCriticalFinding?: boolean; amendmentReason?: string }
+  ) => void;
+
+  // Pharmacy state
+  medicines: Medicine[];
+  addNewMedicine: (med: Omit<Medicine, 'id' | 'tenantId'>) => void;
+  updateMedicine: (updated: Medicine) => void;
+  addMedicineBatch: (medicineId: string, batch: { batchNumber: string; expiryDate: string; quantity: number; unitCost: number; supplier: string; branchId?: string }) => void;
+  adjustMedicineBatch: (medicineId: string, batchNumber: string, delta: number, newStatus?: 'active' | 'quarantined' | 'damaged' | 'expired') => void;
+  prescriptions: Prescription[];
+  addPrescription: (data: { patientId: string; doctorName: string; diagnosis: string; items: any[]; notes?: string; attachmentName?: string; prescriptionFormDataUrl?: string }) => Prescription;
+  verifyPrescription: (rxId: string, verifierName: string, notes?: string) => void;
+  dispensePrescription: (rxId: string, itemsDeducted: Array<{ medicineId: string; batchNumber: string; quantity: number }>) => void;
+  dispensePrescriptionPartial: (rxId: string, itemsDeducted: Array<{ medicineId: string; medicineName: string; batchNumber: string; quantity: number }>, dispensedBy: string, branchId: string) => void;
+  processPOSSale: (patientId: string | null, items: Array<{ medicineId: string; brandName: string; unitPrice: number; quantity: number; batchNumber: string }>, paymentMethod: PaymentMethod, customerPhone?: string) => { invoice: Invoice; receipt: PaymentReceipt };
+
+  // Billing & Finance state
+  invoices: Invoice[];
+  createCombinedInvoice: (patientId: string, items: Array<{ module: SubscribedModule; serviceCode: string; description: string; quantity: number; unitPrice: number; referenceId: string }>) => Invoice;
+  recordPayment: (
+    invoiceId: string,
+    amount: number,
+    method: PaymentMethod,
+    momoPhone?: string,
+    momoNetwork?: string,
+    details?: {
+      transactionRef?: string;
+      insuranceProvider?: string;
+      insuranceMemberNumber?: string;
+    }
+  ) => PaymentReceipt;
+
+  // Audit & Notifications
+  auditLogs: AuditLog[];
+  logAudit: (action: string, module: string, details: string) => void;
+  notifications: NotificationLog[];
+  sendNotification: (type: 'sms' | 'email' | 'system', recipient: string, title: string, message: string) => void;
+
+  // Marketplace & Delivery Orders
+  partnerMedicines: Medicine[];
+  deliveryOrders: DeliveryOrder[];
+  placeMarketplaceOrder: (payload: {
+    customerName: string;
+    customerPhone: string;
+    customerEmail?: string;
+    fulfilmentMode: MarketplaceFulfilmentMode;
+    deliveryAddress?: string;
+    deliveryCity?: string;
+    deliveryLandmark?: string;
+    paymentMethod: PaymentMethod;
+    momoPhone?: string;
+    prescriptionFormName?: string;
+    prescriptionFormDataUrl?: string;
+    items: MarketplaceOrderItem[];
+  }) => Promise<{ ok: boolean; orders?: DeliveryOrder[]; error?: string }>;
+  advanceDeliveryStatus: (orderId: string) => void;
+
+  // Global utility
+  resetDemoData: () => void;
+}
+
+const AppContext = createContext<AppContextType | undefined>(undefined);
+
+const STORAGE_KEY_PREFIX = 'teapcare_data_v1_';
+const AUTH_TOKEN_KEY = 'teapcare_auth_token';
+
+function clearTenantSessionStorageCaches(): void {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (
+        k &&
+        (k === AUTH_TOKEN_KEY ||
+          k.startsWith(STORAGE_KEY_PREFIX) ||
+          k.startsWith('teapcare_lis_v2_') ||
+          k.startsWith('teapcare_pharmacy_v1_') ||
+          k.startsWith('teapcare_radiology_v1_'))
+      ) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getDefaultPortalForRole(role: UserRole): PortalType {
+  switch (role) {
+    case 'super_admin':
+      return 'super_admin';
+    case 'org_admin':
+    case 'branch_admin':
+      return 'org_admin';
+    case 'platform_support':
+      return 'super_admin';
+    case 'receptionist':
+      return 'reception';
+    case 'lab_scientist':
+    case 'lab_manager':
+    case 'lab_quality_officer':
+      return 'laboratory';
+    case 'radiologist':
+    case 'radiographer':
+    case 'sonographer':
+      return 'radiology';
+    case 'pharmacist':
+    case 'pharmacy_manager':
+      return 'pharmacy';
+    case 'cashier':
+    case 'finance_officer':
+      return 'finance';
+    case 'patient':
+      return 'patient';
+    case 'physician':
+      return 'physician';
+    default:
+      return 'reception';
+  }
+}
+
+const PUBLIC_PORTALS: PortalType[] = ['website', 'login'];
+
+export function canUserAccessPortal(user: User | null, portal: PortalType): boolean {
+  if (PUBLIC_PORTALS.includes(portal)) return true;
+  if (!user) return false;
+  if (user.role === 'super_admin') return true;
+  if (user.role === 'patient') return portal === 'patient';
+  if (user.role === 'physician') return portal === 'physician';
+  // Registered facility users can only operate within their own facility's portals, never Super Admin
+  return portal !== 'super_admin' && portal !== 'physician';
+}
+
+async function apiRequest<T = any>(
+  url: string,
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
+  body?: unknown
+): Promise<T | null> {
+  try {
+    const token = getAuthToken();
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'TeapCare-SPA'
+    };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const res = await fetch(url, {
+      method,
+      credentials: 'include',
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function apiRequestWithResult<T = any>(
+  url: string,
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
+  body?: unknown
+): Promise<{ ok: boolean; data?: T; error?: string; code?: string; status?: number }> {
+  try {
+    const token = getAuthToken();
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'TeapCare-SPA'
+    };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const res = await fetch(url, {
+      method,
+      credentials: 'include',
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: (json as { error?: string })?.error || `Request failed (${res.status})`,
+        code: (json as { code?: string })?.code,
+        status: res.status
+      };
+    }
+    return { ok: true, data: json as T };
+  } catch {
+    return { ok: false, error: 'Unable to reach PostgreSQL API server. Please check connection.' };
+  }
+}
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [currentTenantId, setCurrentTenantIdState] = useState<string>('tenant-epahubb');
+
+  const [currentPortal, setCurrentPortalState] = useState<PortalType>(() => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/login') {
+      return 'login';
+    }
+    return 'website';
+  });
+  const [intendedPortal, setIntendedPortal] = useState<PortalType | null>(null);
+  const [availableUsers, setAvailableUsers] = useState<User[]>([]);
+  const [authenticatedUser, setAuthenticatedUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [currentUser, setCurrentUser] = useState<User>(() => GUEST_USER_FALLBACK);
+  const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
+
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [labOrders, setLabOrders] = useState<LabOrder[]>([]);
+  const [radiologyOrders, setRadiologyOrders] = useState<RadiologyOrder[]>([]);
+  const [medicines, setMedicines] = useState<Medicine[]>([]);
+  const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [notifications, setNotifications] = useState<NotificationLog[]>([]);
+  const [partnerMedicines, setPartnerMedicines] = useState<Medicine[]>([]);
+  const [deliveryOrders, setDeliveryOrders] = useState<DeliveryOrder[]>([]);
+
+  const [supportSessionTenant, setSupportSessionTenant] = useState<Tenant | null>(null);
+  const [moduleState, setModuleState] = useState<Record<string, unknown>>({});
+  const [lisStateMap, setLisStateMap] = useState<Record<string, unknown>>({});
+  const [systemBranding, setSystemBranding] = useState<SystemBranding>({
+    systemName: 'TeapCare',
+    systemTagline: 'Integrated Diagnostic Management Platform',
+    brandColor: '#0F766E',
+    brandColorContrast: '#FFFFFF',
+    logoUrl: '',
+    faviconUrl: '',
+    loginBgUrl: '',
+    loginBgOpacity: 55,
+    loginBgBlur: 0,
+    loginBgOverlayOpacity: 60,
+    facilityPortalBgUrl: '',
+    heroImageUrl: '',
+    lisImageUrl: '',
+    risImageUrl: '',
+    pharmacyImageUrl: ''
+  });
+  const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlanConfig[]>(
+    DEFAULT_SUBSCRIPTION_PLANS
+  );
+  const [physicianAffiliations, setPhysicianAffiliations] = useState<PhysicianAffiliation[]>([]);
+  const [physicianReferrals, setPhysicianReferrals] = useState<PhysicianReferral[]>([]);
+  const [patientAppointments, setPatientAppointments] = useState<PatientAppointment[]>([]);
+  const [facilityMessages, setFacilityMessages] = useState<FacilityMessage[]>([]);
+  const [facilityInvitations, setFacilityInvitations] = useState<FacilityInvitation[]>([]);
+  const [impersonatedBy, setImpersonatedBy] = useState<ImpersonatedByInfo | null>(null);
+  const [stepUpOpen, setStepUpOpen] = useState(false);
+  const [stepUpBusy, setStepUpBusy] = useState(false);
+  const [stepUpError, setStepUpError] = useState('');
+  const stepUpResolverRef = useRef<((verified: boolean) => void) | null>(null);
+  const [facilityTarget, setFacilityTarget] = useState<FacilityPortalTarget | null>(null);
+  const [theme, setThemeState] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem('teapcare_theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch {
+      // ignore
+    }
+    return 'light';
+  });
+
+  const setTheme = (next: 'light' | 'dark') => {
+    setThemeState(next);
+    try {
+      localStorage.setItem('teapcare_theme', next);
+    } catch {
+      // ignore
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', next === 'dark');
+    }
+  };
+
+  const toggleTheme = () => {
+    setTheme(theme === 'dark' ? 'light' : 'dark');
+  };
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const brand = /^#[0-9a-f]{6}$/i.test(systemBranding.brandColor || '')
+      ? systemBranding.brandColor!
+      : '#0F766E';
+    document.documentElement.style.setProperty('--tc-brand', brand);
+    document.documentElement.style.setProperty(
+      '--tc-brand-contrast',
+      systemBranding.brandColorContrast || '#FFFFFF'
+    );
+    const soft = `${brand}1f`;
+    document.documentElement.style.setProperty('--tc-brand-soft', soft);
+  }, [systemBranding.brandColor, systemBranding.brandColorContrast]);
+
+  const clearSensitiveClientState = () => {
+    setPatients([]);
+    setLabOrders([]);
+    setRadiologyOrders([]);
+    setPrescriptions([]);
+    setInvoices([]);
+    setDeliveryOrders([]);
+    setAuditLogs([]);
+    setNotifications([]);
+    setAvailableUsers([]);
+    setModuleState({});
+    setLisStateMap({});
+    setPhysicianAffiliations([]);
+    setPhysicianReferrals([]);
+    setPatientAppointments([]);
+    setFacilityMessages([]);
+    setFacilityInvitations([]);
+    setSelectedPatientId(null);
+  };
+
+  const applyBootstrapPayload = (data: {
+    tenants?: Tenant[];
+    patients?: Patient[];
+    medicines?: Medicine[];
+    partnerMedicines?: Medicine[];
+    labOrders?: LabOrder[];
+    radiologyOrders?: RadiologyOrder[];
+    prescriptions?: Prescription[];
+    invoices?: Invoice[];
+    deliveryOrders?: DeliveryOrder[];
+    auditLogs?: AuditLog[];
+    notifications?: NotificationLog[];
+    users?: User[];
+    moduleState?: Record<string, unknown>;
+    lisState?: Record<string, unknown>;
+    systemBranding?: SystemBranding;
+    subscriptionPlans?: SubscriptionPlanConfig[];
+    physicianAffiliations?: PhysicianAffiliation[];
+    physicianReferrals?: PhysicianReferral[];
+    patientAppointments?: PatientAppointment[];
+    facilityMessages?: FacilityMessage[];
+    facilityInvitations?: FacilityInvitation[];
+    impersonatedBy?: ImpersonatedByInfo | null;
+  } | null) => {
+    if (!data) return;
+    if (Array.isArray(data.tenants) && data.tenants.length > 0) setTenants(data.tenants);
+    if (Array.isArray(data.patients)) setPatients(data.patients);
+    if (Array.isArray(data.medicines)) setMedicines(data.medicines);
+    if (Array.isArray(data.partnerMedicines)) {
+      setPartnerMedicines(data.partnerMedicines);
+    }
+    if (Array.isArray(data.labOrders)) setLabOrders(data.labOrders);
+    if (Array.isArray(data.radiologyOrders)) setRadiologyOrders(data.radiologyOrders);
+    if (Array.isArray(data.prescriptions)) setPrescriptions(data.prescriptions);
+    if (Array.isArray(data.invoices)) setInvoices(data.invoices);
+    if (Array.isArray(data.deliveryOrders)) setDeliveryOrders(data.deliveryOrders);
+    if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
+    if (Array.isArray(data.notifications)) setNotifications(data.notifications);
+    if (Array.isArray(data.users)) setAvailableUsers(data.users);
+    if (data.moduleState && typeof data.moduleState === 'object') setModuleState(data.moduleState);
+    if (data.lisState && typeof data.lisState === 'object') setLisStateMap(data.lisState);
+    if (data.systemBranding && typeof data.systemBranding === 'object') {
+      setSystemBranding(data.systemBranding);
+    }
+    if (Array.isArray(data.subscriptionPlans) && data.subscriptionPlans.length > 0) {
+      setSubscriptionPlans(data.subscriptionPlans);
+    }
+    if (Array.isArray(data.physicianAffiliations)) {
+      setPhysicianAffiliations(data.physicianAffiliations);
+    }
+    if (Array.isArray(data.physicianReferrals)) {
+      setPhysicianReferrals(data.physicianReferrals);
+    }
+    if (Array.isArray(data.patientAppointments)) {
+      setPatientAppointments(data.patientAppointments);
+    }
+    if (Array.isArray(data.facilityMessages)) {
+      setFacilityMessages(data.facilityMessages);
+    }
+    if (Array.isArray(data.facilityInvitations)) {
+      setFacilityInvitations(data.facilityInvitations);
+    }
+    if (data.impersonatedBy !== undefined) {
+      setImpersonatedBy(data.impersonatedBy);
+    }
+  };
+
+  const isSuperAdmin = authenticatedUser?.role === 'super_admin';
+  const effectiveTenantId =
+    authenticatedUser && !isSuperAdmin ? authenticatedUser.tenantId : currentTenantId;
+  const currentTenant =
+    tenants.find((t) => t.id === effectiveTenantId) ||
+    (authenticatedUser && !isSuperAdmin
+      ? tenants.find((t) => t.id === authenticatedUser.tenantId)
+      : undefined) ||
+    tenants[0];
+
+  const saveModuleState = async (key: string, payload: unknown) => {
+    setModuleState((prev) => ({ ...prev, [key]: payload }));
+    await apiRequest(`/api/module-state/${encodeURIComponent(key)}`, 'PUT', {
+      payload,
+      tenantId: currentTenant?.id
+    });
+  };
+
+  const syncModuleStateLocal = (key: string, payload: unknown) => {
+    setModuleState((prev) => ({ ...prev, [key]: payload }));
+  };
+
+  const syncLisStateLocal = (key: string, payload: unknown) => {
+    setLisStateMap((prev) => ({ ...prev, [key]: payload }));
+  };
+
+  const saveLabTestCatalog = async (items: LisTestDefinition[]) => {
+    setLisStateMap((prev) => ({ ...prev, tests: items }));
+    const result = await apiRequestWithResult(`/api/lis-state/tests`, 'PUT', {
+      payload: items,
+      tenantId: currentTenant?.id
+    });
+    return result.ok;
+  };
+
+  const saveRadExamCatalog = async (items: RadiologyExamItem[]) => {
+    setModuleState((prev) => ({ ...prev, rad_catalogue: items }));
+    const result = await apiRequestWithResult(`/api/module-state/rad_catalogue`, 'PUT', {
+      payload: items,
+      tenantId: currentTenant?.id
+    });
+    return result.ok;
+  };
+
+  const labTestCatalog: CatalogLabTestItem[] = React.useMemo(() => {
+    const raw = lisStateMap['tests'];
+    if (Array.isArray(raw) && raw.length > 0) {
+      return (raw as CatalogLabTestItem[]).filter((t) => t && t.enabled !== false);
+    }
+    return [];
+  }, [lisStateMap]);
+
+  const radExamCatalog: RadiologyExamItem[] = React.useMemo(() => {
+    const raw = moduleState['rad_catalogue'];
+    if (Array.isArray(raw) && raw.length > 0) {
+      return raw as RadiologyExamItem[];
+    }
+    return [];
+  }, [moduleState]);
+
+  const refreshBootstrap = async (tenantOverrideId?: string) => {
+    const targetTid = tenantOverrideId || effectiveTenantId;
+    const url = targetTid ? `/api/bootstrap?tenantId=${encodeURIComponent(targetTid)}` : '/api/bootstrap';
+    const data = await apiRequest(url, 'GET');
+    applyBootstrapPayload(data);
+  };
+
+  // Hydrate initial state and authenticated session from PostgreSQL backend
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const urlFacility =
+          typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('facility')?.trim()
+            : '';
+        const bootUrl = urlFacility
+          ? `/api/bootstrap?facility=${encodeURIComponent(urlFacility)}`
+          : '/api/bootstrap';
+        const [bootData, sessionData] = await Promise.all([
+          apiRequest(bootUrl, 'GET'),
+          apiRequest<{ authenticated?: boolean; user?: User | null; impersonatedBy?: ImpersonatedByInfo | null }>('/api/auth/session', 'GET')
+        ]);
+        if (!active) return;
+        applyBootstrapPayload(bootData);
+        if (sessionData?.authenticated && sessionData.user) {
+          const user = sessionData.user;
+          setAuthenticatedUser(user);
+          setImpersonatedBy(sessionData.impersonatedBy || null);
+          setCurrentUser(user);
+          setCurrentTenantIdState(user.tenantId);
+          if (user.role !== 'super_admin') {
+            setSupportSessionTenant(null);
+          }
+          if (user.patientId) {
+            setSelectedPatientId(user.patientId);
+          }
+          if (typeof window !== 'undefined' && window.location.pathname === '/login') {
+            setCurrentPortalState(getDefaultPortalForRole(user.role));
+          }
+        } else {
+          setAuthToken(null);
+          clearTenantSessionStorageCaches();
+          clearSensitiveClientState();
+          setAuthenticatedUser(null);
+          setImpersonatedBy(null);
+          setSupportSessionTenant(null);
+        }
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Resolve direct facility link parameters (?facility=<codeOrId>&portal=patient|physician)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('invite')) return;
+    const rawFacility = params.get('facility')?.trim();
+    if (!rawFacility) return;
+
+    const rawPortal = (params.get('portal') || '').trim().toLowerCase();
+    const portalMode: 'choose' | 'patient' | 'physician' =
+      rawPortal === 'physician' ? 'physician' : rawPortal === 'patient' ? 'patient' : 'choose';
+
+    let active = true;
+    setFacilityTarget({
+      identifier: rawFacility,
+      portalMode,
+      tenant: null,
+      loading: true,
+      error: null,
+      modalOpen: true
+    });
+
+    fetch(`/api/public/facility/${encodeURIComponent(rawFacility)}`)
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!active) return;
+        if (!res.ok || !data?.facility) {
+          setFacilityTarget({
+            identifier: rawFacility,
+            portalMode,
+            tenant: null,
+            loading: false,
+            error: data?.error || 'Could not resolve the requested facility portal link.',
+            modalOpen: true
+          });
+          return;
+        }
+        const resolved = data.facility as Tenant;
+        setCurrentTenantIdState(resolved.id);
+        setFacilityTarget({
+          identifier: rawFacility,
+          portalMode,
+          tenant: resolved,
+          loading: false,
+          error: null,
+          modalOpen: true
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setFacilityTarget({
+          identifier: rawFacility,
+          portalMode,
+          tenant: null,
+          loading: false,
+          error: 'Unable to reach facility lookup service.',
+          modalOpen: true
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const clearFacilityTargetUrlParams = () => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    let changed = false;
+    if (url.searchParams.has('facility')) {
+      url.searchParams.delete('facility');
+      changed = true;
+    }
+    if (url.searchParams.has('portal')) {
+      url.searchParams.delete('portal');
+      changed = true;
+    }
+    if (changed) {
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  };
+
+  const clearFacilityTarget = () => {
+    clearFacilityTargetUrlParams();
+    setFacilityTarget(null);
+  };
+
+  const dismissFacilityTargetModal = () => {
+    clearFacilityTargetUrlParams();
+    setFacilityTarget((prev) => (prev ? { ...prev, modalOpen: false } : null));
+  };
+
+  const buildFacilityPortalLink: AppContextType['buildFacilityPortalLink'] = (
+    tenant,
+    portalMode = 'choose'
+  ) => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const identifier = (tenant.code || tenant.id).trim();
+    const base = `${origin}/?facility=${encodeURIComponent(identifier)}`;
+    return portalMode === 'choose' ? base : `${base}&portal=${portalMode}`;
+  };
+
+  const openFacilityTargetLink: AppContextType['openFacilityTargetLink'] = (
+    tenant,
+    portalMode = 'choose'
+  ) => {
+    setCurrentTenantIdState(tenant.id);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('facility', (tenant.code || tenant.id).trim());
+      if (portalMode === 'choose') {
+        url.searchParams.delete('portal');
+      } else {
+        url.searchParams.set('portal', portalMode);
+      }
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+    const shouldAutoEnter =
+      authenticatedUser?.role === 'super_admin' && portalMode !== 'choose';
+    setFacilityTarget({
+      identifier: (tenant.code || tenant.id).trim(),
+      portalMode,
+      tenant,
+      loading: false,
+      error: null,
+      modalOpen: !shouldAutoEnter
+    });
+    if (shouldAutoEnter) {
+      setCurrentPortalState(portalMode);
+    }
+  };
+
+  // Auto-route signed-in Physicians & Clients directly into targeted facility workflow
+  useEffect(() => {
+    if (authLoading || !authenticatedUser || !facilityTarget?.tenant) return;
+    const target = facilityTarget.tenant;
+    const mode = facilityTarget.portalMode;
+
+    if (authenticatedUser.role === 'physician' && (mode === 'physician' || mode === 'choose')) {
+      if (!authenticatedUser.invitedFacilityOnly || authenticatedUser.tenantId === target.id) {
+        setCurrentPortalState('physician');
+        setFacilityTarget((prev) => (prev ? { ...prev, modalOpen: false } : null));
+        const alreadyAffiliated = physicianAffiliations.some((a) => a.tenantId === target.id);
+        if (
+          !alreadyAffiliated &&
+          target.status === 'active' &&
+          (target.subscribedModules.includes('lab') || target.subscribedModules.includes('radiology'))
+        ) {
+          void apiRequestWithResult<{ ok: boolean; affiliation: PhysicianAffiliation }>(
+            '/api/physician/affiliations',
+            'POST',
+            { tenantId: target.id }
+          ).then((res) => {
+            if (res.ok && res.data?.affiliation) {
+              setPhysicianAffiliations((prev) => [
+                res.data!.affiliation,
+                ...prev.filter((a) => a.tenantId !== res.data!.affiliation.tenantId)
+              ]);
+            }
+          });
+        }
+      }
+      return;
+    }
+
+    if (authenticatedUser.role === 'patient' && (mode === 'patient' || mode === 'choose')) {
+      if (!authenticatedUser.invitedFacilityOnly || authenticatedUser.tenantId === target.id) {
+        setCurrentPortalState('patient');
+        setFacilityTarget((prev) => (prev ? { ...prev, modalOpen: false } : null));
+      }
+    }
+  }, [authLoading, authenticatedUser, facilityTarget?.tenant?.id, facilityTarget?.portalMode]);
+
+  // Purge any legacy client caches on boot and sync document title/favicon from branding
+  useEffect(() => {
+    clearTenantSessionStorageCaches();
+  }, []);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      const name = systemBranding.systemName?.trim() || 'TeapCare';
+      const tagline = systemBranding.systemTagline?.trim() || 'Integrated Diagnostic Management Platform';
+      document.title = `${name} — ${tagline}`;
+      if (systemBranding.faviconUrl) {
+        let link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
+        if (!link) {
+          link = document.createElement('link');
+          link.rel = 'icon';
+          document.head.appendChild(link);
+        }
+        link.href = systemBranding.faviconUrl;
+      }
+    }
+  }, [systemBranding]);
+
+  const setCurrentPortal = (portal: PortalType) => {
+    if (!PUBLIC_PORTALS.includes(portal) && !authenticatedUser) {
+      setIntendedPortal(portal);
+      setCurrentPortalState('login');
+      return;
+    }
+    if (authenticatedUser && !canUserAccessPortal(authenticatedUser, portal)) {
+      setCurrentPortalState(getDefaultPortalForRole(authenticatedUser.role));
+      return;
+    }
+    setCurrentPortalState(portal);
+  };
+
+  const login: AppContextType['login'] = async (email, password) => {
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'TeapCare-SPA'
+        },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Sign-in failed. Please verify your credentials.' };
+      }
+      if (data.mfaRequired && data.mfaChallenge) {
+        return { ok: false, mfaRequired: true, mfaChallenge: data.mfaChallenge };
+      }
+      clearTenantSessionStorageCaches();
+      clearSensitiveClientState();
+      setSupportSessionTenant(null);
+      if (data.token) setAuthToken(data.token);
+      const user = data.user as User;
+      setAuthenticatedUser(user);
+      setCurrentUser(user);
+      setCurrentTenantIdState(user.tenantId);
+      if (user.patientId) setSelectedPatientId(user.patientId);
+      const targetPortal =
+        intendedPortal && canUserAccessPortal(user, intendedPortal)
+          ? intendedPortal
+          : getDefaultPortalForRole(user.role);
+      setIntendedPortal(null);
+      setCurrentPortalState(targetPortal);
+      if (typeof window !== 'undefined' && window.location.pathname === '/login') {
+        window.history.replaceState({}, '', '/');
+      }
+      await refreshBootstrap(user.tenantId);
+      return { ok: true, user, mfaSetupRequired: Boolean(data.mfaSetupRequired) };
+    } catch {
+      return { ok: false, error: 'Unable to reach TeapCare authentication server.' };
+    }
+  };
+
+  const completeMfaLogin: AppContextType['completeMfaLogin'] = async (challenge, code, recoveryCode) => {
+    try {
+      const res = await fetch('/api/auth/mfa/verify', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'TeapCare-SPA'
+        },
+        body: JSON.stringify({ mfaChallenge: challenge, code, recoveryCode })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Multi-factor verification failed.' };
+      }
+      const user = data.user as User;
+      clearTenantSessionStorageCaches();
+      clearSensitiveClientState();
+      setAuthenticatedUser(user);
+      setCurrentUser(user);
+      setCurrentTenantIdState(user.tenantId);
+      if (user.patientId) setSelectedPatientId(user.patientId);
+      const targetPortal =
+        intendedPortal && canUserAccessPortal(user, intendedPortal)
+          ? intendedPortal
+          : getDefaultPortalForRole(user.role);
+      setIntendedPortal(null);
+      setCurrentPortalState(targetPortal);
+      if (typeof window !== 'undefined' && window.location.pathname === '/login') {
+        window.history.replaceState({}, '', '/');
+      }
+      await refreshBootstrap(user.tenantId);
+      return { ok: true, user };
+    } catch {
+      return { ok: false, error: 'Unable to reach TeapCare authentication server.' };
+    }
+  };
+
+  const registerPatientAccount: AppContextType['registerPatientAccount'] = async (payload) => {
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'TeapCare-SPA'
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Could not create your account.' };
+      }
+      clearTenantSessionStorageCaches();
+      clearSensitiveClientState();
+      setSupportSessionTenant(null);
+      if (data.token) setAuthToken(data.token);
+      const user = data.user as User;
+      if (data.patient) {
+        setPatients([data.patient as Patient]);
+      }
+      setAvailableUsers([user]);
+      setAuthenticatedUser(user);
+      setCurrentUser(user);
+      setCurrentTenantIdState(user.tenantId);
+      if (user.patientId) setSelectedPatientId(user.patientId);
+      const targetPortal =
+        intendedPortal && canUserAccessPortal(user, intendedPortal) ? intendedPortal : 'patient';
+      setIntendedPortal(null);
+      setCurrentPortalState(targetPortal);
+      await refreshBootstrap(user.tenantId);
+      return { ok: true, user };
+    } catch {
+      return { ok: false, error: 'Unable to reach TeapCare registration server.' };
+    }
+  };
+
+  const logout = async () => {
+    await apiRequest('/api/auth/logout', 'POST');
+    setAuthToken(null);
+    clearTenantSessionStorageCaches();
+    setAuthenticatedUser(null);
+    setImpersonatedBy(null);
+    setSupportSessionTenant(null);
+    setIntendedPortal(null);
+    clearSensitiveClientState();
+    setFacilityTarget((prev) => (prev ? { ...prev, modalOpen: true } : null));
+    setCurrentPortalState('login');
+    void refreshBootstrap();
+  };
+
+  const impersonateUser: AppContextType['impersonateUser'] = async (targetUserId) => {
+    let res = await apiRequestWithResult<{
+      ok: boolean;
+      user: User;
+      impersonatedBy: ImpersonatedByInfo;
+      token?: string;
+    }>('/api/auth/impersonate', 'POST', { targetUserId });
+
+    if (!res.ok && res.code === 'mfa_step_up_required') {
+      const verified = await requestStepUp();
+      if (!verified) {
+        return { ok: false, error: 'Impersonation cancelled before MFA verification.' };
+      }
+      res = await apiRequestWithResult<{
+        ok: boolean;
+        user: User;
+        impersonatedBy: ImpersonatedByInfo;
+        token?: string;
+      }>('/api/auth/impersonate', 'POST', { targetUserId });
+    }
+
+    if (!res.ok || !res.data?.user) {
+      return { ok: false, error: res.error || 'Unable to impersonate user.' };
+    }
+    clearTenantSessionStorageCaches();
+    clearSensitiveClientState();
+    setSupportSessionTenant(null);
+    if (res.data.token) setAuthToken(res.data.token);
+    const nextUser = res.data.user;
+    setAuthenticatedUser(nextUser);
+    setImpersonatedBy(res.data.impersonatedBy || null);
+    setCurrentUser(nextUser);
+    setCurrentTenantIdState(nextUser.tenantId);
+    if (nextUser.patientId) setSelectedPatientId(nextUser.patientId);
+    setCurrentPortalState(getDefaultPortalForRole(nextUser.role));
+    await refreshBootstrap(nextUser.tenantId);
+    return { ok: true };
+  };
+
+  const stopImpersonation: AppContextType['stopImpersonation'] = async () => {
+    const res = await apiRequestWithResult<{
+      ok: boolean;
+      user: User;
+      impersonatedBy: null;
+      token?: string;
+    }>('/api/auth/stop-impersonation', 'POST');
+    if (!res.ok || !res.data?.user) {
+      return { ok: false, error: res.error || 'Unable to restore administrator session.' };
+    }
+    clearTenantSessionStorageCaches();
+    clearSensitiveClientState();
+    // The stop endpoint restores an HttpOnly cookie session. Drop the old
+    // impersonation bearer token so subsequent requests cannot keep using it.
+    setAuthToken(res.data.token || null);
+    const adminUser = res.data.user;
+    setAuthenticatedUser(adminUser);
+    setImpersonatedBy(null);
+    setCurrentUser(adminUser);
+    setCurrentTenantIdState(adminUser.tenantId);
+    setCurrentPortalState(getDefaultPortalForRole(adminUser.role));
+    await refreshBootstrap(adminUser.tenantId);
+    return { ok: true };
+  };
+
+  const requestStepUp = (): Promise<boolean> => {
+    if (stepUpResolverRef.current) {
+      stepUpResolverRef.current(false);
+      stepUpResolverRef.current = null;
+    }
+    setStepUpError('');
+    setStepUpOpen(true);
+    return new Promise<boolean>((resolve) => {
+      stepUpResolverRef.current = resolve;
+    });
+  };
+
+  const cancelStepUp = () => {
+    setStepUpOpen(false);
+    setStepUpBusy(false);
+    setStepUpError('');
+    stepUpResolverRef.current?.(false);
+    stepUpResolverRef.current = null;
+  };
+
+  const submitStepUp = async (code: string) => {
+    if (!code.trim()) {
+      setStepUpError('Enter the 6-digit code from your authenticator app.');
+      return;
+    }
+    setStepUpBusy(true);
+    setStepUpError('');
+    try {
+      const res = await fetch('/api/auth/mfa/step-up', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'TeapCare-SPA'
+        },
+        body: JSON.stringify({ code: code.trim() })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setStepUpError(data.error || 'The authenticator code was rejected. Please try again.');
+        return;
+      }
+      setStepUpOpen(false);
+      stepUpResolverRef.current?.(true);
+      stepUpResolverRef.current = null;
+    } catch {
+      setStepUpError('Unable to reach the authentication service. Check your connection and retry.');
+    } finally {
+      setStepUpBusy(false);
+    }
+  };
+
+  const createFacilityInvitation: AppContextType['createFacilityInvitation'] = async (payload) => {
+    const res = await apiRequestWithResult<{
+      ok: boolean;
+      invitation: FacilityInvitation;
+      inviteUrl: string;
+      smsSent: boolean;
+    }>('/api/facility-invitations', 'POST', payload);
+    if (!res.ok || !res.data?.invitation) {
+      return { ok: false, error: res.error || 'Unable to generate facility invitation.' };
+    }
+    setFacilityInvitations((prev) => [res.data!.invitation, ...prev]);
+    return {
+      ok: true,
+      invitation: res.data.invitation,
+      inviteUrl: res.data.inviteUrl,
+      smsSent: res.data.smsSent
+    };
+  };
+
+  const revokeFacilityInvitation: AppContextType['revokeFacilityInvitation'] = async (invitationId) => {
+    setFacilityInvitations((prev) =>
+      prev.map((inv) => (inv.id === invitationId ? { ...inv, status: 'revoked' } : inv))
+    );
+    await apiRequest(`/api/facility-invitations/${encodeURIComponent(invitationId)}`, 'DELETE');
+  };
+
+  const acceptFacilityInvitation: AppContextType['acceptFacilityInvitation'] = async (payload) => {
+    const res = await apiRequestWithResult<{
+      ok: boolean;
+      user: User;
+      token?: string;
+      facilityId?: string;
+    }>('/api/public/accept-invitation', 'POST', payload);
+    if (!res.ok || !res.data?.user) {
+      return { ok: false, error: res.error || 'Could not complete invitation onboarding.' };
+    }
+    clearTenantSessionStorageCaches();
+    clearSensitiveClientState();
+    setSupportSessionTenant(null);
+    setImpersonatedBy(null);
+    if (res.data.token) setAuthToken(res.data.token);
+    const joinedUser = res.data.user;
+    setAuthenticatedUser(joinedUser);
+    setCurrentUser(joinedUser);
+    setCurrentTenantIdState(joinedUser.tenantId);
+    if (joinedUser.patientId) setSelectedPatientId(joinedUser.patientId);
+    setCurrentPortalState(getDefaultPortalForRole(joinedUser.role));
+    await refreshBootstrap(joinedUser.tenantId);
+    return { ok: true, user: joinedUser };
+  };
+
+  const createStaffUser: AppContextType['createStaffUser'] = async (payload) => {
+    try {
+      const token = getAuthToken();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'TeapCare-SPA'
+      };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const scopedTenantId =
+        authenticatedUser?.role === 'super_admin'
+          ? payload.tenantId || currentTenant.id
+          : authenticatedUser?.tenantId || currentTenant.id;
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          ...payload,
+          tenantId: scopedTenantId,
+          branchId: payload.branchId || currentTenant.activeBranchId
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Failed to provision staff account.' };
+      }
+      const user = data.user as User;
+      setAvailableUsers((prev) => [user, ...prev]);
+      logAudit('Provision Staff Account', 'Facility Governance', `Created ${user.role} account for ${user.name} (${user.email})`);
+      return { ok: true, user };
+    } catch {
+      return { ok: false, error: 'Unable to reach user management service.' };
+    }
+  };
+
+  const toggleUserStatus: AppContextType['toggleUserStatus'] = async (userId) => {
+    const target = availableUsers.find((u) => u.id === userId);
+    if (!target) return;
+    if (authenticatedUser?.role !== 'super_admin' && target.tenantId !== authenticatedUser?.tenantId) return;
+    const nextStatus = target.status === 'suspended' ? 'active' : 'suspended';
+    setAvailableUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, status: nextStatus } : u)));
+    await apiRequest(`/api/users/${userId}`, 'PATCH', { status: nextStatus });
+    logAudit('Update Staff Status', 'Facility Governance', `Set ${target.name} account status to ${nextStatus}`);
+  };
+
+  const saveUserSignature: AppContextType['saveUserSignature'] = async (signatureDataUrl) => {
+    const result = await apiRequestWithResult<{ ok: boolean; user: User }>(
+      '/api/users/me/signature',
+      'PUT',
+      { signatureDataUrl }
+    );
+    if (!result.ok || !result.data?.user) {
+      return { ok: false, error: result.error || 'Could not save digital signature.' };
+    }
+    const updatedUser = result.data.user;
+    setAuthenticatedUser(updatedUser);
+    setCurrentUser((prev) => (prev.id === updatedUser.id ? updatedUser : prev));
+    setAvailableUsers((prev) => {
+      const exists = prev.some((u) => u.id === updatedUser.id);
+      return exists ? prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)) : [updatedUser, ...prev];
+    });
+    logAudit('Update Digital Signature', 'Clinical Governance', `Updated verified electronic signature for ${updatedUser.name}`);
+    return { ok: true };
+  };
+
+  const updateSystemBranding: AppContextType['updateSystemBranding'] = async (next) => {
+    let result = await apiRequestWithResult<{ ok: boolean; systemBranding: SystemBranding }>(
+      '/api/system-branding',
+      'PUT',
+      next
+    );
+
+    // Branding is a step-up protected operation. Prompt for the authenticator
+    // code instead of leaving the operator with a dead-end 403 response.
+    if (!result.ok && /re-authentication with your authenticator app/i.test(result.error || '')) {
+      const verified = await requestStepUp();
+      if (verified) {
+        result = await apiRequestWithResult<{ ok: boolean; systemBranding: SystemBranding }>(
+          '/api/system-branding',
+          'PUT',
+          next
+        );
+      } else {
+        result = { ok: false, error: 'Branding change cancelled before MFA verification.' };
+      }
+    }
+
+    if (!result.ok || !result.data?.systemBranding) {
+      return { ok: false, error: result.error || 'Could not update system branding.' };
+    }
+    setSystemBranding(result.data.systemBranding);
+    return { ok: true };
+  };
+
+  const updateSubscriptionPlans: AppContextType['updateSubscriptionPlans'] = async (plans) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      subscriptionPlans: SubscriptionPlanConfig[];
+    }>('/api/subscription-plans', 'PUT', { plans });
+    if (!result.ok || !result.data?.subscriptionPlans) {
+      return { ok: false, error: result.error || 'Could not update subscription plan pricing.' };
+    }
+    setSubscriptionPlans(result.data.subscriptionPlans);
+    return { ok: true };
+  };
+
+  const publicRegisterPhysician: AppContextType['publicRegisterPhysician'] = async (payload) => {
+    try {
+      const res = await fetch('/api/public/register-physician', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'TeapCare-SPA'
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.user) {
+        return { ok: false, error: data?.error || 'Could not register physician account.' };
+      }
+      clearTenantSessionStorageCaches();
+      clearSensitiveClientState();
+      setSupportSessionTenant(null);
+      if (data.token) setAuthToken(data.token);
+      const user = data.user as User;
+      const affs = Array.isArray(data.affiliations) ? (data.affiliations as PhysicianAffiliation[]) : [];
+      setAuthenticatedUser(user);
+      setCurrentUser(user);
+      setCurrentTenantIdState(user.tenantId);
+      setPhysicianAffiliations(affs);
+      setIntendedPortal(null);
+      setCurrentPortalState('physician');
+      await refreshBootstrap(user.tenantId);
+      return { ok: true, user, affiliations: affs };
+    } catch {
+      return { ok: false, error: 'Unable to reach TeapCare physician onboarding service.' };
+    }
+  };
+
+  const addPhysicianAffiliation: AppContextType['addPhysicianAffiliation'] = async (tenantId) => {
+    const result = await apiRequestWithResult<{ ok: boolean; affiliation: PhysicianAffiliation }>(
+      '/api/physician/affiliations',
+      'POST',
+      { tenantId }
+    );
+    if (!result.ok || !result.data?.affiliation) {
+      return { ok: false, error: result.error || 'Unable to affiliate with facility.' };
+    }
+    const created = result.data.affiliation;
+    setPhysicianAffiliations((prev) => [
+      created,
+      ...prev.filter((a) => a.tenantId !== created.tenantId)
+    ]);
+    return { ok: true, affiliation: created };
+  };
+
+  const submitPhysicianReferral: AppContextType['submitPhysicianReferral'] = async (payload) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      referral: PhysicianReferral;
+      patient?: Patient;
+      labOrder?: LabOrder | null;
+      radiologyOrders?: RadiologyOrder[];
+      invoice?: Invoice;
+      appointment?: PatientAppointment | null;
+    }>('/api/physician/referrals', 'POST', payload);
+    if (!result.ok || !result.data?.referral) {
+      return { ok: false, error: result.error || 'Unable to submit diagnostic referral.' };
+    }
+    const d = result.data;
+    setPhysicianReferrals((prev) => [d.referral, ...prev]);
+    if (d.patient) {
+      setPatients((prev) => [d.patient!, ...prev.filter((p) => p.id !== d.patient!.id)]);
+    }
+    if (d.labOrder) {
+      setLabOrders((prev) => [d.labOrder!, ...prev]);
+    }
+    if (Array.isArray(d.radiologyOrders) && d.radiologyOrders.length > 0) {
+      setRadiologyOrders((prev) => [...d.radiologyOrders!, ...prev]);
+    }
+    if (d.invoice) {
+      setInvoices((prev) => [d.invoice!, ...prev]);
+    }
+    if (d.appointment) {
+      setPatientAppointments((prev) => [d.appointment!, ...prev]);
+    }
+    return { ok: true, referral: d.referral };
+  };
+
+  const updatePatientSelfProfile: AppContextType['updatePatientSelfProfile'] = async (payload) => {
+    const result = await apiRequestWithResult<{ ok: boolean; user?: User; patient?: Patient | null }>(
+      '/api/patient/profile',
+      'PATCH',
+      payload
+    );
+    if (!result.ok) {
+      return { ok: false, error: result.error || 'Unable to update patient profile.' };
+    }
+    if (result.data?.user) {
+      setAuthenticatedUser(result.data.user);
+      setCurrentUser(result.data.user);
+    }
+    if (result.data?.patient) {
+      const updatedPat = result.data.patient;
+      setPatients((prev) => prev.map((p) => (p.id === updatedPat.id ? updatedPat : p)));
+    }
+    return { ok: true, user: result.data?.user, patient: result.data?.patient };
+  };
+
+  const changeAccountPassword: AppContextType['changeAccountPassword'] = async (
+    currentPassword,
+    newPassword
+  ) => {
+    const result = await apiRequestWithResult<{ ok: boolean }>('/api/auth/change-password', 'POST', {
+      currentPassword,
+      newPassword
+    });
+    if (!result.ok) {
+      return { ok: false, error: result.error || 'Unable to update password.' };
+    }
+    return { ok: true };
+  };
+
+  const createAppointment: AppContextType['createAppointment'] = async (payload) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      appointment: PatientAppointment;
+      patient?: Patient;
+      invoice?: Invoice;
+      labOrder?: LabOrder | null;
+      radiologyOrders?: RadiologyOrder[];
+    }>('/api/appointments', 'POST', payload);
+    if (!result.ok || !result.data?.appointment) {
+      return { ok: false, error: result.error || 'Unable to book diagnostic appointment.' };
+    }
+    const d = result.data;
+    setPatientAppointments((prev) => [d.appointment, ...prev]);
+    if (d.patient) {
+      setPatients((prev) => [d.patient!, ...prev.filter((p) => p.id !== d.patient!.id)]);
+    }
+    if (d.invoice) {
+      setInvoices((prev) => [d.invoice!, ...prev]);
+    }
+    if (d.labOrder) {
+      setLabOrders((prev) => [d.labOrder!, ...prev]);
+    }
+    if (Array.isArray(d.radiologyOrders) && d.radiologyOrders.length > 0) {
+      setRadiologyOrders((prev) => [...d.radiologyOrders!, ...prev]);
+    }
+    return { ok: true, appointment: d.appointment, invoice: d.invoice };
+  };
+
+  const updateAppointmentStatus: AppContextType['updateAppointmentStatus'] = async (
+    appointmentId,
+    patch
+  ) => {
+    const result = await apiRequestWithResult<{ ok: boolean; appointment: PatientAppointment }>(
+      `/api/appointments/${appointmentId}`,
+      'PATCH',
+      patch
+    );
+    if (!result.ok || !result.data?.appointment) {
+      return { ok: false, error: result.error || 'Unable to update appointment.' };
+    }
+    const updated = result.data.appointment;
+    setPatientAppointments((prev) => prev.map((a) => (a.id === appointmentId ? updated : a)));
+    return { ok: true, appointment: updated };
+  };
+
+  const initializePaystackPayment: AppContextType['initializePaystackPayment'] = async (payload) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      mode: 'live' | 'sandbox';
+      reference: string;
+      publicKey: string;
+      amount: number;
+      currency: string;
+      email: string;
+      facilityName: string;
+      authorizationUrl: string | null;
+      gatewayNotice: string;
+    }>('/api/payments/paystack/initialize', 'POST', payload);
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Could not initialize Paystack checkout.' };
+    }
+    return { ok: true, data: result.data };
+  };
+
+  const verifyPaystackPayment: AppContextType['verifyPaystackPayment'] = async (payload) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      receipt: PaymentReceipt;
+      invoice: Invoice;
+      referral?: PhysicianReferral | null;
+    }>('/api/payments/paystack/verify', 'POST', payload);
+    if (!result.ok || !result.data?.invoice) {
+      return { ok: false, error: result.error || 'Paystack payment verification failed.' };
+    }
+    const d = result.data;
+    setInvoices((prev) => prev.map((inv) => (inv.id === d.invoice.id ? d.invoice : inv)));
+    if (d.referral) {
+      setPhysicianReferrals((prev) => prev.map((r) => (r.id === d.referral!.id ? d.referral! : r)));
+    }
+    return { ok: true, receipt: d.receipt, invoice: d.invoice, referral: d.referral };
+  };
+
+  const sendFacilityMessage: AppContextType['sendFacilityMessage'] = async (payload) => {
+    const result = await apiRequestWithResult<{ ok: boolean; message: FacilityMessage }>(
+      '/api/messages',
+      'POST',
+      payload
+    );
+    if (!result.ok || !result.data?.message) {
+      return { ok: false, error: result.error || 'Failed to send message.' };
+    }
+    setFacilityMessages((prev) => [result.data!.message, ...prev]);
+    return { ok: true, message: result.data.message };
+  };
+
+  const markFacilityMessageRead: AppContextType['markFacilityMessageRead'] = async (messageId) => {
+    setFacilityMessages((prev) =>
+      prev.map((m) => (m.id === messageId ? { ...m, isRead: true } : m))
+    );
+    await apiRequest(`/api/messages/${messageId}`, 'PATCH', { isRead: true });
+  };
+
+  const createPhysicianPatient: AppContextType['createPhysicianPatient'] = async (payload) => {
+    const result = await apiRequestWithResult<{ ok: boolean; patient: Patient }>(
+      '/api/physician/patients',
+      'POST',
+      payload
+    );
+    if (!result.ok || !result.data?.patient) {
+      return { ok: false, error: result.error || 'Unable to register patient.' };
+    }
+    setPatients((prev) => [result.data!.patient, ...prev]);
+    return { ok: true, patient: result.data.patient };
+  };
+
+  const updatePhysicianPatient: AppContextType['updatePhysicianPatient'] = async (
+    patientId,
+    payload
+  ) => {
+    const result = await apiRequestWithResult<{ ok: boolean; patient: Patient }>(
+      `/api/physician/patients/${patientId}`,
+      'PUT',
+      payload
+    );
+    if (!result.ok || !result.data?.patient) {
+      return { ok: false, error: result.error || 'Unable to update patient record.' };
+    }
+    setPatients((prev) => prev.map((p) => (p.id === patientId ? result.data!.patient : p)));
+    return { ok: true, patient: result.data.patient };
+  };
+
+  const updatePhysicianProfile: AppContextType['updatePhysicianProfile'] = async (payload) => {
+    const result = await apiRequestWithResult<{ ok: boolean; user: User }>(
+      '/api/physician/profile',
+      'PATCH',
+      payload
+    );
+    if (!result.ok || !result.data?.user) {
+      return { ok: false, error: result.error || 'Unable to update physician profile.' };
+    }
+    setAuthenticatedUser(result.data.user);
+    setCurrentUser(result.data.user);
+    return { ok: true, user: result.data.user };
+  };
+
+  const updateReferralQuotation: AppContextType['updateReferralQuotation'] = async (
+    referralId,
+    payload
+  ) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      referral: PhysicianReferral;
+      invoice?: Invoice | null;
+    }>(`/api/physician/referrals/${referralId}`, 'PATCH', payload);
+    if (!result.ok || !result.data?.referral) {
+      return { ok: false, error: result.error || 'Unable to update referral quotation.' };
+    }
+    const d = result.data;
+    setPhysicianReferrals((prev) => prev.map((r) => (r.id === referralId ? d.referral : r)));
+    if (d.invoice) {
+      setInvoices((prev) => prev.map((inv) => (inv.id === d.invoice!.id ? d.invoice! : inv)));
+    }
+    return { ok: true, referral: d.referral };
+  };
+
+  const testFacilityMnotifySms: AppContextType['testFacilityMnotifySms'] = async (payload) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      deliveredLive?: boolean;
+      gatewayMessage?: string;
+    }>('/api/integrations/mnotify/test', 'POST', payload);
+    if (!result.ok) {
+      return { ok: false, error: result.error || 'mNotify test dispatch failed.' };
+    }
+    return {
+      ok: true,
+      deliveredLive: result.data?.deliveredLive,
+      gatewayMessage: result.data?.gatewayMessage
+    };
+  };
+
+  const setCurrentTenantId = (id: string) => {
+    // Strictly prevent registered facility users from switching to another facility's portal
+    if (authenticatedUser && authenticatedUser.role !== 'super_admin') {
+      setCurrentTenantIdState(authenticatedUser.tenantId);
+      return;
+    }
+    setCurrentTenantIdState(id);
+    const tenant = tenants.find(t => t.id === id);
+    if (tenant) {
+      const matchingUser = availableUsers.find(u => u.tenantId === id) || {
+        ...currentUser,
+        tenantId: id,
+        branchId: tenant.activeBranchId
+      };
+      setCurrentUser(matchingUser);
+    }
+    if (authenticatedUser?.role === 'super_admin') {
+      void refreshBootstrap(id);
+    }
+  };
+
+  const startSupportSession = (tenant: Tenant, reason: string) => {
+    if (authenticatedUser?.role !== 'super_admin') return;
+    setSupportSessionTenant(tenant);
+    setCurrentTenantIdState(tenant.id);
+    void refreshBootstrap(tenant.id);
+    logAudit('Authorized Support Workspace Access', 'Super Admin Governance', `Entered audited support session for ${tenant.name} (${tenant.code}). Reason: ${reason}`);
+  };
+
+  const endSupportSession = () => {
+    if (supportSessionTenant) {
+      logAudit('Exit Support Workspace Access', 'Super Admin Governance', `Exited support session for ${supportSessionTenant.name}`);
+    }
+    setSupportSessionTenant(null);
+  };
+
+  const suspendTenant = (tenantId: string, reason: string) => {
+    if (authenticatedUser?.role !== 'super_admin') return;
+    const target = tenants.find(t => t.id === tenantId);
+    if (target) {
+      const updated: Tenant = { ...target, status: 'suspended' };
+      void apiRequest(`/api/tenants/${tenantId}`, 'PUT', updated);
+    }
+    setTenants(prev => prev.map(t => t.id === tenantId ? { ...t, status: 'suspended' } : t));
+    logAudit('Suspend Facility Access', 'Super Admin Governance', `Suspended facility ${target?.name || tenantId}. Reason: ${reason}`);
+    sendNotification('system', 'super_admin@teapcare.com', 'Facility Suspended', `Facility ${target?.name} was suspended. Reason: ${reason}`);
+  };
+
+  const reactivateTenant = (tenantId: string) => {
+    if (authenticatedUser?.role !== 'super_admin') return;
+    const target = tenants.find(t => t.id === tenantId);
+    if (target) {
+      const updated: Tenant = { ...target, status: 'active' };
+      void apiRequest(`/api/tenants/${tenantId}`, 'PUT', updated);
+    }
+    setTenants(prev => prev.map(t => t.id === tenantId ? { ...t, status: 'active' } : t));
+    logAudit('Reactivate Facility Access', 'Super Admin Governance', `Reactivated facility ${target?.name || tenantId}`);
+  };
+
+  const verifyTenant = (tenantId: string, accreditationNumber?: string) => {
+    if (authenticatedUser?.role !== 'super_admin') return;
+    const target = tenants.find(t => t.id === tenantId);
+    const acc = accreditationNumber || target?.accreditationNumber || 'HEFRA-VERIFIED-2026';
+    if (target) {
+      const updated: Tenant = {
+        ...target,
+        status: 'active',
+        verificationStatus: 'verified',
+        accreditationNumber: acc
+      };
+      void apiRequest(`/api/tenants/${tenantId}`, 'PUT', updated);
+    }
+    setTenants(prev => prev.map(t => t.id === tenantId ? {
+      ...t,
+      status: 'active',
+      verificationStatus: 'verified',
+      accreditationNumber: accreditationNumber || t.accreditationNumber || 'HEFRA-VERIFIED-2026'
+    } : t));
+    logAudit('Facility Verified & Approved', 'Super Admin Governance', `Approved facility ${target?.name} with accreditation ${accreditationNumber || 'HEFRA-VERIFIED-2026'}`);
+  };
+
+  const addBranch = (tenantId: string, branchData: any) => {
+    if (authenticatedUser?.role !== 'super_admin' && !(authenticatedUser?.role === 'org_admin' && authenticatedUser.tenantId === tenantId)) {
+      return null;
+    }
+    const newBranchId = `br-${tenantId}-${Date.now()}`;
+    const newBranch = {
+      id: newBranchId,
+      tenantId,
+      ...branchData,
+      isMain: branchData.isMain || false,
+      createdAt: new Date().toISOString().split('T')[0]
+    };
+    const target = tenants.find(t => t.id === tenantId);
+    if (target) {
+      void apiRequest(`/api/tenants/${tenantId}`, 'PUT', {
+        ...target,
+        branches: [...target.branches, newBranch]
+      });
+    }
+    setTenants(prev => prev.map(t => {
+      if (t.id !== tenantId) return t;
+      return {
+        ...t,
+        branches: [...t.branches, newBranch]
+      };
+    }));
+    logAudit('Register New Branch', 'Branch Operations', `Created branch ${newBranch.name} (${newBranch.code}) under tenant ${tenantId}`);
+    return newBranch;
+  };
+
+  const updateBranch = (tenantId: string, branch: any) => {
+    if (authenticatedUser?.role !== 'super_admin' && !(authenticatedUser?.role === 'org_admin' && authenticatedUser.tenantId === tenantId)) {
+      return;
+    }
+    const target = tenants.find(t => t.id === tenantId);
+    if (target) {
+      void apiRequest(`/api/tenants/${tenantId}`, 'PUT', {
+        ...target,
+        branches: target.branches.map(b => b.id === branch.id ? branch : b)
+      });
+    }
+    setTenants(prev => prev.map(t => {
+      if (t.id !== tenantId) return t;
+      return {
+        ...t,
+        branches: t.branches.map(b => b.id === branch.id ? branch : b)
+      };
+    }));
+    logAudit('Update Branch Details', 'Branch Operations', `Updated branch ${branch.name} (${branch.code})`);
+  };
+
+  const deleteBranch = (tenantId: string, branchId: string) => {
+    if (authenticatedUser?.role !== 'super_admin' && !(authenticatedUser?.role === 'org_admin' && authenticatedUser.tenantId === tenantId)) {
+      return;
+    }
+    const target = tenants.find(t => t.id === tenantId);
+    if (target) {
+      void apiRequest(`/api/tenants/${tenantId}`, 'PUT', {
+        ...target,
+        branches: target.branches.filter(b => b.id !== branchId)
+      });
+    }
+    setTenants(prev => prev.map(t => {
+      if (t.id !== tenantId) return t;
+      return {
+        ...t,
+        branches: t.branches.filter(b => b.id !== branchId)
+      };
+    }));
+    logAudit('Delete / Deactivate Branch', 'Branch Operations', `Removed branch ${branchId} from tenant ${tenantId}`);
+  };
+
+  const updateTenant = (updated: Tenant) => {
+    if (authenticatedUser?.role !== 'super_admin' && !(authenticatedUser?.role === 'org_admin' && authenticatedUser.tenantId === updated.id)) {
+      return;
+    }
+    const exists = tenants.some((t) => t.id === updated.id);
+    setTenants((prev) =>
+      exists ? prev.map((t) => (t.id === updated.id ? updated : t)) : [updated, ...prev]
+    );
+    if (exists) {
+      void apiRequest(`/api/tenants/${updated.id}`, 'PUT', updated);
+      logAudit('Update Tenant Profile', 'SaaS Settings', `Updated ${updated.name}`);
+    } else if (authenticatedUser?.role === 'super_admin') {
+      void apiRequest('/api/tenants', 'POST', updated);
+      logAudit('Register Healthcare Facility', 'Super Admin Governance', `Onboarded ${updated.name} (${updated.code})`);
+    }
+  };
+
+  const registerFacility = async (
+    payload: Partial<Tenant> & { adminPassword: string }
+  ): Promise<{ ok: boolean; error?: string; tenant?: Tenant; adminUser?: User }> => {
+    if (authenticatedUser?.role !== 'super_admin') {
+      return { ok: false, error: 'Only Platform Super Administrators may register healthcare facilities.' };
+    }
+    const result = await apiRequestWithResult<{ ok: boolean; tenant: Tenant; adminUser?: User }>(
+      '/api/tenants',
+      'POST',
+      payload
+    );
+    if (!result.ok || !result.data?.tenant) {
+      return { ok: false, error: result.error || 'Unable to register facility.' };
+    }
+    const createdTenant = result.data.tenant;
+    const createdAdmin = result.data.adminUser;
+    setTenants((prev) => [createdTenant, ...prev.filter((t) => t.id !== createdTenant.id)]);
+    if (createdAdmin) {
+      setAvailableUsers((prev) => [createdAdmin, ...prev.filter((u) => u.id !== createdAdmin.id)]);
+    }
+    logAudit(
+      'Secure Facility Registration',
+      'Super Admin Governance',
+      `Onboarded ${createdTenant.name} (${createdTenant.code}) · ${createdTenant.licensingBody || 'HeFRA'} ${createdTenant.accreditationNumber || ''}`
+    );
+    return { ok: true, tenant: createdTenant, adminUser: createdAdmin };
+  };
+
+  const publicRegisterFacility = async (
+    payload: Partial<Tenant> & { adminPassword: string }
+  ): Promise<{
+    ok: boolean;
+    error?: string;
+    tenant?: Tenant;
+    adminUser?: User;
+    pendingVerification?: boolean;
+    adminEmail?: string;
+  }> => {
+    try {
+      const res = await fetch('/api/public/register-facility', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'TeapCare-SPA'
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.tenant) {
+        return { ok: false, error: data?.error || 'Unable to complete facility registration.' };
+      }
+      const createdTenant = data.tenant as Tenant;
+      if (data.pendingVerification || !data.adminUser) {
+        return {
+          ok: true,
+          pendingVerification: true,
+          adminEmail: data.adminEmail || payload.adminEmail,
+          tenant: createdTenant
+        };
+      }
+      clearTenantSessionStorageCaches();
+      clearSensitiveClientState();
+      setSupportSessionTenant(null);
+      if (data.token) setAuthToken(data.token);
+      const createdAdmin = data.adminUser as User;
+      setTenants((prev) => [createdTenant, ...prev.filter((t) => t.id !== createdTenant.id)]);
+      setAvailableUsers([createdAdmin]);
+      setAuthenticatedUser(createdAdmin);
+      setCurrentUser(createdAdmin);
+      setCurrentTenantIdState(createdTenant.id);
+      await refreshBootstrap(createdTenant.id);
+      return { ok: true, tenant: createdTenant, adminUser: createdAdmin };
+    } catch {
+      return { ok: false, error: 'Unable to reach TeapCare onboarding service.' };
+    }
+  };
+
+  const toggleTenantModule = (tenantId: string, module: SubscribedModule) => {
+    if (authenticatedUser?.role !== 'super_admin' && !(authenticatedUser?.role === 'org_admin' && authenticatedUser.tenantId === tenantId)) {
+      return;
+    }
+    const target = tenants.find(t => t.id === tenantId);
+    if (target) {
+      const exists = target.subscribedModules.includes(module);
+      const newModules = exists
+        ? target.subscribedModules.filter(m => m !== module)
+        : [...target.subscribedModules, module];
+      void apiRequest(`/api/tenants/${tenantId}`, 'PUT', { ...target, subscribedModules: newModules });
+    }
+    setTenants(prev => prev.map(t => {
+      if (t.id !== tenantId) return t;
+      const exists = t.subscribedModules.includes(module);
+      const newModules = exists 
+        ? t.subscribedModules.filter(m => m !== module)
+        : [...t.subscribedModules, module];
+      return {
+        ...t,
+        subscribedModules: newModules
+      };
+    }));
+    logAudit('Subscription Module Toggle', 'Tenant Management', `Toggled module ${module.toUpperCase()} for ${tenantId}`);
+  };
+
+  const logAudit = (action: string, module: string, details: string) => {
+    const newLog: AuditLog = {
+      id: `log-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      tenantId: currentTenant.id,
+      userName: currentUser.name,
+      role: currentUser.designation || currentUser.role,
+      module,
+      action,
+      details,
+      timestamp: new Date().toISOString()
+    };
+    setAuditLogs(prev => [newLog, ...prev.slice(0, 99)]);
+    void apiRequest('/api/audit-logs', 'POST', newLog);
+  };
+
+  const sendNotification = (type: 'sms' | 'email' | 'system', recipient: string, title: string, message: string) => {
+    const notif: NotificationLog = {
+      id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      tenantId: currentTenant.id,
+      type,
+      recipient,
+      title,
+      message,
+      timestamp: new Date().toISOString(),
+      status: 'delivered'
+    };
+    setNotifications(prev => [notif, ...prev]);
+    void apiRequest('/api/notifications', 'POST', notif);
+  };
+
+  const checkDuplicatePatient = (firstName: string, lastName: string, phone: string, nationalId: string): Patient | null => {
+    const norm = (s: string) => s.trim().toLowerCase();
+    return patients
+      .filter((p) => p.tenantId === currentTenant.id)
+      .find(p => {
+        if (nationalId && p.nationalId && norm(p.nationalId) === norm(nationalId)) return true;
+        if (norm(p.firstName) === norm(firstName) && norm(p.lastName) === norm(lastName) && p.phone === phone) return true;
+        return false;
+      }) || null;
+  };
+
+  const addPatient = (data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>): Patient => {
+    const count = patients.length + 1;
+    const mrn = `TPC-${new Date().getFullYear()}-${count.toString().padStart(4, '0')}`;
+    const newPatient: Patient = {
+      ...data,
+      id: `pat-${Date.now()}`,
+      tenantId: currentTenant.id,
+      mrn,
+      createdAt: new Date().toISOString()
+    };
+    setPatients(prev => [newPatient, ...prev]);
+    void apiRequest('/api/patients', 'POST', newPatient);
+    logAudit('Patient Registration', 'Reception', `Registered new patient ${newPatient.firstName} ${newPatient.lastName} (${mrn})`);
+    sendNotification('sms', newPatient.phone, 'Registration Confirmation', `Welcome to ${currentTenant.name}. Your patient identification number is ${mrn}.`);
+    return newPatient;
+  };
+
+  const updatePatient = (updated: Patient) => {
+    setPatients(prev => prev.map(p => p.id === updated.id ? updated : p));
+    void apiRequest(`/api/patients/${updated.id}`, 'PUT', updated);
+    logAudit('Update Patient Records', 'Shared Patient Registry', `Updated patient demographics for ${updated.mrn}`);
+  };
+
+  const addLabOrder = (data: {
+    patientId: string;
+    testIds: string[];
+    testNames: string[];
+    doctorName: string;
+    clinicalIndication: string;
+    priority: 'routine' | 'urgent' | 'stat';
+    specimenType: string;
+  }): LabOrder => {
+    const orderNum = `LIS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const barcode = `SMP-${Math.floor(100000 + Math.random() * 900000)}`;
+    const newOrder: LabOrder = {
+      id: `lo-${Date.now()}`,
+      tenantId: currentTenant.id,
+      branchId: currentTenant.activeBranchId,
+      orderNumber: orderNum,
+      patientId: data.patientId,
+      testIds: data.testIds,
+      testNames: data.testNames,
+      doctorName: data.doctorName,
+      clinicalIndication: data.clinicalIndication,
+      priority: data.priority,
+      status: 'sample_collected',
+      sampleBarcode: barcode,
+      specimenType: data.specimenType,
+      collectedAt: new Date().toISOString(),
+      collectedBy: currentUser.name,
+      results: {},
+      createdAt: new Date().toISOString()
+    };
+    setLabOrders(prev => [newOrder, ...prev]);
+    void apiRequest('/api/lab-orders', 'POST', newOrder);
+    logAudit('Create Laboratory Requisition', 'Laboratory', `Created lab order ${orderNum} with barcode ${barcode}`);
+    return newOrder;
+  };
+
+  const updateLabOrder = (updated: LabOrder) => {
+    setLabOrders(prev => prev.map(o => o.id === updated.id ? updated : o));
+    void apiRequest(`/api/lab-orders/${updated.id}`, 'PUT', updated);
+    logAudit('Update Lab Results', 'Laboratory', `Saved test results for ${updated.orderNumber}`);
+  };
+
+  const verifyLabOrder = (orderId: string, notes: string, verifier: string) => {
+    const existingOrder = labOrders.find(o => o.id === orderId);
+    const verifiedAt = new Date().toISOString();
+    const tenant = tenants.find((t) => t.id === (existingOrder?.tenantId || currentTenant.id)) || currentTenant;
+    const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
+    const verifierProfile = resolveStaffProfile(verifier, staffPool, tenant.id, ['lab_scientist', 'org_admin']);
+    const performerName = existingOrder?.performedBy || existingOrder?.collectedBy || verifier;
+    const performerProfile = resolveStaffProfile(performerName, staffPool, tenant.id, ['lab_scientist']);
+    const verificationCode =
+      existingOrder?.verificationCode ||
+      buildReportVerificationCode('LAB', existingOrder?.orderNumber || orderId, tenant.code);
+    const securityHash = computeDeterministicHexDigest(
+      `LAB|${tenant.id}|${existingOrder?.orderNumber || orderId}|${verifier}|${verifiedAt}`
+    );
+
+    if (existingOrder) {
+      const updated: LabOrder = {
+        ...existingOrder,
+        status: 'verified',
+        pathologistNotes: notes,
+        performedBy: performerProfile.name,
+        performedBySignature: existingOrder.performedBySignature || performerProfile.signatureDataUrl,
+        verifiedBy: verifier,
+        verifiedByLicense: verifierProfile.licenseNumber || (authenticatedUser?.licenseNumber || currentUser.licenseNumber),
+        verifiedBySignature: verifierProfile.signatureDataUrl || authenticatedUser?.signatureDataUrl || currentUser.signatureDataUrl,
+        verifiedAt,
+        verificationCode,
+        securityHash
+      };
+      void apiRequest(`/api/lab-orders/${orderId}`, 'PUT', updated);
+    }
+    setLabOrders(prev => prev.map(o => {
+      if (o.id !== orderId) return o;
+      const updated: LabOrder = {
+        ...o,
+        status: 'verified',
+        pathologistNotes: notes,
+        performedBy: performerProfile.name,
+        performedBySignature: o.performedBySignature || performerProfile.signatureDataUrl,
+        verifiedBy: verifier,
+        verifiedByLicense: verifierProfile.licenseNumber || (authenticatedUser?.licenseNumber || currentUser.licenseNumber),
+        verifiedBySignature: verifierProfile.signatureDataUrl || authenticatedUser?.signatureDataUrl || currentUser.signatureDataUrl,
+        verifiedAt,
+        verificationCode,
+        securityHash
+      };
+      const patient = patients.find(p => p.id === o.patientId);
+      if (patient) {
+        sendNotification('sms', patient.phone, 'Laboratory Results Ready', `Dear ${patient.firstName}, your laboratory diagnostic report ${o.orderNumber} is certified and available. Verify code: ${verificationCode}.`);
+      }
+      return updated;
+    }));
+    logAudit('Verify Diagnostic Report', 'Laboratory', `Certified and signed lab report for ${orderId} (${verificationCode})`);
+  };
+
+  const addRadiologyOrder = (data: {
+    patientId: string;
+    examId: string;
+    examName: string;
+    modality: any;
+    referringDoctor: string;
+    clinicalHistory: string;
+    priority: 'routine' | 'urgent' | 'stat';
+    scheduledDate: string;
+    status?: RadiologyOrder['status'];
+    branchId?: string;
+    insuranceProvider?: string;
+    insurancePolicyNo?: string;
+    invoiceId?: string;
+  }): RadiologyOrder => {
+    const accNumber = `ACC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const studyUid = `1.2.826.0.1.3680043.8.498.${Date.now()}`;
+
+    const preset =
+      data.modality === 'CT'
+        ? 'brain_ct'
+        : data.modality === 'US'
+        ? 'abdomen_us'
+        : data.modality === 'MR'
+        ? 'spine_mri'
+        : data.modality === 'MG'
+        ? 'mammogram'
+        : data.modality === 'RF'
+        ? 'fluoroscopy'
+        : data.modality === 'DXA'
+        ? 'dexa'
+        : 'chest_xray';
+
+    const sliceCount = preset === 'brain_ct' ? 8 : preset === 'spine_mri' ? 6 : preset === 'abdomen_us' || preset === 'mammogram' ? 4 : preset === 'fluoroscopy' ? 5 : 1;
+    const rawSize = preset === 'spine_mri' ? 240.0 : preset === 'brain_ct' ? 165.0 : preset === 'mammogram' ? 88.0 : preset === 'abdomen_us' ? 38.0 : 26.0;
+    const initialStatus = data.status || 'acquired';
+
+    const newOrder: RadiologyOrder = {
+      id: `ro-${Date.now()}`,
+      tenantId: currentTenant.id,
+      branchId: data.branchId || currentTenant.activeBranchId,
+      accessionNumber: accNumber,
+      studyInstanceUid: studyUid,
+      patientId: data.patientId,
+      examId: data.examId,
+      examName: data.examName,
+      modality: data.modality,
+      referringDoctor: data.referringDoctor,
+      clinicalHistory: data.clinicalHistory,
+      priority: data.priority,
+      status: initialStatus,
+      scheduledDate: data.scheduledDate,
+      acquiredAt: initialStatus === 'acquired' ? new Date().toISOString() : undefined,
+      technologistName: initialStatus === 'acquired' ? (authenticatedUser?.name || currentUser.name) : undefined,
+      pacsArchived: initialStatus === 'acquired',
+      compressionSyntax: 'JPEG-LS Lossless',
+      rawSizeMb: rawSize,
+      compressedSizeMb: Number((rawSize * 0.42).toFixed(1)),
+      interBranchAuthorized: true,
+      insuranceProvider: data.insuranceProvider,
+      insurancePolicyNo: data.insurancePolicyNo,
+      invoiceId: data.invoiceId,
+      dicomSeries: [
+        {
+          seriesUid: `${studyUid}.1`,
+          seriesDescription: `${data.examName} Diagnostic Series`,
+          modality: data.modality,
+          slicesCount: sliceCount,
+          defaultWindowWidth: preset === 'brain_ct' ? 80 : preset === 'spine_mri' ? 900 : preset === 'mammogram' ? 2000 : 1500,
+          defaultWindowCenter: preset === 'brain_ct' ? 40 : preset === 'spine_mri' ? 420 : preset === 'mammogram' ? 1000 : -600,
+          slices: Array.from({ length: sliceCount }).map((_, i) => ({
+            sliceIndex: i + 1,
+            thickness: preset === 'brain_ct' || preset === 'spine_mri' ? '4.0 mm' : '1.0 mm',
+            description: `Image ${i + 1} · ${data.examName}`,
+            kvp: preset === 'mammogram' ? 28 : preset === 'abdomen_us' || preset === 'spine_mri' ? 0 : 120,
+            mas: preset === 'abdomen_us' || preset === 'spine_mri' ? 0 : preset === 'brain_ct' ? 240 : 4.0,
+            renderPreset: preset as any
+          }))
+        }
+      ],
+      createdAt: new Date().toISOString()
+    };
+    setRadiologyOrders(prev => [newOrder, ...prev]);
+    void apiRequest('/api/radiology-orders', 'POST', newOrder);
+    logAudit('Schedule Imaging Study', 'Radiology', `Created imaging requisition ${accNumber} (${data.examName})`);
+    return newOrder;
+  };
+
+  const updateRadiologyOrder = (updated: RadiologyOrder) => {
+    setRadiologyOrders(prev => prev.map(o => o.id === updated.id ? updated : o));
+    void apiRequest(`/api/radiology-orders/${updated.id}`, 'PUT', updated);
+    logAudit('Update Radiology Study', 'Radiology', `Updated examination report for ${updated.accessionNumber}`);
+  };
+
+  const verifyRadiologyOrder = (
+    orderId: string,
+    findings: string,
+    impression: string,
+    recommendations: string,
+    radiologist: string,
+    options?: { isCriticalFinding?: boolean; amendmentReason?: string }
+  ) => {
+    const now = new Date().toISOString();
+    const existingOrder = radiologyOrders.find(o => o.id === orderId);
+    const tenant = tenants.find((t) => t.id === (existingOrder?.tenantId || currentTenant.id)) || currentTenant;
+    const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
+    const radProfile = resolveStaffProfile(radiologist, staffPool, tenant.id, ['radiologist', 'org_admin']);
+    const techProfile = resolveStaffProfile(
+      existingOrder?.technologistName || 'Imaging Technologist',
+      staffPool,
+      tenant.id,
+      ['radiologist']
+    );
+    const verificationCode =
+      existingOrder?.verificationCode ||
+      buildReportVerificationCode('RAD', existingOrder?.accessionNumber || orderId, tenant.code);
+    const securityHash = computeDeterministicHexDigest(
+      `RAD|${tenant.id}|${existingOrder?.accessionNumber || orderId}|${radiologist}|${now}`
+    );
+
+    if (existingOrder) {
+      const existingVersions = existingOrder.reportVersions || [];
+      const nextVer = existingVersions.length + 1;
+      const isAmendment = existingVersions.length > 0 || existingOrder.status === 'verified';
+      const updatedOrder: RadiologyOrder = {
+        ...existingOrder,
+        status: 'verified',
+        findings,
+        impression,
+        recommendations,
+        isCriticalFinding: options?.isCriticalFinding ?? existingOrder.isCriticalFinding,
+        criticalNotifiedAt: options?.isCriticalFinding ? now : existingOrder.criticalNotifiedAt,
+        technologistName: existingOrder.technologistName || techProfile.name,
+        technologistSignature: existingOrder.technologistSignature || techProfile.signatureDataUrl,
+        reportedBy: radiologist,
+        reportedAt: existingOrder.reportedAt || now,
+        verifiedBy: radiologist,
+        verifiedByLicense: radProfile.licenseNumber || authenticatedUser?.licenseNumber || currentUser.licenseNumber,
+        verifiedBySignature: radProfile.signatureDataUrl || authenticatedUser?.signatureDataUrl || currentUser.signatureDataUrl,
+        verifiedAt: now,
+        verificationCode,
+        securityHash,
+        reportVersions: [
+          ...existingVersions,
+          {
+            version: nextVer,
+            findings,
+            impression,
+            recommendations,
+            author: radiologist,
+            timestamp: now,
+            status: isAmendment ? 'amended' : 'verified',
+            amendmentReason: options?.amendmentReason
+          }
+        ]
+      };
+      void apiRequest(`/api/radiology-orders/${orderId}`, 'PUT', updatedOrder);
+    }
+    setRadiologyOrders(prev => prev.map(o => {
+      if (o.id !== orderId) return o;
+      const existingVersions = o.reportVersions || [];
+      const nextVer = existingVersions.length + 1;
+      const isAmendment = existingVersions.length > 0 || o.status === 'verified';
+      const updated: RadiologyOrder = {
+        ...o,
+        status: 'verified',
+        findings,
+        impression,
+        recommendations,
+        isCriticalFinding: options?.isCriticalFinding ?? o.isCriticalFinding,
+        criticalNotifiedAt: options?.isCriticalFinding ? now : o.criticalNotifiedAt,
+        technologistName: o.technologistName || techProfile.name,
+        technologistSignature: o.technologistSignature || techProfile.signatureDataUrl,
+        reportedBy: radiologist,
+        reportedAt: o.reportedAt || now,
+        verifiedBy: radiologist,
+        verifiedByLicense: radProfile.licenseNumber || authenticatedUser?.licenseNumber || currentUser.licenseNumber,
+        verifiedBySignature: radProfile.signatureDataUrl || authenticatedUser?.signatureDataUrl || currentUser.signatureDataUrl,
+        verifiedAt: now,
+        verificationCode,
+        securityHash,
+        reportVersions: [
+          ...existingVersions,
+          {
+            version: nextVer,
+            findings,
+            impression,
+            recommendations,
+            author: radiologist,
+            timestamp: now,
+            status: isAmendment ? 'amended' : 'verified',
+            amendmentReason: options?.amendmentReason
+          }
+        ]
+      };
+      const patient = patients.find(p => p.id === o.patientId);
+      if (patient) {
+        sendNotification(
+          'sms',
+          patient.phone,
+          options?.isCriticalFinding ? 'URGENT Radiology Critical Alert' : 'Radiology Report Certified',
+          options?.isCriticalFinding
+            ? `CRITICAL FINDING ALERT: Study ${o.accessionNumber} for ${patient.firstName} ${patient.lastName} verified by ${radiologist}. Referring clinician ${o.referringDoctor} notified immediately.`
+            : `Dear ${patient.firstName}, your imaging study ${o.accessionNumber} has been verified by the radiologist. Verify code: ${verificationCode}.`
+        );
+      }
+      return updated;
+    }));
+    logAudit(
+      options?.amendmentReason ? 'Radiology Report Amended' : 'Radiologist Sign-Off',
+      'Radiology',
+      `${options?.amendmentReason ? `Amended (${options.amendmentReason}) ` : 'Certified '}imaging findings & impression for ${orderId} (${verificationCode})`
+    );
+  };
+
+  const addNewMedicine = (med: Omit<Medicine, 'id' | 'tenantId'>) => {
+    const newMed: Medicine = {
+      ...med,
+      id: `med-${Date.now()}`,
+      tenantId: currentTenant.id
+    };
+    setMedicines(prev => [newMed, ...prev]);
+    void apiRequest('/api/medicines', 'POST', { ...newMed, isPartnerStock: false });
+    logAudit('Add Medicine to Formulary', 'Pharmacy', `Added ${newMed.brandName} (${newMed.strength})`);
+  };
+
+  const updateMedicine = (updated: Medicine) => {
+    setMedicines(prev => prev.map(m => m.id === updated.id ? updated : m));
+    void apiRequest(`/api/medicines/${updated.id}`, 'PUT', updated);
+    logAudit('Update Medicine Catalogue', 'Pharmacy', `Updated ${updated.brandName} (${updated.sku})`);
+  };
+
+  const addMedicineBatch = (medicineId: string, batchData: { batchNumber: string; expiryDate: string; quantity: number; unitCost: number; supplier: string; branchId?: string }) => {
+    const newBatch = {
+      ...batchData,
+      id: `batch-${Date.now()}-${Math.floor(Math.random() * 100)}`,
+      receivedAt: new Date().toISOString(),
+      status: 'active' as const
+    };
+    const targetMed = medicines.find(m => m.id === medicineId);
+    if (targetMed) {
+      void apiRequest(`/api/medicines/${medicineId}`, 'PUT', {
+        ...targetMed,
+        batches: [...targetMed.batches, newBatch]
+      });
+    }
+    setMedicines(prev => prev.map(m => {
+      if (m.id !== medicineId) return m;
+      return {
+        ...m,
+        batches: [...m.batches, newBatch]
+      };
+    }));
+    logAudit('Receive Stock Batch', 'Pharmacy', `Received batch ${batchData.batchNumber} with ${batchData.quantity} units`);
+  };
+
+  const adjustMedicineBatch = (medicineId: string, batchNumber: string, delta: number, newStatus?: 'active' | 'quarantined' | 'damaged' | 'expired') => {
+    const targetMed = medicines.find(m => m.id === medicineId);
+    if (targetMed) {
+      void apiRequest(`/api/medicines/${medicineId}`, 'PUT', {
+        ...targetMed,
+        batches: targetMed.batches.map(b => {
+          if (b.batchNumber !== batchNumber) return b;
+          return {
+            ...b,
+            quantity: Math.max(0, b.quantity + delta),
+            status: newStatus || b.status || 'active'
+          };
+        })
+      });
+    }
+    setMedicines(prev => prev.map(m => {
+      if (m.id !== medicineId) return m;
+      return {
+        ...m,
+        batches: m.batches.map(b => {
+          if (b.batchNumber !== batchNumber) return b;
+          return {
+            ...b,
+            quantity: Math.max(0, b.quantity + delta),
+            status: newStatus || b.status || 'active'
+          };
+        })
+      };
+    }));
+    logAudit('Batch Stock Adjustment', 'Pharmacy Inventory', `Adjusted batch ${batchNumber} by ${delta >= 0 ? `+${delta}` : delta} units`);
+  };
+
+  const addPrescription = (data: { patientId: string; doctorName: string; diagnosis: string; items: any[]; notes?: string; attachmentName?: string; prescriptionFormDataUrl?: string }): Prescription => {
+    const rxNumber = `RX-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const verificationCode = buildReportVerificationCode('RX', rxNumber, currentTenant.code);
+    const securityHash = computeDeterministicHexDigest(`RX|${currentTenant.id}|${rxNumber}|${data.patientId}`);
+    const newRx: Prescription = {
+      id: `rx-${Date.now()}`,
+      tenantId: currentTenant.id,
+      branchId: currentTenant.activeBranchId,
+      rxNumber,
+      patientId: data.patientId,
+      doctorName: data.doctorName,
+      diagnosis: data.diagnosis,
+      notes: data.notes,
+      attachmentName: data.attachmentName,
+      prescriptionFormDataUrl: data.prescriptionFormDataUrl,
+      validationStatus: 'pending_review',
+      items: data.items.map(it => ({
+        ...it,
+        quantityDispensed: 0
+      })),
+      status: 'pending',
+      dispenseHistory: [],
+      verificationCode,
+      securityHash,
+      createdAt: new Date().toISOString()
+    };
+    setPrescriptions(prev => [newRx, ...prev]);
+    void apiRequest('/api/prescriptions', 'POST', newRx);
+    logAudit('Register Prescription', 'Pharmacy', `Registered prescription ${rxNumber} for patient`);
+    return newRx;
+  };
+
+  const verifyPrescription = (rxId: string, verifierName: string, notes?: string) => {
+    const existingRx = prescriptions.find(r => r.id === rxId);
+    const verifiedAt = new Date().toISOString();
+    const tenant = tenants.find((t) => t.id === (existingRx?.tenantId || currentTenant.id)) || currentTenant;
+    const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
+    const verifierProfile = resolveStaffProfile(verifierName, staffPool, tenant.id, ['pharmacist', 'org_admin']);
+    const verificationCode =
+      existingRx?.verificationCode ||
+      buildReportVerificationCode('RX', existingRx?.rxNumber || rxId, tenant.code);
+    const securityHash = computeDeterministicHexDigest(
+      `RX|${tenant.id}|${existingRx?.rxNumber || rxId}|${verifierName}|${verifiedAt}`
+    );
+
+    if (existingRx) {
+      void apiRequest(`/api/prescriptions/${rxId}`, 'PUT', {
+        ...existingRx,
+        validationStatus: 'verified',
+        verifiedBy: verifierName,
+        verifiedByLicense: verifierProfile.licenseNumber || authenticatedUser?.licenseNumber || currentUser.licenseNumber,
+        verifiedBySignature: verifierProfile.signatureDataUrl || authenticatedUser?.signatureDataUrl || currentUser.signatureDataUrl,
+        verifiedAt,
+        verificationCode,
+        securityHash,
+        notes: notes !== undefined ? notes : existingRx.notes
+      });
+    }
+    setPrescriptions(prev => prev.map(r => {
+      if (r.id !== rxId) return r;
+      return {
+        ...r,
+        validationStatus: 'verified',
+        verifiedBy: verifierName,
+        verifiedByLicense: verifierProfile.licenseNumber || authenticatedUser?.licenseNumber || currentUser.licenseNumber,
+        verifiedBySignature: verifierProfile.signatureDataUrl || authenticatedUser?.signatureDataUrl || currentUser.signatureDataUrl,
+        verifiedAt,
+        verificationCode,
+        securityHash,
+        notes: notes !== undefined ? notes : r.notes
+      };
+    }));
+    logAudit('Pharmacist Rx Verification', 'Pharmacy Clinical', `Clinically verified prescription ${rxId} by ${verifierName}`);
+  };
+
+  const dispensePrescription = (rxId: string, itemsDeducted: Array<{ medicineId: string; batchNumber: string; quantity: number }>) => {
+    // Persist deducted medicine batches
+    medicines.forEach(m => {
+      const deduction = itemsDeducted.find(d => d.medicineId === m.id);
+      if (!deduction) return;
+      const updatedMed: Medicine = {
+        ...m,
+        batches: m.batches.map(b =>
+          b.batchNumber === deduction.batchNumber
+            ? { ...b, quantity: Math.max(0, b.quantity - deduction.quantity) }
+            : b
+        )
+      };
+      void apiRequest(`/api/medicines/${m.id}`, 'PUT', updatedMed);
+    });
+
+    // Deduct batches
+    setMedicines(prevMeds => {
+      return prevMeds.map(m => {
+        const deduction = itemsDeducted.find(d => d.medicineId === m.id);
+        if (!deduction) return m;
+        return {
+          ...m,
+          batches: m.batches.map(b => {
+            if (b.batchNumber === deduction.batchNumber) {
+              return { ...b, quantity: Math.max(0, b.quantity - deduction.quantity) };
+            }
+            return b;
+          })
+        };
+      });
+    });
+
+    const existingRx = prescriptions.find(r => r.id === rxId);
+    if (existingRx) {
+      void apiRequest(`/api/prescriptions/${rxId}`, 'PUT', {
+        ...existingRx,
+        status: 'dispensed',
+        items: existingRx.items.map(it => ({
+          ...it,
+          quantityDispensed: it.quantityRequested
+        }))
+      });
+    }
+
+    // Mark prescription dispensed
+    setPrescriptions(prevRx => {
+      return prevRx.map(r => {
+        if (r.id !== rxId) return r;
+        return {
+          ...r,
+          status: 'dispensed',
+          items: r.items.map(it => ({
+            ...it,
+            quantityDispensed: it.quantityRequested
+          }))
+        };
+      });
+    });
+
+    logAudit('Dispense Prescription', 'Pharmacy', `Dispensed prescription ${rxId}`);
+  };
+
+  const dispensePrescriptionPartial = (
+    rxId: string,
+    itemsDeducted: Array<{ medicineId: string; medicineName: string; batchNumber: string; quantity: number }>,
+    dispensedBy: string,
+    branchId: string
+  ) => {
+    const validDeductions = itemsDeducted.filter(d => d.quantity > 0);
+    if (validDeductions.length === 0) return;
+
+    const nowIso = new Date().toISOString();
+    medicines.forEach(m => {
+      const medDeductions = validDeductions.filter(d => d.medicineId === m.id);
+      if (medDeductions.length === 0) return;
+      const updatedMed: Medicine = {
+        ...m,
+        batches: m.batches.map(b => {
+          const sumForBatch = medDeductions
+            .filter(d => d.batchNumber === b.batchNumber)
+            .reduce((acc, d) => acc + d.quantity, 0);
+          if (sumForBatch <= 0) return b;
+          return { ...b, quantity: Math.max(0, b.quantity - sumForBatch) };
+        })
+      };
+      void apiRequest(`/api/medicines/${m.id}`, 'PUT', updatedMed);
+    });
+
+    setMedicines(prevMeds => {
+      return prevMeds.map(m => {
+        const medDeductions = validDeductions.filter(d => d.medicineId === m.id);
+        if (medDeductions.length === 0) return m;
+        return {
+          ...m,
+          batches: m.batches.map(b => {
+            const sumForBatch = medDeductions
+              .filter(d => d.batchNumber === b.batchNumber)
+              .reduce((acc, d) => acc + d.quantity, 0);
+            if (sumForBatch <= 0) return b;
+            return { ...b, quantity: Math.max(0, b.quantity - sumForBatch) };
+          })
+        };
+      });
+    });
+
+    const newEvent = {
+      id: `disp-${Date.now()}`,
+      dispensedAt: nowIso,
+      dispensedBy,
+      branchId,
+      items: validDeductions
+    };
+
+    const existingRx = prescriptions.find(r => r.id === rxId);
+    const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
+    const dispenserProfile = resolveStaffProfile(dispensedBy, staffPool, existingRx?.tenantId || currentTenant.id, ['pharmacist', 'org_admin']);
+    const dispenserLicense = dispenserProfile.licenseNumber || authenticatedUser?.licenseNumber || currentUser.licenseNumber;
+    const dispenserSig = dispenserProfile.signatureDataUrl || authenticatedUser?.signatureDataUrl || currentUser.signatureDataUrl;
+
+    if (existingRx) {
+      const updatedItems = existingRx.items.map(it => {
+        const addedQty = validDeductions
+          .filter(d => d.medicineId === it.medicineId)
+          .reduce((acc, d) => acc + d.quantity, 0);
+        return {
+          ...it,
+          quantityDispensed: Math.min(it.quantityRequested, it.quantityDispensed + addedQty)
+        };
+      });
+      const allDone = updatedItems.every(it => it.quantityDispensed >= it.quantityRequested);
+      const anyDone = updatedItems.some(it => it.quantityDispensed > 0);
+      void apiRequest(`/api/prescriptions/${rxId}`, 'PUT', {
+        ...existingRx,
+        items: updatedItems,
+        status: allDone ? 'dispensed' : anyDone ? 'partially_dispensed' : 'pending',
+        validationStatus: existingRx.validationStatus || 'verified',
+        verifiedBy: existingRx.verifiedBy || dispensedBy,
+        verifiedByLicense: existingRx.verifiedByLicense || dispenserLicense,
+        verifiedBySignature: existingRx.verifiedBySignature || dispenserSig,
+        verifiedAt: existingRx.verifiedAt || nowIso,
+        dispensedBy,
+        dispensedByLicense: dispenserLicense,
+        dispensedBySignature: dispenserSig,
+        dispenseHistory: [newEvent, ...(existingRx.dispenseHistory || [])]
+      });
+    }
+
+    setPrescriptions(prevRx => {
+      return prevRx.map(r => {
+        if (r.id !== rxId) return r;
+        const updatedItems = r.items.map(it => {
+          const addedQty = validDeductions
+            .filter(d => d.medicineId === it.medicineId)
+            .reduce((acc, d) => acc + d.quantity, 0);
+          return {
+            ...it,
+            quantityDispensed: Math.min(it.quantityRequested, it.quantityDispensed + addedQty)
+          };
+        });
+        const allDone = updatedItems.every(it => it.quantityDispensed >= it.quantityRequested);
+        const anyDone = updatedItems.some(it => it.quantityDispensed > 0);
+        return {
+          ...r,
+          items: updatedItems,
+          status: allDone ? 'dispensed' : anyDone ? 'partially_dispensed' : 'pending',
+          validationStatus: r.validationStatus || 'verified',
+          verifiedBy: r.verifiedBy || dispensedBy,
+          verifiedByLicense: r.verifiedByLicense || dispenserLicense,
+          verifiedBySignature: r.verifiedBySignature || dispenserSig,
+          verifiedAt: r.verifiedAt || nowIso,
+          dispensedBy,
+          dispensedByLicense: dispenserLicense,
+          dispensedBySignature: dispenserSig,
+          dispenseHistory: [newEvent, ...(r.dispenseHistory || [])]
+        };
+      });
+    });
+
+    logAudit('Prescription Dispensing', 'Pharmacy', `Dispensed ${validDeductions.length} item(s) for Rx ${rxId} at branch ${branchId}`);
+  };
+
+  const processPOSSale = (
+    patientId: string | null,
+    items: Array<{ medicineId: string; brandName: string; unitPrice: number; quantity: number; batchNumber: string }>,
+    paymentMethod: PaymentMethod,
+    customerPhone?: string
+  ) => {
+    // Persist inventory deduction
+    medicines.forEach(m => {
+      const matchingItems = items.filter(it => it.medicineId === m.id);
+      if (matchingItems.length === 0) return;
+      const updatedMed: Medicine = {
+        ...m,
+        batches: m.batches.map(b => {
+          const batchQty = matchingItems
+            .filter(it => it.batchNumber === b.batchNumber)
+            .reduce((sum, it) => sum + it.quantity, 0);
+          if (batchQty <= 0) return b;
+          return { ...b, quantity: Math.max(0, b.quantity - batchQty) };
+        })
+      };
+      void apiRequest(`/api/medicines/${m.id}`, 'PUT', updatedMed);
+    });
+
+    // Deduct inventory
+    setMedicines(prevMeds => {
+      return prevMeds.map(m => {
+        const itemInSale = items.find(it => it.medicineId === m.id);
+        if (!itemInSale) return m;
+        return {
+          ...m,
+          batches: m.batches.map(b => {
+            if (b.batchNumber === itemInSale.batchNumber) {
+              return { ...b, quantity: Math.max(0, b.quantity - itemInSale.quantity) };
+            }
+            return b;
+          })
+        };
+      });
+    });
+
+    const subtotal = items.reduce((sum, it) => sum + (it.unitPrice * it.quantity), 0);
+    const invoiceNum = `POS-${Date.now().toString().slice(-6)}`;
+    const receiptNum = `REC-${Date.now().toString().slice(-6)}`;
+    const invoiceId = `inv-${Date.now()}`;
+
+    const targetPatient = patientId ? patients.find(p => p.id === patientId) : null;
+    const patientName = targetPatient ? `${targetPatient.firstName} ${targetPatient.lastName}` : 'Walk-in Cash Customer';
+
+    const newReceipt: PaymentReceipt = {
+      id: `rc-${Date.now()}`,
+      receiptNumber: receiptNum,
+      invoiceId,
+      tenantId: currentTenant.id,
+      amount: subtotal,
+      method: paymentMethod,
+      momoPhoneNumber: customerPhone,
+      momoNetwork: paymentMethod === 'momo_mtn' ? 'MTN Mobile Money' : paymentMethod === 'momo_telecel' ? 'Telecel Cash' : undefined,
+      transactionRef: `TXN-${Math.floor(1000000 + Math.random() * 9000000)}`,
+      cashierName: currentUser.name,
+      paidAt: new Date().toISOString()
+    };
+
+    const newInvoice: Invoice = {
+      id: invoiceId,
+      tenantId: currentTenant.id,
+      branchId: currentTenant.activeBranchId,
+      invoiceNumber: invoiceNum,
+      patientId: patientId || 'walkin',
+      patientName,
+      items: items.map((it, idx) => ({
+        id: `pos-item-${idx}`,
+        module: 'pharmacy',
+        serviceCode: 'PHARM-SALE',
+        description: `${it.brandName} (Batch: ${it.batchNumber})`,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+        total: it.unitPrice * it.quantity,
+        referenceId: `pos-${invoiceNum}`
+      })),
+      subtotal,
+      discount: 0,
+      tax: 0,
+      total: subtotal,
+      amountPaid: subtotal,
+      balance: 0,
+      status: 'paid',
+      createdAt: new Date().toISOString(),
+      payments: [newReceipt]
+    };
+
+    setInvoices(prev => [newInvoice, ...prev]);
+    void apiRequest('/api/invoices', 'POST', newInvoice).then(() =>
+      apiRequest(`/api/invoices/${invoiceId}/payments`, 'POST', {
+        amount: subtotal,
+        method: paymentMethod,
+        momoPhoneNumber: customerPhone,
+        momoNetwork: newReceipt.momoNetwork
+      })
+    );
+    logAudit('Point of Sale Checkout', 'Pharmacy POS', `Completed POS sale ${invoiceNum} for ${formatCurrency(subtotal, currentTenant.currency)} via ${paymentMethod}`);
+    
+    if (customerPhone) {
+      sendNotification('sms', customerPhone, 'Pharmacy Receipt', `Thank you for choosing ${currentTenant.name}. Receipt ${receiptNum} for ${formatCurrency(subtotal, currentTenant.currency)} is confirmed.`);
+    }
+
+    return { invoice: newInvoice, receipt: newReceipt };
+  };
+
+  const createCombinedInvoice = (patientId: string, items: Array<{ module: SubscribedModule; serviceCode: string; description: string; quantity: number; unitPrice: number; referenceId: string }>): Invoice => {
+    const patient = patients.find(p => p.id === patientId);
+    const invoiceNum = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const subtotal = items.reduce((sum, it) => sum + (it.unitPrice * it.quantity), 0);
+
+    const newInv: Invoice = {
+      id: `inv-${Date.now()}`,
+      tenantId: currentTenant.id,
+      branchId: currentTenant.activeBranchId,
+      invoiceNumber: invoiceNum,
+      patientId,
+      patientName: patient ? `${patient.firstName} ${patient.lastName}` : 'General Patient',
+      items: items.map((it, idx) => ({
+        ...it,
+        id: `inv-it-${idx}`,
+        total: it.unitPrice * it.quantity
+      })),
+      subtotal,
+      discount: 0,
+      tax: 0,
+      total: subtotal,
+      amountPaid: 0,
+      balance: subtotal,
+      status: 'unpaid',
+      createdAt: new Date().toISOString(),
+      payments: []
+    };
+
+    setInvoices(prev => [newInv, ...prev]);
+    void apiRequest('/api/invoices', 'POST', newInv);
+    logAudit('Generate Consolidated Invoice', 'Finance Desk', `Generated unified bill ${invoiceNum} for ${newInv.patientName} (${formatCurrency(subtotal, currentTenant.currency)})`);
+    return newInv;
+  };
+
+  const recordPayment = (
+    invoiceId: string,
+    amount: number,
+    method: PaymentMethod,
+    momoPhone?: string,
+    momoNetwork?: string,
+    details?: {
+      transactionRef?: string;
+      insuranceProvider?: string;
+      insuranceMemberNumber?: string;
+    }
+  ): PaymentReceipt => {
+    const receiptNum = `REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const newReceipt: PaymentReceipt = {
+      id: `pmt-${Date.now()}`,
+      receiptNumber: receiptNum,
+      invoiceId,
+      tenantId: currentTenant.id,
+      amount,
+      method,
+      momoPhoneNumber: momoPhone,
+      momoNetwork,
+      insuranceProvider: details?.insuranceProvider,
+      insuranceMemberNumber: details?.insuranceMemberNumber,
+      transactionRef:
+        details?.transactionRef ||
+        (method.includes('momo')
+          ? `MOMO-${Math.floor(10000000 + Math.random() * 90000000)}`
+          : `REF-${Date.now().toString().slice(-8)}`),
+      cashierName: currentUser.name,
+      paidAt: new Date().toISOString()
+    };
+
+    const existingInv = invoices.find(inv => inv.id === invoiceId);
+    if (existingInv) {
+      const newPaid = existingInv.amountPaid + amount;
+      const newBalance = Math.max(0, existingInv.total - newPaid);
+      const newStatus = newBalance <= 0 ? 'paid' : 'partial';
+      void apiRequest(`/api/invoices/${invoiceId}/payments`, 'POST', {
+        amount,
+        method,
+        momoPhoneNumber: momoPhone,
+        momoNetwork,
+        transactionRef: details?.transactionRef,
+        insuranceProvider: details?.insuranceProvider,
+        insuranceMemberNumber: details?.insuranceMemberNumber
+      });
+    }
+
+    setInvoices(prev => prev.map(inv => {
+      if (inv.id !== invoiceId) return inv;
+      const newPaid = inv.amountPaid + amount;
+      const newBalance = Math.max(0, inv.total - newPaid);
+      const newStatus = newBalance <= 0 ? 'paid' : 'partial';
+      return {
+        ...inv,
+        amountPaid: newPaid,
+        balance: newBalance,
+        status: newStatus,
+        payments: [...inv.payments, newReceipt]
+      };
+    }));
+
+    logAudit('Payment Received', 'Finance', `Recorded ${method} payment of ${formatCurrency(amount, currentTenant.currency)} on invoice ${invoiceId}`);
+    return newReceipt;
+  };
+
+  const placeMarketplaceOrder = async (payload: {
+    customerName: string;
+    customerPhone: string;
+    customerEmail?: string;
+    fulfilmentMode: MarketplaceFulfilmentMode;
+    deliveryAddress?: string;
+    deliveryCity?: string;
+    deliveryLandmark?: string;
+    paymentMethod: PaymentMethod;
+    momoPhone?: string;
+    prescriptionFormName?: string;
+    prescriptionFormDataUrl?: string;
+    items: MarketplaceOrderItem[];
+  }): Promise<{ ok: boolean; orders?: DeliveryOrder[]; error?: string }> => {
+    const allMedsPool = [...medicines, ...partnerMedicines];
+    const containsRxDrugs = payload.items.some((it) => {
+      if (it.itemType !== 'medicine') return false;
+      if (it.classification === 'Rx') return true;
+      const matchedMed = allMedsPool.find((m) => m.id === it.catalogId);
+      return matchedMed?.classification === 'Rx';
+    });
+
+    if (containsRxDrugs && payload.fulfilmentMode === 'delivery') {
+      return {
+        ok: false,
+        error: 'Prescription-only (Rx) medications cannot be delivered. Please select Facility Pickup and attach a valid prescription.'
+      };
+    }
+    if (containsRxDrugs && (!payload.prescriptionFormDataUrl || !payload.prescriptionFormName)) {
+      return {
+        ok: false,
+        error: 'A valid Prescription Form upload is mandatory when ordering Prescription-only (Rx) medications.'
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const trimmedName = payload.customerName.trim();
+    const parts = trimmedName.split(/\s+/);
+    const firstName = parts[0] || 'Customer';
+    const lastName = parts.slice(1).join(' ') || 'Guest';
+
+    const existingPatient = patients.find(
+      (p) =>
+        p.phone.replace(/\s+/g, '') === payload.customerPhone.replace(/\s+/g, '') ||
+        (payload.customerEmail && p.email.toLowerCase() === payload.customerEmail.toLowerCase())
+    );
+
+    const newCustomerPatient: Patient | null = existingPatient
+      ? null
+      : {
+          id: `pat-${Date.now()}`,
+          tenantId: currentTenant.id,
+          mrn: `TPC-${new Date().getFullYear()}-${(patients.length + 1).toString().padStart(4, '0')}`,
+          firstName,
+          lastName,
+          dateOfBirth: 'Not Recorded',
+          age: 0,
+          gender: 'Not Recorded',
+          phone: payload.customerPhone,
+          email: payload.customerEmail || '',
+          nationalId: '',
+          address: payload.deliveryAddress || 'Online Marketplace Order',
+          bloodGroup: 'Unknown',
+          genotype: 'Not Recorded',
+          allergies: [],
+          emergencyContact: {
+            name: trimmedName,
+            relationship: 'Self',
+            phone: payload.customerPhone
+          },
+          createdAt: nowIso
+        };
+
+    const customerPatient = existingPatient || newCustomerPatient!;
+
+    const groupedByTenant = payload.items.reduce<Record<string, MarketplaceOrderItem[]>>((acc, item) => {
+      if (!acc[item.tenantId]) acc[item.tenantId] = [];
+      acc[item.tenantId].push(item);
+      return acc;
+    }, {});
+
+    const clientRefs: Record<string, {
+      orderId: string;
+      orderNumber: string;
+      invoiceId: string;
+      invoiceNumber: string;
+      receiptNumber: string;
+      transactionRef: string;
+    }> = {};
+
+    Object.keys(groupedByTenant).forEach((tenantId, idx) => {
+      const orderId = `ord-${Date.now()}-${idx}`;
+      const orderNumber = `ORD-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+      const invoiceId = `inv-mkt-${Date.now()}-${idx}`;
+      const invoiceNumber = `MKT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+      const receiptNumber = `REC-${Date.now().toString().slice(-6)}${idx}`;
+      const transactionRef =
+        payload.paymentMethod === 'momo_mtn'
+          ? `MTN-${Math.floor(10000000 + Math.random() * 89999999)}`
+          : payload.paymentMethod === 'momo_telecel'
+          ? `TCASH-${Math.floor(10000000 + Math.random() * 89999999)}`
+          : payload.paymentMethod === 'paystack'
+          ? `PSK-${Math.floor(10000000 + Math.random() * 89999999)}`
+          : `COD-${Math.floor(1000000 + Math.random() * 8999999)}`;
+
+      clientRefs[tenantId] = {
+        orderId,
+        orderNumber,
+        invoiceId,
+        invoiceNumber,
+        receiptNumber,
+        transactionRef
+      };
+    });
+
+    const serverRes = await apiRequestWithResult<{
+      orders?: DeliveryOrder[];
+      invoices?: Invoice[];
+      labOrders?: LabOrder[];
+      radiologyOrders?: RadiologyOrder[];
+      createdPatient?: Patient | null;
+    }>('/api/marketplace/checkout', 'POST', {
+      ...payload,
+      activeTenantId: currentTenant.id,
+      clientPatientId: customerPatient.id,
+      clientRefs
+    });
+
+    if (!serverRes.ok || !serverRes.data?.orders) {
+      return {
+        ok: false,
+        error: serverRes.error || 'Checkout validation failed. Please review your order details.'
+      };
+    }
+
+    const d = serverRes.data;
+    if (d.createdPatient) {
+      setPatients((prev) => [d.createdPatient!, ...prev.filter((p) => p.id !== d.createdPatient!.id)]);
+    } else if (newCustomerPatient) {
+      setPatients((prev) => [newCustomerPatient, ...prev]);
+    }
+
+    const medDeductions = payload.items.filter((it) => it.itemType === 'medicine');
+    if (medDeductions.length > 0) {
+      const deductFromList = (list: Medicine[]) =>
+        list.map((m) => {
+          const matchingItems = medDeductions.filter((it) => it.catalogId === m.id);
+          if (matchingItems.length === 0) return m;
+          let remainingToDeduct = matchingItems.reduce((sum, it) => sum + it.quantity, 0);
+          const updatedBatches = m.batches.map((b) => {
+            if (remainingToDeduct <= 0 || b.status !== 'active' || b.quantity <= 0) return b;
+            const preferredMatch = matchingItems.find((it) => it.batchNumber === b.batchNumber);
+            if (preferredMatch || remainingToDeduct > 0) {
+              const deductQty = Math.min(b.quantity, remainingToDeduct);
+              remainingToDeduct -= deductQty;
+              return { ...b, quantity: Math.max(0, b.quantity - deductQty) };
+            }
+            return b;
+          });
+          return { ...m, batches: updatedBatches };
+        });
+
+      setMedicines((prev) => deductFromList(prev));
+      setPartnerMedicines((prev) => deductFromList(prev));
+    }
+
+    if (Array.isArray(d.labOrders) && d.labOrders.length > 0) {
+      setLabOrders((prev) => [...d.labOrders!, ...prev]);
+    }
+    if (Array.isArray(d.radiologyOrders) && d.radiologyOrders.length > 0) {
+      setRadiologyOrders((prev) => [...d.radiologyOrders!, ...prev]);
+    }
+    if (Array.isArray(d.invoices) && d.invoices.length > 0) {
+      setInvoices((prev) => [...d.invoices!, ...prev]);
+    }
+    if (Array.isArray(d.orders) && d.orders.length > 0) {
+      setDeliveryOrders((prev) => [...d.orders!, ...prev]);
+    }
+
+    return { ok: true, orders: d.orders };
+  };
+
+  const advanceDeliveryStatus = (orderId: string) => {
+    const flow: Array<{ status: DeliveryTrackingStatus; label: string; notePickup: string; noteDelivery: string }> = [
+      {
+        status: 'confirmed',
+        label: 'Order Confirmed',
+        notePickup: 'Order logged at facility dispensary.',
+        noteDelivery: 'Order logged and queued for pharmacy packing.'
+      },
+      {
+        status: 'preparing',
+        label: 'Preparing at Facility',
+        notePickup: 'Pharmacist / clinical team is packaging and verifying batch seals.',
+        noteDelivery: 'Pharmacist verified batch labels and sealed tamper-proof package.'
+      },
+      {
+        status: 'dispatched',
+        label: 'Ready / Rider Dispatched',
+        notePickup: 'Ready for express collection at Facility Counter 1.',
+        noteDelivery: 'Courier rider picked up parcel from the facility dispensary.'
+      },
+      {
+        status: 'in_transit',
+        label: 'Out for Delivery',
+        notePickup: 'Awaiting patient pickup confirmation at counter.',
+        noteDelivery: 'Courier rider is en route to your delivery address.'
+      },
+      {
+        status: 'delivered',
+        label: 'Delivered & Completed',
+        notePickup: 'Collected by customer and signed off at dispensary counter.',
+        noteDelivery: 'Package delivered and signed off at customer destination.'
+      }
+    ];
+
+    setDeliveryOrders((prev) =>
+      prev.map((order) => {
+        if (order.id !== orderId) return order;
+        const currentIdx = flow.findIndex((s) => s.status === order.trackingStatus);
+        if (currentIdx === -1 || currentIdx >= flow.length - 1) return order;
+        const nextStep = flow[currentIdx + 1];
+        const nowIso = new Date().toISOString();
+        const note =
+          order.fulfilmentMode === 'pickup' ? nextStep.notePickup : nextStep.noteDelivery;
+
+        if (nextStep.status === 'in_transit' || nextStep.status === 'delivered') {
+          const notif: NotificationLog = {
+            id: `notif-adv-${Date.now()}`,
+            tenantId: order.tenantId,
+            type: 'sms',
+            recipient: order.customerPhone,
+            title: `Order ${order.orderNumber}: ${nextStep.label}`,
+            message: `${order.tenantName}: ${note}`,
+            timestamp: nowIso,
+            status: 'delivered'
+          };
+          setNotifications((nPrev) => [notif, ...nPrev]);
+        }
+
+        return {
+          ...order,
+          trackingStatus: nextStep.status,
+          paymentStatus:
+            nextStep.status === 'delivered' && order.paymentMethod === 'cash'
+              ? 'paid'
+              : order.paymentStatus,
+          estimatedEta:
+            nextStep.status === 'delivered'
+              ? 'Delivered'
+              : nextStep.status === 'in_transit'
+              ? '10–15 mins away'
+              : order.estimatedEta,
+          statusTimeline: [
+            ...order.statusTimeline,
+            {
+              status: nextStep.status,
+              label: nextStep.label,
+              timestamp: nowIso,
+              note
+            }
+          ]
+        };
+      })
+    );
+
+    void apiRequest(`/api/delivery-orders/${orderId}/advance`, 'POST');
+  };
+
+  const resetDemoData = () => {
+    clearTenantSessionStorageCaches();
+    clearSensitiveClientState();
+    setCurrentTenantIdState('tenant-epahubb');
+    setCurrentPortalState(authenticatedUser ? 'reception' : 'login');
+    void apiRequest('/api/reset-demo', 'POST').then(() => refreshBootstrap());
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        tenants,
+        currentTenant,
+        setCurrentTenantId,
+        updateTenant,
+        registerFacility,
+        publicRegisterFacility,
+        toggleTenantModule,
+        moduleState,
+        lisStateMap,
+        saveModuleState,
+        syncModuleStateLocal,
+        syncLisStateLocal,
+        labTestCatalog,
+        radExamCatalog,
+        saveLabTestCatalog,
+        saveRadExamCatalog,
+        currentPortal,
+        setCurrentPortal,
+        currentUser,
+        setCurrentUser,
+        availableUsers,
+        authenticatedUser,
+        authLoading,
+        intendedPortal,
+        setIntendedPortal,
+        login,
+    completeMfaLogin,
+        registerPatientAccount,
+        logout,
+        createStaffUser,
+        toggleUserStatus,
+        saveUserSignature,
+        refreshBootstrap,
+        theme,
+        setTheme,
+        toggleTheme,
+        impersonatedBy,
+        impersonateUser,
+        stopImpersonation,
+        requestStepUp,
+        stepUpOpen,
+        stepUpBusy,
+        stepUpError,
+        submitStepUp,
+        cancelStepUp,
+        facilityInvitations,
+        createFacilityInvitation,
+        revokeFacilityInvitation,
+        acceptFacilityInvitation,
+        facilityTarget,
+        clearFacilityTarget,
+        dismissFacilityTargetModal,
+        openFacilityTargetLink,
+        buildFacilityPortalLink,
+        systemBranding,
+        updateSystemBranding,
+        subscriptionPlans,
+        updateSubscriptionPlans,
+        physicianAffiliations,
+        physicianReferrals,
+        publicRegisterPhysician,
+        addPhysicianAffiliation,
+        submitPhysicianReferral,
+        patientAppointments,
+        facilityMessages,
+        updatePatientSelfProfile,
+        changeAccountPassword,
+        createAppointment,
+        updateAppointmentStatus,
+        initializePaystackPayment,
+        verifyPaystackPayment,
+        sendFacilityMessage,
+        markFacilityMessageRead,
+        createPhysicianPatient,
+        updatePhysicianPatient,
+        updatePhysicianProfile,
+        updateReferralQuotation,
+        testFacilityMnotifySms,
+        supportSessionTenant,
+        startSupportSession,
+        endSupportSession,
+        suspendTenant,
+        reactivateTenant,
+        verifyTenant,
+        addBranch,
+        updateBranch,
+        deleteBranch,
+        patients,
+        addPatient,
+        updatePatient,
+        checkDuplicatePatient,
+        selectedPatientId,
+        setSelectedPatientId,
+        labOrders,
+        addLabOrder,
+        updateLabOrder,
+        verifyLabOrder,
+        radiologyOrders,
+        addRadiologyOrder,
+        updateRadiologyOrder,
+        verifyRadiologyOrder,
+        medicines,
+        addNewMedicine,
+        updateMedicine,
+        addMedicineBatch,
+        adjustMedicineBatch,
+        prescriptions,
+        addPrescription,
+        verifyPrescription,
+        dispensePrescription,
+        dispensePrescriptionPartial,
+        processPOSSale,
+        invoices,
+        createCombinedInvoice,
+        recordPayment,
+        auditLogs,
+        logAudit,
+        notifications,
+        sendNotification,
+        partnerMedicines,
+        deliveryOrders,
+        placeMarketplaceOrder,
+        advanceDeliveryStatus,
+        resetDemoData
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export const useApp = () => {
+  const context = useContext(AppContext);
+  if (!context) {
+    throw new Error('useApp must be used within an AppProvider');
+  }
+  return context;
+};
+
+
+

@@ -1,0 +1,365 @@
+﻿import React, { useEffect, useState } from 'react';
+import {
+  ScanLine,
+  UploadCloud,
+  MonitorPlay,
+  FileUp
+} from 'lucide-react';
+import { RadiologyNavMenu } from '../../../types/radiology';
+import { useApp } from '../../../context/AppContext';
+import { useRadiology } from '../../../context/RadiologyContext';
+import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
+
+interface Props {
+  menu: RadiologyNavMenu;
+}
+
+export const RadiographerViews: React.FC<Props> = ({ menu }) => {
+  const { currentTenant, authenticatedUser, currentUser, patients, radiologyOrders } = useApp();
+  const activeUser = authenticatedUser || currentUser;
+  const { acquireAndPushToPacs, openStudyInDicomViewer, setActiveMenu, settings } = useRadiology();
+
+  const nonUsOrders = radiologyOrders.filter(
+    (o) => o.tenantId === currentTenant.id && o.modality !== 'US'
+  );
+  const pendingOrders = nonUsOrders.filter((o) => o.status === 'scheduled' || o.status === 'checked_in');
+  const uploadedOrders = nonUsOrders.filter((o) => o.status === 'acquired' || o.status === 'reported' || o.status === 'verified');
+
+  const [selectedOrderId, setSelectedOrderId] = useState<string>(pendingOrders[0]?.id || nonUsOrders[0]?.id || '');
+  const [kvp, setKvp] = useState(120);
+  const [mas, setMas] = useState(180);
+  const [seriesDesc, setSeriesDesc] = useState('Diagnostic Axial / Projection Series');
+  const [syntax, setSyntax] = useState<'JPEG-LS Lossless' | 'JPEG 2000 Lossless' | 'RLE Lossless'>(
+    settings.defaultCompressionLabel
+  );
+  const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string>('');
+  const [uploadedFileName, setUploadedFileName] = useState<string>('');
+  const [techNotes, setTechNotes] = useState('');
+
+  useEffect(() => {
+    if (!selectedOrderId || !nonUsOrders.some((o) => o.id === selectedOrderId)) {
+      setSelectedOrderId(pendingOrders[0]?.id || nonUsOrders[0]?.id || '');
+    }
+  }, [currentTenant.id, nonUsOrders, pendingOrders, selectedOrderId]);
+
+  useEffect(() => {
+    setSyntax(settings.defaultCompressionLabel);
+  }, [settings.defaultCompressionLabel]);
+
+  const selectedOrder = nonUsOrders.find((o) => o.id === selectedOrderId) || pendingOrders[0] || nonUsOrders[0];
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadedFileName(file.name);
+    try {
+      const compressedUrl = await readOriginalImageDataUrl(file);
+      if (compressedUrl) setUploadedPreviewUrl(compressedUrl);
+    } catch {
+      // ignore read failure
+    }
+  };
+
+  if (menu === 'tech_dashboard') {
+    return (
+      <RadiologyOverviewDashboard
+        title="Radiographer Acquisition Console"
+        subtitle="DICOM Modality Worklist (CT, MRI, X-Ray, DR, Mammography, Fluoroscopy, DEXA), patient positioning, and PACS study uploads."
+      />
+    );
+  }
+
+  if (menu === 'tech_acquisition' || menu === 'tech_uploads') {
+    const activePat = selectedOrder ? patients.find((p) => p.id === selectedOrder.patientId) : null;
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">
+              {menu === 'tech_uploads' ? 'DICOM Study & Scan Upload Station' : 'Image Acquisition & Modality Push'}
+            </h2>
+            <p className="text-xs text-slate-500">
+              Acquire series from modality worklist or upload diagnostic images with automatic lossless compression into Orthanc PACS.
+            </p>
+          </div>
+          <select
+            value={selectedOrder?.id || ''}
+            onChange={(e) => setSelectedOrderId(e.target.value)}
+            className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 max-w-md"
+          >
+            {nonUsOrders.map((o) => {
+              const p = patients.find((pt) => pt.id === o.patientId);
+              return (
+                <option key={o.id} value={o.id}>
+                  {o.accessionNumber} · {o.modality} · {p ? `${p.firstName} ${p.lastName}` : 'Patient'} ({o.status})
+                </option>
+              );
+            })}
+          </select>
+        </div>
+
+        {selectedOrder ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4 text-xs">
+              <div className="border-b border-slate-100 pb-3">
+                <div className="font-mono text-[11px] font-bold text-[#2589FF]">
+                  MWL ENTRY · {selectedOrder.accessionNumber} ({selectedOrder.modality})
+                </div>
+                <div className="text-sm font-bold text-slate-900 mt-0.5">{selectedOrder.examName}</div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] text-slate-400">Patient Demographics</div>
+                <div className="font-bold text-slate-900">
+                  {activePat ? `${activePat.firstName} ${activePat.lastName}` : 'Patient'} ·{' '}
+                  <span className="font-mono font-normal text-slate-500">{activePat?.mrn}</span>
+                </div>
+                <div className="text-slate-600">
+                  {activePat?.gender} · DOB {activePat?.dateOfBirth} · Referring: {selectedOrder.referringDoctor}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#F8FAFD] border border-slate-100 space-y-1">
+                <div className="font-bold text-slate-800 text-[11px]">Clinical Indication &amp; Safety</div>
+                <div className="text-slate-600 leading-relaxed">{selectedOrder.clinicalHistory}</div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Exposure kVp</label>
+                  <input
+                    type="number"
+                    value={kvp}
+                    onChange={(e) => setKvp(Number(e.target.value))}
+                    className="w-full border border-slate-200 rounded-xl px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Tube Current (mAs)</label>
+                  <input
+                    type="number"
+                    value={mas}
+                    onChange={(e) => setMas(Number(e.target.value))}
+                    className="w-full border border-slate-200 rounded-xl px-3 py-2 font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">DICOM Lossless Compression</label>
+                <select
+                  value={syntax}
+                  onChange={(e) => setSyntax(e.target.value as any)}
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2"
+                >
+                  <option value="JPEG-LS Lossless">JPEG-LS Lossless (1.2.840.10008.1.2.4.80)</option>
+                  <option value="JPEG 2000 Lossless">JPEG 2000 Lossless (1.2.840.10008.1.2.4.90)</option>
+                  <option value="RLE Lossless">RLE Lossless (1.2.840.10008.1.2.5)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <span className="font-bold text-slate-900 text-sm">Series Acquisition &amp; PACS C-STORE Upload</span>
+                <span className="font-mono text-[11px] text-slate-500">Target AE: ORTHANC_MAIN_PACS</span>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Series Description</label>
+                <input
+                  value={seriesDesc}
+                  onChange={(e) => setSeriesDesc(e.target.value)}
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+
+              <div className="border-2 border-dashed border-slate-200 rounded-2xl p-6 text-center space-y-2.5 bg-[#F8FAFD]">
+                <FileUp className="w-8 h-8 text-[#2589FF] mx-auto" />
+                <div className="font-semibold text-slate-800">
+                  {uploadedFileName ? `Selected: ${uploadedFileName}` : 'Attach DICOM / Diagnostic Image Frame (Optional)'}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Upload a local PNG/JPG diagnostic scan frame to render inside the Web DICOM Viewer, or acquire directly from modality simulator.
+                </p>
+                <label className="inline-block px-4 py-2 bg-white border border-slate-200 hover:border-[#2589FF] rounded-xl font-bold text-[#2589FF] cursor-pointer">
+                  Choose Image File
+                  <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
+                </label>
+                {uploadedPreviewUrl && (
+                  <div className="pt-2">
+                    <img
+                      src={uploadedPreviewUrl}
+                      alt="Uploaded scan preview"
+                      className="max-h-36 mx-auto rounded-xl border border-slate-200 object-contain"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Radiographer Positioning &amp; Contrast Notes</label>
+                <textarea
+                  rows={2}
+                  value={techNotes}
+                  onChange={(e) => setTechNotes(e.target.value)}
+                  placeholder="e.g. Erect PA inspiratory hold achieved; no motion artifacts."
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  onClick={() => openStudyInDicomViewer(selectedOrder.id, true)}
+                  className="px-4 py-2 border border-slate-200 hover:bg-slate-50 rounded-xl font-bold text-slate-700 flex items-center gap-1.5"
+                >
+                  <MonitorPlay className="w-3.5 h-3.5" /> Preview in Viewer
+                </button>
+                <button
+                  onClick={() => {
+                    acquireAndPushToPacs(selectedOrder.id, {
+                      operatorName: activeUser.name,
+                      kvp,
+                      mas,
+                      seriesDescription: seriesDesc,
+                      uploadedImageDataUrl: uploadedPreviewUrl || undefined,
+                      preliminaryNotes: techNotes || undefined,
+                      compressionSyntax: syntax
+                    });
+                    setUploadedPreviewUrl('');
+                    setUploadedFileName('');
+                  }}
+                  className="px-5 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl font-bold flex items-center gap-1.5"
+                >
+                  <UploadCloud className="w-4 h-4" /> Complete Acquisition &amp; Push to PACS
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs text-slate-500">
+            No CT, MRI, X-Ray, Mammography, Fluoroscopy, or DEXA studies awaiting acquisition yet.
+          </div>
+        )}
+
+        {/* Recent Uploaded / Acquired Studies */}
+        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-100 font-bold text-sm text-slate-900">
+            Acquired Studies Sent to Orthanc PACS ({uploadedOrders.length})
+          </div>
+          <div className="divide-y divide-slate-100 text-xs">
+            {uploadedOrders.length === 0 ? (
+              <div className="px-5 py-8 text-center text-slate-400">
+                No acquired studies pushed to PACS yet.
+              </div>
+            ) : (
+              uploadedOrders.map((o) => {
+                const p = patients.find((pt) => pt.id === o.patientId);
+                return (
+                  <div key={o.id} className="px-5 py-3 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-bold text-slate-900">
+                        <span className="font-mono text-[#2589FF] mr-2">{o.accessionNumber}</span>
+                        {o.examName}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {p ? `${p.firstName} ${p.lastName}` : 'Patient'} · {o.compressionSyntax || 'JPEG-LS Lossless'} ·{' '}
+                        {o.compressedSizeMb || 24} MB
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => openStudyInDicomViewer(o.id, true)}
+                      className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold text-[11px] flex items-center gap-1"
+                    >
+                      <MonitorPlay className="w-3 h-3" /> Open DICOM
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // tech_worklist & tech_scheduled
+  const displayList = menu === 'tech_scheduled' ? pendingOrders : nonUsOrders;
+  return (
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-lg font-bold text-slate-900">
+          {menu === 'tech_scheduled' ? 'Scheduled Modality Examinations' : 'Radiographer Modality Worklist (MWL)'}
+        </h2>
+        <p className="text-xs text-slate-500">
+          Select an examination to verify patient preparation, acquire images, and transmit lossless DICOM studies to PACS.
+        </p>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs min-w-[680px]">
+            <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
+              <tr>
+                <th className="py-3 px-4 font-semibold">Accession</th>
+                <th className="py-3 px-4 font-semibold">Patient</th>
+                <th className="py-3 px-4 font-semibold">Modality &amp; Exam</th>
+                <th className="py-3 px-4 font-semibold">Scheduled Time</th>
+                <th className="py-3 px-4 font-semibold">Status</th>
+                <th className="py-3 px-4 font-semibold text-right">Action</th>
+              </tr>
+            </thead>
+          <tbody className="divide-y divide-slate-100">
+            {displayList.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="py-10 text-center text-slate-400">
+                  No examinations in this modality worklist.
+                </td>
+              </tr>
+            ) : (
+              displayList.map((o) => {
+                const p = patients.find((pt) => pt.id === o.patientId);
+                return (
+                  <tr key={o.id} className="hover:bg-slate-50/70">
+                    <td className="py-3 px-4 font-mono font-bold text-slate-900">{o.accessionNumber}</td>
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-slate-900">{p ? `${p.firstName} ${p.lastName}` : 'Patient'}</div>
+                      <div className="text-[11px] font-mono text-slate-400">{p?.mrn}</div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-slate-800">
+                        <span className="font-mono text-[#2589FF] mr-1.5">{o.modality}</span>
+                        {o.examName}
+                      </div>
+                      <div className="text-[11px] text-slate-500">{o.priority.toUpperCase()}</div>
+                    </td>
+                    <td className="py-3 px-4 font-mono text-slate-600">
+                      {new Date(o.scheduledDate).toLocaleString()}
+                    </td>
+                    <td className="py-3 px-4 capitalize font-semibold text-slate-700">
+                      {o.status.replace('_', ' ')}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        onClick={() => {
+                          setSelectedOrderId(o.id);
+                          setActiveMenu('tech_acquisition');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#2589FF] hover:bg-blue-600 text-white font-semibold text-[11px] inline-flex items-center gap-1"
+                      >
+                        <ScanLine className="w-3 h-3" /> Acquire Study
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
+

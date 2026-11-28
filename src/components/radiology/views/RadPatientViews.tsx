@@ -1,0 +1,378 @@
+import React, { useState, useEffect } from 'react';
+import {
+  CalendarClock,
+  History,
+  FileText,
+  MonitorPlay,
+  CreditCard,
+  Printer,
+  CheckCircle2,
+  Clock,
+  AlertTriangle
+} from 'lucide-react';
+import { RadiologyNavMenu } from '../../../types/radiology';
+import { RadiologyOrder } from '../../../types';
+import { useApp } from '../../../context/AppContext';
+import { useRadiology } from '../../../context/RadiologyContext';
+import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
+import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+
+interface Props {
+  menu: RadiologyNavMenu;
+}
+
+export const RadPatientViews: React.FC<Props> = ({ menu }) => {
+  const { currentTenant, authenticatedUser, patients, radiologyOrders, invoices, recordPayment } = useApp();
+  const { examCatalogue, activeBranchId, selectedViewerOrderId, setSelectedViewerOrderId, pushToast } = useRadiology();
+
+  const tenantPatients = patients.filter((p) => p.tenantId === currentTenant.id);
+  const isLockedPatient = authenticatedUser?.role === 'patient';
+  const matchedOwnPatient = isLockedPatient
+    ? tenantPatients.find(
+        (p) =>
+          p.id === authenticatedUser?.patientId ||
+          (authenticatedUser?.email && p.email.toLowerCase() === authenticatedUser.email.toLowerCase())
+      )
+    : undefined;
+
+  const [activePatientId, setActivePatientId] = useState<string>(matchedOwnPatient?.id || tenantPatients[0]?.id || '');
+
+  useEffect(() => {
+    if (matchedOwnPatient) {
+      setActivePatientId(matchedOwnPatient.id);
+      return;
+    }
+    setActivePatientId((prev) =>
+      tenantPatients.some((p) => p.id === prev) ? prev : (tenantPatients[0]?.id || '')
+    );
+  }, [currentTenant.id, tenantPatients.length, matchedOwnPatient?.id]);
+
+  const activePatient = matchedOwnPatient || tenantPatients.find((p) => p.id === activePatientId) || tenantPatients[0];
+
+  const myOrders = radiologyOrders.filter(
+    (o) => o.tenantId === currentTenant.id && o.patientId === activePatient?.id
+  );
+  const myInvoices = invoices.filter(
+    (inv) =>
+      inv.tenantId === currentTenant.id &&
+      inv.patientId === activePatient?.id &&
+      inv.items.some((i) => i.module === 'radiology')
+  );
+
+  const [printOrder, setPrintOrder] = useState<RadiologyOrder | null>(null);
+
+  const patientSelectorHeader = (title: string, subtitle: string) => (
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200/80 p-4">
+      <div>
+        <h1 className="text-lg font-bold text-slate-900 tracking-tight">{title}</h1>
+        <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+      </div>
+      <div className="flex items-center gap-2 text-xs">
+        <span className="text-slate-500 font-medium">Patient Account:</span>
+        {isLockedPatient ? (
+          <div className="bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-900">
+            {activePatient ? `${activePatient.firstName} ${activePatient.lastName} (${activePatient.mrn})` : authenticatedUser?.name}
+          </div>
+        ) : (
+          <select
+            value={activePatient?.id || ''}
+            onChange={(e) => setActivePatientId(e.target.value)}
+            className="bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-900"
+          >
+            {tenantPatients.length === 0 ? (
+              <option value="">No registered patients</option>
+            ) : (
+              tenantPatients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.firstName} {p.lastName} ({p.mrn})
+                </option>
+              ))
+            )}
+          </select>
+        )}
+      </div>
+    </div>
+  );
+
+  if (menu === 'pat_appointments') {
+    const upcoming = myOrders.filter((o) => o.status === 'scheduled' || o.status === 'checked_in');
+    return (
+      <div className="space-y-5">
+        {patientSelectorHeader(
+          'My Imaging Appointments',
+          'Upcoming radiology bookings, arrival instructions, and clinical preparation guidance.'
+        )}
+
+        {upcoming.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+            No upcoming imaging appointments for {activePatient?.firstName} {activePatient?.lastName}.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {upcoming.map((o) => {
+              const exam = examCatalogue.find((e) => e.id === o.examId);
+              return (
+                <div key={o.id} className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-3">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <span className="font-mono text-xs font-bold text-[#2589FF]">{o.accessionNumber}</span>
+                      <h3 className="text-sm font-bold text-slate-900 mt-0.5">{o.examName}</h3>
+                      <p className="text-xs text-slate-500">{o.modality} · Referred by {o.referringDoctor}</p>
+                    </div>
+                    <CalendarClock className="w-5 h-5 text-[#2589FF]" />
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#F6F8FC] text-xs space-y-1">
+                    <div className="font-semibold text-slate-800">
+                      Scheduled: {new Date(o.scheduledDate).toLocaleString()}
+                    </div>
+                    <div className="text-slate-600">
+                      Preparation: {exam?.preparationNotes || 'Bring prior imaging studies and valid ID.'}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between text-xs pt-1">
+                    <span className="font-semibold text-amber-700 capitalize">
+                      Status: {o.status.replace('_', ' ')}
+                    </span>
+                    <span className="text-slate-400 font-mono">Est. {exam?.durationMins || 20} mins</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (menu === 'pat_history') {
+    return (
+      <div className="space-y-5">
+        {patientSelectorHeader(
+          'My Imaging History',
+          'Complete longitudinal record of X-Ray, CT, MRI, Ultrasound, and screening examinations.'
+        )}
+
+        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50/70 text-slate-500 border-b border-slate-100">
+                <tr>
+                  <th className="py-2.5 px-4 font-semibold">Accession</th>
+                  <th className="py-2.5 px-4 font-semibold">Examination</th>
+                  <th className="py-2.5 px-4 font-semibold">Referring Clinician</th>
+                  <th className="py-2.5 px-4 font-semibold">Date</th>
+                  <th className="py-2.5 px-4 font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {myOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-slate-400">
+                      No radiology examinations recorded yet for this patient.
+                    </td>
+                  </tr>
+                ) : (
+                  myOrders.map((o) => (
+                    <tr key={o.id} className="hover:bg-slate-50/60">
+                      <td className="py-3 px-4 font-mono font-semibold text-slate-800">{o.accessionNumber}</td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900">{o.examName}</div>
+                        <div className="text-[11px] text-slate-500">{o.modality}</div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-700">{o.referringDoctor}</td>
+                      <td className="py-3 px-4 font-mono text-slate-500">{new Date(o.scheduledDate).toLocaleDateString()}</td>
+                      <td className="py-3 px-4">
+                        <span className={`font-semibold capitalize ${o.status === 'verified' ? 'text-emerald-700' : 'text-[#2589FF]'}`}>
+                          {o.status.replace('_', ' ')}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (menu === 'pat_reports') {
+    const reports = myOrders.filter((o) => o.status === 'verified' || o.status === 'reported');
+    return (
+      <div className="space-y-5">
+        {patientSelectorHeader(
+          'My Radiology Reports',
+          'Download or print radiologist-signed diagnostic imaging reports.'
+        )}
+
+        {reports.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+            No finalised reports ready yet for this patient.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {reports.map((o) => (
+              <div key={o.id} className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-3">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <div className="font-mono text-xs font-bold text-[#2589FF]">{o.accessionNumber}</div>
+                    <h3 className="text-sm font-bold text-slate-900 mt-0.5">{o.examName}</h3>
+                  </div>
+                  <span className="text-xs font-bold text-emerald-700 flex items-center gap-1">
+                    {o.status === 'verified' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                    {o.status === 'verified' ? 'Verified' : 'Preliminary'}
+                  </span>
+                </div>
+                {o.isCriticalFinding && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0" /> Urgent clinical follow-up flagged with your doctor.
+                  </div>
+                )}
+                <div className="text-xs space-y-1.5">
+                  <div className="font-semibold text-slate-700">Impression:</div>
+                  <p className="text-slate-800 bg-[#F6F8FC] p-3 rounded-xl">{o.impression || 'Report pending verification.'}</p>
+                </div>
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                  <span className="text-slate-500">{o.verifiedBy || 'Radiology Department'}</span>
+                  <button
+                    onClick={() => setPrintOrder(o)}
+                    className="px-3.5 py-1.5 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl font-bold flex items-center gap-1.5"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Print / PDF
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {printOrder && (
+          <MedicalReportPrintModal
+            type="radiology"
+            tenant={currentTenant}
+            patient={activePatient}
+            radiologyOrder={printOrder}
+            onClose={() => setPrintOrder(null)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  if (menu === 'pat_images') {
+    const activeStudy = myOrders.find((o) => o.id === selectedViewerOrderId) || myOrders[0] || null;
+    return (
+      <div className="space-y-5">
+        {patientSelectorHeader(
+          'My Diagnostic Images & Certified Report',
+          'View your medical scan images alongside your verified radiology report.'
+        )}
+
+        {myOrders.length > 0 && (
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 flex flex-wrap items-center gap-3 text-xs">
+            <MonitorPlay className="w-4 h-4 text-[#2589FF] shrink-0" />
+            <span className="font-semibold text-slate-700">Select Study:</span>
+            <select
+              value={activeStudy?.id || ''}
+              onChange={(e) => setSelectedViewerOrderId(e.target.value)}
+              className="bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-1.5 font-semibold text-slate-900 max-w-full"
+            >
+              {myOrders.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.accessionNumber} · {o.modality} · {o.examName}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {activeStudy ? (
+          <>
+            <DiagnosticImageReportModal
+              embedded
+              order={activeStudy}
+              patient={activePatient}
+              tenant={currentTenant}
+              onPrintReport={() => setPrintOrder(activeStudy)}
+            />
+            {printOrder && (
+              <MedicalReportPrintModal
+                type="radiology"
+                tenant={currentTenant}
+                patient={activePatient}
+                radiologyOrder={printOrder}
+                onClose={() => setPrintOrder(null)}
+              />
+            )}
+          </>
+        ) : (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+            No imaging studies on record for this patient.
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // pat_payments
+  return (
+    <div className="space-y-5">
+      {patientSelectorHeader(
+        'My Imaging Payments & Bills',
+        'View radiology billing statements, settlement history, and settle outstanding balances via MoMo.'
+      )}
+
+      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50/70 text-slate-500 border-b border-slate-100">
+              <tr>
+                <th className="py-2.5 px-4 font-semibold">Invoice #</th>
+                <th className="py-2.5 px-4 font-semibold">Imaging Exam</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Total</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Paid</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Balance</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {myInvoices.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                    No radiology bills or payment statements for this patient yet.
+                  </td>
+                </tr>
+              ) : (
+                myInvoices.map((inv) => (
+                  <tr key={inv.id}>
+                    <td className="py-3 px-4 font-mono font-semibold text-slate-800">{inv.invoiceNumber}</td>
+                    <td className="py-3 px-4 text-slate-700">{inv.items.map((i) => i.description).join(', ')}</td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums">{currentTenant.currency} {inv.total.toFixed(2)}</td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700">{currentTenant.currency} {inv.amountPaid.toFixed(2)}</td>
+                    <td className="py-3 px-4 text-right font-mono font-bold tabular-nums">{currentTenant.currency} {inv.balance.toFixed(2)}</td>
+                    <td className="py-3 px-4 text-right">
+                      {inv.balance > 0 ? (
+                        <button
+                          onClick={() => {
+                            recordPayment(inv.id, inv.balance, 'momo_mtn', activePatient?.phone, 'MTN MoMo');
+                            pushToast('success', `Paid ${currentTenant.currency} ${inv.balance.toFixed(2)} via MTN MoMo for ${inv.invoiceNumber}`);
+                          }}
+                          className="px-3 py-1.5 bg-[#2589FF] hover:bg-blue-600 text-white rounded-lg font-bold text-[11px]"
+                        >
+                          Pay via MoMo
+                        </button>
+                      ) : (
+                        <span className="text-emerald-700 font-semibold">Paid in Full</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
