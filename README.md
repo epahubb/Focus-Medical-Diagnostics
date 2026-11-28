@@ -67,6 +67,8 @@ npm start
 
 Set `SERVE_STATIC=true` and the production database/security variables in the deployment environment.
 
+For Railway, follow `docs/RAILWAY.md`. Railway must provide PostgreSQL, Redis and ClamAV; the application intentionally refuses to start in production without them.
+
 ## Branding & appearance
 
 Sign in as a facility or platform administrator, open **Radiology Admin → Branding & Appearance**, and change:
