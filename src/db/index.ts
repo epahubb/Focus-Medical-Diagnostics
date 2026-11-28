@@ -8,6 +8,7 @@ import { Pool, type PoolClient } from 'pg';
 import * as schema from './schema.ts';
 import { config } from '../server/config.ts';
 import { logEvent } from '../server/security.ts';
+import { parseConnectionCredentials, stripSslQueryParams } from './connectionString.ts';
 
 declare global {
   var _teapcarePgPool: Pool | undefined;
@@ -91,7 +92,10 @@ function hostIsLocal(url: string): boolean {
 
 function makePool(url: string, applicationName: string): Pool {
   const pool = new Pool({
-    connectionString: url,
+    // Remove TLS query parameters so pg-connection-string cannot override the
+    // explicit ssl policy below. Managed providers often use a private CA and
+    // pg currently treats sslmode=require as verify-full.
+    connectionString: stripSslQueryParams(url),
     max: config.database.poolMax,
     connectionTimeoutMillis: config.database.connectionTimeoutMs,
     idleTimeoutMillis: 30_000,
@@ -120,6 +124,64 @@ export function getAdminPool(): Pool {
     global._teapcareAdminPgPool = makePool(config.database.adminUrl, 'teapcare-admin');
   }
   return global._teapcareAdminPgPool;
+}
+
+const RUNTIME_ROLE_RE = /^[a-z][a-z0-9_]{1,62}$/;
+
+/**
+ * Creates or aligns the non-owner runtime role with the credentials in
+ * DATABASE_URL. This removes the manual `CREATE ROLE` step on managed
+ * platforms while preserving least privilege: the role is always
+ * NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOBYPASSRLS and an existing privileged
+ * role is never altered. Set AUTO_PROVISION_RUNTIME_ROLE=false to disable.
+ */
+async function ensureRuntimeRole(): Promise<void> {
+  const role = config.database.runtimeRole;
+  if (!role || !RUNTIME_ROLE_RE.test(role)) return;
+  if (!config.database.adminUrl || config.database.adminUrl === config.database.url) return;
+
+  const auto = (process.env.AUTO_PROVISION_RUNTIME_ROLE || '').trim().toLowerCase();
+  if (['false', '0', 'no', 'off'].includes(auto)) return;
+
+  const runtime = parseConnectionCredentials(config.database.url);
+  const admin = parseConnectionCredentials(config.database.adminUrl);
+  if (!runtime?.password || runtime.username !== role) return;
+  // Never allow the runtime role to be the same account used for DDL/seeding.
+  if (admin?.username && admin.username === role) return;
+
+  const adminPool = getAdminPool();
+  const existing = await adminPool.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
+    'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1',
+    [role]
+  );
+  const existingRole = existing.rows[0];
+  if (existingRole && (existingRole.rolsuper || existingRole.rolbypassrls)) {
+    logEvent('error', 'database.runtime_role_privileged', {
+      role,
+      note: 'Refusing to alter a superuser or BYPASSRLS role.'
+    });
+    return;
+  }
+
+  const action = existingRole ? 'ALTER' : 'CREATE';
+  const statement = existingRole
+    ? "SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS', $1, $2) AS sql"
+    : "SELECT format('CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS', $1, $2) AS sql";
+  const generated = await adminPool.query<{ sql: string }>(statement, [role, runtime.password]);
+  await adminPool.query(generated.rows[0].sql);
+
+  const grantConnect = await adminPool.query<{ sql: string }>(
+    "SELECT format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), $1) AS sql",
+    [role]
+  );
+  await adminPool.query(grantConnect.rows[0].sql);
+  await adminPool.query(`GRANT USAGE ON SCHEMA public TO "${role}"`);
+
+  logEvent('info', 'database.runtime_role_ready', {
+    role,
+    action,
+    passwordAligned: Boolean(existingRole)
+  });
 }
 
 /** Runs a callback with a dedicated runtime client (used for RLS context). */
@@ -186,6 +248,16 @@ export async function verifyOrFallbackDb(): Promise<void> {
 
   if (isExternalPostgres && global._teapcarePgPool) {
     try {
+      // The admin connection is authoritative for provisioning the runtime
+      // role. A provisioning failure is logged; the runtime connection test
+      // below still fails closed with the underlying PostgreSQL error.
+      try {
+        await ensureRuntimeRole();
+      } catch (err) {
+        logEvent('warn', 'database.runtime_role_provision_failed', {
+          message: err instanceof Error ? err.message : 'unknown'
+        });
+      }
       await getAdminPool().query('SELECT 1');
       await getRuntimePool().query('SELECT 1');
       logEvent('info', 'database.connected', {

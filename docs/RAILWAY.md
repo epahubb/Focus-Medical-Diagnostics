@@ -44,7 +44,7 @@ The application service needs a volume for private clinical files and backups:
 
 ---
 
-## 2. Create the non-owner runtime database role
+## 2. The non-owner runtime database role
 
 The application deliberately uses **two database connections**:
 
@@ -56,8 +56,13 @@ The application deliberately uses **two database connections**:
 Do not use the owner URL as `DATABASE_URL`; an owner bypasses Row-Level
 Security.
 
-Connect to the Railway PostgreSQL service (Data → Query, or `railway connect
-Postgres`) and run this **once**, replacing the password:
+On startup the application connects with `DATABASE_ADMIN_URL`, creates
+`teapcare_app` if it is missing, aligns its password with `DATABASE_URL`, and
+grants `CONNECT` and schema `USAGE`. It never makes the role a superuser or
+`BYPASSRLS`, and it refuses to alter an existing privileged role.
+
+This automatic provisioning is enabled by default. To manage the role
+manually, set `AUTO_PROVISION_RUNTIME_ROLE=false` and run:
 
 ```sql
 CREATE ROLE teapcare_app
@@ -116,12 +121,14 @@ DATABASE_ADMIN_URL=${{Postgres.DATABASE_URL}}
 DB_RUNTIME_ROLE=teapcare_app
 RLS_ENFORCE=true
 
-# Runtime connection. Replace RUNTIME_PASSWORD with the password used in step 2.
-# Railway's PostgreSQL image uses a private CA, so TLS is required but cannot be
-# verified against the public CA store without importing that CA. Prefer
-# PGSSL_CA_PATH if you export Railway's root.crt; otherwise this is the
-# pragmatic Railway setting and the app logs a warning at startup.
-DATABASE_URL=postgresql://teapcare_app:RUNTIME_PASSWORD@${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}?sslmode=require
+# Runtime connection. Replace RUNTIME_PASSWORD with a URL-safe password.
+# Do not add ?sslmode=require here: the application strips TLS query parameters
+# and applies PGSSL_MODE explicitly. Railway's PostgreSQL image uses a private
+# CA, so TLS is required but cannot be verified against the public CA store
+# without importing that CA. Prefer PGSSL_CA_PATH if you export Railway's
+# root.crt; otherwise this is the pragmatic Railway setting and the app logs a
+# warning at startup.
+DATABASE_URL=postgresql://teapcare_app:RUNTIME_PASSWORD@${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}
 PGSSL_MODE=require
 PGSSL_REJECT_UNAUTHORIZED=false
 
@@ -223,12 +230,20 @@ Railway PostgreSQL uses a private certificate authority. Either:
 - export Railway's `root.crt` into the image and set `PGSSL_CA_PATH` plus
   `PGSSL_MODE=verify-full`.
 
+Do not put `?sslmode=require` in `DATABASE_URL` or `DATABASE_ADMIN_URL`. Recent
+`pg` versions treat that query parameter as `verify-full` and override the
+explicit `rejectUnauthorized: false` setting, producing
+`self-signed certificate in certificate chain`. The application now strips TLS
+query parameters and applies the `PGSSL_MODE` policy itself.
+
 Never set `PGSSL_MODE=disable` in production; the application rejects it.
 
 ### `role "teapcare_app" does not exist`
 
-Run the SQL in step 2 against the Railway database. The application does not
-create the runtime role automatically.
+The automatic provisioning could not run. Check that `DATABASE_ADMIN_URL` is a
+real owner connection with `CREATEROLE` rights, that it differs from
+`DATABASE_URL`, and that `DB_RUNTIME_ROLE=teapcare_app`. If you set
+`AUTO_PROVISION_RUNTIME_ROLE=false`, run the SQL in step 2 manually.
 
 ### `permission denied for table ...`
 

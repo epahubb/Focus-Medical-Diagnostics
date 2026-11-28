@@ -59,6 +59,28 @@ test('permissions are granular per role', async () => {
   assert.equal(brandingGuard?.permission, 'facility.branding.manage');
 });
 
+test('connection strings strip TLS overrides and decode credentials', async () => {
+  const {
+    stripSslQueryParams,
+    parseConnectionCredentials
+  } = await import('../src/db/connectionString.ts');
+
+  const stripped = stripSslQueryParams(
+    'postgresql://teapcare_app:852%40Pass@db.example:5432/railway?sslmode=require&uselibpqcompat=true&application_name=focus'
+  );
+  assert.equal(stripped.includes('sslmode'), false);
+  assert.equal(stripped.includes('uselibpqcompat'), false);
+  assert.ok(stripped.includes('application_name=focus'));
+
+  const credentials = parseConnectionCredentials(
+    'postgresql://teapcare_app:852%40Pass@db.example:5432/railway?sslmode=require'
+  );
+  assert.equal(credentials?.username, 'teapcare_app');
+  assert.equal(credentials?.password, '852@Pass');
+  assert.equal(credentials?.database, 'railway');
+  assert.equal(credentials?.host, 'db.example');
+});
+
 test('rate limiter locks after the configured number of failures', async () => {
   const { RateLimiter } = await import('../src/server/security.ts');
   const limiter = new RateLimiter({ name: 'test', windowMs: 60_000, max: 2, lockoutMs: 60_000 });
