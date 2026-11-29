@@ -361,7 +361,8 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     createCombinedInvoice,
     logAudit,
     sendNotification,
-    syncModuleStateLocal
+    syncModuleStateLocal,
+    radExamCatalog
   } = useApp();
 
   const activeUser = authenticatedUser || currentUser;
@@ -476,6 +477,14 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const dismissToast = (id: string) => setToasts((prev) => prev.filter((t) => t.id !== id));
 
   const [examCatalogue, setExamCatalogue] = useState<RadiologyExamItem[]>(() => loadRad(activeTenantId, 'catalogue', []));
+
+  // A new device starts with no local catalogue. Hydrate it from the
+  // server-backed facility catalogue once it arrives via bootstrap.
+  useEffect(() => {
+    if (examCatalogue.length === 0 && radExamCatalog.length > 0) {
+      setExamCatalogue(radExamCatalog);
+    }
+  }, [radExamCatalog, examCatalogue.length]);
   const [departments, setDepartments] = useState<RadiologyDepartment[]>(() =>
     loadRad(activeTenantId, 'departments', buildTenantDepartments(currentTenant, activeUser))
   );
