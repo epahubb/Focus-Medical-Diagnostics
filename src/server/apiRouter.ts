@@ -5703,6 +5703,41 @@ apiRouter.get('/facility/role-permissions', async (req: Request, res: Response) 
   }
 });
 
+apiRouter.put('/facility/role-permissions', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'facility.user.manage', {
+      allowRoles: ['super_admin', 'org_admin']
+    });
+    if (!authz) return;
+
+    const overrides = sanitizeRolePermissions(
+      (req.body as { overrides?: unknown; rolePermissions?: unknown })?.overrides ??
+        (req.body as { rolePermissions?: unknown })?.rolePermissions
+    );
+
+    await db
+      .update(tenants)
+      .set({ rolePermissions: overrides, updatedAt: new Date() })
+      .where(eq(tenants.id, authz.user.tenantId));
+
+    await db.insert(auditLogs).values({
+      id: `log-rbac-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.role,
+      module: 'Access Control (RBAC)',
+      action: 'Updated Role Permissions',
+      details: `Updated permissions for ${Object.keys(overrides).length} role(s).`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.json({ ok: true, overrides });
+  } catch (err) {
+    handleRouteError(res, 'update facility role permissions', err);
+  }
+});
+
 apiRouter.post('/tenants/:id/reset-admin-password', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();

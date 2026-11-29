@@ -380,6 +380,7 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'POST', test: /^\/patients$/, permission: 'patient.create' },
   { method: 'PUT', test: /^\/patients\/[^/]+$/, permission: 'patient.edit' },
   { method: 'PUT', test: /^\/subscription-plans$/, permission: 'platform.plan.manage' },
+  { method: 'PUT', test: /^\/facility\/role-permissions$/, permission: 'facility.user.manage' },
   { method: 'PUT', test: /^\/system-branding$/, permission: 'facility.branding.manage' },
   { method: 'PUT', test: /^\/pacs\//, permission: 'radiology.pacs.manage' },
   { method: 'POST', test: /^\/pacs\//, permission: 'radiology.pacs.manage' },

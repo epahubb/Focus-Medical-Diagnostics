@@ -55,32 +55,46 @@ export const RADIOLOGY_ROLE_TABS: Array<{
   { id: 'rad_management', label: 'Management & Analytics', shortDesc: 'Volumes, TAT & Utilisation' }
 ];
 
-export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRole[] {
+/**
+ * The portal is determined by the signed-in account. There is no portal
+ * switcher: an administrator who needs another role's workspace must use the
+ * audited impersonation flow (Users → Impersonate).
+ */
+export function getPrimaryRadiologyRole(userRole?: UserRole): RadiologyPortalRole {
   switch (userRole) {
     case 'super_admin':
     case 'org_admin':
-      return RADIOLOGY_ROLE_TABS.map((r) => r.id);
+    case 'branch_admin':
+      return 'rad_admin';
     case 'radiologist':
-      return [
-        'radiologist',
-        'radiographer',
-        'sonographer',
-        'pacs_admin',
-        'referring_clinician',
-        'rad_management',
-        'rad_admin'
-      ];
+      return 'radiologist';
+    case 'radiographer':
+      return 'radiographer';
+    case 'sonographer':
+      return 'sonographer';
     case 'receptionist':
-      return ['rad_reception', 'referring_clinician'];
+      return 'rad_reception';
     case 'cashier':
-      return ['rad_finance', 'rad_reception'];
+    case 'finance_officer':
+      return 'rad_finance';
     case 'patient':
-      return ['rad_patient'];
+      return 'rad_patient';
+    case 'physician':
+      return 'referring_clinician';
+    case 'platform_support':
+      return 'rad_management';
     case 'lab_scientist':
+    case 'lab_manager':
+    case 'lab_quality_officer':
     case 'pharmacist':
+    case 'pharmacy_manager':
     default:
-      return ['referring_clinician'];
+      return 'referring_clinician';
   }
+}
+
+export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRole[] {
+  return [getPrimaryRadiologyRole(userRole)];
 }
 
 export const RADIOLOGY_DEFAULT_MENU: Record<RadiologyPortalRole, RadiologyNavMenu> = {
@@ -115,7 +129,8 @@ interface RadiologyContextType {
 
   // Catalogue & Pricing
   examCatalogue: RadiologyExamItem[];
-  addExamItem: (exam: Omit<RadiologyExamItem, 'id'>) => void;
+  addExamItem: (exam: Omit<RadiologyExamItem, 'id'>) => RadiologyExamItem;
+  updateExamItem: (examId: string, patch: Partial<Omit<RadiologyExamItem, 'id'>>) => void;
   updateExamPrice: (examId: string, newPrice: number) => void;
 
   // Admin: Departments, Modalities, Staff, Workflows, Settings
@@ -615,6 +630,7 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setExamCatalogue((prev) => [newExam, ...prev]);
     logAudit('Add Imaging Exam', 'Radiology Catalogue', `Added ${newExam.code} - ${newExam.name} (${newExam.modality})`);
     pushToast('success', `${newExam.name} added to imaging catalogue`);
+    return newExam;
   };
 
   const updateExamPrice = (examId: string, newPrice: number) => {
@@ -642,6 +658,19 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       })
     );
     pushToast('success', 'Examination pricing updated');
+  };
+
+  const updateExamItem = (examId: string, patch: Partial<Omit<RadiologyExamItem, 'id'>>) => {
+    const now = new Date().toISOString();
+    setExamCatalogue((prev) =>
+      prev.map((exam) =>
+        exam.id === examId
+          ? { ...exam, ...patch, id: exam.id, updatedAt: now, updatedBy: activeUser.name }
+          : exam
+      )
+    );
+    logAudit('Update Imaging Exam', 'Radiology Catalogue', `Updated ${patch.code || patch.name || examId}`);
+    pushToast('success', 'Procedure details updated');
   };
 
   const addDepartment = (dept: Omit<RadiologyDepartment, 'id'>) => {
@@ -1329,6 +1358,7 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         dismissToast,
         examCatalogue,
         addExamItem,
+        updateExamItem,
         updateExamPrice,
         departments,
         addDepartment,

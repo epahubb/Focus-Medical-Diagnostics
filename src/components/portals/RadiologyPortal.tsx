@@ -6,12 +6,11 @@ import {
   Info,
   X,
   FilePlus2,
-  MonitorPlay,
-  UploadCloud,
-  CalendarClock,
   Menu,
   PanelLeftOpen,
-  PanelLeftClose
+  PanelLeftClose,
+  UserCheck,
+  LogOut
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { RadiologyProvider, useRadiology, RADIOLOGY_ROLE_TABS } from '../../context/RadiologyContext';
@@ -28,12 +27,17 @@ import { RadPatientViews } from '../radiology/views/RadPatientViews';
 import { RadManagementViews } from '../radiology/views/RadManagementViews';
 
 const RadiologyWorkspace: React.FC = () => {
-  const { currentTenant, authenticatedUser, currentUser, patients } = useApp();
+  const {
+    currentTenant,
+    authenticatedUser,
+    currentUser,
+    patients,
+    impersonatedBy,
+    stopImpersonation
+  } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const {
     activeRole,
-    allowedRoles,
-    setActiveRole,
     activeMenu,
     setActiveMenu,
     activeBranchId,
@@ -44,6 +48,8 @@ const RadiologyWorkspace: React.FC = () => {
   } = useRadiology();
 
   const [globalSearch, setGlobalSearch] = useState('');
+  const [impersonationBusy, setImpersonationBusy] = useState(false);
+  const [impersonationError, setImpersonationError] = useState('');
   const [showQuickRequestModal, setShowQuickRequestModal] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const isViewerMenu = activeMenu === 'rad_viewer' || activeMenu === 'ref_images' || activeMenu === 'pat_images';
@@ -103,7 +109,45 @@ const RadiologyWorkspace: React.FC = () => {
   };
 
   return (
-    <div className="tc-portal bg-white dark:bg-[#131924] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-x-clip flex flex-col lg:flex-row min-h-[calc(100vh-110px)]">
+    <>
+      {impersonatedBy && (
+        <div className="mb-2 flex flex-col gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2">
+            <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <div>
+              <div className="font-bold">
+                Audited impersonation active: {activeUser.name} ({activeRole})
+              </div>
+              <div className="text-[11px] text-amber-800">
+                Signed in as {activeUser.email}. Every action is recorded. Return to{' '}
+                <strong>{impersonatedBy.name}</strong> when finished.
+              </div>
+              {impersonationError && (
+                <div className="mt-1 text-[11px] font-semibold text-rose-700">{impersonationError}</div>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={impersonationBusy}
+            onClick={async () => {
+              setImpersonationBusy(true);
+              setImpersonationError('');
+              const result = await stopImpersonation();
+              setImpersonationBusy(false);
+              if (!result.ok) {
+                setImpersonationError(result.error || 'Could not return to the administrator account.');
+              }
+            }}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-700 px-3 py-2 text-[11px] font-bold text-white hover:bg-amber-800 disabled:opacity-60"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            {impersonationBusy ? 'Returning…' : 'Return to my account'}
+          </button>
+        </div>
+      )}
+
+      <div className="tc-portal bg-white dark:bg-[#131924] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-x-clip flex flex-col lg:flex-row min-h-[calc(100vh-110px)]">
       {!desktopSidebarHidden && (
         <RadiologySidebar
           onQuickRequestClick={() => setShowQuickRequestModal(true)}
@@ -161,22 +205,9 @@ const RadiologyWorkspace: React.FC = () => {
               <span className="font-mono">{currentTenant.code}</span>
             </div>
           </div>
-          {allowedRoles.length > 1 && (
-            <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-500">
-              <span className="hidden sm:inline">Workspace role</span>
-              <select
-                value={activeRole}
-                onChange={(event) => setActiveRole(event.target.value as typeof activeRole)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-800 focus:outline-none focus:border-teal-500"
-              >
-                {RADIOLOGY_ROLE_TABS.filter((role) => allowedRoles.includes(role.id)).map((role) => (
-                  <option key={role.id} value={role.id}>
-                    {role.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+            Role-based workspace
+          </span>
         </div>
 
         <div className={`flex-1 ${isViewerMenu ? 'bg-[#070A0D] p-3 sm:p-4' : 'p-5 sm:p-7'}`}>
@@ -219,69 +250,10 @@ const RadiologyWorkspace: React.FC = () => {
               </button>
             </div>
 
-            {/* Quick Navigation Shortcuts (RBAC Scoped) */}
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              {allowedRoles.includes('radiologist') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveRole('radiologist');
-                    setActiveMenu('rad_viewer');
-                    setShowQuickRequestModal(false);
-                  }}
-                  className="p-2.5 rounded-xl bg-[#F6F8FC] hover:bg-blue-50 text-left space-y-1 transition-colors"
-                >
-                  <MonitorPlay className="w-4 h-4 text-[#2589FF]" />
-                  <div className="font-bold text-slate-800">DICOM Viewer</div>
-                </button>
-              )}
-              {allowedRoles.includes('radiographer') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveRole('radiographer');
-                    setActiveMenu('tech_uploads');
-                    setShowQuickRequestModal(false);
-                  }}
-                  className="p-2.5 rounded-xl bg-[#F6F8FC] hover:bg-blue-50 text-left space-y-1 transition-colors"
-                >
-                  <UploadCloud className="w-4 h-4 text-cyan-600" />
-                  <div className="font-bold text-slate-800">Upload Study</div>
-                </button>
-              )}
-              {allowedRoles.includes('rad_reception') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveRole('rad_reception');
-                    setActiveMenu('rec_checkins');
-                    setShowQuickRequestModal(false);
-                  }}
-                  className="p-2.5 rounded-xl bg-[#F6F8FC] hover:bg-blue-50 text-left space-y-1 transition-colors"
-                >
-                  <CalendarClock className="w-4 h-4 text-amber-600" />
-                  <div className="font-bold text-slate-800">Check-ins</div>
-                </button>
-              )}
-            </div>
-
             {tenantPatients.length === 0 ? (
               <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
                 <div className="font-bold">No registered patients in {currentTenant.name} yet</div>
                 <p>Register a patient in Reception &amp; Scheduling before creating an imaging request.</p>
-                {allowedRoles.includes('rad_reception') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveRole('rad_reception');
-                      setActiveMenu('rec_patients');
-                      setShowQuickRequestModal(false);
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-[#2589FF] text-white font-bold"
-                  >
-                    Go to Patient Registration
-                  </button>
-                )}
               </div>
             ) : (
               <form onSubmit={handleQuickCreateSubmit} className="space-y-3 text-xs border-t border-slate-100 pt-4">
@@ -424,7 +396,8 @@ const RadiologyWorkspace: React.FC = () => {
           ))}
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 };
 

@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   ShieldCheck,
+  UserCheck,
   UserCog,
   Users,
   X
@@ -126,6 +127,7 @@ export const FacilityUserManagementView: React.FC = () => {
     createStaffUser,
     updateStaffUser,
     toggleUserStatus,
+    impersonateUser,
     currentTenant,
     tenants,
     authenticatedUser,
@@ -140,7 +142,9 @@ export const FacilityUserManagementView: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [success, setSuccess] = useState('');
+  const [impersonatingId, setImpersonatingId] = useState<string | null>(null);
 
   const tenantById = useMemo(() => {
     const map = new Map<string, Tenant>();
@@ -265,10 +269,23 @@ export const FacilityUserManagementView: React.FC = () => {
   const handleToggleStatus = async (user: User) => {
     if (!canManage) return;
     if (user.id === activeUser.id) {
-      setError('You cannot suspend your own account.');
+      setActionError('You cannot suspend your own account.');
       return;
     }
+    setActionError('');
     await toggleUserStatus(user.id);
+  };
+
+  const handleImpersonate = async (user: User) => {
+    if (!canManage || impersonatingId) return;
+    setActionError('');
+    setSuccess('');
+    setImpersonatingId(user.id);
+    const result = await impersonateUser(user.id);
+    setImpersonatingId(null);
+    if (!result.ok) {
+      setActionError(result.error || 'Unable to start the impersonation session.');
+    }
   };
 
   return (
@@ -279,7 +296,8 @@ export const FacilityUserManagementView: React.FC = () => {
             <Users className="h-5 w-5 text-[#2589FF]" /> Users &amp; Administrator Accounts
           </h2>
           <p className="text-xs text-slate-500">
-            Create facility administrators, change staff email addresses, reset passwords and control access.
+            Create facility administrators, change staff email addresses, reset passwords and control access. Use
+            <strong> Impersonate</strong> for audited access to another role&apos;s workspace instead of switching portals.
           </p>
         </div>
         {canManage && (
@@ -303,6 +321,13 @@ export const FacilityUserManagementView: React.FC = () => {
         <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-semibold text-emerald-800">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{success}</span>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{actionError}</span>
         </div>
       )}
 
@@ -332,6 +357,11 @@ export const FacilityUserManagementView: React.FC = () => {
                   const isSelf = user.id === activeUser.id;
                   const platformAccount = ['super_admin', 'platform_support'].includes(user.role);
                   const rowCanManage = canManage && (isSuperAdmin || !platformAccount);
+                  const canImpersonate =
+                    canManage &&
+                    !isSelf &&
+                    user.status !== 'suspended' &&
+                    (isSuperAdmin || (!platformAccount && user.tenantId === activeUser.tenantId));
                   return (
                     <tr key={user.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
@@ -394,7 +424,23 @@ export const FacilityUserManagementView: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 text-right">
                         {rowCanManage ? (
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            {canImpersonate && (
+                              <button
+                                type="button"
+                                disabled={Boolean(impersonatingId)}
+                                onClick={() => void handleImpersonate(user)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-60"
+                                title="Start an audited impersonation session"
+                              >
+                                {impersonatingId === user.id ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <UserCheck className="h-3 w-3" />
+                                )}
+                                Impersonate
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => openEdit(user)}

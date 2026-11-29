@@ -1,0 +1,505 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  HandCoins,
+  Loader2,
+  Plus,
+  Save,
+  Search,
+  Trash2,
+  TrendingUp,
+  Users
+} from 'lucide-react';
+import { useApp } from '../../../context/AppContext';
+import { useRadiology } from '../../../context/RadiologyContext';
+import { roleHasPermission } from '../../../config/rbacCatalog';
+import type { ProcedureCommissionRule, ReferralCommissionMode } from '../../../types';
+
+type CommissionType = 'percentage' | 'fixed';
+
+export const ReferralsCommissionsView: React.FC = () => {
+  const {
+    currentTenant,
+    authenticatedUser,
+    currentUser,
+    physicianReferrals,
+    saveFacilityProfile,
+    updateReferralQuotation
+  } = useApp();
+  const { examCatalogue, pushToast } = useRadiology();
+  const activeUser = authenticatedUser || currentUser;
+  const canManage =
+    roleHasPermission(activeUser.role, 'referral.manage', currentTenant.rolePermissions) ||
+    roleHasPermission(activeUser.role, 'facility.settings.manage', currentTenant.rolePermissions);
+
+  const [mode, setMode] = useState<ReferralCommissionMode>(
+    currentTenant.referralCommissionMode === 'per_procedure' ? 'per_procedure' : 'uniform'
+  );
+  const [type, setType] = useState<CommissionType>(
+    currentTenant.referralCommissionType === 'fixed' ? 'fixed' : 'percentage'
+  );
+  const [value, setValue] = useState<number>(currentTenant.referralCommissionValue || 0);
+  const [rules, setRules] = useState<ProcedureCommissionRule[]>(
+    currentTenant.procedureCommissions || []
+  );
+  const [ruleExamId, setRuleExamId] = useState(examCatalogue[0]?.id || '');
+  const [ruleType, setRuleType] = useState<CommissionType>('percentage');
+  const [ruleValue, setRuleValue] = useState(0);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'earned' | 'paid'>('all');
+  const [saving, setSaving] = useState(false);
+  const [busyReferral, setBusyReferral] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  useEffect(() => {
+    setMode(currentTenant.referralCommissionMode === 'per_procedure' ? 'per_procedure' : 'uniform');
+    setType(currentTenant.referralCommissionType === 'fixed' ? 'fixed' : 'percentage');
+    setValue(currentTenant.referralCommissionValue || 0);
+    setRules(currentTenant.procedureCommissions || []);
+  }, [currentTenant]);
+
+  useEffect(() => {
+    if (!ruleExamId && examCatalogue[0]) setRuleExamId(examCatalogue[0].id);
+  }, [examCatalogue, ruleExamId]);
+
+  const filteredReferrals = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return physicianReferrals
+      .filter((referral) => referral.tenantId === currentTenant.id)
+      .filter((referral) => {
+        if (statusFilter !== 'all' && (referral.commissionStatus || 'pending') !== statusFilter) return false;
+        if (!term) return true;
+        return [
+          referral.referralNumber,
+          referral.patientName,
+          referral.physicianName,
+          referral.serviceSummary
+        ]
+          .filter(Boolean)
+          .some((value) => String(value).toLowerCase().includes(term));
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [physicianReferrals, currentTenant.id, statusFilter, search]);
+
+  const outstanding = physicianReferrals
+    .filter((referral) => referral.tenantId === currentTenant.id)
+    .reduce((sum, referral) => {
+      if ((referral.commissionStatus || 'pending') === 'paid') return sum;
+      return sum + (referral.commissionAmount || 0);
+    }, 0);
+  const paid = physicianReferrals
+    .filter((referral) => referral.tenantId === currentTenant.id && referral.commissionStatus === 'paid')
+    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+  const referredValue = physicianReferrals
+    .filter((referral) => referral.tenantId === currentTenant.id)
+    .reduce((sum, referral) => sum + (referral.totalCost || 0), 0);
+
+  const addRule = () => {
+    const exam = examCatalogue.find((item) => item.id === ruleExamId);
+    if (!exam) {
+      setError('Select a procedure for the commission rule.');
+      return;
+    }
+    if (ruleValue < 0 || !Number.isFinite(ruleValue)) {
+      setError('Enter a valid non-negative commission value.');
+      return;
+    }
+    if (rules.some((rule) => rule.serviceCode === exam.code && rule.module === 'radiology')) {
+      setError('A commission rule already exists for this procedure.');
+      return;
+    }
+    setRules((prev) => [
+      ...prev,
+      {
+        id: `comm-${Date.now()}`,
+        module: 'radiology',
+        serviceCode: exam.code,
+        serviceName: exam.name,
+        commissionType: ruleType,
+        commissionValue: Number(ruleValue)
+      }
+    ]);
+    setRuleValue(0);
+    setError('');
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    setSuccess('');
+    if (value < 0 || !Number.isFinite(value)) {
+      setSaving(false);
+      setError('Enter a valid non-negative commission value.');
+      return;
+    }
+    const result = await saveFacilityProfile({
+      ...currentTenant,
+      referralCommissionMode: mode,
+      referralCommissionType: type,
+      referralCommissionValue: Number(value),
+      procedureCommissions: rules
+    });
+    setSaving(false);
+    if (!result.ok) {
+      setError(result.error || 'Commission settings could not be saved.');
+      return;
+    }
+    setSuccess('Referral commission settings saved.');
+    pushToast('success', 'Commission settings saved');
+  };
+
+  const markCommission = async (referralId: string, status: 'pending' | 'earned' | 'paid') => {
+    setBusyReferral(referralId);
+    setError('');
+    const result = await updateReferralQuotation(referralId, { commissionStatus: status });
+    setBusyReferral(null);
+    if (!result.ok) {
+      setError(result.error || 'Commission status could not be updated.');
+      return;
+    }
+    pushToast('success', `Commission marked ${status}`);
+  };
+
+  const commissionPreview = (total: number) =>
+    type === 'percentage' ? (total * Number(value || 0)) / 100 : Number(value || 0);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <HandCoins className="h-5 w-5 text-[#2589FF]" /> Referrals &amp; Commissions
+          </h2>
+          <p className="text-xs text-slate-500">
+            Configure referring-clinician commissions and track quoted, earned and paid referral value.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={!canManage || saving}
+          className="inline-flex items-center gap-1.5 self-start rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-50"
+        >
+          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+          {saving ? 'Saving…' : 'Save commission rules'}
+        </button>
+      </div>
+
+      {!canManage && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-800">
+          Your role can view referrals but cannot change commission rules.
+        </div>
+      )}
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+      {success && (
+        <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-semibold text-emerald-800">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{success}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          { label: 'Referrals', value: physicianReferrals.filter((r) => r.tenantId === currentTenant.id).length, hint: 'All referring clinicians' },
+          { label: 'Referred value', value: `${currentTenant.currency} ${referredValue.toFixed(2)}`, hint: 'Total quoted services' },
+          { label: 'Commission outstanding', value: `${currentTenant.currency} ${outstanding.toFixed(2)}`, hint: 'Earned but not paid' },
+          { label: 'Commission paid', value: `${currentTenant.currency} ${paid.toFixed(2)}`, hint: 'Settled to date' }
+        ].map((stat) => (
+          <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{stat.label}</div>
+            <div className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">{stat.value}</div>
+            <div className="mt-1 text-[11px] text-slate-500">{stat.hint}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+          <h3 className="border-b border-slate-100 pb-3 text-sm font-bold text-slate-900">Commission policy</h3>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Calculation mode</label>
+              <select
+                value={mode}
+                disabled={!canManage}
+                onChange={(e) => setMode(e.target.value as ReferralCommissionMode)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"
+              >
+                <option value="uniform">Uniform rate for all referrals</option>
+                <option value="per_procedure">Per-procedure rules</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Commission type</label>
+              <select
+                value={type}
+                disabled={!canManage || mode === 'per_procedure'}
+                onChange={(e) => setType(e.target.value as CommissionType)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 disabled:bg-slate-50"
+              >
+                <option value="percentage">Percentage of service value</option>
+                <option value="fixed">Fixed amount per referral</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                {type === 'percentage' ? 'Rate (%)' : `Amount (${currentTenant.currency})`}
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={value}
+                disabled={!canManage || mode === 'per_procedure'}
+                onChange={(e) => setValue(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900 disabled:bg-slate-50"
+              />
+            </div>
+            <div className="rounded-xl border border-sky-100 bg-sky-50 p-3 text-[11px] text-sky-900">
+              A {currentTenant.currency} 1,000 referral would earn{' '}
+              <strong>{currentTenant.currency} {commissionPreview(1000).toFixed(2)}</strong> under the current uniform
+              rule.
+            </div>
+          </div>
+
+          {mode === 'per_procedure' && (
+            <div className="space-y-3 border-t border-slate-100 pt-4">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-900">Procedure-specific rules</span>
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
+                  {rules.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_110px_110px_auto]">
+                <select
+                  value={ruleExamId}
+                  disabled={!canManage}
+                  onChange={(e) => setRuleExamId(e.target.value)}
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"
+                >
+                  {examCatalogue.map((exam) => (
+                    <option key={exam.id} value={exam.id}>
+                      [{exam.modality}] {exam.code} — {exam.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={ruleType}
+                  disabled={!canManage}
+                  onChange={(e) => setRuleType(e.target.value as CommissionType)}
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"
+                >
+                  <option value="percentage">%</option>
+                  <option value="fixed">Fixed</option>
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={ruleValue}
+                  disabled={!canManage}
+                  onChange={(e) => setRuleValue(Number(e.target.value))}
+                  className="rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900"
+                />
+                <button
+                  type="button"
+                  onClick={addRule}
+                  disabled={!canManage}
+                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF] disabled:opacity-50"
+                >
+                  <Plus className="h-3 w-3" /> Add
+                </button>
+              </div>
+              {rules.length > 0 && (
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  {rules.map((rule) => (
+                    <div key={rule.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs">
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold text-slate-800">{rule.serviceName}</div>
+                        <div className="font-mono text-[10px] text-slate-400">{rule.serviceCode}</div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">
+                          {rule.commissionType === 'percentage'
+                            ? `${rule.commissionValue}%`
+                            : `${currentTenant.currency} ${rule.commissionValue}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setRules((prev) => prev.filter((item) => item.id !== rule.id))}
+                          disabled={!canManage}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                          aria-label="Remove rule"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <h3 className="border-b border-slate-100 pb-3 text-sm font-bold text-slate-900">Commission ledger</h3>
+          <div className="mt-3 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">
+              <span className="flex items-center gap-2 text-slate-600">
+                <Users className="h-3.5 w-3.5" /> Referring clinicians
+              </span>
+              <span className="font-bold text-slate-900">
+                {new Set(physicianReferrals.filter((r) => r.tenantId === currentTenant.id).map((r) => r.physicianUserId)).size}
+              </span>
+            </div>
+            <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">
+              <span className="flex items-center gap-2 text-slate-600">
+                <TrendingUp className="h-3.5 w-3.5" /> Earned commission
+              </span>
+              <span className="font-bold text-slate-900">
+                {currentTenant.currency}{' '}
+                {physicianReferrals
+                  .filter((r) => r.tenantId === currentTenant.id && r.commissionStatus !== 'pending')
+                  .reduce((sum, r) => sum + (r.commissionAmount || 0), 0)
+                  .toFixed(2)}
+              </span>
+            </div>
+            <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-3 text-[11px] leading-relaxed text-emerald-900">
+              Commission records are attached to each referral. Marking a commission paid is recorded in the audit
+              trail and cannot silently change the quoted service value.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search referral, patient, clinician or service…"
+              className="w-full rounded-xl border border-slate-200 pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+            />
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+            className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800"
+          >
+            <option value="all">All commission states</option>
+            <option value="pending">Pending</option>
+            <option value="earned">Earned</option>
+            <option value="paid">Paid</option>
+          </select>
+          <span className="text-[11px] font-semibold text-slate-500">{filteredReferrals.length} shown</span>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Referral</th>
+                <th className="px-4 py-3 font-semibold">Clinician</th>
+                <th className="px-4 py-3 font-semibold">Service</th>
+                <th className="px-4 py-3 text-right font-semibold">Value</th>
+                <th className="px-4 py-3 text-right font-semibold">Commission</th>
+                <th className="px-4 py-3 text-center font-semibold">Status</th>
+                <th className="px-4 py-3 text-right font-semibold">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredReferrals.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                    No referrals match the current filter.
+                  </td>
+                </tr>
+              ) : (
+                filteredReferrals.map((referral) => {
+                  const status = referral.commissionStatus || 'pending';
+                  return (
+                    <tr key={referral.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3">
+                        <div className="font-bold text-slate-900">{referral.patientName}</div>
+                        <div className="font-mono text-[11px] text-slate-500">{referral.referralNumber}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {new Date(referral.createdAt).toLocaleDateString()}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-800">{referral.physicianName}</div>
+                        <div className="text-[11px] text-slate-500">{referral.licenseNumber}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="line-clamp-2 text-slate-700">{referral.serviceSummary}</div>
+                        <div className="text-[10px] font-semibold uppercase text-slate-400">
+                          {referral.priority}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-800">
+                        {currentTenant.currency} {(referral.totalCost || 0).toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-bold tabular-nums text-emerald-700">
+                        {currentTenant.currency} {(referral.commissionAmount || 0).toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span
+                          className={`inline-flex rounded-lg px-2 py-1 text-[10px] font-bold uppercase ${
+                            status === 'paid'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : status === 'earned'
+                              ? 'bg-amber-50 text-amber-700'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {canManage && status !== 'paid' ? (
+                          <button
+                            type="button"
+                            disabled={busyReferral === referral.id}
+                            onClick={() =>
+                              void markCommission(
+                                referral.id,
+                                status === 'pending' ? 'earned' : 'paid'
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-60"
+                          >
+                            {busyReferral === referral.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-3 w-3" />
+                            )}
+                            {status === 'pending' ? 'Mark earned' : 'Mark paid'}
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-slate-400">Settled</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};

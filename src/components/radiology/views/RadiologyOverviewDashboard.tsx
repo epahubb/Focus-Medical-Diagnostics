@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   Clock,
   ArrowUpRight,
-  ChevronRight,
   Cpu
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
@@ -24,7 +23,7 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
   subtitle = 'Unified RIS scheduling, modality acquisition, Orthanc PACS storage, and radiologist reporting.'
 }) => {
   const { currentTenant, radiologyOrders, patients } = useApp();
-  const { modalities, storagePools, openStudyInDicomViewer, setActiveRole, setActiveMenu, allowedRoles } = useRadiology();
+  const { modalities, storagePools, openStudyInDicomViewer, setActiveMenu, allowedRoles } = useRadiology();
   const [branchFilter, setBranchFilter] = useState<'all' | 'active'>('all');
 
   const orders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
@@ -76,25 +75,34 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
           { label: 'STAT queue', value: statCount, hint: statCount > 0 ? 'Needs prioritisation' : 'No open STAT', tone: statCount > 0 ? 'rose' : 'teal' }
         ]}
         actions={[
-          ...(allowedRoles.includes('radiologist')
+          ...(allowedRoles.includes('rad_admin')
+            ? [
+                {
+                  label: 'Access control',
+                  onClick: () => setActiveMenu('admin_rbac'),
+                  primary: true
+                },
+                {
+                  label: 'Facility settings',
+                  onClick: () => setActiveMenu('admin_facility')
+                }
+              ]
+            : allowedRoles.includes('radiologist')
             ? [
                 {
                   label: 'Open reading worklist',
-                  onClick: () => {
-                    setActiveRole('radiologist');
-                    setActiveMenu('rad_worklist');
-                  },
+                  onClick: () => setActiveMenu('rad_worklist'),
                   primary: true
                 }
               ]
-            : []),
-          {
-            label: 'PACS storage',
-            onClick: () => {
-              setActiveRole('pacs_admin');
-              setActiveMenu('pacs_dashboard');
-            }
-          }
+            : allowedRoles.includes('pacs_admin')
+            ? [
+                {
+                  label: 'PACS storage',
+                  onClick: () => setActiveMenu('pacs_dashboard')
+                }
+              ]
+            : [])
         ]}
       />
 
@@ -249,10 +257,7 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
             <h3 className="text-sm font-bold text-slate-900">Modality Utilisation</h3>
             {allowedRoles.includes('rad_admin') && (
               <button
-                onClick={() => {
-                  setActiveRole('rad_admin');
-                  setActiveMenu('admin_modalities');
-                }}
+                onClick={() => setActiveMenu('admin_modalities')}
                 className="text-xs font-semibold text-[#2589FF] hover:underline"
               >
                 Manage Devices
@@ -293,10 +298,7 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
             <h3 className="text-sm font-bold text-slate-900">Operational &amp; PACS Alerts</h3>
             {allowedRoles.includes('pacs_admin') && (
               <button
-                onClick={() => {
-                  setActiveRole('pacs_admin');
-                  setActiveMenu('pacs_logs');
-                }}
+                onClick={() => setActiveMenu('pacs_logs')}
                 className="text-xs font-semibold text-[#2589FF] hover:underline"
               >
                 System Logs
@@ -305,22 +307,17 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
           </div>
           <div className="space-y-2.5 text-xs">
             {statCount > 0 && (
-              <button
-                onClick={() => {
-                  setActiveRole('radiologist');
-                  setActiveMenu('rad_worklist');
-                }}
-                className="w-full text-left p-3 rounded-xl bg-[#F8FAFD] hover:bg-rose-50/60 transition-colors flex items-center justify-between gap-2"
-              >
+              <div className="w-full rounded-xl bg-rose-50/70 p-3 text-left">
                 <div className="flex items-center gap-2.5">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                   <div>
                     <div className="font-bold text-slate-900">{statCount} STAT Study Pending Read</div>
-                    <div className="text-[11px] text-slate-500">Immediate radiologist sign-off required</div>
+                    <div className="text-[11px] text-slate-500">
+                      Immediate radiologist sign-off required. Impersonate the assigned radiologist to read it.
+                    </div>
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-400" />
-              </button>
+              </div>
             )}
 
             {modalities
@@ -434,13 +431,19 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
                       {o.compressedSizeMb ? `${o.compressedSizeMb} MB` : '—'}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <button
-                        onClick={() => openStudyInDicomViewer(o.id, true)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2589FF]/10 hover:bg-[#2589FF] text-[#2589FF] hover:text-white font-semibold text-[11px] transition-colors"
-                      >
-                        <MonitorPlay className="w-3.5 h-3.5" />
-                        Open DICOM
-                      </button>
+                      {allowedRoles.includes('radiologist') || allowedRoles.includes('pacs_admin') ? (
+                        <button
+                          onClick={() => openStudyInDicomViewer(o.id, true)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2589FF]/10 hover:bg-[#2589FF] text-[#2589FF] hover:text-white font-semibold text-[11px] transition-colors"
+                        >
+                          <MonitorPlay className="w-3.5 h-3.5" />
+                          Open DICOM
+                        </button>
+                      ) : (
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          Impersonate a radiologist to view
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );

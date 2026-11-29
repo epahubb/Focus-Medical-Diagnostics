@@ -600,6 +600,27 @@ test('15 super admin provisions and rotates facility administrator credentials',
   assert.ok(reopened);
 });
 
+test('16 RBAC role permissions can be updated and reverted', async () => {
+  const before = await superClient.get('/api/facility/role-permissions');
+  assert.equal(before.status, 200, JSON.stringify(before.body));
+  assert.ok(Array.isArray(before.body.roles));
+
+  const overrides = {
+    ...before.body.overrides,
+    receptionist: ['patient.view', 'patient.create', 'appointment.manage']
+  };
+  const updated = await superClient.put('/api/facility/role-permissions', { overrides });
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  assert.deepEqual(updated.body.overrides.receptionist, overrides.receptionist);
+
+  const after = await superClient.get('/api/facility/role-permissions');
+  assert.deepEqual(after.body.overrides.receptionist, overrides.receptionist);
+
+  const reset = await superClient.put('/api/facility/role-permissions', { overrides: {} });
+  assert.equal(reset.status, 200, JSON.stringify(reset.body));
+  assert.deepEqual(reset.body.overrides, {});
+});
+
 test('14 impersonation responses never expose bearer tokens', async () => {
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const bootstrap = await admin.get('/api/bootstrap');

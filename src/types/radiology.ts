@@ -20,6 +20,13 @@ export type RadiologyNavMenu =
   | 'admin_users'
   | 'admin_workflows'
   | 'admin_branding'
+  | 'admin_rbac'
+  | 'admin_procedures'
+  | 'admin_referrals'
+  | 'admin_messages'
+  | 'admin_report_logs'
+  | 'admin_facility'
+  | 'admin_compliance'
   | 'admin_settings'
   // Radiologist: Dashboard, Worklist, Assigned Studies, DICOM Viewer, Reporting, Verified Reports
   | 'rad_dashboard'

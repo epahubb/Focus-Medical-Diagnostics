@@ -77,6 +77,16 @@ interface AppContextType {
   currentTenant: Tenant;
   setCurrentTenantId: (id: string) => void;
   updateTenant: (updated: Tenant) => void;
+  saveFacilityProfile: (updated: Tenant) => Promise<{ ok: boolean; error?: string; tenant?: Tenant }>;
+  fetchFacilityRolePermissions: () => Promise<{
+    ok: boolean;
+    error?: string;
+    roles?: Array<{ role: string; defaultPermissions: string[] }>;
+    overrides?: Record<string, string[]>;
+  }>;
+  saveFacilityRolePermissions: (
+    overrides: Record<string, string[]>
+  ) => Promise<{ ok: boolean; error?: string; overrides?: Record<string, string[]> }>;
   registerFacility: (
     payload: Partial<Tenant> & { adminPassword: string }
   ) => Promise<{ ok: boolean; error?: string; tenant?: Tenant; adminUser?: User }>;
@@ -2059,6 +2069,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const saveFacilityProfile: AppContextType['saveFacilityProfile'] = async (updated) => {
+    const role = authenticatedUser?.role;
+    const allowed =
+      role === 'super_admin' || (role === 'org_admin' && authenticatedUser?.tenantId === updated.id);
+    if (!allowed) {
+      return { ok: false, error: 'Only a Facility Administrator or Platform Super Administrator may save facility settings.' };
+    }
+    const result = await apiRequestWithResult<{ ok: boolean }>(
+      `/api/tenants/${encodeURIComponent(updated.id)}`,
+      'PUT',
+      updated
+    );
+    if (!result.ok) {
+      return { ok: false, error: result.error || 'Facility settings could not be saved.' };
+    }
+    setTenants((prev) => prev.map((tenant) => (tenant.id === updated.id ? updated : tenant)));
+    logAudit('Update Facility Profile', 'Facility Governance', `Updated ${updated.name}`);
+    return { ok: true, tenant: updated };
+  };
+
+  const fetchFacilityRolePermissions: AppContextType['fetchFacilityRolePermissions'] = async () => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      roles: Array<{ role: string; defaultPermissions: string[] }>;
+      overrides: Record<string, string[]>;
+    }>('/api/facility/role-permissions', 'GET');
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Could not load role permissions.' };
+    }
+    return {
+      ok: true,
+      roles: result.data.roles,
+      overrides: result.data.overrides || {}
+    };
+  };
+
+  const saveFacilityRolePermissions: AppContextType['saveFacilityRolePermissions'] = async (
+    overrides
+  ) => {
+    let result = await apiRequestWithResult<{ ok: boolean; overrides: Record<string, string[]> }>(
+      '/api/facility/role-permissions',
+      'PUT',
+      { overrides }
+    );
+    if (!result.ok && result.code === 'mfa_step_up_required') {
+      const verified = await requestStepUp();
+      if (!verified) return { ok: false, error: 'Permission change cancelled before MFA verification.' };
+      result = await apiRequestWithResult<{ ok: boolean; overrides: Record<string, string[]> }>(
+        '/api/facility/role-permissions',
+        'PUT',
+        { overrides }
+      );
+    }
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Could not save role permissions.' };
+    }
+    const nextOverrides = result.data.overrides || {};
+    setTenants((prev) =>
+      prev.map((tenant) =>
+        tenant.id === currentTenant.id ? { ...tenant, rolePermissions: nextOverrides } : tenant
+      )
+    );
+    logAudit(
+      'Update Role Permissions',
+      'Access Control (RBAC)',
+      `Updated ${Object.keys(nextOverrides).length} role permission set(s).`
+    );
+    return { ok: true, overrides: nextOverrides };
+  };
+
   const registerFacility = async (
     payload: Partial<Tenant> & { adminPassword: string }
   ): Promise<{ ok: boolean; error?: string; tenant?: Tenant; adminUser?: User }> => {
@@ -3362,6 +3442,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentTenant,
         setCurrentTenantId,
         updateTenant,
+        saveFacilityProfile,
+        fetchFacilityRolePermissions,
+        saveFacilityRolePermissions,
         registerFacility,
         publicRegisterFacility,
         toggleTenantModule,

@@ -81,17 +81,31 @@ Sign in as a facility or platform administrator, open **Radiology Admin → Bran
 
 Images are resized in the browser and validated again on the server. SVG and executable formats are rejected, base64 payloads must match their declared image format, and remote images must use HTTPS. Only roles with the `facility.branding.manage` permission can save changes, and the operation requires MFA step-up when two-factor authentication is enabled.
 
-## Users and administrator credentials
+## Users, impersonation and access control
 
-A Platform Super Administrator can open **Radiology Admin → Users** to:
+A Platform Super Administrator or Facility Administrator can open **Radiology Admin → Users & Impersonation** to:
 
 - create a Facility Administrator (`org_admin`) or branch/radiology administrator with an email and strong initial password
 - create other staff accounts (radiologist, radiographer, sonographer, receptionist, finance, cashier, referring physician)
 - change a user’s name, email address, role, branch, phone and licence number
 - reset a password without knowing the old one
 - suspend or reactivate an account
+- start an audited impersonation session for another user, with a visible banner and a one-click return to the administrator account
+
+Portals are no longer switched manually. Each account gets the workspace for its real role. Administrators who need another role’s workspace use impersonation, which is restricted to Platform Super Administrators and Facility Administrators, requires MFA step-up when enabled, and is written to the audit trail.
 
 Email addresses are unique, password changes meet the same 12+ character policy as sign-in, and changing an email or password revokes that user’s other sessions. Super Administrator and platform-level accounts can only be modified by a Super Administrator, and the last active Super Administrator cannot be demoted.
+
+**Access Control (RBAC)** exposes the server-enforced role matrix. Facility Administrators can grant or revoke granular capabilities for each facility role, reset a role to the default matrix, and save changes that apply on the next request. Platform and Facility Administrator roles always retain full access.
+
+### Additional administration menus
+
+- **Procedures & Pricing** — imaging catalogue, protocol, preparation notes and tariff management with price history
+- **Referrals & Commissions** — uniform or per-procedure referral commission rules and a commission ledger
+- **Gateway Messages** — outbound SMS, email, WhatsApp and Telegram log plus facility inbox
+- **Report Logs** — report versions, verified signatures, verification codes, audit references and CSV export
+- **Facility Settings** — legal identity, contact details, regional information, operational limits and branches
+- **Compliance & License** — licensing body, accreditation, business registration, TIN, DPA Act 843 posture, MFA enforcement and an exportable compliance summary
 
 ## Security
 

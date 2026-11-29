@@ -19,6 +19,13 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { BrandingSettingsView } from './BrandingSettingsView';
 import { FacilityUserManagementView } from './FacilityUserManagementView';
+import { RbacSettingsView } from './RbacSettingsView';
+import { ProceduresPricingView } from './ProceduresPricingView';
+import { ReferralsCommissionsView } from './ReferralsCommissionsView';
+import { GatewayMessagesView } from './GatewayMessagesView';
+import { FacilitySettingsView } from './FacilitySettingsView';
+import { ReportLogsView } from './ReportLogsView';
+import { ComplianceLicenseView } from './ComplianceLicenseView';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -456,6 +463,34 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
 
   if (menu === 'admin_branding') {
     return <BrandingSettingsView />;
+  }
+
+  if (menu === 'admin_rbac') {
+    return <RbacSettingsView />;
+  }
+
+  if (menu === 'admin_procedures') {
+    return <ProceduresPricingView />;
+  }
+
+  if (menu === 'admin_referrals') {
+    return <ReferralsCommissionsView />;
+  }
+
+  if (menu === 'admin_messages') {
+    return <GatewayMessagesView />;
+  }
+
+  if (menu === 'admin_report_logs') {
+    return <ReportLogsView />;
+  }
+
+  if (menu === 'admin_facility') {
+    return <FacilitySettingsView />;
+  }
+
+  if (menu === 'admin_compliance') {
+    return <ComplianceLicenseView />;
   }
 
   // admin_settings: Imaging Catalogue Pricing + Orthanc / OHIF / HL7 FHIR / S3 Settings

@@ -39,11 +39,13 @@ import {
   Bell,
   Server,
   Palette,
+  MessageSquare,
+  UserCog,
   X
 } from 'lucide-react';
 import { RadiologyPortalRole, RadiologyNavMenu } from '../../types/radiology';
 import { useApp } from '../../context/AppContext';
-import { useRadiology, RADIOLOGY_ROLE_TABS } from '../../context/RadiologyContext';
+import { useRadiology } from '../../context/RadiologyContext';
 import { SidebarSessionControls } from '../navigation/SidebarSessionControls';
 
 interface MenuConfig {
@@ -73,8 +75,6 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   const brandName = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
   const {
     activeRole,
-    allowedRoles,
-    setActiveRole,
     activeMenu,
     setActiveMenu,
     activeBranchId,
@@ -83,7 +83,6 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   } = useRadiology();
 
   const activeUser = authenticatedUser || currentUser;
-  const visibleRoleTabs = RADIOLOGY_ROLE_TABS.filter((r) => allowedRoles.includes(r.id));
 
   const tenantOrders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
   const scheduledCount = tenantOrders.filter((o) => o.status === 'scheduled' || o.status === 'checked_in').length;
@@ -103,10 +102,17 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
       { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { id: 'admin_departments', label: 'Departments', icon: Building2 },
       { id: 'admin_modalities', label: 'Modalities', icon: Cpu, badge: modalities.length || undefined, badgeTone: 'slate' },
-      { id: 'admin_users', label: 'Users', icon: Users },
+      { id: 'admin_users', label: 'Users & Impersonation', icon: Users },
+      { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog },
+      { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt },
+      { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp },
+      { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare },
+      { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText },
+      { id: 'admin_facility', label: 'Facility Settings', icon: Building2 },
+      { id: 'admin_compliance', label: 'Compliance & License', icon: ShieldCheck },
       { id: 'admin_workflows', label: 'Workflows', icon: GitBranch },
       { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette },
-      { id: 'admin_settings', label: 'Settings', icon: Settings }
+      { id: 'admin_settings', label: 'Integrations & PACS', icon: Settings }
     ],
     radiologist: [
       { id: 'rad_dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -236,40 +242,9 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
           />
         </div>
 
-        {/* Role & Branch Switchers */}
+        {/* Branch selector. Portal switching is intentionally absent; use the
+            audited Users → Impersonate flow instead. */}
         <div className="space-y-2.5">
-          {visibleRoleTabs.length > 1 && (
-            <div>
-              <div className="flex items-center justify-between px-1 mb-1.5">
-                <span className="text-[11px] font-semibold text-slate-500">Radiology Workflow</span>
-                <span className="text-[11px] font-mono text-emerald-700 font-medium">PACS Synced</span>
-              </div>
-              <div className="grid grid-cols-2 gap-1">
-                {visibleRoleTabs.map((role) => {
-                  const selected = activeRole === role.id;
-                  return (
-                    <button
-                      key={role.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveRole(role.id);
-                        onCloseMobile?.();
-                      }}
-                      className={`text-left px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors truncate cursor-pointer ${
-                        selected
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-[#F4F7FC] text-slate-700 hover:bg-slate-100'
-                      }`}
-                      title={role.label}
-                    >
-                      {role.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
           <div>
             <span className="text-[11px] font-semibold text-slate-500 px-1 block mb-1">
               Imaging Centre / Branch
