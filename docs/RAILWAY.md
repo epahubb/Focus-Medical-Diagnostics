@@ -169,7 +169,16 @@ FACILITY_CURRENCY=GHS
 # lower, number and symbol). Remove or rotate it after first sign-in.
 SUPER_ADMIN_EMAIL=admin@example.com
 SUPER_ADMIN_PASSWORD=REPLACE_WITH_A_STRONG_PASSWORD
+# Optional one-time password recovery. Set true, redeploy, sign in with
+# SUPER_ADMIN_PASSWORD, then remove it or set it back to false.
+SUPER_ADMIN_FORCE_PASSWORD_RESET=false
 ```
+
+If the administrator row was created before `SUPER_ADMIN_PASSWORD` was added,
+the app claims that unclaimed row automatically on the next start. If an
+administrator password was already set and is lost, set
+`SUPER_ADMIN_FORCE_PASSWORD_RESET=true` for one deploy, sign in, and then remove
+it.
 
 Optional integrations:
 

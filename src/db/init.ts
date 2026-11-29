@@ -746,6 +746,33 @@ export async function seedInitialUsers(): Promise<void> {
       })
       .onConflictDoNothing();
   }
+
+  // `onConflictDoNothing` keeps an existing administrator row, which means a
+  // password supplied later through the environment would otherwise never be
+  // applied. Claim an unclaimed row automatically, and allow an explicit
+  // one-time reset for an administrator whose password was lost. An existing
+  // real password is never overwritten unless the operator opts in.
+  if (envAdminPass) {
+    const forceReset = ['true', '1', 'yes', 'on'].includes(
+      (process.env.SUPER_ADMIN_FORCE_PASSWORD_RESET || '').trim().toLowerCase()
+    );
+    const existingAdmin = await db
+      .select()
+      .from(users)
+      .where(eq(users.role, 'super_admin'))
+      .limit(1);
+    const admin = existingAdmin[0];
+    if (admin && (admin.passwordHash === '__UNCLAIMED_FIRST_RUN__' || forceReset)) {
+      await db
+        .update(users)
+        .set({
+          email: adminEmail,
+          passwordHash: defaultPasswordHash,
+          status: 'active'
+        })
+        .where(eq(users.id, admin.id));
+    }
+  }
 }
 
 export async function seedInitialDatabase(): Promise<void> {
