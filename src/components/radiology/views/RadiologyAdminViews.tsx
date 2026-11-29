@@ -18,6 +18,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { BrandingSettingsView } from './BrandingSettingsView';
+import { FacilityUserManagementView } from './FacilityUserManagementView';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -34,10 +35,6 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
     updateModalityStatus,
     runDicomEcho,
     recordEquipmentQa,
-    staffUsers,
-    addStaffUser,
-    toggleStaffStatus,
-    toggleStaffPermission,
     workflows,
     toggleWorkflowRule,
     settings,
@@ -65,14 +62,6 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   const [devAeTitle, setDevAeTitle] = useState('TEAP_MOD_01');
   const [devIp, setDevIp] = useState('10.42.10.75');
   const [devPort, setDevPort] = useState(104);
-
-  // Staff User Modal State
-  const [showUserForm, setShowUserForm] = useState(false);
-  const [usrName, setUsrName] = useState('');
-  const [usrEmail, setUsrEmail] = useState('');
-  const [usrPhone, setUsrPhone] = useState('');
-  const [usrRole, setUsrRole] = useState<any>('Radiographer');
-  const [usrLicense, setUsrLicense] = useState('');
 
   // Catalogue Add State
   const [showExamForm, setShowExamForm] = useState(false);
@@ -405,148 +394,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   }
 
   if (menu === 'admin_users') {
-    return (
-      <div className="space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">Radiology Staff &amp; Role-Based Permissions</h2>
-            <p className="text-xs text-slate-500">Manage radiologists, radiographers, sonographers, PACS admins, and reporting authority.</p>
-          </div>
-          <button
-            onClick={() => setShowUserForm(!showUserForm)}
-            className="px-4 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 self-start"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add Staff Account
-          </button>
-        </div>
-
-        {showUserForm && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!usrName.trim()) return;
-              addStaffUser({
-                name: usrName,
-                email: usrEmail || `${usrName.toLowerCase().replace(/\s+/g, '.')}@${currentTenant.code.toLowerCase()}.local`,
-                phone: usrPhone,
-                role: usrRole,
-                licenseNo: usrLicense || 'AHPC/RAD/NEW',
-                branchId: currentTenant.branches[0]?.id || currentTenant.activeBranchId || 'main-branch',
-                status: 'active',
-                permissions: {
-                  verifyReports: usrRole === 'Consultant Radiologist' || usrRole === 'Radiology Admin',
-                  amendReports: usrRole === 'Consultant Radiologist' || usrRole === 'Radiology Admin',
-                  acquireImages: usrRole === 'Radiographer' || usrRole === 'Sonographer',
-                  managePacsStorage: usrRole === 'PACS Administrator' || usrRole === 'Radiology Admin',
-                  interBranchAccess: true,
-                  managePricing: usrRole === 'Radiology Admin'
-                }
-              });
-              setUsrName('');
-              setShowUserForm(false);
-            }}
-            className="bg-white rounded-2xl border border-slate-200/80 p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 text-xs"
-          >
-            <input
-              required
-              placeholder="Full Name & Credentials"
-              value={usrName}
-              onChange={(e) => setUsrName(e.target.value)}
-              className="border border-slate-200 rounded-xl px-3 py-2"
-            />
-            <input
-              placeholder="Email Address"
-              value={usrEmail}
-              onChange={(e) => setUsrEmail(e.target.value)}
-              className="border border-slate-200 rounded-xl px-3 py-2"
-            />
-            <select
-              value={usrRole}
-              onChange={(e) => setUsrRole(e.target.value)}
-              className="border border-slate-200 rounded-xl px-3 py-2"
-            >
-              <option value="Consultant Radiologist">Consultant Radiologist</option>
-              <option value="Radiographer">Radiographer</option>
-              <option value="Sonographer">Sonographer</option>
-              <option value="PACS Administrator">PACS Administrator</option>
-              <option value="Reception & Scheduler">Reception &amp; Scheduler</option>
-              <option value="Radiology Admin">Radiology Admin</option>
-            </select>
-            <input
-              placeholder="License No (MDC / AHPC)"
-              value={usrLicense}
-              onChange={(e) => setUsrLicense(e.target.value)}
-              className="border border-slate-200 rounded-xl px-3 py-2 font-mono"
-            />
-            <button type="submit" className="bg-[#2589FF] text-white rounded-xl font-bold px-3 py-2">
-              Create User
-            </button>
-          </form>
-        )}
-
-        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
-                <tr>
-                  <th className="py-3 px-4 font-semibold">Staff Member</th>
-                  <th className="py-3 px-4 font-semibold">Role &amp; License</th>
-                  <th className="py-3 px-4 font-semibold text-center">Verify Reports</th>
-                  <th className="py-3 px-4 font-semibold text-center">Acquire Images</th>
-                  <th className="py-3 px-4 font-semibold text-center">PACS Storage</th>
-                  <th className="py-3 px-4 font-semibold text-center">Inter-Branch</th>
-                  <th className="py-3 px-4 font-semibold text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {staffUsers.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-400">
-                      No radiology staff accounts added yet for this facility.
-                    </td>
-                  </tr>
-                ) : (
-                  staffUsers.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900">{u.name}</div>
-                      <div className="text-[11px] text-slate-500">{u.email} · {u.phone}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-800">{u.role}</div>
-                      <div className="text-[11px] font-mono text-slate-400">{u.licenseNo || 'Internal Staff'}</div>
-                    </td>
-                    {(['verifyReports', 'acquireImages', 'managePacsStorage', 'interBranchAccess'] as const).map((perm) => (
-                      <td key={perm} className="py-3 px-4 text-center">
-                        <input
-                          type="checkbox"
-                          checked={u.permissions[perm]}
-                          onChange={() => toggleStaffPermission(u.id, perm)}
-                          className="w-4 h-4 accent-[#2589FF] cursor-pointer"
-                        />
-                      </td>
-                    ))}
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        onClick={() => toggleStaffStatus(u.id)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
-                          u.status === 'active'
-                            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                            : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
-                        }`}
-                      >
-                        {u.status === 'active' ? 'Active' : 'Suspended'}
-                      </button>
-                    </td>
-                  </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    );
+    return <FacilityUserManagementView />;
   }
 
   if (menu === 'admin_workflows') {

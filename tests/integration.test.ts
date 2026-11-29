@@ -559,6 +559,47 @@ test('14b password reset revokes sessions and requires a signed token', async ()
   assert.equal(replay.status, 400);
 });
 
+test('15 super admin provisions and rotates facility administrator credentials', async () => {
+  const stamp = Date.now();
+  const email = `facility.admin.${stamp}@example.com`;
+  const created = await superClient.post('/api/users', {
+    name: 'Facility Administrator Test',
+    email,
+    role: 'org_admin',
+    designation: 'Facility Administrator',
+    password: STRONG,
+    dateOfBirth: '1990-01-01',
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.user.role, 'org_admin');
+  assert.equal(created.body.user.email, email);
+  assert.equal(created.body.user.passwordHash, undefined);
+
+  const adminClient = await login(email, STRONG);
+
+  const newEmail = `facility.admin.updated.${stamp}@example.com`;
+  const newPassword = `Rotated!Aa1${crypto.randomBytes(8).toString('hex')}`;
+  const patched = await superClient.request('PATCH', `/api/users/${created.body.user.id}`, {
+    email: newEmail,
+    password: newPassword
+  });
+  assert.equal(patched.status, 200, JSON.stringify(patched.body));
+  assert.equal(patched.body.user.email, newEmail);
+  assert.equal(patched.body.user.passwordHash, undefined);
+
+  const revoked = await adminClient.get('/api/auth/session');
+  assert.equal(revoked.status, 200);
+  assert.equal(revoked.body.authenticated, false);
+  assert.equal(revoked.body.user, null);
+
+  const oldLogin = await new Client().post('/api/auth/login', { email, password: STRONG });
+  assert.equal(oldLogin.status, 401);
+
+  const reopened = await login(newEmail, newPassword);
+  assert.ok(reopened);
+});
+
 test('14 impersonation responses never expose bearer tokens', async () => {
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const bootstrap = await admin.get('/api/bootstrap');

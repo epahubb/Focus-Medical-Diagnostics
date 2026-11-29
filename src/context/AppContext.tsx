@@ -146,9 +146,24 @@ interface AppContextType {
     role: UserRole;
     designation: string;
     licenseNumber?: string;
+    phone?: string;
     password?: string;
     branchId?: string;
     tenantId?: string;
+    dateOfBirth?: string;
+    age?: number;
+  }) => Promise<{ ok: boolean; error?: string; user?: User }>;
+  updateStaffUser: (payload: {
+    id: string;
+    name?: string;
+    email?: string;
+    role?: UserRole;
+    designation?: string;
+    licenseNumber?: string;
+    phone?: string;
+    password?: string;
+    branchId?: string;
+    status?: 'active' | 'suspended';
     dateOfBirth?: string;
     age?: number;
   }) => Promise<{ ok: boolean; error?: string; user?: User }>;
@@ -1478,6 +1493,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       return { ok: false, error: 'Unable to reach user management service.' };
     }
+  };
+
+  const updateStaffUser: AppContextType['updateStaffUser'] = async (payload) => {
+    const result = await apiRequestWithResult<{ user: User }>(
+      `/api/users/${encodeURIComponent(payload.id)}`,
+      'PATCH',
+      payload
+    );
+    if (!result.ok || !result.data?.user) {
+      return { ok: false, error: result.error || 'Failed to update the user account.' };
+    }
+    const user = result.data.user;
+    setAvailableUsers((prev) => prev.map((u) => (u.id === user.id ? user : u)));
+    if (authenticatedUser?.id === user.id) {
+      setAuthenticatedUser(user);
+      setCurrentUser(user);
+    }
+    logAudit(
+      payload.password ? 'Reset Staff Password' : 'Update Staff Account',
+      'Facility Governance',
+      `Updated ${user.role} account for ${user.name} (${user.email})`
+    );
+    return { ok: true, user };
   };
 
   const toggleUserStatus: AppContextType['toggleUserStatus'] = async (userId) => {
@@ -3350,6 +3388,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         registerPatientAccount,
         logout,
         createStaffUser,
+        updateStaffUser,
         toggleUserStatus,
         saveUserSignature,
         refreshBootstrap,

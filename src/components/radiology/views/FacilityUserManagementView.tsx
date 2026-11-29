@@ -1,0 +1,717 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Mail,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  UserCog,
+  Users,
+  X
+} from 'lucide-react';
+import { useApp } from '../../../context/AppContext';
+import { useRadiology } from '../../../context/RadiologyContext';
+import type { Tenant, User, UserRole } from '../../../types';
+
+const STAFF_ROLES: Array<{ value: UserRole; label: string; description: string }> = [
+  { value: 'org_admin', label: 'Facility Administrator', description: 'Full control of the facility, staff and settings.' },
+  { value: 'branch_admin', label: 'Radiology / Branch Administrator', description: 'Departments, modalities, staff and branch workflows.' },
+  { value: 'radiologist', label: 'Radiologist', description: 'DICOM viewing, reporting and report verification.' },
+  { value: 'radiographer', label: 'Radiographer', description: 'Worklist, acquisition and study uploads.' },
+  { value: 'sonographer', label: 'Sonographer', description: 'Ultrasound worklist, capture and measurements.' },
+  { value: 'receptionist', label: 'Receptionist', description: 'Patients, requests, appointments and check-ins.' },
+  { value: 'finance_officer', label: 'Finance Officer', description: 'Invoices, payments, refunds and revenue reports.' },
+  { value: 'cashier', label: 'Cashier', description: 'Payments, receipts and daily settlement.' },
+  { value: 'physician', label: 'Referring Physician', description: 'Referrals, reports and shared images.' }
+];
+
+const STAFF_ROLE_VALUES = new Set<string>(STAFF_ROLES.map((role) => role.value));
+
+const ROLE_LABELS: Record<string, string> = {
+  super_admin: 'Platform Super Administrator',
+  platform_support: 'Platform Support',
+  org_admin: 'Facility Administrator',
+  branch_admin: 'Radiology / Branch Administrator',
+  radiologist: 'Radiologist',
+  radiographer: 'Radiographer',
+  sonographer: 'Sonographer',
+  receptionist: 'Receptionist',
+  finance_officer: 'Finance Officer',
+  cashier: 'Cashier',
+  physician: 'Referring Physician',
+  lab_scientist: 'Laboratory Scientist',
+  lab_manager: 'Laboratory Manager',
+  lab_quality_officer: 'Laboratory Quality Officer',
+  pharmacist: 'Pharmacist',
+  pharmacy_manager: 'Pharmacy Manager',
+  patient: 'Patient'
+};
+
+const DEFAULT_DESIGNATIONS: Partial<Record<UserRole, string>> = {
+  org_admin: 'Facility Administrator',
+  branch_admin: 'Radiology Administrator',
+  radiologist: 'Consultant Radiologist',
+  radiographer: 'Radiographer',
+  sonographer: 'Sonographer',
+  receptionist: 'Reception & Scheduling',
+  finance_officer: 'Finance Officer',
+  cashier: 'Cashier',
+  physician: 'Referring Physician'
+};
+
+function generatePassword(): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%&*?';
+  const all = upper + lower + digits + symbols;
+  const bytes = new Uint32Array(20);
+  crypto.getRandomValues(bytes);
+  const pick = (set: string, value: number) => set[value % set.length];
+  const chars = [
+    pick(upper, bytes[0]),
+    pick(lower, bytes[1]),
+    pick(digits, bytes[2]),
+    pick(symbols, bytes[3]),
+    ...Array.from(bytes.slice(4), (value) => pick(all, value))
+  ];
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = bytes[i % bytes.length] % (i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
+
+interface FormState {
+  mode: 'create' | 'edit';
+  id?: string;
+  tenantId: string;
+  branchId: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  designation: string;
+  licenseNumber: string;
+  phone: string;
+  dateOfBirth: string;
+  password: string;
+  confirmPassword: string;
+  status: 'active' | 'suspended';
+}
+
+const emptyForm = (tenant: Tenant): FormState => ({
+  mode: 'create',
+  tenantId: tenant.id,
+  branchId: tenant.activeBranchId || tenant.branches[0]?.id || 'br-main',
+  name: '',
+  email: '',
+  role: 'org_admin',
+  designation: DEFAULT_DESIGNATIONS.org_admin || 'Facility Administrator',
+  licenseNumber: '',
+  phone: '',
+  dateOfBirth: '',
+  password: '',
+  confirmPassword: '',
+  status: 'active'
+});
+
+export const FacilityUserManagementView: React.FC = () => {
+  const {
+    availableUsers,
+    createStaffUser,
+    updateStaffUser,
+    toggleUserStatus,
+    currentTenant,
+    tenants,
+    authenticatedUser,
+    currentUser
+  } = useApp();
+  const { pushToast } = useRadiology();
+  const activeUser = authenticatedUser || currentUser;
+  const isSuperAdmin = activeUser.role === 'super_admin';
+  const canManage = isSuperAdmin || activeUser.role === 'org_admin';
+
+  const [form, setForm] = useState<FormState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  const tenantById = useMemo(() => {
+    const map = new Map<string, Tenant>();
+    tenants.forEach((tenant) => map.set(tenant.id, tenant));
+    map.set(currentTenant.id, currentTenant);
+    return map;
+  }, [tenants, currentTenant]);
+
+  const selectedTenant = form ? tenantById.get(form.tenantId) || currentTenant : currentTenant;
+  const editingSelf = Boolean(form?.mode === 'edit' && form.id === activeUser.id);
+
+  const staffUsers = useMemo(() => {
+    return availableUsers
+      .filter((user) => STAFF_ROLE_VALUES.has(user.role) || ['super_admin', 'platform_support'].includes(user.role))
+      .filter((user) => isSuperAdmin || user.tenantId === activeUser.tenantId)
+      .sort((a, b) => {
+        const rank = (role: string) => (role === 'super_admin' ? 0 : role === 'org_admin' ? 1 : role === 'branch_admin' ? 2 : 3);
+        return rank(a.role) - rank(b.role) || a.name.localeCompare(b.name);
+      });
+  }, [availableUsers, activeUser.tenantId, isSuperAdmin]);
+
+  const openCreate = () => {
+    setError('');
+    setSuccess('');
+    setShowPassword(false);
+    setForm(emptyForm(currentTenant));
+  };
+
+  const openEdit = (user: User) => {
+    setError('');
+    setSuccess('');
+    setShowPassword(false);
+    setForm({
+      mode: 'edit',
+      id: user.id,
+      tenantId: user.tenantId,
+      branchId: user.branchId,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      designation: user.designation || DEFAULT_DESIGNATIONS[user.role] || '',
+      licenseNumber: user.licenseNumber || '',
+      phone: user.phone || '',
+      dateOfBirth: user.dateOfBirth || '',
+      password: '',
+      confirmPassword: '',
+      status: user.status === 'suspended' ? 'suspended' : 'active'
+    });
+  };
+
+  const update = (patch: Partial<FormState>) => {
+    setForm((prev) => (prev ? { ...prev, ...patch } : prev));
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!form) return;
+    setError('');
+    setSuccess('');
+
+    if (form.name.trim().length < 2) {
+      setError('Enter the full name of the administrator.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (form.mode === 'create' && !form.dateOfBirth) {
+      setError('Date of birth is required for age assurance.');
+      return;
+    }
+    if (form.password || form.mode === 'create') {
+      if (form.password !== form.confirmPassword) {
+        setError('The password confirmation does not match.');
+        return;
+      }
+      if (form.password.length < 12) {
+        setError('Password must be at least 12 characters with uppercase, lowercase, a number and a symbol.');
+        return;
+      }
+    }
+
+    setBusy(true);
+    const payload = {
+      name: form.name.trim(),
+      email: form.email.trim().toLowerCase(),
+      role: form.role,
+      designation: form.designation.trim() || DEFAULT_DESIGNATIONS[form.role] || 'Clinical Specialist',
+      licenseNumber: form.licenseNumber.trim(),
+      phone: form.phone.trim(),
+      branchId: form.branchId,
+      ...(form.password ? { password: form.password } : {})
+    };
+
+    const result =
+      form.mode === 'create'
+        ? await createStaffUser({
+            ...payload,
+            tenantId: form.tenantId,
+            dateOfBirth: form.dateOfBirth
+          })
+        : await updateStaffUser({
+            id: form.id!,
+            ...payload,
+            status: form.status
+          });
+
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error || 'The account could not be saved.');
+      return;
+    }
+
+    const label = form.mode === 'create' ? 'created' : 'updated';
+    setSuccess(`${result.user?.name || form.name} was ${label} successfully.`);
+    pushToast('success', `Account ${label} · ${result.user?.email || form.email}`);
+    setForm(null);
+    setShowPassword(false);
+  };
+
+  const handleToggleStatus = async (user: User) => {
+    if (!canManage) return;
+    if (user.id === activeUser.id) {
+      setError('You cannot suspend your own account.');
+      return;
+    }
+    await toggleUserStatus(user.id);
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <Users className="h-5 w-5 text-[#2589FF]" /> Users &amp; Administrator Accounts
+          </h2>
+          <p className="text-xs text-slate-500">
+            Create facility administrators, change staff email addresses, reset passwords and control access.
+          </p>
+        </div>
+        {canManage && (
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 self-start rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
+          >
+            <Plus className="h-3.5 w-3.5" /> Create Facility Admin
+          </button>
+        )}
+      </div>
+
+      {!canManage && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-800">
+          Only a Platform Super Administrator or Facility Administrator can create users or change credentials.
+        </div>
+      )}
+
+      {success && (
+        <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-semibold text-emerald-800">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{success}</span>
+        </div>
+      )}
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
+              <tr>
+                <th className="px-4 py-3 font-semibold">User</th>
+                <th className="px-4 py-3 font-semibold">Role</th>
+                <th className="px-4 py-3 font-semibold">Facility</th>
+                <th className="px-4 py-3 text-center font-semibold">MFA</th>
+                <th className="px-4 py-3 text-right font-semibold">Status</th>
+                <th className="px-4 py-3 text-right font-semibold">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {staffUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                    No staff accounts found yet. Create the first facility administrator above.
+                  </td>
+                </tr>
+              ) : (
+                staffUsers.map((user) => {
+                  const tenant = tenantById.get(user.tenantId);
+                  const isSelf = user.id === activeUser.id;
+                  const platformAccount = ['super_admin', 'platform_support'].includes(user.role);
+                  const rowCanManage = canManage && (isSuperAdmin || !platformAccount);
+                  return (
+                    <tr key={user.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-[11px] font-bold text-white">
+                            {user.name
+                              .split(' ')
+                              .filter(Boolean)
+                              .map((part) => part[0])
+                              .join('')
+                              .slice(0, 2)
+                              .toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                              <span className="truncate">{user.name}</span>
+                              {isSelf && (
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500">
+                                  You
+                                </span>
+                              )}
+                            </div>
+                            <div className="truncate text-[11px] text-slate-500">{user.email}</div>
+                            {user.phone && <div className="truncate text-[11px] text-slate-400">{user.phone}</div>}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-800">{ROLE_LABELS[user.role] || user.role}</div>
+                        <div className="text-[11px] font-mono text-slate-400">
+                          {user.licenseNumber || user.designation || 'Staff'}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-700">{tenant?.name || currentTenant.name}</div>
+                        <div className="text-[11px] font-mono text-slate-400">{tenant?.code || currentTenant.code}</div>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold ${
+                            user.mfaEnabled
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          <ShieldCheck className="h-3 w-3" />
+                          {user.mfaEnabled ? 'On' : 'Off'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <span
+                          className={`inline-flex rounded-lg px-2 py-1 text-[10px] font-bold ${
+                            user.status === 'suspended'
+                              ? 'bg-rose-50 text-rose-700'
+                              : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          {user.status === 'suspended' ? 'Suspended' : 'Active'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {rowCanManage ? (
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEdit(user)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-bold text-slate-600 hover:border-[#2589FF] hover:bg-blue-50 hover:text-[#2589FF]"
+                            >
+                              <Pencil className="h-3 w-3" /> Edit
+                            </button>
+                            {!isSelf && (
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleStatus(user)}
+                                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold ${
+                                  user.status === 'suspended'
+                                    ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                    : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                }`}
+                              >
+                                {user.status === 'suspended' ? 'Activate' : 'Suspend'}
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Read only</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {form && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
+          <div className="my-8 w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                  {form.mode === 'create' ? (
+                    <>
+                      <UserCog className="h-4 w-4 text-[#2589FF]" /> Create Facility Admin
+                    </>
+                  ) : (
+                    <>
+                      <Pencil className="h-4 w-4 text-[#2589FF]" /> Edit Account
+                    </>
+                  )}
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {form.mode === 'create'
+                    ? 'Set the administrator email and a strong temporary password.'
+                    : 'Change the email address, role, status or password for this account.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setForm(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={submit} className="space-y-4 p-5">
+              {error && (
+                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-800">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Full name</label>
+                  <input
+                    required
+                    value={form.name}
+                    onChange={(e) => update({ name: e.target.value })}
+                    placeholder="e.g. Dr. Ama Mensah"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Email address</label>
+                  <div className="relative">
+                    <Mail className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      required
+                      type="email"
+                      value={form.email}
+                      onChange={(e) => update({ email: e.target.value })}
+                      placeholder="admin@facility.com"
+                      className="w-full rounded-xl border border-slate-200 pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {isSuperAdmin && form.mode === 'create' && (
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Facility</label>
+                    <select
+                      value={form.tenantId}
+                      onChange={(e) => {
+                        const tenantId = e.target.value;
+                        const tenant = tenantById.get(tenantId);
+                        update({
+                          tenantId,
+                          branchId: tenant?.activeBranchId || tenant?.branches[0]?.id || 'br-main'
+                        });
+                      }}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                    >
+                      {[currentTenant, ...tenants.filter((t) => t.id !== currentTenant.id)].map((tenant) => (
+                        <option key={tenant.id} value={tenant.id}>
+                          {tenant.name} ({tenant.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Role</label>
+                  <select
+                    value={form.role}
+                    disabled={editingSelf}
+                    onChange={(e) => {
+                      const role = e.target.value as UserRole;
+                      update({ role, designation: DEFAULT_DESIGNATIONS[role] || form.designation });
+                    }}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+                  >
+                    {STAFF_ROLES.map((role) => (
+                      <option key={role.value} value={role.value}>
+                        {role.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[10px] text-slate-400">
+                    {editingSelf
+                      ? 'You cannot change your own role or suspend your own account.'
+                      : STAFF_ROLES.find((role) => role.value === form.role)?.description}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Designation</label>
+                  <input
+                    value={form.designation}
+                    onChange={(e) => update({ designation: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Phone</label>
+                  <input
+                    value={form.phone}
+                    onChange={(e) => update({ phone: e.target.value })}
+                    placeholder="+233..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Licence / staff number</label>
+                  <input
+                    value={form.licenseNumber}
+                    onChange={(e) => update({ licenseNumber: e.target.value })}
+                    placeholder="MDC / AHPC (optional)"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Branch</label>
+                  <select
+                    value={form.branchId}
+                    onChange={(e) => update({ branchId: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                  >
+                    {(selectedTenant.branches.length > 0
+                      ? selectedTenant.branches
+                      : [{ id: selectedTenant.activeBranchId || 'br-main', name: 'Main Branch', code: selectedTenant.code, tenantId: selectedTenant.id, phone: '', address: '', isMain: true }]
+                    ).map((branch) => (
+                      <option key={branch.id} value={branch.id}>
+                        {branch.name} ({branch.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {form.mode === 'create' && (
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Date of birth</label>
+                    <input
+                      required
+                      type="date"
+                      value={form.dateOfBirth}
+                      onChange={(e) => update({ dateOfBirth: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                    />
+                    <p className="mt-1 text-[10px] text-slate-400">Required for age assurance; must be 18 or older.</p>
+                  </div>
+                )}
+
+                {form.mode === 'edit' && (
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Account status</label>
+                    <select
+                      value={form.status}
+                      disabled={editingSelf}
+                      onChange={(e) => update({ status: e.target.value as 'active' | 'suspended' })}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+                    >
+                      <option value="active">Active</option>
+                      <option value="suspended">Suspended</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                      <KeyRound className="h-3.5 w-3.5 text-[#2589FF]" />
+                      {form.mode === 'create' ? 'Initial password' : 'Reset password'}
+                    </div>
+                    <p className="mt-0.5 text-[10px] text-slate-500">
+                      {form.mode === 'create'
+                        ? 'The administrator will sign in with this password.'
+                        : 'Leave blank to keep the current password.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const password = generatePassword();
+                      update({ password, confirmPassword: password });
+                      setShowPassword(true);
+                    }}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]"
+                  >
+                    Generate strong password
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      {form.mode === 'create' ? 'Password' : 'New password'}
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required={form.mode === 'create'}
+                        value={form.password}
+                        onChange={(e) => update({ password: e.target.value })}
+                        placeholder={form.mode === 'create' ? 'Minimum 12 characters' : 'Leave blank to keep'}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-10 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="absolute right-2 top-2 rounded p-0.5 text-slate-400 hover:text-slate-700"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">Confirm password</label>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required={form.mode === 'create' || Boolean(form.password)}
+                      value={form.confirmPassword}
+                      onChange={(e) => update({ confirmPassword: e.target.value })}
+                      placeholder="Repeat the password"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <p className="mt-2 text-[10px] text-slate-500">
+                  12+ characters with uppercase, lowercase, a number and a symbol. Changing an email or password signs that user out of other devices.
+                </p>
+              </div>
+
+              <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setForm(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-60"
+                >
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                  {busy
+                    ? 'Saving…'
+                    : form.mode === 'create'
+                    ? 'Create administrator'
+                    : 'Save changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

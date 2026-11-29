@@ -81,6 +81,18 @@ Sign in as a facility or platform administrator, open **Radiology Admin → Bran
 
 Images are resized in the browser and validated again on the server. SVG and executable formats are rejected, base64 payloads must match their declared image format, and remote images must use HTTPS. Only roles with the `facility.branding.manage` permission can save changes, and the operation requires MFA step-up when two-factor authentication is enabled.
 
+## Users and administrator credentials
+
+A Platform Super Administrator can open **Radiology Admin → Users** to:
+
+- create a Facility Administrator (`org_admin`) or branch/radiology administrator with an email and strong initial password
+- create other staff accounts (radiologist, radiographer, sonographer, receptionist, finance, cashier, referring physician)
+- change a user’s name, email address, role, branch, phone and licence number
+- reset a password without knowing the old one
+- suspend or reactivate an account
+
+Email addresses are unique, password changes meet the same 12+ character policy as sign-in, and changing an email or password revokes that user’s other sessions. Super Administrator and platform-level accounts can only be modified by a Super Administrator, and the last active Super Administrator cannot be demoted.
+
 ## Security
 
 Security controls are documented in `SECURITY_AUDIT.md` and `SECURITY_INCIDENT_RESPONSE.md`. Key runtime protections include:

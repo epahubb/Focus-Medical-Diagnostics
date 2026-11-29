@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import dicomParser from 'dicom-parser';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import { db, databaseHealthCheck } from '../db/index.ts';
 import { ensureDbReady, resetDatabaseToSeed } from '../db/init.ts';
 import {
@@ -266,6 +266,7 @@ function recordAuthAudit(
     .onConflictDoNothing();
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const SAFE_IMAGE_DATA_RE = /^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/i;
 const SAFE_PDF_DATA_RE = /^data:application\/pdf;base64,[A-Za-z0-9+/=]+$/i;
@@ -3776,6 +3777,7 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
     const role = asTrimmedString(req.body?.role || 'lab_scientist', 40);
     const designation = asTrimmedString(req.body?.designation || 'Clinical Specialist', 140);
     const licenseNumber = asTrimmedString(req.body?.licenseNumber || '', 80) || null;
+    const phone = asTrimmedString(req.body?.phone || '', 40) || null;
     const requestedTenantId = asTrimmedString(req.body?.tenantId || '', 120);
 
     const STAFF_ROLES = new Set([
@@ -3810,8 +3812,8 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
       return;
     }
 
-    if (!name || !email) {
-      res.status(400).json({ error: 'Staff name and email address are required.' });
+    if (!name || !email || !EMAIL_RE.test(email)) {
+      sendError(res, 400, 'A valid staff name and email address are required.', 'invalid_request');
       return;
     }
     const staffAge = parseAgeEvidence(req.body?.dateOfBirth, req.body?.age, { minAge: 18 });
@@ -3852,12 +3854,14 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
       role,
       designation,
       licenseNumber,
+      phone,
       avatarColor: asTrimmedString(req.body?.avatarColor || avatarMap[role] || 'bg-teal-600', 40),
       status: 'active',
       patientId: null,
       dateOfBirth: staffAge.dateOfBirth || null,
       age: staffAge.age,
       ageVerifiedAt: new Date().toISOString(),
+      passwordChangedAt: new Date().toISOString(),
       lastLoginAt: null,
       signatureDataUrl:
         typeof req.body?.signatureDataUrl === 'string' && isSafeImageDataUrl(req.body.signatureDataUrl)
@@ -3867,6 +3871,16 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
     };
 
     await db.insert(users).values(newUserRow);
+    await db.insert(auditLogs).values({
+      id: `log-user-create-${crypto.randomUUID()}`,
+      tenantId,
+      userName: authUser.name,
+      role: authUser.role,
+      module: 'User Administration',
+      action: 'Create User Account',
+      details: `Created ${role} account for ${name} <${email}>.`,
+      timestamp: new Date().toISOString()
+    });
     res.status(201).json({ user: sanitizeUserRow(newUserRow) });
   } catch (err) {
     handleRouteError(res, 'create user account', err);
@@ -3933,15 +3947,22 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'Signature must be a valid raster image (PNG/JPEG/WebP).' });
       return;
     }
-    if (req.body?.password !== undefined) {
-      const replacement = typeof req.body.password === 'string' ? req.body.password : '';
-      const replacementError = passwordPolicyError(replacement, { email: cur.email, name: cur.name });
-      if (replacementError) {
-        sendError(res, 400, replacementError, 'weak_password');
-        return;
-      }
+    if (authUser.role !== 'super_admin' && ['super_admin', 'platform_support'].includes(cur.role)) {
+      sendError(res, 403, 'Only a Platform Super Administrator may modify a platform-level account.', 'role_forbidden');
+      return;
     }
 
+    const nextName = req.body?.name !== undefined ? asTrimmedString(req.body.name, 140) : cur.name;
+    const nextEmail =
+      req.body?.email !== undefined ? asTrimmedString(req.body.email, 160).toLowerCase() : cur.email;
+    const nextDesignation =
+      req.body?.designation !== undefined ? asTrimmedString(req.body.designation, 140) : cur.designation;
+    const nextLicense =
+      req.body?.licenseNumber !== undefined
+        ? asTrimmedString(req.body.licenseNumber, 80) || null
+        : cur.licenseNumber;
+    const nextPhone =
+      req.body?.phone !== undefined ? asTrimmedString(req.body.phone, 40) || null : cur.phone;
     const nextStatus = req.body?.status === 'suspended' ? 'suspended' : req.body?.status === 'active' ? 'active' : cur.status;
     const requestedRole = req.body?.role ? asTrimmedString(req.body.role, 40) : cur.role;
     const validRoles = new Set([
@@ -3950,39 +3971,117 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
       'radiologist', 'pharmacist', 'pharmacy_manager', 'cashier', 'finance_officer',
       'physician', 'patient'
     ]);
+    if (nextName.length < 2) {
+      sendError(res, 400, 'Full name is required.', 'invalid_request');
+      return;
+    }
+    if (!EMAIL_RE.test(nextEmail)) {
+      sendError(res, 400, 'A valid email address is required.', 'invalid_email');
+      return;
+    }
     if (!validRoles.has(requestedRole)) {
       sendError(res, 400, 'Unknown role.', 'invalid_role');
       return;
     }
     if (authUser.role !== 'super_admin' && ['super_admin', 'platform_support'].includes(requestedRole)) {
-      res.status(403).json({ error: 'Cannot assign platform-level privileges.' });
+      sendError(res, 403, 'Cannot assign platform-level privileges.', 'role_forbidden');
       return;
     }
+    if (id === authUser.id && requestedRole !== cur.role) {
+      sendError(res, 400, 'You cannot change your own role.', 'invalid_request');
+      return;
+    }
+    if (id === authUser.id && nextStatus === 'suspended') {
+      sendError(res, 400, 'You cannot suspend your own account.', 'invalid_request');
+      return;
+    }
+    if (nextEmail !== cur.email) {
+      const duplicate = await db.select({ id: users.id }).from(users).where(eq(users.email, nextEmail)).limit(1);
+      if (duplicate.length > 0 && duplicate[0].id !== id) {
+        sendError(res, 409, 'Another account already uses this email address.', 'email_conflict');
+        return;
+      }
+    }
+    if (cur.role === 'super_admin' && requestedRole !== 'super_admin') {
+      const otherAdmins = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.role, 'super_admin'), eq(users.status, 'active'), ne(users.id, id)));
+      if (otherAdmins.length === 0) {
+        sendError(res, 400, 'At least one active Super Administrator must remain.', 'last_super_admin');
+        return;
+      }
+    }
+
     const nextRole = requestedRole;
     const nextBranch = req.body?.branchId ? asTrimmedString(req.body.branchId, 120) : cur.branchId;
     const nextSignature =
       typeof req.body?.signatureDataUrl === 'string' && isSafeImageDataUrl(req.body.signatureDataUrl)
         ? req.body.signatureDataUrl.slice(0, 600_000)
         : cur.signatureDataUrl;
-    const nextPasswordHash =
-      typeof req.body?.password === 'string' && req.body.password.length >= 8
-        ? hashPassword(req.body.password)
-        : cur.passwordHash;
 
+    let nextPasswordHash = cur.passwordHash;
+    let passwordChanged = false;
+    if (req.body?.password !== undefined) {
+      const replacement = typeof req.body.password === 'string' ? req.body.password : '';
+      const replacementError = passwordPolicyError(replacement, { email: nextEmail, name: nextName });
+      if (replacementError) {
+        sendError(res, 400, replacementError, 'weak_password');
+        return;
+      }
+      nextPasswordHash = hashPassword(replacement);
+      passwordChanged = true;
+    }
+
+    const nowIso = new Date().toISOString();
     await db
       .update(users)
       .set({
+        name: nextName,
+        email: nextEmail,
+        designation: nextDesignation,
+        licenseNumber: nextLicense,
+        phone: nextPhone,
         status: nextStatus,
         role: nextRole,
         branchId: nextBranch,
         signatureDataUrl: nextSignature,
-        passwordHash: nextPasswordHash
+        passwordHash: nextPasswordHash,
+        ...(passwordChanged
+          ? { passwordChangedAt: nowIso, failedLoginCount: 0, lockedUntil: null }
+          : {})
       })
       .where(eq(users.id, id));
+
+    // A credential change must invalidate existing sessions. The acting
+    // administrator's current session is preserved when they edit themselves.
+    if (passwordChanged || nextEmail !== cur.email) {
+      const currentToken = extractSessionToken(req);
+      const currentHash = currentToken ? hashSessionToken(currentToken) : undefined;
+      await revokeAllSessionsForUser(id, currentHash);
+    }
+
+    await db.insert(auditLogs).values({
+      id: `log-user-update-${crypto.randomUUID()}`,
+      tenantId: cur.tenantId,
+      userName: authUser.name,
+      role: authUser.role,
+      module: 'User Administration',
+      action: passwordChanged ? 'Reset User Password' : 'Update User Account',
+      details: `Updated ${cur.email} → ${nextEmail}; role ${cur.role} → ${nextRole}; status ${cur.status} → ${nextStatus}${
+        passwordChanged ? '; password reset' : ''
+      }.`,
+      timestamp: nowIso
+    });
 
     res.json({
       user: sanitizeUserRow({
         ...cur,
+        name: nextName,
+        email: nextEmail,
+        designation: nextDesignation,
+        licenseNumber: nextLicense,
+        phone: nextPhone,
         status: nextStatus,
         role: nextRole,
         branchId: nextBranch,
@@ -3995,7 +4094,6 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
   }
 });
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TENANT_CODE_RE = /^[A-Z0-9-]{2,20}$/;
 const STRONG_PASSWORD_RE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 const VALID_MODULES = new Set<SubscribedModule>(['lab', 'radiology', 'pharmacy']);
