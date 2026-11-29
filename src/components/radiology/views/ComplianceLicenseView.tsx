@@ -31,6 +31,7 @@ export const ComplianceLicenseView: React.FC = () => {
   const { currentTenant, authenticatedUser, currentUser, saveFacilityProfile } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const canManage = ['super_admin', 'org_admin'].includes(activeUser.role);
+  const isSuperAdmin = activeUser.role === 'super_admin';
   const [draft, setDraft] = useState<Tenant>(currentTenant);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -276,16 +277,19 @@ export const ComplianceLicenseView: React.FC = () => {
                 <input
                   type="date"
                   value={draft.validUntil || ''}
-                  disabled={!canManage}
+                  disabled={!canManage || !isSuperAdmin}
                   onChange={(e) => update({ validUntil: e.target.value })}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 disabled:bg-slate-50"
                 />
+                {!isSuperAdmin && (
+                  <p className="mt-1 text-[10px] text-slate-400">Controlled by the platform administrator.</p>
+                )}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Verification status</label>
                 <select
                   value={draft.verificationStatus || 'pending_review'}
-                  disabled={!canManage}
+                  disabled={!canManage || !isSuperAdmin}
                   onChange={(e) =>
                     update({ verificationStatus: e.target.value as Tenant['verificationStatus'] })
                   }

@@ -14,6 +14,7 @@ export const FacilitySettingsView: React.FC = () => {
   const { currentTenant, authenticatedUser, currentUser, saveFacilityProfile } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const canManage = ['super_admin', 'org_admin'].includes(activeUser.role);
+  const isSuperAdmin = activeUser.role === 'super_admin';
 
   const [draft, setDraft] = useState<Tenant>(currentTenant);
   const [saving, setSaving] = useState(false);
@@ -162,10 +163,13 @@ export const FacilitySettingsView: React.FC = () => {
                 <input
                   type="date"
                   value={draft.validUntil || ''}
-                  disabled={!canManage}
+                  disabled={!canManage || !isSuperAdmin}
                   onChange={(e) => update({ validUntil: e.target.value })}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 disabled:bg-slate-50"
                 />
+                {!isSuperAdmin && (
+                  <p className="mt-1 text-[10px] text-slate-400">Licence validity is controlled by the platform administrator.</p>
+                )}
               </div>
             </div>
           </section>
@@ -315,7 +319,7 @@ export const FacilitySettingsView: React.FC = () => {
                   type="number"
                   min={0}
                   value={draft.storageLimitMb || 0}
-                  disabled={!canManage}
+                  disabled={!canManage || !isSuperAdmin}
                   onChange={(e) => update({ storageLimitMb: Number(e.target.value) })}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900 disabled:bg-slate-50"
                 />
@@ -326,13 +330,14 @@ export const FacilitySettingsView: React.FC = () => {
                   type="number"
                   min={1}
                   value={draft.userLimit || 1}
-                  disabled={!canManage}
+                  disabled={!canManage || !isSuperAdmin}
                   onChange={(e) => update({ userLimit: Number(e.target.value) })}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900 disabled:bg-slate-50"
                 />
               </div>
               <div className="rounded-xl bg-slate-50 p-3 text-[11px] text-slate-500">
                 Storage used: {draft.storageUsedMb || 0} MB of {draft.storageLimitMb || 0} MB.
+                {!isSuperAdmin && ' Storage and user limits are controlled by the platform administrator.'}
               </div>
             </div>
           </div>
