@@ -94,6 +94,8 @@ A Platform Super Administrator or Facility Administrator can open **Radiology Ad
 
 Portals are no longer switched manually. Each account gets the workspace for its real role. Administrators who need another role’s workspace use impersonation, which is restricted to Platform Super Administrators and Facility Administrators, requires MFA step-up when enabled, and is written to the audit trail.
 
+Staff onboarding now requires only the person’s name, email, role, designation, branch, phone and a strong initial password. Date of birth and licence number are no longer required for staff accounts.
+
 Email addresses are unique, password changes meet the same 12+ character policy as sign-in, and changing an email or password revokes that user’s other sessions. Super Administrator and platform-level accounts can only be modified by a Super Administrator, and the last active Super Administrator cannot be demoted.
 
 **Access Control (RBAC)** exposes the server-enforced role matrix. Facility Administrators can grant or revoke granular capabilities for each facility role, reset a role to the default matrix, and save changes that apply on the next request. Platform and Facility Administrator roles always retain full access.
@@ -127,6 +129,12 @@ Each procedure stores procedure information, standard and insurance pricing, NHI
 - **Report Logs** — report versions, verified signatures, verification codes, audit references and CSV export
 - **Facility Settings** — legal identity, contact details, regional information, operational limits and branches
 - **Compliance & License** — licensing body, accreditation, business registration, TIN, DPA Act 843 posture, MFA enforcement and an exportable compliance summary
+
+## Payments
+
+Online payments use **Paystack** for procedure and service invoices: cards, mobile money, bank transfer and USSD. The hosted Paystack checkout is available from the patient portal and from cashier/finance collection screens. The invoice is only marked paid after the server verifies the Paystack reference and amount.
+
+Offline payment remains fully supported. Cashiers and finance officers can record cash, bank transfer, insurance/HMO and mobile-money counter payments. Commission settlements support Paystack transfer references, bank transfer, mobile money and cash, with the method, reference and settlement date stored against the referral for audit. Commission can only be settled after it has become **Earned** (procedure completed and invoice settled).
 
 ## Security
 

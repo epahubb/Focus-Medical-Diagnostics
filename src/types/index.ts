@@ -884,6 +884,15 @@ export interface PhysicianAffiliation {
   createdAt: string;
 }
 
+export interface CommissionPayout {
+  id: string;
+  amount: number;
+  method: 'paystack' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel';
+  reference?: string;
+  paidAt: string;
+  paidBy: string;
+}
+
 export interface PhysicianReferral {
   id: string;
   referralNumber: string;
@@ -912,6 +921,7 @@ export interface PhysicianReferral {
   commissionAmount?: number;
   commissionBreakdown?: CommissionBreakdownLine[];
   commissionStatus?: 'pending' | 'earned' | 'paid';
+  commissionPayouts?: CommissionPayout[];
   appointmentDate?: string;
   createdAt: string;
 }

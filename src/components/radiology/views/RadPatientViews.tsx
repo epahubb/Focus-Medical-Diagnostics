@@ -11,19 +11,20 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { RadiologyNavMenu } from '../../../types/radiology';
-import { RadiologyOrder } from '../../../types';
+import { Invoice, RadiologyOrder } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
+import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 
 interface Props {
   menu: RadiologyNavMenu;
 }
 
 export const RadPatientViews: React.FC<Props> = ({ menu }) => {
-  const { currentTenant, authenticatedUser, patients, radiologyOrders, invoices, recordPayment } = useApp();
+  const { currentTenant, authenticatedUser, patients, radiologyOrders, invoices } = useApp();
   const {
     examCatalogue,
     activeBranchId,
@@ -68,6 +69,7 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
   );
 
   const [printOrder, setPrintOrder] = useState<RadiologyOrder | null>(null);
+  const [paystackInvoice, setPaystackInvoice] = useState<Invoice | null>(null);
 
   const patientSelectorHeader = (title: string, subtitle: string) => (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200/80 p-4">
@@ -423,6 +425,11 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
         'View radiology billing statements, settlement history, and settle outstanding balances via MoMo.'
       )}
 
+      <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-[11px] leading-relaxed text-sky-900">
+        Online payments are processed securely by Paystack. Cash, insurance and other counter payments are recorded by the
+        facility cashier. You can pay online at any time; a receipt is issued immediately after verification.
+      </div>
+
       <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -453,15 +460,16 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
                     <td className="py-3 px-4 text-right font-mono font-bold tabular-nums">{currentTenant.currency} {inv.balance.toFixed(2)}</td>
                     <td className="py-3 px-4 text-right">
                       {inv.balance > 0 ? (
-                        <button
-                          onClick={() => {
-                            recordPayment(inv.id, inv.balance, 'momo_mtn', activePatient?.phone, 'MTN MoMo');
-                            pushToast('success', `Paid ${currentTenant.currency} ${inv.balance.toFixed(2)} via MTN MoMo for ${inv.invoiceNumber}`);
-                          }}
-                          className="px-3 py-1.5 bg-[#2589FF] hover:bg-blue-600 text-white rounded-lg font-bold text-[11px]"
-                        >
-                          Pay via MoMo
-                        </button>
+                        <div className="flex flex-col items-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setPaystackInvoice(inv)}
+                            className="px-3 py-1.5 bg-[#2589FF] hover:bg-blue-600 text-white rounded-lg font-bold text-[11px]"
+                          >
+                            Pay online
+                          </button>
+                          <span className="text-[9px] text-slate-400">Card, MoMo, bank or USSD via Paystack</span>
+                        </div>
                       ) : (
                         <span className="text-emerald-700 font-semibold">Paid in Full</span>
                       )}
@@ -473,6 +481,22 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
           </table>
         </div>
       </div>
+
+      {paystackInvoice && (
+        <PaystackCheckoutModal
+          open={Boolean(paystackInvoice)}
+          invoice={paystackInvoice}
+          payerEmail={activePatient?.email || authenticatedUser?.email}
+          onClose={() => setPaystackInvoice(null)}
+          onSuccess={(_receipt, updatedInvoice) => {
+            setPaystackInvoice(null);
+            pushToast(
+              'success',
+              `Payment verified for ${updatedInvoice.invoiceNumber}. Balance ${currentTenant.currency} ${updatedInvoice.balance.toFixed(2)}.`
+            );
+          }}
+        />
+      )}
     </div>
   );
 };

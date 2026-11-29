@@ -20,6 +20,7 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 import { PortalProfileView } from './PortalAccountViews';
 import type { Invoice, PaymentMethod, PaymentReceipt } from '../../../types';
 import type { RadiologyNavMenu } from '../../../types/radiology';
@@ -54,7 +55,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
     invoices,
     recordPayment,
     physicianReferrals,
-    updateReferralQuotation,
+    settleReferralCommission,
     moduleState,
     saveModuleState,
     authenticatedUser,
@@ -82,6 +83,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   const pendingInvoices = tenantInvoices.filter((invoice) => invoice.status !== 'paid' && invoice.balance > 0);
 
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [paystackInvoice, setPaystackInvoice] = useState<Invoice | null>(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [momoPhone, setMomoPhone] = useState('');
@@ -90,7 +92,10 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [receiptModal, setReceiptModal] = useState<{ invoice: Invoice; receipt: PaymentReceipt } | null>(null);
-  const [busyReferral, setBusyReferral] = useState<string | null>(null);
+  const [settleReferralId, setSettleReferralId] = useState<string | null>(null);
+  const [settleMethod, setSettleMethod] = useState<'paystack' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel'>('paystack');
+  const [settleReference, setSettleReference] = useState('');
+  const [settling, setSettling] = useState(false);
 
   const [expenses, setExpenses] = useState<ExpenseRecord[]>(() => {
     const raw = moduleState['rad_expenses'];
@@ -224,15 +229,30 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
     pushToast('success', 'Cash drawer reconciled');
   };
 
-  const markCommissionPaid = async (referralId: string) => {
-    setBusyReferral(referralId);
-    const result = await updateReferralQuotation(referralId, { commissionStatus: 'paid' });
-    setBusyReferral(null);
-    if (!result.ok) {
-      setError(result.error || 'Commission could not be marked paid.');
+  const settleReferral = physicianReferrals.find((referral) => referral.id === settleReferralId) || null;
+
+  const submitCommissionSettlement = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!settleReferral) return;
+    if (settleMethod !== 'cash' && settleReference.trim().length < 3) {
+      setError('Enter the Paystack, mobile-money or bank transfer reference.');
       return;
     }
-    pushToast('success', 'Commission marked paid');
+    setSettling(true);
+    setError('');
+    const result = await settleReferralCommission(settleReferral.id, {
+      method: settleMethod,
+      reference: settleReference.trim() || undefined
+    });
+    setSettling(false);
+    if (!result.ok) {
+      setError(result.error || 'Commission settlement could not be recorded.');
+      return;
+    }
+    setSettleReferralId(null);
+    setSettleReference('');
+    setSuccess('Commission settlement recorded.');
+    pushToast('success', 'Commission settled');
   };
 
   if (menu === 'fin_profile' || menu === 'cash_profile') {
@@ -412,11 +432,15 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                           <span className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase ${status === 'paid' ? 'bg-emerald-50 text-emerald-700' : status === 'earned' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>{status}</span>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {status !== 'paid' ? (
-                            <button type="button" disabled={busyReferral === referral.id} onClick={() => void markCommissionPaid(referral.id)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-60">
-                              {busyReferral === referral.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />} Mark paid
+                          {status === 'earned' ? (
+                            <button type="button" onClick={() => { setSettleReferralId(referral.id); setSettleMethod('paystack'); setSettleReference(''); setError(''); }} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100">
+                              <CheckCircle2 className="h-3 w-3" /> Settle
                             </button>
-                          ) : <span className="text-[10px] text-slate-400">Settled</span>}
+                          ) : status === 'paid' ? (
+                            <span className="text-[10px] text-slate-400">Settled</span>
+                          ) : (
+                            <span className="text-[10px] font-semibold text-amber-700">Awaiting completion/payment</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -426,6 +450,46 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
             </table>
           </div>
         </div>
+
+        {settleReferral && (
+          <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
+            <form onSubmit={submitCommissionSettlement} className="my-8 w-full max-w-md space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+              <div className="flex items-start justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Settle commission</h3>
+                  <p className="text-[11px] text-slate-500">{settleReferral.referralNumber} · {settleReferral.physicianName}</p>
+                </div>
+                <button type="button" onClick={() => setSettleReferralId(null)} className="text-slate-400 hover:text-slate-700"><X className="h-4 w-4" /></button>
+              </div>
+              <div className="rounded-xl bg-emerald-50 p-3 text-xs">
+                <div className="flex justify-between"><span>Commission amount</span><strong className="font-mono text-emerald-800">{currency} {(settleReferral.commissionAmount || 0).toFixed(2)}</strong></div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Settlement method</label>
+                <select value={settleMethod} onChange={(e) => setSettleMethod(e.target.value as typeof settleMethod)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="paystack">Paystack transfer</option>
+                  <option value="bank_transfer">Bank transfer</option>
+                  <option value="momo_mtn">MTN Mobile Money</option>
+                  <option value="momo_telecel">Telecel Cash</option>
+                  <option value="cash">Cash</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  {settleMethod === 'cash' ? 'Reference (optional)' : 'Paystack / bank / mobile-money reference'}
+                </label>
+                <input value={settleReference} onChange={(e) => setSettleReference(e.target.value)} placeholder="e.g. PSK-TRF-..." className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold" />
+                {settleMethod === 'paystack' && (
+                  <p className="mt-1 text-[10px] text-slate-500">Initiate the transfer in Paystack, then record the transfer reference here for audit.</p>
+                )}
+              </div>
+              {error && <div className="text-[11px] font-semibold text-rose-700">{error}</div>}
+              <button type="submit" disabled={settling} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60">
+                {settling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Record settlement
+              </button>
+            </form>
+          </div>
+        )}
       </div>
     );
   }
@@ -499,11 +563,30 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
               <select value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900">{PAYMENT_METHODS.map((paymentMethod) => <option key={paymentMethod} value={paymentMethod}>{PAYMENT_LABELS[paymentMethod]}</option>)}</select>
               {method.startsWith('momo') && <input value={momoPhone} onChange={(e) => setMomoPhone(e.target.value)} placeholder="Mobile money phone number" className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900" />}
               {error && <div className="text-[11px] font-semibold text-rose-700">{error}</div>}
-              <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-60">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Receipt className="h-3.5 w-3.5" />} Confirm payment</button>
+              <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-60">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Receipt className="h-3.5 w-3.5" />} Confirm cash / counter payment</button>
+              <button type="button" onClick={() => { setPaystackInvoice(selectedInvoice); setSelectedInvoice(null); }} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-bold text-sky-800 hover:bg-sky-100">
+                <CreditCard className="h-3.5 w-3.5" /> Pay with Paystack
+              </button>
+              <p className="text-center text-[10px] text-slate-400">Card, mobile money, bank transfer or USSD via Paystack.</p>
             </form>
           </div>
         )}
         {receiptModal && <MedicalReportPrintModal type="receipt" tenant={currentTenant} patient={patients.find((p) => p.id === receiptModal.invoice.patientId)} receiptData={{ ...receiptModal.receipt, invoice: receiptModal.invoice }} onClose={() => setReceiptModal(null)} />}
+        {paystackInvoice && (
+          <PaystackCheckoutModal
+            open={Boolean(paystackInvoice)}
+            invoice={paystackInvoice}
+            payerEmail={
+              patients.find((patient) => patient.id === paystackInvoice.patientId)?.email || currentTenant.email
+            }
+            onClose={() => setPaystackInvoice(null)}
+            onSuccess={(_receipt, updatedInvoice) => {
+              setPaystackInvoice(null);
+              setSuccess(`Paystack payment verified for ${updatedInvoice.invoiceNumber}.`);
+              pushToast('success', `Paystack payment received · ${updatedInvoice.invoiceNumber}`);
+            }}
+          />
+        )}
       </div>
     );
   }

@@ -568,7 +568,6 @@ test('15 super admin provisions and rotates facility administrator credentials',
     role: 'org_admin',
     designation: 'Facility Administrator',
     password: STRONG,
-    dateOfBirth: '1990-01-01',
     tenantId: 'tenant-epahubb'
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));

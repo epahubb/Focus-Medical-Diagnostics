@@ -155,7 +155,14 @@ export const ReferringMyReferralsView: React.FC = () => {
       patientName: referral.patientName,
       procedure: line.serviceName || referral.serviceSummary,
       commission: line.commissionAmount || 0,
-      status: referral.commissionStatus || 'pending'
+      status: referral.commissionStatus || 'pending',
+      settlement: referral.commissionPayouts?.length
+        ? `${referral.commissionPayouts[referral.commissionPayouts.length - 1].method.replace(/_/g, ' ')}${
+            referral.commissionPayouts[referral.commissionPayouts.length - 1].reference
+              ? ` · ${referral.commissionPayouts[referral.commissionPayouts.length - 1].reference}`
+              : ''
+          }`
+        : '—'
     }))
   );
 
@@ -368,12 +375,13 @@ export const ReferringMyReferralsView: React.FC = () => {
                     <th className="px-4 py-3 font-semibold">Referral</th>
                     <th className="px-4 py-3 text-right font-semibold">Commission</th>
                     <th className="px-4 py-3 text-center font-semibold">Status</th>
+                    <th className="px-4 py-3 font-semibold">Settlement</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {commissionLines.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="px-4 py-10 text-center text-slate-400">
+                      <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
                         No commission has been calculated for this facility yet.
                       </td>
                     </tr>
@@ -390,6 +398,7 @@ export const ReferringMyReferralsView: React.FC = () => {
                             {commissionLabel(line.status)}
                           </span>
                         </td>
+                        <td className="px-4 py-3 font-mono text-[10px] text-slate-500">{line.settlement}</td>
                       </tr>
                     ))
                   )}
@@ -519,6 +528,21 @@ export const ReferringMyReferralsView: React.FC = () => {
                     {selectedInvoice ? selectedInvoice.status : 'not raised'} · balance{' '}
                     {selectedInvoice ? money(selectedInvoice.balance) : '—'}
                   </div>
+                  {selected.commissionPayouts && selected.commissionPayouts.length > 0 && (
+                    <div className="mt-2 space-y-1 rounded-lg bg-emerald-50 p-2 text-[10px] text-emerald-900">
+                      {selected.commissionPayouts.map((payout) => (
+                        <div key={payout.id} className="flex items-center justify-between gap-2">
+                          <span>
+                            {payout.method.replace(/_/g, ' ')} · {new Date(payout.paidAt).toLocaleDateString()}
+                          </span>
+                          <span className="font-mono font-bold">
+                            {money(payout.amount)}
+                            {payout.reference ? ` · ${payout.reference}` : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

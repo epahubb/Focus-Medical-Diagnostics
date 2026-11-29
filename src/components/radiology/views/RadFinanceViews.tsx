@@ -15,6 +15,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
+import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -48,6 +49,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   const [payMethod, setPayMethod] = useState<PaymentMethod>('momo_mtn');
   const [momoPhone, setMomoPhone] = useState('');
   const [receiptModal, setReceiptModal] = useState<{ invoice: Invoice; receipt: PaymentReceipt } | null>(null);
+  const [paystackInvoice, setPaystackInvoice] = useState<Invoice | null>(null);
 
   // Manual invoice generator
   const [newInvPatientId, setNewInvPatientId] = useState<string>(tenantPatients[0]?.id || '');
@@ -445,8 +447,17 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
               disabled={!activeInv || activeInv.balance <= 0}
               className="w-full py-2.5 bg-[#2589FF] hover:bg-blue-600 disabled:bg-slate-200 disabled:text-slate-500 text-white rounded-xl font-bold transition-colors"
             >
-              Confirm Payment &amp; Issue Receipt
+              Record cash / counter payment
             </button>
+            {activeInv && activeInv.balance > 0 && (
+              <button
+                type="button"
+                onClick={() => setPaystackInvoice(activeInv)}
+                className="w-full py-2.5 border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 rounded-xl font-bold transition-colors"
+              >
+                Pay with Paystack (card, MoMo, bank, USSD)
+              </button>
+            )}
           </form>
 
           <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
@@ -513,6 +524,20 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
             patient={patients.find((p) => p.id === receiptModal.invoice.patientId)}
             receiptData={{ ...receiptModal.receipt, invoice: receiptModal.invoice }}
             onClose={() => setReceiptModal(null)}
+          />
+        )}
+        {paystackInvoice && (
+          <PaystackCheckoutModal
+            open={Boolean(paystackInvoice)}
+            invoice={paystackInvoice}
+            payerEmail={
+              patients.find((patient) => patient.id === paystackInvoice.patientId)?.email || currentTenant.email
+            }
+            onClose={() => setPaystackInvoice(null)}
+            onSuccess={(_receipt, updatedInvoice) => {
+              setPaystackInvoice(null);
+              pushToast('success', `Paystack payment verified · ${updatedInvoice.invoiceNumber}`);
+            }}
           />
         )}
       </div>

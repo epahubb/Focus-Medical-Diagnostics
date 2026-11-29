@@ -405,6 +405,13 @@ interface AppContextType {
       appointmentDate?: string;
     }
   ) => Promise<{ ok: boolean; error?: string; referral?: PhysicianReferral }>;
+  settleReferralCommission: (
+    referralId: string,
+    payload: {
+      method: 'paystack' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel';
+      reference?: string;
+    }
+  ) => Promise<{ ok: boolean; error?: string; referral?: PhysicianReferral }>;
   testFacilityMnotifySms: (payload: {
     tenantId?: string;
     phone: string;
@@ -1930,6 +1937,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setInvoices((prev) => prev.map((inv) => (inv.id === d.invoice!.id ? d.invoice! : inv)));
     }
     return { ok: true, referral: d.referral };
+  };
+
+  const settleReferralCommission: AppContextType['settleReferralCommission'] = async (
+    referralId,
+    payload
+  ) => {
+    const result = await apiRequestWithResult<{ ok: boolean; referral: PhysicianReferral }>(
+      `/api/physician/referrals/${encodeURIComponent(referralId)}/commission-payout`,
+      'POST',
+      payload
+    );
+    if (!result.ok || !result.data?.referral) {
+      return { ok: false, error: result.error || 'Commission settlement could not be recorded.' };
+    }
+    const referral = result.data.referral;
+    setPhysicianReferrals((prev) => prev.map((item) => (item.id === referral.id ? referral : item)));
+    logAudit(
+      'Settle Referral Commission',
+      'Referral Commissions',
+      `${referral.referralNumber}: ${payload.method}${payload.reference ? ` · ${payload.reference}` : ''}`
+    );
+    return { ok: true, referral };
   };
 
   const testFacilityMnotifySms: AppContextType['testFacilityMnotifySms'] = async (payload) => {
@@ -3570,6 +3599,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatePhysicianPatient,
         updatePhysicianProfile,
         updateReferralQuotation,
+        settleReferralCommission,
         testFacilityMnotifySms,
         supportSessionTenant,
         startSupportSession,

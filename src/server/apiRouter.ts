@@ -135,6 +135,7 @@ import {
   MASTER_RADIOLOGY_CATALOGUE
 } from '../config/clinicalCatalogs.ts';
 import type {
+  CommissionPayout,
   DeliveryOrder,
   DeliveryTrackingStatus,
   FacilityInvitation,
@@ -3816,11 +3817,11 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
       sendError(res, 400, 'A valid staff name and email address are required.', 'invalid_request');
       return;
     }
+    // Staff onboarding no longer requires date of birth or a licence number.
+    // If an operator supplies either field through an integration, it is kept;
+    // otherwise both columns remain empty.
     const staffAge = parseAgeEvidence(req.body?.dateOfBirth, req.body?.age, { minAge: 18 });
-    if (!staffAge.ok) {
-      sendError(res, 400, staffAge.error || 'Staff date of birth or age is required.', 'age_required');
-      return;
-    }
+    const optionalStaffAge = staffAge.ok ? staffAge : null;
     if (req.body?.signatureDataUrl !== undefined && req.body?.signatureDataUrl !== '' && !isSafeImageDataUrl(req.body.signatureDataUrl)) {
       res.status(400).json({ error: 'Digital signature must be a valid raster image (PNG/JPEG/WebP).' });
       return;
@@ -3858,9 +3859,9 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
       avatarColor: asTrimmedString(req.body?.avatarColor || avatarMap[role] || 'bg-teal-600', 40),
       status: 'active',
       patientId: null,
-      dateOfBirth: staffAge.dateOfBirth || null,
-      age: staffAge.age,
-      ageVerifiedAt: new Date().toISOString(),
+      dateOfBirth: optionalStaffAge?.dateOfBirth || null,
+      age: optionalStaffAge?.age ?? null,
+      ageVerifiedAt: optionalStaffAge ? new Date().toISOString() : null,
       passwordChangedAt: new Date().toISOString(),
       lastLoginAt: null,
       signatureDataUrl:
@@ -9438,6 +9439,91 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
   }
 });
 
+apiRouter.post('/physician/referrals/:id/commission-payout', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.payment.record');
+    if (!authz) return;
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid referral ID.', 'invalid_request');
+      return;
+    }
+    const rows = await db
+      .select()
+      .from(physicianReferrals)
+      .where(and(eq(physicianReferrals.id, id), eq(physicianReferrals.tenantId, authz.user.tenantId)))
+      .limit(1);
+    const referral = rows[0];
+    if (!referral) {
+      sendError(res, 404, 'Referral not found in your facility.', 'not_found');
+      return;
+    }
+    if (referral.commissionStatus === 'paid') {
+      sendError(res, 409, 'This commission has already been settled.', 'already_paid');
+      return;
+    }
+    if (referral.commissionStatus !== 'earned') {
+      sendError(
+        res,
+        409,
+        'This commission is not yet earned. The referred procedure must be completed and the invoice settled first.',
+        'commission_not_earned'
+      );
+      return;
+    }
+    const method = asTrimmedString(req.body?.method, 40);
+    const allowedMethods = new Set(['paystack', 'bank_transfer', 'cash', 'momo_mtn', 'momo_telecel']);
+    if (!allowedMethods.has(method)) {
+      sendError(res, 400, 'Choose cash, Paystack, mobile money or bank transfer.', 'invalid_payment_method');
+      return;
+    }
+    const reference = asTrimmedString(req.body?.reference, 120);
+    if (method !== 'cash' && reference.length < 3) {
+      sendError(res, 400, 'A Paystack, mobile-money or bank reference is required for non-cash settlements.', 'reference_required');
+      return;
+    }
+    const amount = Number(referral.commissionAmount || 0);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      sendError(res, 400, 'This referral has no payable commission.', 'invalid_amount');
+      return;
+    }
+    const payout: CommissionPayout = {
+      id: `comm-pay-${crypto.randomUUID()}`,
+      amount: Number(amount.toFixed(2)),
+      method: method as CommissionPayout['method'],
+      reference: reference || undefined,
+      paidAt: new Date().toISOString(),
+      paidBy: authz.user.name
+    };
+    const payouts = [...((referral.commissionPayouts as CommissionPayout[] | null) || []), payout];
+    await db
+      .update(physicianReferrals)
+      .set({ commissionStatus: 'paid', commissionPayouts: payouts })
+      .where(eq(physicianReferrals.id, referral.id));
+
+    await db.insert(auditLogs).values({
+      id: `log-comm-pay-${crypto.randomUUID()}`,
+      tenantId: referral.tenantId,
+      userName: authz.user.name,
+      role: authz.user.role,
+      module: 'Referral Commissions',
+      action: 'Commission Settled',
+      details: `${referral.referralNumber}: ${formatCurrency(amount, 'GHS')} paid via ${method}${
+        reference ? ` (reference ${reference})` : ''
+      }.`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.json({
+      ok: true,
+      referral: { ...referral, commissionStatus: 'paid', commissionPayouts: payouts }
+    });
+  } catch (err) {
+    handleRouteError(res, 'settle referral commission', err);
+  }
+});
+
 apiRouter.patch('/physician/profile', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -9709,6 +9795,8 @@ apiRouter.post('/payments/paystack/initialize', async (req: Request, res: Respon
       Number.isFinite(requestedAmount) && requestedAmount > 0
         ? Number(Math.min(invoice.balance, requestedAmount).toFixed(2))
         : invoice.balance;
+    const requestedPayerEmail = asTrimmedString(req.body?.email, 160).toLowerCase();
+    const payerEmail = EMAIL_RE.test(requestedPayerEmail) ? requestedPayerEmail : authUser.email;
 
     if (invoice.balance <= 0 || payableAmount <= 0) {
       sendError(res, 400, 'This invoice has already been paid in full.', 'already_paid');
@@ -9747,7 +9835,7 @@ apiRouter.post('/payments/paystack/initialize', async (req: Request, res: Respon
       }>('/transaction/initialize', secretKey, {
         method: 'POST',
         body: JSON.stringify({
-          email: authUser.email,
+          email: payerEmail,
           amount: Math.round(payableAmount * 100),
           currency,
           reference,
@@ -9805,7 +9893,7 @@ apiRouter.post('/payments/paystack/initialize', async (req: Request, res: Respon
       publicKey: providerConfigured ? facility?.paystackPublicKey || null : null,
       amount: payableAmount,
       currency,
-      email: authUser.email,
+      email: payerEmail,
       facilityName: facility?.name || 'TeapCare Facility',
       authorizationUrl,
       gatewayNotice
@@ -9961,12 +10049,20 @@ apiRouter.post('/payments/paystack/verify', async (req: Request, res: Response) 
       outcome: 'success'
     });
 
+    await syncReferralCommissionForInvoice(invoiceId);
+    const referralRows = await db
+      .select()
+      .from(physicianReferrals)
+      .where(eq(physicianReferrals.invoiceId, invoiceId))
+      .limit(1);
+
     res.json({
       ok: true,
       verifiedViaGateway,
       duplicate: applied.duplicate,
       receipt: applied.receipt,
-      invoice: applied.invoice
+      invoice: applied.invoice,
+      referral: referralRows[0] || null
     });
   } catch (err) {
     handleRouteError(res, 'verify Paystack payment', err);
@@ -10075,6 +10171,7 @@ apiRouter.post('/payments/paystack/webhook', async (req: Request, res: Response)
         details: `Reference ${data.reference} for ${invoice.invoiceNumber}.`,
         timestamp: new Date().toISOString()
       });
+      await syncReferralCommissionForInvoice(invoice.id);
     } else if (applied.code !== 'duplicate_payment' && applied.code !== 'already_paid') {
       logEvent('error', 'paystack.webhook_settlement_failed', {
         reference: data.reference,

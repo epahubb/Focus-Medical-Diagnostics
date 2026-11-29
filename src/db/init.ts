@@ -542,6 +542,7 @@ async function createTablesIfMissing(): Promise<void> {
     `ALTER TABLE physician_referrals ADD COLUMN IF NOT EXISTS quotation_status TEXT NOT NULL DEFAULT 'quoted';`,
     `ALTER TABLE physician_referrals ADD COLUMN IF NOT EXISTS quoted_amount DOUBLE PRECISION NOT NULL DEFAULT 0;`,
     `ALTER TABLE physician_referrals ADD COLUMN IF NOT EXISTS quotation_notes TEXT;`,
+  `ALTER TABLE physician_referrals ADD COLUMN IF NOT EXISTS commission_payouts JSONB NOT NULL DEFAULT '[]'::jsonb;`,
     `ALTER TABLE physician_referrals ADD COLUMN IF NOT EXISTS commission_type TEXT NOT NULL DEFAULT 'percentage';`,
     `ALTER TABLE physician_referrals ADD COLUMN IF NOT EXISTS commission_rate DOUBLE PRECISION NOT NULL DEFAULT 10;`,
     `ALTER TABLE physician_referrals ADD COLUMN IF NOT EXISTS commission_amount DOUBLE PRECISION NOT NULL DEFAULT 0;`,

@@ -11,6 +11,7 @@ import {
 import type {
   Branch,
   CommissionBreakdownLine,
+  CommissionPayout,
   DicomKeyImageRecord,
   DicomMeasurementRecord,
   DicomPresentationState,
@@ -684,6 +685,7 @@ export const physicianReferrals = pgTable(
       .notNull()
       .default([]),
     commissionStatus: text('commission_status').notNull().default('pending'),
+    commissionPayouts: jsonb('commission_payouts').$type<CommissionPayout[]>().notNull().default([]),
     appointmentDate: text('appointment_date'),
     createdAt: text('created_at').notNull()
   },

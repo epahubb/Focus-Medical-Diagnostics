@@ -98,9 +98,7 @@ interface FormState {
   email: string;
   role: UserRole;
   designation: string;
-  licenseNumber: string;
   phone: string;
-  dateOfBirth: string;
   password: string;
   confirmPassword: string;
   status: 'active' | 'suspended';
@@ -114,9 +112,7 @@ const emptyForm = (tenant: Tenant): FormState => ({
   email: '',
   role: 'org_admin',
   designation: DEFAULT_DESIGNATIONS.org_admin || 'Facility Administrator',
-  licenseNumber: '',
   phone: '',
-  dateOfBirth: '',
   password: '',
   confirmPassword: '',
   status: 'active'
@@ -202,9 +198,7 @@ export const FacilityUserManagementView: React.FC = () => {
       email: user.email,
       role: user.role,
       designation: user.designation || DEFAULT_DESIGNATIONS[user.role] || '',
-      licenseNumber: user.licenseNumber || '',
       phone: user.phone || '',
-      dateOfBirth: user.dateOfBirth || '',
       password: '',
       confirmPassword: '',
       status: user.status === 'suspended' ? 'suspended' : 'active'
@@ -229,10 +223,6 @@ export const FacilityUserManagementView: React.FC = () => {
       setError('Enter a valid email address.');
       return;
     }
-    if (form.mode === 'create' && !form.dateOfBirth) {
-      setError('Date of birth is required for age assurance.');
-      return;
-    }
     if (form.password || form.mode === 'create') {
       if (form.password !== form.confirmPassword) {
         setError('The password confirmation does not match.');
@@ -250,7 +240,6 @@ export const FacilityUserManagementView: React.FC = () => {
       email: form.email.trim().toLowerCase(),
       role: form.role,
       designation: form.designation.trim() || DEFAULT_DESIGNATIONS[form.role] || 'Clinical Specialist',
-      licenseNumber: form.licenseNumber.trim(),
       phone: form.phone.trim(),
       branchId: form.branchId,
       ...(form.password ? { password: form.password } : {})
@@ -260,8 +249,7 @@ export const FacilityUserManagementView: React.FC = () => {
       form.mode === 'create'
         ? await createStaffUser({
             ...payload,
-            tenantId: form.tenantId,
-            dateOfBirth: form.dateOfBirth
+            tenantId: form.tenantId
           })
         : await updateStaffUser({
             id: form.id!,
@@ -868,16 +856,6 @@ export const FacilityUserManagementView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Licence / staff number</label>
-                  <input
-                    value={form.licenseNumber}
-                    onChange={(e) => update({ licenseNumber: e.target.value })}
-                    placeholder="MDC / AHPC (optional)"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
-                  />
-                </div>
-
-                <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Branch</label>
                   <select
                     value={form.branchId}
@@ -894,20 +872,6 @@ export const FacilityUserManagementView: React.FC = () => {
                     ))}
                   </select>
                 </div>
-
-                {form.mode === 'create' && (
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Date of birth</label>
-                    <input
-                      required
-                      type="date"
-                      value={form.dateOfBirth}
-                      onChange={(e) => update({ dateOfBirth: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
-                    />
-                    <p className="mt-1 text-[10px] text-slate-400">Required for age assurance; must be 18 or older.</p>
-                  </div>
-                )}
 
                 {form.mode === 'edit' && (
                   <div>
