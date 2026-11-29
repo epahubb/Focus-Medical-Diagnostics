@@ -679,6 +679,23 @@ test('18 superadmin is permanent and referring physicians can be deleted', async
   assert.equal(listed.body.users.some((user: any) => user.role === 'super_admin'), false);
 });
 
+test('19 Paystack settings are restricted to the super admin', async () => {
+  const orgAdmin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const denied = await orgAdmin.put('/api/facility/payment-settings', {
+    paystackPublicKey: 'pk_test_forbidden',
+    paystackSecretKey: 'sk_test_forbidden',
+    paystackEnabled: false
+  });
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+
+  const bootstrap = await orgAdmin.get('/api/bootstrap');
+  assert.equal(bootstrap.status, 200);
+  const facility = bootstrap.body.tenants.find((tenant: any) => tenant.id === 'tenant-epahubb');
+  assert.ok(facility);
+  assert.equal(facility.paystackPublicKey, undefined);
+  assert.equal(facility.paystackEnabled, undefined);
+});
+
 test('14 impersonation responses never expose bearer tokens', async () => {
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const bootstrap = await admin.get('/api/bootstrap');

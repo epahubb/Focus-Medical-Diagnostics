@@ -75,7 +75,7 @@ export type Permission =
 const ALL: Permission[] = [
   'platform.facility.manage','platform.plan.manage','platform.branding.manage','platform.billing.manage',
   'platform.support.view','platform.destructive.reset','facility.user.manage','facility.settings.manage',
-  'facility.branding.manage','facility.payments.manage','facility.branch.manage','facility.integration.manage','facility.audit.view','patient.view',
+  'facility.branding.manage','facility.branch.manage','facility.integration.manage','facility.audit.view','patient.view',
   'patient.view.clinical','patient.create','patient.edit','patient.export','patient.delete','patient.link',
   'patient.consent.manage','lab.order.create','lab.order.cancel','lab.result.enter','lab.result.verify',
   'lab.result.amend','lab.qc.manage','lab.catalog.manage','radiology.order.create','radiology.catalog.manage','radiology.study.assign',

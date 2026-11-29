@@ -380,6 +380,7 @@ export const FacilitySettingsView: React.FC = () => {
             </div>
           </div>
 
+          {isSuperAdmin && (
           <div className="space-y-3 rounded-2xl border border-sky-200 bg-white p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -476,6 +477,7 @@ export const FacilitySettingsView: React.FC = () => {
               Paystack so settlement confirmations are delivered automatically.
             </p>
           </div>
+          )}
 
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <h3 className="text-sm font-bold text-slate-900">Branches</h3>

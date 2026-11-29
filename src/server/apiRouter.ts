@@ -729,6 +729,8 @@ function sanitizePublicTenant(row: typeof tenants.$inferSelect) {
     tinNumber: _tin,
     businessRegNumber: _brn,
     paystackSecretKey: _psk,
+    paystackPublicKey: _ppk,
+    paystackEnabled: _pe,
     mnotifyApiKey: _mnk,
     whatsappAccessToken: _wat,
     telegramBotToken: _tbt,
@@ -736,7 +738,6 @@ function sanitizePublicTenant(row: typeof tenants.$inferSelect) {
   } = row;
   return {
     ...publicFields,
-    paystackEnabled: Boolean(row.paystackEnabled && (row.paystackPublicKey || row.paystackSecretKey)),
     mnotifyEnabled: Boolean(row.mnotifyEnabled && row.mnotifyApiKey),
     whatsappConfigured: Boolean(
       row.whatsappEnabled && row.whatsappAccessToken && row.whatsappPhoneNumberId
@@ -749,6 +750,8 @@ function sanitizeStaffTenant(row: typeof tenants.$inferSelect, role: string) {
   const {
     updatedAt: _u,
     paystackSecretKey: _psk,
+    paystackPublicKey: _ppk,
+    paystackEnabled: _pe,
     mnotifyApiKey: _mnk,
     whatsappAccessToken: _wat,
     telegramBotToken: _tbt,
@@ -756,7 +759,12 @@ function sanitizeStaffTenant(row: typeof tenants.$inferSelect, role: string) {
   } = row;
   return {
     ...rest,
-    paystackEnabled: Boolean(row.paystackEnabled && (row.paystackPublicKey || row.paystackSecretKey)),
+    ...(role === 'super_admin'
+      ? {
+          paystackPublicKey: row.paystackPublicKey,
+          paystackEnabled: Boolean(row.paystackEnabled && (row.paystackPublicKey || row.paystackSecretKey))
+        }
+      : {}),
     mnotifyEnabled: Boolean(row.mnotifyEnabled && row.mnotifyApiKey),
     whatsappConfigured: Boolean(
       row.whatsappEnabled && row.whatsappAccessToken && row.whatsappPhoneNumberId
@@ -5956,7 +5964,9 @@ apiRouter.put('/facility/role-permissions', async (req: Request, res: Response) 
 apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
-    const authz = await requirePermission(req, res, 'facility.payments.manage');
+    const authz = await requirePermission(req, res, 'facility.payments.manage', {
+      allowRoles: ['super_admin']
+    });
     if (!authz) return;
 
     const rows = await db.select().from(tenants).where(eq(tenants.id, authz.user.tenantId)).limit(1);
