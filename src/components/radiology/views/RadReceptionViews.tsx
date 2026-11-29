@@ -154,14 +154,14 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
                 placeholder="First Name"
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
-                className="border border-slate-200 rounded-xl px-3 py-2"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
               />
               <input
                 required
                 placeholder="Last Name"
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
-                className="border border-slate-200 rounded-xl px-3 py-2"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -169,12 +169,12 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
                 type="date"
                 value={dob}
                 onChange={(e) => setDob(e.target.value)}
-                className="border border-slate-200 rounded-xl px-3 py-2 font-mono"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
               />
               <select
                 value={gender}
                 onChange={(e) => setGender(e.target.value as any)}
-                className="border border-slate-200 rounded-xl px-3 py-2"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
               >
                 <option value="Female">Female</option>
                 <option value="Male">Male</option>
@@ -186,19 +186,19 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
               placeholder="Phone (+233 ...)"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              className="w-full border border-slate-200 rounded-xl px-3 py-2 font-mono"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
             />
             <input
               placeholder="Ghana Card / National ID"
               value={nationalId}
               onChange={(e) => setNationalId(e.target.value)}
-              className="w-full border border-slate-200 rounded-xl px-3 py-2 font-mono"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
             />
             <input
               placeholder="Residential Address"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              className="w-full border border-slate-200 rounded-xl px-3 py-2"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
             />
             <button
               type="submit"
@@ -221,7 +221,7 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
                   value={patSearch}
                   onChange={(e) => setPatSearch(e.target.value)}
                   placeholder="Search MRN, name, phone..."
-                  className="w-full pl-8 pr-3 py-1.5 bg-[#F6F8FC] border border-slate-200 rounded-xl text-xs"
+                  className="w-full rounded-xl border border-slate-200 bg-[#F6F8FC] pl-8 pr-3 py-2 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:bg-white focus:outline-none"
                 />
               </div>
             </div>
