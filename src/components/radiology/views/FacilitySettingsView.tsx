@@ -3,6 +3,8 @@ import {
   AlertCircle,
   Building2,
   CheckCircle2,
+  Copy,
+  CreditCard,
   Loader2,
   Save,
   ShieldCheck
@@ -11,7 +13,13 @@ import { useApp } from '../../../context/AppContext';
 import type { Tenant } from '../../../types';
 
 export const FacilitySettingsView: React.FC = () => {
-  const { currentTenant, authenticatedUser, currentUser, saveFacilityProfile } = useApp();
+  const {
+    currentTenant,
+    authenticatedUser,
+    currentUser,
+    saveFacilityProfile,
+    savePaystackSettings
+  } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const canManage = ['super_admin', 'org_admin'].includes(activeUser.role);
   const isSuperAdmin = activeUser.role === 'super_admin';
@@ -20,10 +28,40 @@ export const FacilitySettingsView: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [paystackPublicKey, setPaystackPublicKey] = useState(currentTenant.paystackPublicKey || '');
+  const [paystackSecretKey, setPaystackSecretKey] = useState('');
+  const [paystackEnabled, setPaystackEnabled] = useState(Boolean(currentTenant.paystackEnabled));
+  const [paystackSaving, setPaystackSaving] = useState(false);
+  const [paystackMessage, setPaystackMessage] = useState('');
+  const [paystackError, setPaystackError] = useState('');
 
   useEffect(() => {
     setDraft(currentTenant);
+    setPaystackPublicKey(currentTenant.paystackPublicKey || '');
+    setPaystackEnabled(Boolean(currentTenant.paystackEnabled));
   }, [currentTenant]);
+
+  const savePaystack = async () => {
+    setPaystackSaving(true);
+    setPaystackError('');
+    setPaystackMessage('');
+    const result = await savePaystackSettings({
+      paystackPublicKey,
+      ...(paystackSecretKey.trim() ? { paystackSecretKey: paystackSecretKey.trim() } : {}),
+      paystackEnabled
+    });
+    setPaystackSaving(false);
+    if (!result.ok) {
+      setPaystackError(result.error || 'Paystack settings could not be saved.');
+      return;
+    }
+    setPaystackSecretKey('');
+    setPaystackMessage('Paystack settings saved. The secret key is stored server-side and is never returned to the browser.');
+  };
+
+  const webhookUrl = typeof window !== 'undefined'
+    ? `${window.location.origin}/api/payments/paystack/webhook`
+    : '/api/payments/paystack/webhook';
 
   const update = (patch: Partial<Tenant>) => setDraft((prev) => ({ ...prev, ...patch }));
 
@@ -340,6 +378,103 @@ export const FacilitySettingsView: React.FC = () => {
                 {!isSuperAdmin && ' Storage and user limits are controlled by the platform administrator.'}
               </div>
             </div>
+          </div>
+
+          <div className="space-y-3 rounded-2xl border border-sky-200 bg-white p-5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                  <CreditCard className="h-4 w-4 text-[#2589FF]" /> Paystack payments
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Enable secure online card, mobile money, bank and USSD payments.
+                </p>
+              </div>
+              <span
+                className={`rounded-lg px-2 py-1 text-[9px] font-bold uppercase ${
+                  paystackEnabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {paystackEnabled ? 'Enabled' : 'Not enabled'}
+              </span>
+            </div>
+
+            {paystackError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-800">
+                {paystackError}
+              </div>
+            )}
+            {paystackMessage && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] font-semibold text-emerald-800">
+                {paystackMessage}
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Public key</label>
+              <input
+                value={paystackPublicKey}
+                disabled={!canManage}
+                onChange={(e) => setPaystackPublicKey(e.target.value)}
+                placeholder="pk_live_... or pk_test_..."
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-[11px] font-semibold text-slate-900 disabled:bg-slate-50"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Secret key</label>
+              <input
+                type="password"
+                value={paystackSecretKey}
+                disabled={!canManage}
+                onChange={(e) => setPaystackSecretKey(e.target.value)}
+                placeholder={currentTenant.paystackEnabled ? 'Leave blank to keep existing secret' : 'sk_live_... or sk_test_...'}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-[11px] font-semibold text-slate-900 disabled:bg-slate-50"
+              />
+              <p className="mt-1 text-[10px] text-slate-400">
+                Stored server-side only. The secret key is never returned to the browser.
+              </p>
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={paystackEnabled}
+                disabled={!canManage}
+                onChange={(e) => setPaystackEnabled(e.target.checked)}
+                className="h-4 w-4 accent-[#2589FF]"
+              />
+              Enable Paystack online payments
+            </label>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Webhook URL</label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  readOnly
+                  value={webhookUrl}
+                  className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[10px] text-slate-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => void navigator.clipboard.writeText(webhookUrl)}
+                  className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:border-[#2589FF] hover:text-[#2589FF]"
+                  aria-label="Copy Paystack webhook URL"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void savePaystack()}
+              disabled={!canManage || paystackSaving}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-50"
+            >
+              {paystackSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              {paystackSaving ? 'Saving…' : 'Save Paystack settings'}
+            </button>
+            <p className="text-[10px] leading-relaxed text-slate-400">
+              Get keys from Paystack Dashboard → Settings → API Keys &amp; Webhooks, then paste the webhook URL into
+              Paystack so settlement confirmations are delivered automatically.
+            </p>
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-5">

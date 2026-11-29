@@ -78,6 +78,11 @@ interface AppContextType {
   setCurrentTenantId: (id: string) => void;
   updateTenant: (updated: Tenant) => void;
   saveFacilityProfile: (updated: Tenant) => Promise<{ ok: boolean; error?: string; tenant?: Tenant }>;
+  savePaystackSettings: (payload: {
+    paystackPublicKey?: string;
+    paystackSecretKey?: string;
+    paystackEnabled?: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
   fetchFacilityRolePermissions: () => Promise<{
     ok: boolean;
     error?: string;
@@ -2222,6 +2227,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, tenant: updated };
   };
 
+  const savePaystackSettings: AppContextType['savePaystackSettings'] = async (payload) => {
+    let result = await apiRequestWithResult<{
+      ok: boolean;
+      paystackEnabled: boolean;
+      paystackPublicKey: string;
+    }>('/api/facility/payment-settings', 'PUT', payload);
+    if (!result.ok && result.code === 'mfa_step_up_required') {
+      const verified = await requestStepUp();
+      if (!verified) return { ok: false, error: 'Payment settings change cancelled before MFA verification.' };
+      result = await apiRequestWithResult<{
+        ok: boolean;
+        paystackEnabled: boolean;
+        paystackPublicKey: string;
+      }>('/api/facility/payment-settings', 'PUT', payload);
+    }
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Paystack settings could not be saved.' };
+    }
+    setTenants((prev) =>
+      prev.map((tenant) =>
+        tenant.id === currentTenant.id
+          ? {
+              ...tenant,
+              paystackEnabled: result.data!.paystackEnabled,
+              paystackPublicKey: result.data!.paystackPublicKey
+            }
+          : tenant
+      )
+    );
+    logAudit('Updated Paystack Settings', 'Payment Gateway', 'Payment gateway keys and status updated.');
+    return { ok: true };
+  };
+
   const fetchFacilityRolePermissions: AppContextType['fetchFacilityRolePermissions'] = async () => {
     const result = await apiRequestWithResult<{
       ok: boolean;
@@ -3576,6 +3614,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCurrentTenantId,
         updateTenant,
         saveFacilityProfile,
+        savePaystackSettings,
         fetchFacilityRolePermissions,
         saveFacilityRolePermissions,
         registerFacility,

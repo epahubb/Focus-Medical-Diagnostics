@@ -5953,6 +5953,84 @@ apiRouter.put('/facility/role-permissions', async (req: Request, res: Response) 
   }
 });
 
+apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'facility.payments.manage');
+    if (!authz) return;
+
+    const rows = await db.select().from(tenants).where(eq(tenants.id, authz.user.tenantId)).limit(1);
+    const tenant = rows[0];
+    if (!tenant) {
+      sendError(res, 404, 'Facility not found.', 'not_found');
+      return;
+    }
+
+    const body = req.body as
+      | { paystackPublicKey?: unknown; paystackSecretKey?: unknown; paystackEnabled?: unknown }
+      | undefined;
+    const publicKeyProvided = body?.paystackPublicKey !== undefined;
+    const secretKeyProvided = body?.paystackSecretKey !== undefined;
+    const nextPublicKey = publicKeyProvided
+      ? asTrimmedString(body?.paystackPublicKey, 160) || null
+      : tenant.paystackPublicKey;
+    const suppliedSecret = secretKeyProvided ? asTrimmedString(body?.paystackSecretKey, 160) : '';
+    const nextSecretKey = suppliedSecret || tenant.paystackSecretKey;
+
+    if (nextPublicKey && !nextPublicKey.startsWith('pk_')) {
+      sendError(res, 400, 'The Paystack public key must start with pk_test_ or pk_live_.', 'invalid_public_key');
+      return;
+    }
+    if (suppliedSecret && !suppliedSecret.startsWith('sk_')) {
+      sendError(res, 400, 'The Paystack secret key must start with sk_test_ or sk_live_.', 'invalid_secret_key');
+      return;
+    }
+    const nextEnabled =
+      typeof body?.paystackEnabled === 'boolean' ? body.paystackEnabled : Boolean(tenant.paystackEnabled);
+    if (nextEnabled && (!nextPublicKey || !nextSecretKey)) {
+      sendError(
+        res,
+        400,
+        'Both the Paystack public key and secret key are required before online payments can be enabled.',
+        'paystack_keys_required'
+      );
+      return;
+    }
+
+    await db
+      .update(tenants)
+      .set({
+        paystackPublicKey: nextPublicKey,
+        paystackSecretKey: nextSecretKey,
+        paystackEnabled: nextEnabled,
+        updatedAt: new Date()
+      })
+      .where(eq(tenants.id, tenant.id));
+
+    await db.insert(auditLogs).values({
+      id: `log-paystack-settings-${crypto.randomUUID()}`,
+      tenantId: tenant.id,
+      userName: authz.user.name,
+      role: authz.user.role,
+      module: 'Payment Gateway',
+      action: 'Updated Paystack Settings',
+      details: `Paystack ${nextEnabled ? 'enabled' : 'disabled'}; public key ${
+        nextPublicKey ? 'present' : 'missing'
+      }; secret key ${suppliedSecret ? 'rotated' : 'unchanged'}.`,
+      timestamp: new Date().toISOString()
+    });
+
+    // The secret key is never returned to the browser.
+    res.json({
+      ok: true,
+      paystackEnabled: nextEnabled,
+      paystackPublicKey: nextPublicKey || ''
+    });
+  } catch (err) {
+    handleRouteError(res, 'update payment gateway settings', err);
+  }
+});
+
 apiRouter.post('/tenants/:id/reset-admin-password', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();

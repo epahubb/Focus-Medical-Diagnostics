@@ -22,6 +22,7 @@ export type Permission =
   | 'facility.user.manage'
   | 'facility.settings.manage'
   | 'facility.branding.manage'
+  | 'facility.payments.manage'
   | 'facility.branch.manage'
   | 'facility.integration.manage'
   | 'facility.audit.view'
@@ -74,7 +75,7 @@ export type Permission =
 const ALL: Permission[] = [
   'platform.facility.manage','platform.plan.manage','platform.branding.manage','platform.billing.manage',
   'platform.support.view','platform.destructive.reset','facility.user.manage','facility.settings.manage',
-  'facility.branding.manage','facility.branch.manage','facility.integration.manage','facility.audit.view','patient.view',
+  'facility.branding.manage','facility.payments.manage','facility.branch.manage','facility.integration.manage','facility.audit.view','patient.view',
   'patient.view.clinical','patient.create','patient.edit','patient.export','patient.delete','patient.link',
   'patient.consent.manage','lab.order.create','lab.order.cancel','lab.result.enter','lab.result.verify',
   'lab.result.amend','lab.qc.manage','lab.catalog.manage','radiology.order.create','radiology.catalog.manage','radiology.study.assign',
@@ -167,6 +168,7 @@ const STEP_UP_PERMISSIONS = new Set<Permission>([
   'platform.destructive.reset',
   'facility.user.manage',
   'facility.branding.manage',
+  'facility.payments.manage',
   'facility.branch.manage',
   'facility.integration.manage',
   'radiology.pacs.manage',
@@ -382,6 +384,7 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'PUT', test: /^\/patients\/[^/]+$/, permission: 'patient.edit' },
   { method: 'PUT', test: /^\/subscription-plans$/, permission: 'platform.plan.manage' },
   { method: 'PUT', test: /^\/facility\/role-permissions$/, permission: 'facility.user.manage' },
+  { method: 'PUT', test: /^\/facility\/payment-settings$/, permission: 'facility.payments.manage' },
   { method: 'PUT', test: /^\/system-branding$/, permission: 'facility.branding.manage' },
   { method: 'PUT', test: /^\/pacs\//, permission: 'radiology.pacs.manage' },
   { method: 'POST', test: /^\/pacs\//, permission: 'radiology.pacs.manage' },
