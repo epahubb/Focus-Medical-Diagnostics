@@ -25,6 +25,7 @@ import {
 import { hashPassword } from '../server/auth.ts';
 import { seedIntegrationFixtures } from './integrationFixtures.ts';
 import { config } from '../server/config.ts';
+import { logEvent } from '../server/security.ts';
 import { applyRlsPolicies } from './rlsPolicies.ts';
 import {
   INITIAL_TENANTS,
@@ -771,6 +772,11 @@ export async function seedInitialUsers(): Promise<void> {
           status: 'active'
         })
         .where(eq(users.id, admin.id));
+      logEvent('info', 'admin.bootstrap_credentials_applied', {
+        userId: admin.id,
+        forcedReset: forceReset,
+        emailChanged: admin.email.toLowerCase() !== adminEmail
+      });
     }
   }
 }
@@ -990,10 +996,11 @@ export async function ensureDbReady(): Promise<void> {
           await seedPlatformTenantOnly();
         }
       }
-      const existingUsers = await db.select({ id: users.id }).from(users).limit(1);
-      if (existingUsers.length === 0) {
-        await seedInitialUsers();
-      }
+      // Always idempotent: creates the administrator when missing and
+      // reconciles an unclaimed or explicitly reset account with the current
+      // environment credentials. Existing claimed accounts are left untouched
+      // unless SUPER_ADMIN_FORCE_PASSWORD_RESET=true.
+      await seedInitialUsers();
       await seedIntegrationFixtures();
       if (config.seedDemoData) {
         await backfillMedicineLeafletsIfMissing();
