@@ -26,7 +26,6 @@ import {
   isPrivatePath,
   PAGE_BY_PATH,
   renderHeadTags,
-  renderPrerenderedContent,
   resolveOrigin
 } from './src/server/seoRoutes.ts';
 import { ensureReportSigningKey } from './src/server/reportSigning.ts';
@@ -236,10 +235,9 @@ function injectSeoForPath(template: string, req: express.Request): string {
 
   const head = renderHeadTags(page, origin);
   html = html.replace('</head>', `  ${head}\n  </head>`);
-  // Keep crawlable copy inside the React root so it is replaced when the
-  // client mounts. Injecting it as a sibling of #root leaves the raw markup
-  // permanently visible above the app.
-  html = html.replace('<div id="root"></div>', `<div id="root">${renderPrerenderedContent(page)}</div>`);
+  // Do not inject visible fallback copy into #root. On a slow connection the
+  // raw prerendered text flashes before React mounts, which looks broken in a
+  // clinical workspace. Metadata and structured data are still rendered.
   return html;
 }
 

@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TeapCare Radiology | RIS &amp; PACS Workstation</title>
+    <style>
+      /* Old cached HTML may still contain server-prerendered copy; never let it
+         flash over the application while React mounts. */
+      #seo-prerender {
+        display: none !important;
+      }
+      #root:empty {
+        min-height: 100vh;
+      }
+    </style>
     <meta
       name="description"
       content="Single-facility radiology information system and PACS workstation for diagnostic imaging, scheduling, DICOM viewing, structured reporting and radiology billing."
@@ -73,16 +83,6 @@
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-teal-500 selection:text-white">
     <div id="root"></div>
-    <noscript>
-      <div style="max-width: 720px; margin: 40px auto; font-family: system-ui, sans-serif; padding: 0 16px">
-        <h1>TeapCare diagnostic facility management software</h1>
-        <p>
-          TeapCare is multi-tenant software for laboratory, radiology, pharmacy and billing workflows in
-          diagnostic facilities. JavaScript is required to use the application. Enable JavaScript or contact
-          Epahubb Consult for assistance.
-        </p>
-      </div>
-    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
