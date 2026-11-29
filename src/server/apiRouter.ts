@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import dicomParser from 'dicom-parser';
 import { and, desc, eq, ne, sql } from 'drizzle-orm';
-import { db, databaseHealthCheck } from '../db/index.ts';
+import { adminDb, db, databaseHealthCheck } from '../db/index.ts';
 import { ensureDbReady, resetDatabaseToSeed } from '../db/init.ts';
 import {
   auditLogs,
@@ -11003,7 +11003,14 @@ apiRouter.get('/public/invitation/:token', async (req: Request, res: Response) =
       return;
     }
 
-    const rows = await db.select().from(facilityInvitations).where(eq(facilityInvitations.token, token)).limit(1);
+    // Invitation lookup happens before a tenant context exists. Use the
+    // owner/admin connection so a valid high-entropy token can be resolved
+    // even when RLS is enforced; only the matching row is returned.
+    const rows = await adminDb
+      .select()
+      .from(facilityInvitations)
+      .where(eq(facilityInvitations.token, token))
+      .limit(1);
     const invite = rows[0];
     if (!invite) {
       res.status(404).json({ error: 'This invitation link is invalid or does not exist.' });
@@ -11078,7 +11085,11 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
       return;
     }
 
-    const inviteRows = await db.select().from(facilityInvitations).where(eq(facilityInvitations.token, token)).limit(1);
+    const inviteRows = await adminDb
+      .select()
+      .from(facilityInvitations)
+      .where(eq(facilityInvitations.token, token))
+      .limit(1);
     const invite = inviteRows[0];
     if (!invite) {
       res.status(404).json({ error: 'Invitation link not found.' });
@@ -11098,6 +11109,8 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
       });
       return;
     }
+
+    await setPublicRlsContext({ flow: true, tenantId: invite.tenantId });
 
     const existingUser = await db.select().from(users).where(eq(users.email, email)).limit(1);
     if (existingUser.length > 0) {
