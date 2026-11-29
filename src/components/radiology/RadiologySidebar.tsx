@@ -214,7 +214,12 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   const items = menusByRole[activeRole].filter(
     (item) => item.id !== 'admin_branding' || canManageBranding
   );
-  const canCreateQuickRequest = activeUser.role !== 'patient' && activeUser.role !== 'cashier';
+  const isReferringClinician = activeRole === 'referring_clinician';
+  const canCreateQuickRequest =
+    isReferringClinician || (activeUser.role !== 'patient' && activeUser.role !== 'cashier');
+  const primaryAction = isReferringClinician
+    ? () => setActiveMenu('ref_new_referral')
+    : onQuickRequestClick;
 
   return (
     <aside
@@ -365,17 +370,17 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
               <Scan className="w-4 h-4" />
             </div>
             <div className="text-xs font-semibold text-slate-700 leading-snug">
-              New Imaging Request
+              {isReferringClinician ? 'New Patient Referral' : 'New Imaging Request'}
               <br />
-              or Modality Schedule
+              {isReferringClinician ? 'Send to the facility' : 'or Modality Schedule'}
             </div>
             <button
               type="button"
-              onClick={onQuickRequestClick}
+              onClick={primaryAction}
               className="w-full py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold shadow-[0_6px_14px_-4px_rgba(37,137,255,0.5)] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              New Request
+              {isReferringClinician ? 'New Referral' : 'New Request'}
             </button>
           </div>
         )}

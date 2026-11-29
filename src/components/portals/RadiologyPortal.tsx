@@ -55,10 +55,12 @@ const RadiologyWorkspace: React.FC = () => {
   const isViewerMenu = activeMenu === 'rad_viewer' || activeMenu === 'ref_images' || activeMenu === 'pat_images';
   const [desktopSidebarHidden, setDesktopSidebarHidden] = useState(false);
 
-  // Automatically collapse desktop sidebar when viewing full DICOM workstation so diagnostic canvas has full width
+  // Automatically collapse the desktop sidebar for full-width DICOM workstations.
+  // Referring clinicians keep their navigation because they have no dedicated
+  // diagnostic interpretation workspace.
   useEffect(() => {
-    setDesktopSidebarHidden(isViewerMenu);
-  }, [isViewerMenu]);
+    setDesktopSidebarHidden(isViewerMenu && activeRole !== 'referring_clinician');
+  }, [isViewerMenu, activeRole]);
 
   // Quick Request Modal state
   const tenantPatients = patients.filter((p) => p.tenantId === currentTenant.id);
@@ -184,21 +186,23 @@ const RadiologyWorkspace: React.FC = () => {
             >
               <Menu className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => setDesktopSidebarHidden((v) => !v)}
-              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-            >
-              {desktopSidebarHidden ? (
-                <>
-                  <PanelLeftOpen className="w-3.5 h-3.5 text-[#2589FF]" /> Show RIS Sidebar
-                </>
-              ) : (
-                <>
-                  <PanelLeftClose className="w-3.5 h-3.5 text-slate-500" /> Expand DICOM Workspace
-                </>
-              )}
-            </button>
+            {activeRole !== 'referring_clinician' && (
+              <button
+                type="button"
+                onClick={() => setDesktopSidebarHidden((v) => !v)}
+                className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                {desktopSidebarHidden ? (
+                  <>
+                    <PanelLeftOpen className="w-3.5 h-3.5 text-[#2589FF]" /> Show RIS Sidebar
+                  </>
+                ) : (
+                  <>
+                    <PanelLeftClose className="w-3.5 h-3.5 text-slate-500" /> Expand DICOM Workspace
+                  </>
+                )}
+              </button>
+            )}
             <div className="text-xs text-slate-500 truncate">
               <span className="font-semibold text-slate-900">{activeRoleLabel}</span>
               <span className="mx-1.5" aria-hidden="true">·</span>

@@ -5016,6 +5016,77 @@ apiRouter.patch('/physician/affiliations/:id', async (req: Request, res: Respons
   }
 });
 
+/**
+ * Commission becomes earned only when the referred procedure is complete and
+ * the invoice is settled. Every transition is written to the audit trail.
+ * Once settled (paid), the status is never downgraded automatically.
+ */
+async function syncReferralCommission(referral: typeof physicianReferrals.$inferSelect): Promise<void> {
+  if (referral.commissionStatus === 'paid') return;
+
+  const [orderRows, labRows, invoiceRows] = await Promise.all([
+    referral.radiologyOrderId
+      ? db.select().from(radiologyOrders).where(eq(radiologyOrders.id, referral.radiologyOrderId)).limit(1)
+      : Promise.resolve([]),
+    referral.labOrderId
+      ? db.select().from(labOrders).where(eq(labOrders.id, referral.labOrderId)).limit(1)
+      : Promise.resolve([]),
+    referral.invoiceId
+      ? db.select().from(invoices).where(eq(invoices.id, referral.invoiceId)).limit(1)
+      : Promise.resolve([])
+  ]);
+
+  const radiologyOrder = orderRows[0];
+  const labOrder = labRows[0];
+  const invoice = invoiceRows[0];
+  const procedureCompleted = radiologyOrder
+    ? ['acquired', 'reported', 'verified'].includes(radiologyOrder.status)
+    : labOrder
+    ? ['verified', 'delivered'].includes(labOrder.status)
+    : false;
+  const paymentSettled = Boolean(invoice && (invoice.status === 'paid' || invoice.balance <= 0.01));
+  const nextStatus: 'pending' | 'earned' = procedureCompleted && paymentSettled ? 'earned' : 'pending';
+  if (nextStatus === referral.commissionStatus) return;
+
+  await db
+    .update(physicianReferrals)
+    .set({ commissionStatus: nextStatus })
+    .where(eq(physicianReferrals.id, referral.id));
+
+  await db.insert(auditLogs).values({
+    id: `log-comm-${crypto.randomUUID()}`,
+    tenantId: referral.tenantId,
+    userName: 'Commission engine',
+    role: 'System',
+    module: 'Referral Commissions',
+    action: 'Referral Commission Eligibility Updated',
+    details: `${referral.referralNumber}: ${referral.commissionStatus} → ${nextStatus}; procedure ${
+      radiologyOrder?.status || labOrder?.status || 'not started'
+    }; invoice ${invoice?.status || 'not linked'}; amount ${referral.commissionAmount || 0}.`,
+    timestamp: new Date().toISOString()
+  });
+}
+
+async function syncReferralCommissionForInvoice(invoiceId: string): Promise<void> {
+  const referrals = await db
+    .select()
+    .from(physicianReferrals)
+    .where(eq(physicianReferrals.invoiceId, invoiceId));
+  for (const referral of referrals) {
+    await syncReferralCommission(referral);
+  }
+}
+
+async function syncReferralCommissionForOrder(orderId: string): Promise<void> {
+  const referrals = await db
+    .select()
+    .from(physicianReferrals)
+    .where(eq(physicianReferrals.radiologyOrderId, orderId));
+  for (const referral of referrals) {
+    await syncReferralCommission(referral);
+  }
+}
+
 apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -6687,6 +6758,7 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       })
       .where(and(eq(radiologyOrders.id, id), eq(radiologyOrders.tenantId, existing[0].tenantId)));
 
+    await syncReferralCommissionForOrder(id);
     res.json({ ok: true });
   } catch (err) {
     handleRouteError(res, 'update radiology order', err);
@@ -7432,6 +7504,7 @@ apiRouter.post('/invoices/:id/payments', async (req: Request, res: Response) => 
       timestamp: new Date().toISOString()
     });
 
+    await syncReferralCommissionForInvoice(invoiceId);
     res.status(201).json({ ok: true, receipt: result.receipt, invoice: result.invoice });
   } catch (err) {
     handleRouteError(res, 'record invoice payment', err);

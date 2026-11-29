@@ -1,0 +1,530 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ClipboardList,
+  Download,
+  X
+} from 'lucide-react';
+import { useApp } from '../../../context/AppContext';
+import type { PhysicianReferral } from '../../../types';
+
+type ReferralProgress = 'submitted' | 'scheduled' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled';
+
+const PROGRESS_LABELS: Record<ReferralProgress, string> = {
+  submitted: 'Submitted',
+  scheduled: 'Scheduled',
+  checked_in: 'Checked In',
+  in_progress: 'In Progress',
+  completed: 'Completed',
+  cancelled: 'Cancelled'
+};
+
+function progressStyle(status: ReferralProgress): string {
+  if (status === 'completed') return 'bg-emerald-50 text-emerald-700';
+  if (status === 'cancelled') return 'bg-rose-50 text-rose-700';
+  if (status === 'in_progress') return 'bg-sky-50 text-sky-700';
+  if (status === 'checked_in') return 'bg-violet-50 text-violet-700';
+  if (status === 'scheduled') return 'bg-amber-50 text-amber-700';
+  return 'bg-slate-100 text-slate-600';
+}
+
+function commissionLabel(status: string | undefined): string {
+  if (status === 'paid') return 'Paid';
+  if (status === 'earned') return 'Earned';
+  return 'Pending';
+}
+
+function commissionStyle(status: string | undefined): string {
+  if (status === 'paid') return 'bg-emerald-50 text-emerald-700';
+  if (status === 'earned') return 'bg-amber-50 text-amber-700';
+  return 'bg-slate-100 text-slate-500';
+}
+
+export const ReferringMyReferralsView: React.FC = () => {
+  const {
+    currentTenant,
+    radiologyOrders,
+    invoices,
+    patientAppointments,
+    physicianReferrals,
+    authenticatedUser,
+    currentUser
+  } = useApp();
+  const activeUser = authenticatedUser || currentUser;
+  const [tab, setTab] = useState<'patient' | 'commission'>('patient');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | ReferralProgress>('all');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const myReferrals = useMemo(
+    () =>
+      physicianReferrals
+        .filter((referral) => referral.physicianUserId === activeUser.id)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [physicianReferrals, activeUser.id]
+  );
+
+  const orderFor = (referral: PhysicianReferral) =>
+    radiologyOrders.find((order) => order.id === referral.radiologyOrderId) ||
+    radiologyOrders.find(
+      (order) =>
+        order.patientId === referral.patientId &&
+        (order.examName === referral.serviceSummary || referral.serviceSummary.includes(order.examName))
+    ) ||
+    null;
+
+  const invoiceFor = (referral: PhysicianReferral) =>
+    invoices.find((invoice) => invoice.id === referral.invoiceId) ||
+    invoices.find(
+      (invoice) => invoice.patientId === referral.patientId && invoice.items.some((item) => item.module === 'radiology')
+    ) ||
+    null;
+
+  const appointmentFor = (referral: PhysicianReferral) =>
+    patientAppointments.find(
+      (appointment) =>
+        appointment.patientId === referral.patientId &&
+        (!referral.appointmentDate ||
+          Math.abs(
+            new Date(appointment.scheduledDate).getTime() - new Date(referral.appointmentDate).getTime()
+          ) < 86_400_000)
+    ) || null;
+
+  const progressFor = (referral: PhysicianReferral): ReferralProgress => {
+    const appointment = appointmentFor(referral);
+    if (appointment?.status === 'cancelled') return 'cancelled';
+    const order = orderFor(referral);
+    if (!order) return referral.appointmentDate ? 'scheduled' : 'submitted';
+    if (order.status === 'checked_in') return 'checked_in';
+    if (order.status === 'acquired') return 'in_progress';
+    if (order.status === 'reported' || order.status === 'verified') return 'completed';
+    return referral.appointmentDate ? 'scheduled' : 'submitted';
+  };
+
+  const eligibilityFor = (referral: PhysicianReferral) => {
+    const order = orderFor(referral);
+    const invoice = invoiceFor(referral);
+    const completed = order ? ['acquired', 'reported', 'verified'].includes(order.status) : false;
+    const paid = Boolean(invoice && (invoice.status === 'paid' || invoice.balance <= 0.01));
+    return { completed, paid, eligible: completed && paid, order, invoice };
+  };
+
+  const money = (value: number) =>
+    currentTenant.currency === 'GHS' ? `₵${value.toFixed(2)}` : `${currentTenant.currency} ${value.toFixed(2)}`;
+
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return myReferrals.filter((referral) => {
+      if (statusFilter !== 'all' && progressFor(referral) !== statusFilter) return false;
+      if (!term) return true;
+      return [
+        referral.referralNumber,
+        referral.patientName,
+        referral.serviceSummary,
+        referral.physicianName
+      ]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(term));
+    });
+    // The helper reads current orders/invoices/appointments.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myReferrals, statusFilter, search, radiologyOrders, invoices, patientAppointments]);
+
+  const commissionRows = myReferrals.filter((referral) => (referral.commissionAmount || 0) > 0);
+  const earnedTotal = commissionRows
+    .filter((referral) => referral.commissionStatus === 'earned' || referral.commissionStatus === 'paid')
+    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+  const pendingTotal = commissionRows
+    .filter((referral) => (referral.commissionStatus || 'pending') === 'pending')
+    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+  const paidTotal = commissionRows
+    .filter((referral) => referral.commissionStatus === 'paid')
+    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+
+  const commissionLines = commissionRows.flatMap((referral) =>
+    (referral.commissionBreakdown && referral.commissionBreakdown.length > 0
+      ? referral.commissionBreakdown
+      : [
+          {
+            serviceCode: referral.serviceSummary,
+            serviceName: referral.serviceSummary,
+            commissionAmount: referral.commissionAmount || 0
+          }
+        ]
+    ).map((line) => ({
+      referralId: referral.referralNumber,
+      patientName: referral.patientName,
+      procedure: line.serviceName || referral.serviceSummary,
+      commission: line.commissionAmount || 0,
+      status: referral.commissionStatus || 'pending'
+    }))
+  );
+
+  const downloadStatement = () => {
+    const rows: string[][] = [
+      ['Referral ID', 'Patient', 'Procedure', 'Commission', 'Status', 'Generated']
+    ];
+    commissionLines.forEach((line) => {
+      rows.push([
+        line.referralId,
+        line.patientName,
+        line.procedure,
+        line.commission.toFixed(2),
+        commissionLabel(line.status),
+        new Date().toISOString()
+      ]);
+    });
+    const csv = rows
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `commission-statement-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const selected = myReferrals.find((referral) => referral.id === selectedId) || null;
+  const selectedOrder = selected ? orderFor(selected) : null;
+  const selectedInvoice = selected ? invoiceFor(selected) : null;
+  const selectedAppointment = selected ? appointmentFor(selected) : null;
+  const selectedProgress = selected ? progressFor(selected) : null;
+  const selectedEligibility = selected ? eligibilityFor(selected) : null;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <ClipboardList className="h-5 w-5 text-[#2589FF]" /> My Referrals
+          </h2>
+          <p className="text-xs text-slate-500">
+            Monitor referred patients, procedure progress and commission earnings.
+          </p>
+        </div>
+        <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
+          <button
+            type="button"
+            onClick={() => setTab('patient')}
+            className={`rounded-lg px-3 py-1.5 text-[11px] font-bold ${
+              tab === 'patient' ? 'bg-[#2589FF] text-white' : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            Patient Referrals
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('commission')}
+            className={`rounded-lg px-3 py-1.5 text-[11px] font-bold ${
+              tab === 'commission' ? 'bg-[#2589FF] text-white' : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            Commission Earnings
+          </button>
+        </div>
+      </div>
+
+      {tab === 'patient' ? (
+        <>
+          <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search referrals, patients or procedures…"
+              className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+            />
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"
+            >
+              <option value="all">All referral statuses</option>
+              <option value="submitted">Submitted</option>
+              <option value="scheduled">Scheduled</option>
+              <option value="checked_in">Checked In</option>
+              <option value="in_progress">In Progress</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+            <span className="text-[11px] font-semibold text-slate-500">{filtered.length} shown</span>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Referral ID</th>
+                    <th className="px-4 py-3 font-semibold">Patient</th>
+                    <th className="px-4 py-3 font-semibold">Procedure</th>
+                    <th className="px-4 py-3 font-semibold">Appointment Date</th>
+                    <th className="px-4 py-3 text-right font-semibold">Procedure Value</th>
+                    <th className="px-4 py-3 text-right font-semibold">Commission Earned</th>
+                    <th className="px-4 py-3 text-center font-semibold">Referral Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                        No referrals match the filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filtered.map((referral) => {
+                      const progress = progressFor(referral);
+                      return (
+                        <tr
+                          key={referral.id}
+                          onClick={() => setSelectedId(referral.id)}
+                          className="cursor-pointer hover:bg-slate-50/70"
+                        >
+                          <td className="px-4 py-3">
+                            <div className="font-mono font-bold text-slate-900">{referral.referralNumber}</div>
+                            <div className="text-[10px] text-slate-400">
+                              {new Date(referral.createdAt).toLocaleDateString()}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 font-semibold text-slate-700">{referral.patientName}</td>
+                          <td className="px-4 py-3 text-slate-600">{referral.serviceSummary}</td>
+                          <td className="px-4 py-3 font-mono text-[11px] text-slate-500">
+                            {referral.appointmentDate
+                              ? new Date(referral.appointmentDate).toLocaleString()
+                              : 'Not scheduled'}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono text-slate-700">
+                            {currentTenant.currency} {referral.totalCost.toFixed(2)}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="font-mono font-bold text-emerald-700">
+                              {currentTenant.currency} {(referral.commissionAmount || 0).toFixed(2)}
+                            </div>
+                            <div className="text-[10px] font-semibold uppercase text-slate-400">
+                              {commissionLabel(referral.commissionStatus)}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase ${progressStyle(progress)}`}>
+                              {PROGRESS_LABELS[progress]}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-2 text-[10px] text-slate-500">
+              Click a referral to open full progress and commission details. Referral status and commission status are tracked separately.
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Total earned</div>
+              <div className="mt-1 text-2xl font-extrabold tabular-nums text-emerald-700">{money(earnedTotal)}</div>
+              <div className="mt-1 text-[11px] text-slate-500">Earned and paid commission</div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Pending</div>
+              <div className="mt-1 text-2xl font-extrabold tabular-nums text-amber-700">{money(pendingTotal)}</div>
+              <div className="mt-1 text-[11px] text-slate-500">Awaiting completion and payment</div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Paid</div>
+              <div className="mt-1 text-2xl font-extrabold tabular-nums text-sky-700">{money(paidTotal)}</div>
+              <div className="mt-1 text-[11px] text-slate-500">Settled by the facility</div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-[11px] leading-relaxed text-sky-900">
+            Commission becomes <strong>Earned</strong> only when the referred procedure is completed and the invoice is settled.
+            Until then it remains <strong>Pending</strong>. Paid commission is recorded as a settlement. Every eligibility change is audited.
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="flex flex-col gap-2 border-b border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Commission History</h3>
+                <p className="text-[11px] text-slate-500">Procedure-level calculations, not a flat referral count.</p>
+              </div>
+              <button
+                type="button"
+                onClick={downloadStatement}
+                className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+              >
+                <Download className="h-3.5 w-3.5" /> Download commission statement
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Procedure</th>
+                    <th className="px-4 py-3 font-semibold">Referral</th>
+                    <th className="px-4 py-3 text-right font-semibold">Commission</th>
+                    <th className="px-4 py-3 text-center font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {commissionLines.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-4 py-10 text-center text-slate-400">
+                        No commission has been calculated for this facility yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    commissionLines.map((line, index) => (
+                      <tr key={`${line.referralId}-${index}`} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 font-semibold text-slate-800">{line.procedure}</td>
+                        <td className="px-4 py-3 font-mono text-[11px] text-slate-500">{line.referralId}</td>
+                        <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">
+                          {money(line.commission)}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase ${commissionStyle(line.status)}`}>
+                            {commissionLabel(line.status)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {selected && selectedProgress && selectedEligibility && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
+          <div className="my-8 w-full max-w-3xl space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">{selected.referralNumber}</h3>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Submitted {new Date(selected.createdAt).toLocaleString()} · {selected.patientName}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(null)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  aria-label="Close referral details"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 border-b border-slate-100 p-5 sm:grid-cols-3">
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Patient</div>
+                  <div className="mt-1 text-xs font-semibold text-slate-800">{selected.patientName}</div>
+                  <div className="text-[10px] text-slate-500">{selected.patientPhone}</div>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Referral progress</div>
+                  <div className="mt-1">
+                    <span className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase ${progressStyle(selectedProgress)}`}>
+                      {PROGRESS_LABELS[selectedProgress]}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[10px] text-slate-500">
+                    Appointment: {selectedAppointment ? selectedAppointment.status : 'not booked'}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Commission</div>
+                  <div className="mt-1 font-mono text-sm font-bold text-emerald-700">
+                    {money(selected.commissionAmount || 0)}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {commissionLabel(selected.commissionStatus)} ·{' '}
+                    {selectedEligibility.eligible ? 'eligible' : 'not yet eligible'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-4 p-5 text-xs">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Referred procedures</div>
+                    <div className="mt-1 text-slate-700">{selected.serviceSummary}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Procedure value</div>
+                    <div className="mt-1 font-mono font-bold text-slate-900">
+                      {currentTenant.currency} {selected.totalCost.toFixed(2)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Appointment date</div>
+                    <div className="mt-1 text-slate-700">
+                      {selected.appointmentDate ? new Date(selected.appointmentDate).toLocaleString() : 'Not scheduled'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Examination status</div>
+                    <div className="mt-1 capitalize text-slate-700">
+                      {selectedOrder ? selectedOrder.status.replace(/_/g, ' ') : 'not started'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Report availability</div>
+                    <div className="mt-1 text-slate-700">
+                      {selectedOrder?.status === 'verified'
+                        ? 'Verified report available'
+                        : selectedOrder?.status === 'reported'
+                        ? 'Preliminary report only'
+                        : 'Not available'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Commission eligibility</div>
+                    <div className="mt-1 text-slate-700">
+                      {selectedEligibility.eligible
+                        ? 'Procedure completed and invoice paid'
+                        : selectedEligibility.completed
+                        ? 'Waiting for invoice settlement'
+                        : 'Waiting for procedure completion'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Commission calculation</div>
+                  {selected.commissionBreakdown && selected.commissionBreakdown.length > 0 ? (
+                    <div className="mt-2 space-y-1">
+                      {selected.commissionBreakdown.map((line, index) => (
+                        <div key={`${line.serviceCode}-${index}`} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-slate-600">{line.serviceName}</span>
+                          <span className="font-mono font-bold text-slate-900">{money(line.commissionAmount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mt-1 text-[11px] text-slate-600">
+                      {selected.commissionType === 'percentage'
+                        ? `${selected.commissionRate}% of the procedure value`
+                        : `Fixed ${currentTenant.currency} ${selected.commissionRate} commission`}
+                    </div>
+                  )}
+                  <div className="mt-2 text-[10px] text-slate-500">
+                    Invoice {selectedInvoice?.invoiceNumber || 'not linked'} ·{' '}
+                    {selectedInvoice ? selectedInvoice.status : 'not raised'} · balance{' '}
+                    {selectedInvoice ? money(selectedInvoice.balance) : '—'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

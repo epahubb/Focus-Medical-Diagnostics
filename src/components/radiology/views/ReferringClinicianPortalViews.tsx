@@ -15,20 +15,14 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
+import { ReferringMyReferralsView } from './ReferringMyReferralsView';
 import type { RadiologyNavMenu } from '../../../types/radiology';
-
-const COMMISSION_LABELS: Record<string, string> = {
-  pending: 'Pending',
-  earned: 'Earned',
-  paid: 'Paid'
-};
 
 export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }> = ({ menu }) => {
   const {
     currentTenant,
     patients,
     radiologyOrders,
-    invoices,
     physicianReferrals,
     physicianAffiliations,
     submitPhysicianReferral,
@@ -78,8 +72,6 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending_quotation' | 'quoted' | 'approved' | 'paid'>('all');
   const [rescheduleReferralId, setRescheduleReferralId] = useState<string | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState('');
 
@@ -159,17 +151,6 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
     setRescheduleDate('');
     pushToast('success', 'Appointment updated');
   };
-
-  const filteredReferrals = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    return myReferrals.filter((referral) => {
-      if (statusFilter !== 'all' && (referral.quotationStatus || 'pending_quotation') !== statusFilter) return false;
-      if (!term) return true;
-      return [referral.referralNumber, referral.patientName, referral.serviceSummary, referral.physicianName]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(term));
-    });
-  }, [myReferrals, statusFilter, search]);
 
   const appointments = myReferrals.filter((referral) => referral.appointmentDate);
   const reportsAvailable = myReferrals.filter((referral) => {
@@ -339,38 +320,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
   }
 
   if (menu === 'ref_referrals') {
-    return (
-      <div className="space-y-5">
-        <div><h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><ClipboardList className="h-5 w-5 text-[#2589FF]" /> My Referrals</h2><p className="text-xs text-slate-500">Monitor every patient you have referred and the commission attached to each procedure.</p></div>
-        <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search referral, patient or procedure…" className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900" />
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900">
-            <option value="all">All statuses</option><option value="pending_quotation">Pending quotation</option><option value="quoted">Quoted</option><option value="approved">Approved</option><option value="paid">Paid</option>
-          </select>
-          <span className="text-[11px] font-semibold text-slate-500">{filteredReferrals.length} shown</span>
-        </div>
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Referral</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 font-semibold">Procedure</th><th className="px-4 py-3 font-semibold">Appointment</th><th className="px-4 py-3 text-right font-semibold">Value</th><th className="px-4 py-3 text-right font-semibold">Commission</th><th className="px-4 py-3 text-center font-semibold">Status</th></tr></thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredReferrals.length === 0 ? <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-400">No referrals match the filter.</td></tr> : filteredReferrals.map((referral) => (
-                  <tr key={referral.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3"><div className="font-mono font-bold text-slate-900">{referral.referralNumber}</div><div className="text-[10px] text-slate-400">{new Date(referral.createdAt).toLocaleDateString()}</div></td>
-                    <td className="px-4 py-3 font-semibold text-slate-700">{referral.patientName}</td>
-                    <td className="px-4 py-3 text-slate-600">{referral.serviceSummary}</td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-slate-500">{referral.appointmentDate ? new Date(referral.appointmentDate).toLocaleString() : 'Not set'}</td>
-                    <td className="px-4 py-3 text-right font-mono text-slate-700">{currentTenant.currency} {referral.totalCost.toFixed(2)}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">{currentTenant.currency} {(referral.commissionAmount || 0).toFixed(2)}</td>
-                    <td className="px-4 py-3 text-center"><span className="rounded bg-slate-100 px-2 py-1 text-[10px] font-bold uppercase text-slate-500">{referral.quotationStatus || 'pending'}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    );
+    return <ReferringMyReferralsView />;
   }
 
   if (menu === 'ref_appointments') {
