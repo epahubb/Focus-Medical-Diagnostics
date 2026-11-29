@@ -98,6 +98,27 @@ Email addresses are unique, password changes meet the same 12+ character policy 
 
 **Access Control (RBAC)** exposes the server-enforced role matrix. Facility Administrators can grant or revoke granular capabilities for each facility role, reset a role to the default matrix, and save changes that apply on the next request. Platform and Facility Administrator roles always retain full access.
 
+### Clinical and administrative portals
+
+Each role gets a dedicated workspace backed by the same patient, worklist, billing, reporting and finance records:
+
+- **Radiologist** — Dashboard, Worklist, DICOM Viewer, Reporting, Report History, Notifications, Profile
+- **Radiographer** — Dashboard, Worklist, Patient Queue, Examination Workspace, DICOM Upload, Notifications, Profile
+- **Sonographer** — Dashboard, Worklist, Patient Queue, Examination Workspace, Image Management, Draft Findings, Notifications, Profile
+- **Receptionist** — Dashboard, Patient Registration, Patient Directory, Appointments, Service Requested, Patient Check-in, Notifications, Profile
+- **Finance Officer** — Dashboard, Revenue, Expenses, Invoices, Referral Commissions, Reconciliation, Financial Reports, Profile
+- **Cashier** — Dashboard, Pending Payments, Received Payments, Payment History, Receipts, Cash Drawer, Profile
+- **Referring Physician** — Dashboard, New Referrals, My Referrals, Diagnostic Report, Appointments, Referral Analytics, Notifications, Profile
+- **Patient** — Dashboard, Appointments, My Tests, Diagnostic Reports, Payment & Invoices, Profile, Notifications
+
+A referring physician can submit a referral, see the commission attached to each individual referral and performed procedure, track appointments and review released reports. The facility must approve the physician's affiliation before referral submission is enabled.
+
+Facility and platform administrators can generate **secure, expiring registration links** for referring physicians and patients from **Users & Impersonation → Secure Registration Links**, copy the link, and revoke it. The same screen shows pending physician affiliations for approval.
+
+### Procedure configuration
+
+Each procedure stores procedure information, standard and insurance pricing, NHIS coverage and code, referral commission rules, patient and preparatory instructions, contrast/report requirements, report template, laterality, assigned room/equipment, appointment requirement and status. Per-procedure commission rules are synchronised into the server-side referral commission calculator.
+
 ### Additional administration menus
 
 - **Procedures & Pricing** — imaging catalogue, protocol, preparation notes and tariff management with price history
