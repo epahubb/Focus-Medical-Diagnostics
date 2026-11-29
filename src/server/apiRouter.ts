@@ -5520,7 +5520,7 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
         physicianUserId: authUser.id,
         physicianName: authUser.name,
         physicianEmail: authUser.email,
-        licenseNumber: authUser.licenseNumber || 'MDC-VERIFIED',
+        licenseNumber: authUser.licenseNumber || 'Not provided',
         tenantId: targetTenant.id,
         tenantName: targetTenant.name,
         branchId: targetTenant.activeBranchId,
@@ -11418,20 +11418,12 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
     const specialty = asTrimmedString(req.body?.specialty || 'General Practice', 100);
     const gender = req.body?.gender === 'Male' || req.body?.gender === 'Other' ? req.body.gender : 'Female';
     const inviteAge = parseAgeEvidence(req.body?.dateOfBirth, req.body?.age, { minAge: 18 });
-    if (!inviteAge.ok) {
-      res.status(400).json({
-        error: inviteAge.error || 'Date of birth or age is required to accept this invitation.'
-      });
-      return;
-    }
     if (req.body?.acceptTerms !== true) {
       res.status(400).json({
         error: 'You must accept the Privacy Policy and Terms of Service to accept this invitation.'
       });
       return;
     }
-    const dateOfBirth = inviteAge.dateOfBirth || 'Not Recorded';
-    const computedAge = inviteAge.age;
 
     if (!token || !email || !phone || password.length < 8) {
       res.status(400).json({ error: 'Invitation token, email, phone number, and password (8+ characters) are required.' });
@@ -11462,6 +11454,14 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
       });
       return;
     }
+    if (invite.role === 'patient' && !inviteAge.ok) {
+      res.status(400).json({
+        error: inviteAge.error || 'Date of birth or age is required for a patient invitation.'
+      });
+      return;
+    }
+    const dateOfBirth = inviteAge.ok ? inviteAge.dateOfBirth || 'Not Recorded' : 'Not Recorded';
+    const computedAge = inviteAge.ok ? inviteAge.age : 0;
 
     await setPublicRlsContext({ flow: true, tenantId: invite.tenantId });
 
@@ -11524,10 +11524,8 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
         passwordHash: hashPassword(password),
         role: invite.role,
         designation:
-          invite.role === 'physician'
-            ? `${specialty} (${licenseNumber || 'MDC-INVITED'})`
-            : `Invited Patient (${facility.code})`,
-        licenseNumber: invite.role === 'physician' ? licenseNumber || 'MDC-INVITED' : null,
+          invite.role === 'physician' ? specialty : `Invited Patient (${facility.code})`,
+        licenseNumber: invite.role === 'physician' ? licenseNumber || null : null,
         avatarColor: invite.role === 'physician' ? 'bg-sky-700' : 'bg-teal-700',
         status: 'active',
         patientId: linkedPatientId,
@@ -11550,7 +11548,7 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
           physicianUserId: newUserId,
           physicianName: finalName,
           physicianEmail: email,
-          licenseNumber: licenseNumber || 'MDC-INVITED',
+          licenseNumber: licenseNumber || '',
           specialty,
           phone,
           tenantId: facility.id,

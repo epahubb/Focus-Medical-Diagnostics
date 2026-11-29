@@ -44,7 +44,6 @@ export const FacilityInviteModal: React.FC<FacilityInviteModalProps> = ({ token,
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [licenseNumber, setLicenseNumber] = useState('');
   const [specialty, setSpecialty] = useState('General Practice');
   const [gender, setGender] = useState<'Female' | 'Male' | 'Other'>('Female');
   const [dateOfBirth, setDateOfBirth] = useState('');
@@ -66,7 +65,14 @@ export const FacilityInviteModal: React.FC<FacilityInviteModalProps> = ({ token,
           setLookupError(data?.error || 'This facility invitation link is invalid or has expired.');
           return;
         }
-        const inv = data.invitation as InvitationLookupData;
+        const inv = {
+          ...(data.invitation as InvitationLookupData),
+          facilityName: data.facility?.name || 'Diagnostic Facility',
+          facilityCode: data.facility?.code,
+          facilityCity: data.facility?.city,
+          facilityRegion: data.facility?.region,
+          facilityLogoUrl: data.facility?.logoUrl
+        } as InvitationLookupData;
         setInvite(inv);
         setFullName(inv.inviteeName || '');
         setEmail(inv.inviteeEmail || '');
@@ -88,7 +94,7 @@ export const FacilityInviteModal: React.FC<FacilityInviteModalProps> = ({ token,
     e.preventDefault();
     if (!invite) return;
     setSubmitError(null);
-    if (!dateOfBirth || new Date(dateOfBirth).getTime() > Date.now()) {
+    if (invite.role === 'patient' && (!dateOfBirth || new Date(dateOfBirth).getTime() > Date.now())) {
       setSubmitError('Enter a valid date of birth.');
       return;
     }
@@ -104,10 +110,9 @@ export const FacilityInviteModal: React.FC<FacilityInviteModalProps> = ({ token,
         email: email.trim(),
         phone: phone.trim(),
         password,
-        licenseNumber: invite.role === 'physician' ? licenseNumber.trim() : undefined,
         specialty: invite.role === 'physician' ? specialty.trim() : undefined,
         gender: invite.role === 'patient' ? gender : undefined,
-        dateOfBirth,
+        dateOfBirth: invite.role === 'patient' ? dateOfBirth : undefined,
         acceptTerms: acceptPolicies
       });
       if (!res.ok) {
@@ -246,38 +251,15 @@ export const FacilityInviteModal: React.FC<FacilityInviteModalProps> = ({ token,
             </div>
 
             {invite.role === 'physician' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">MDC / Practicing License</label>
-                  <input
-                    type="text"
-                    value={licenseNumber}
-                    onChange={(e) => setLicenseNumber(e.target.value)}
-                    placeholder="MDC/RN/..."
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Specialty</label>
-                  <input
-                    type="text"
-                    value={specialty}
-                    onChange={(e) => setSpecialty(e.target.value)}
-                    placeholder="e.g. Internal Medicine"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">Date of Birth *</label>
-                  <input
-                    type="date"
-                    required
-                    max={new Date().toISOString().slice(0, 10)}
-                    value={dateOfBirth}
-                    onChange={(e) => setDateOfBirth(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                  />
-                </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Specialty</label>
+                <input
+                  type="text"
+                  value={specialty}
+                  onChange={(e) => setSpecialty(e.target.value)}
+                  placeholder="e.g. Internal Medicine"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
