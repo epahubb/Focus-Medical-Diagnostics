@@ -265,6 +265,10 @@ interface AppContextType {
     facilityScoped?: boolean;
   }) => Promise<{ ok: boolean; error?: string; user?: User; affiliations?: PhysicianAffiliation[] }>;
   addPhysicianAffiliation: (tenantId: string) => Promise<{ ok: boolean; error?: string; affiliation?: PhysicianAffiliation }>;
+  updatePhysicianAffiliationStatus: (
+    affiliationId: string,
+    status: 'approved' | 'rejected' | 'suspended'
+  ) => Promise<{ ok: boolean; error?: string }>;
   submitPhysicianReferral: (payload: {
     tenantId: string;
     existingPatientId?: string;
@@ -1426,6 +1430,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       setStepUpBusy(false);
     }
+  };
+
+  const updatePhysicianAffiliationStatus: AppContextType['updatePhysicianAffiliationStatus'] = async (
+    affiliationId,
+    status
+  ) => {
+    const result = await apiRequestWithResult<{ ok: boolean; status: string }>(
+      `/api/physician/affiliations/${encodeURIComponent(affiliationId)}`,
+      'PATCH',
+      { status }
+    );
+    if (!result.ok) {
+      return { ok: false, error: result.error || 'Affiliation status could not be updated.' };
+    }
+    setPhysicianAffiliations((prev) =>
+      prev.map((affiliation) =>
+        affiliation.id === affiliationId
+          ? { ...affiliation, status: status as PhysicianAffiliation['status'] }
+          : affiliation
+      )
+    );
+    logAudit('Physician Affiliation Decision', 'Physician Network', `Set affiliation ${affiliationId} to ${status}.`);
+    return { ok: true };
   };
 
   const createFacilityInvitation: AppContextType['createFacilityInvitation'] = async (payload) => {
@@ -3527,6 +3554,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         physicianReferrals,
         publicRegisterPhysician,
         addPhysicianAffiliation,
+        updatePhysicianAffiliationStatus,
         submitPhysicianReferral,
         patientAppointments,
         facilityMessages,

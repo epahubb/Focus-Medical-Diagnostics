@@ -132,6 +132,8 @@ export const FacilityUserManagementView: React.FC = () => {
     facilityInvitations,
     createFacilityInvitation,
     revokeFacilityInvitation,
+    physicianAffiliations,
+    updatePhysicianAffiliationStatus,
     currentTenant,
     tenants,
     authenticatedUser,
@@ -157,6 +159,8 @@ export const FacilityUserManagementView: React.FC = () => {
   const [inviteError, setInviteError] = useState('');
   const [inviteSuccess, setInviteSuccess] = useState('');
   const [latestInviteUrl, setLatestInviteUrl] = useState('');
+  const [affiliationBusy, setAffiliationBusy] = useState<string | null>(null);
+  const [affiliationError, setAffiliationError] = useState('');
 
   const tenantById = useMemo(() => {
     const map = new Map<string, Tenant>();
@@ -320,6 +324,19 @@ export const FacilityUserManagementView: React.FC = () => {
       setInviteSuccess('Registration link copied to the clipboard.');
     } catch {
       setInviteError('Copy failed. Select the link and copy it manually.');
+    }
+  };
+
+  const setAffiliationStatus = async (
+    affiliationId: string,
+    status: 'approved' | 'rejected' | 'suspended'
+  ) => {
+    setAffiliationBusy(affiliationId);
+    setAffiliationError('');
+    const result = await updatePhysicianAffiliationStatus(affiliationId, status);
+    setAffiliationBusy(null);
+    if (!result.ok) {
+      setAffiliationError(result.error || 'Affiliation status could not be updated.');
     }
   };
 
@@ -639,6 +656,79 @@ export const FacilityUserManagementView: React.FC = () => {
                     </div>
                   );
                 })
+            )}
+          </div>
+        </div>
+      )}
+
+      {canManage && (
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <ShieldCheck className="h-4 w-4 text-[#2589FF]" /> Referring Physician Network
+            </h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Approve a physician&apos;s facility affiliation before they can submit referrals and earn procedure-linked
+              commissions.
+            </p>
+          </div>
+          {affiliationError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-800">
+              {affiliationError}
+            </div>
+          )}
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {physicianAffiliations.filter((affiliation) => affiliation.tenantId === currentTenant.id).length === 0 ? (
+              <div className="p-4 text-center text-[11px] text-slate-400">
+                No referring physicians have requested affiliation yet.
+              </div>
+            ) : (
+              physicianAffiliations
+                .filter((affiliation) => affiliation.tenantId === currentTenant.id)
+                .map((affiliation) => (
+                  <div key={affiliation.id} className="flex flex-col gap-2 px-3 py-2.5 text-[11px] sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <div className="font-bold text-slate-800">{affiliation.physicianName}</div>
+                      <div className="text-[10px] text-slate-500">
+                        {affiliation.licenseNumber || 'Licence pending'} · {affiliation.specialty} ·{' '}
+                        {affiliation.physicianEmail}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`rounded-lg px-2 py-1 text-[9px] font-bold uppercase ${
+                          affiliation.status === 'approved'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : affiliation.status === 'pending'
+                            ? 'bg-amber-50 text-amber-700'
+                            : 'bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        {affiliation.status}
+                      </span>
+                      {affiliation.status !== 'approved' && (
+                        <button
+                          type="button"
+                          disabled={affiliationBusy === affiliation.id}
+                          onClick={() => void setAffiliationStatus(affiliation.id, 'approved')}
+                          className="rounded-lg bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-60"
+                        >
+                          Approve
+                        </button>
+                      )}
+                      {affiliation.status !== 'rejected' && (
+                        <button
+                          type="button"
+                          disabled={affiliationBusy === affiliation.id}
+                          onClick={() => void setAffiliationStatus(affiliation.id, 'rejected')}
+                          className="rounded-lg bg-rose-50 px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                        >
+                          Reject
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
             )}
           </div>
         </div>

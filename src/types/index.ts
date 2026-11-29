@@ -880,7 +880,7 @@ export interface PhysicianAffiliation {
   phone: string;
   tenantId: string;
   tenantName: string;
-  status: 'approved' | 'pending';
+  status: 'approved' | 'pending' | 'rejected' | 'suspended';
   createdAt: string;
 }
 
