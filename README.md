@@ -96,6 +96,12 @@ Portals are no longer switched manually. Each account gets the workspace for its
 
 Staff onboarding now requires only the person’s name, email, role, designation, branch, phone and a strong initial password. Date of birth and licence number are no longer required for staff accounts.
 
+Two-factor authentication appears as a modal during sign-in and as a step-up modal whenever a sensitive action needs fresh verification. The administrator does not need to sign out and back in to use MFA.
+
+The Platform Super Administrator account is permanent and hidden from user-management lists. It cannot be deleted, suspended, renamed or demoted through the API.
+
+Facility Administrators and the Super Administrator can delete referring physicians. Deletion revokes access immediately, removes facility affiliations and retains referral/commission history for audit. Secure registration links can also be deleted, which invalidates the link immediately.
+
 Email addresses are unique, password changes meet the same 12+ character policy as sign-in, and changing an email or password revokes that user’s other sessions. Super Administrator and platform-level accounts can only be modified by a Super Administrator, and the last active Super Administrator cannot be demoted.
 
 **Access Control (RBAC)** exposes the server-enforced role matrix. Facility Administrators can grant or revoke granular capabilities for each facility role, reset a role to the default matrix, and save changes that apply on the next request. Platform and Facility Administrator roles always retain full access.

@@ -608,6 +608,8 @@ export const LoginPage: React.FC = () => {
                 )}
 
                 {mfaChallenge ? (
+                  <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
+                    <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
                   <form onSubmit={handleMfaVerify} className="space-y-4">
                     <div className="text-center space-y-1 pb-1">
                       <h2 className="text-base font-bold tracking-tight text-[#022759]">
@@ -682,6 +684,8 @@ export const LoginPage: React.FC = () => {
                       </button>
                     </div>
                   </form>
+                    </div>
+                  </div>
                 ) : (
                 <form onSubmit={handleSignIn} className="space-y-4">
                   <div>

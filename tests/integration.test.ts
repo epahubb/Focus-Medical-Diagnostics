@@ -648,6 +648,35 @@ test('17 self-service profile and secure registration invitations', async () => 
     `/api/facility-invitations/${encodeURIComponent(invitation.body.invitation.id)}`
   );
   assert.equal(revoke.status, 200, JSON.stringify(revoke.body));
+
+  const afterDelete = await new Client().get(`/api/public/invitation/${encodeURIComponent(token)}`);
+  assert.equal(afterDelete.status, 404, JSON.stringify(afterDelete.body));
+});
+
+test('18 superadmin is permanent and referring physicians can be deleted', async () => {
+  const permanent = await superClient.request('DELETE', '/api/users/usr-super-1');
+  assert.equal(permanent.status, 403, JSON.stringify(permanent.body));
+  assert.equal(permanent.body.code, 'super_admin_permanent');
+
+  const email = `deletable.physician.${Date.now()}@example.com`;
+  const created = await superClient.post('/api/users', {
+    name: 'Deletable Physician',
+    email,
+    role: 'physician',
+    designation: 'Referring Physician',
+    password: STRONG,
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.user.id as string;
+
+  const removed = await superClient.request('DELETE', `/api/users/${encodeURIComponent(id)}`);
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+
+  const listed = await superClient.get('/api/users');
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.users.some((user: any) => user.id === id), false);
+  assert.equal(listed.body.users.some((user: any) => user.role === 'super_admin'), false);
 });
 
 test('14 impersonation responses never expose bearer tokens', async () => {

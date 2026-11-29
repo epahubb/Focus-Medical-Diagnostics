@@ -187,6 +187,7 @@ interface AppContextType {
     bio?: string;
   }) => Promise<{ ok: boolean; error?: string; user?: User }>;
   toggleUserStatus: (userId: string) => Promise<void>;
+  deleteReferralPhysician: (userId: string) => Promise<{ ok: boolean; error?: string }>;
   saveUserSignature: (signatureDataUrl: string) => Promise<{ ok: boolean; error?: string }>;
   refreshBootstrap: () => Promise<void>;
 
@@ -1463,12 +1464,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const createFacilityInvitation: AppContextType['createFacilityInvitation'] = async (payload) => {
-    const res = await apiRequestWithResult<{
+    let res = await apiRequestWithResult<{
       ok: boolean;
       invitation: FacilityInvitation;
       inviteUrl: string;
       smsSent: boolean;
     }>('/api/facility-invitations', 'POST', payload);
+    if (!res.ok && res.code === 'mfa_step_up_required') {
+      const verified = await requestStepUp();
+      if (!verified) return { ok: false, error: 'Invitation cancelled before MFA verification.' };
+      res = await apiRequestWithResult<{
+        ok: boolean;
+        invitation: FacilityInvitation;
+        inviteUrl: string;
+        smsSent: boolean;
+      }>('/api/facility-invitations', 'POST', payload);
+    }
     if (!res.ok || !res.data?.invitation) {
       return { ok: false, error: res.error || 'Unable to generate facility invitation.' };
     }
@@ -1482,10 +1493,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const revokeFacilityInvitation: AppContextType['revokeFacilityInvitation'] = async (invitationId) => {
-    setFacilityInvitations((prev) =>
-      prev.map((inv) => (inv.id === invitationId ? { ...inv, status: 'revoked' } : inv))
+    let result = await apiRequestWithResult(
+      `/api/facility-invitations/${encodeURIComponent(invitationId)}`,
+      'DELETE'
     );
-    await apiRequest(`/api/facility-invitations/${encodeURIComponent(invitationId)}`, 'DELETE');
+    if (!result.ok && result.code === 'mfa_step_up_required') {
+      const verified = await requestStepUp();
+      if (!verified) return;
+      result = await apiRequestWithResult(
+        `/api/facility-invitations/${encodeURIComponent(invitationId)}`,
+        'DELETE'
+      );
+    }
+    if (result.ok) {
+      setFacilityInvitations((prev) => prev.filter((inv) => inv.id !== invitationId));
+    }
   };
 
   const acceptFacilityInvitation: AppContextType['acceptFacilityInvitation'] = async (payload) => {
@@ -1515,31 +1537,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createStaffUser: AppContextType['createStaffUser'] = async (payload) => {
     try {
-      const token = getAuthToken();
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'TeapCare-SPA'
-      };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
       const scopedTenantId =
         authenticatedUser?.role === 'super_admin'
           ? payload.tenantId || currentTenant.id
           : authenticatedUser?.tenantId || currentTenant.id;
-      const res = await fetch('/api/users', {
-        method: 'POST',
-        credentials: 'include',
-        headers,
-        body: JSON.stringify({
-          ...payload,
-          tenantId: scopedTenantId,
-          branchId: payload.branchId || currentTenant.activeBranchId
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        return { ok: false, error: data?.error || 'Failed to provision staff account.' };
+      const body = {
+        ...payload,
+        tenantId: scopedTenantId,
+        branchId: payload.branchId || currentTenant.activeBranchId
+      };
+      let result = await apiRequestWithResult<{ user: User }>('/api/users', 'POST', body);
+      if (!result.ok && result.code === 'mfa_step_up_required') {
+        const verified = await requestStepUp();
+        if (!verified) return { ok: false, error: 'Staff creation cancelled before MFA verification.' };
+        result = await apiRequestWithResult<{ user: User }>('/api/users', 'POST', body);
       }
-      const user = data.user as User;
+      if (!result.ok || !result.data?.user) {
+        return { ok: false, error: result.error || 'Failed to provision staff account.' };
+      }
+      const user = result.data.user;
       setAvailableUsers((prev) => [user, ...prev]);
       logAudit('Provision Staff Account', 'Facility Governance', `Created ${user.role} account for ${user.name} (${user.email})`);
       return { ok: true, user };
@@ -1549,11 +1565,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateStaffUser: AppContextType['updateStaffUser'] = async (payload) => {
-    const result = await apiRequestWithResult<{ user: User }>(
+    let result = await apiRequestWithResult<{ user: User }>(
       `/api/users/${encodeURIComponent(payload.id)}`,
       'PATCH',
       payload
     );
+    if (!result.ok && result.code === 'mfa_step_up_required') {
+      const verified = await requestStepUp();
+      if (!verified) return { ok: false, error: 'Account update cancelled before MFA verification.' };
+      result = await apiRequestWithResult<{ user: User }>(
+        `/api/users/${encodeURIComponent(payload.id)}`,
+        'PATCH',
+        payload
+      );
+    }
     if (!result.ok || !result.data?.user) {
       return { ok: false, error: result.error || 'Failed to update the user account.' };
     }
@@ -1569,6 +1594,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       `Updated ${user.role} account for ${user.name} (${user.email})`
     );
     return { ok: true, user };
+  };
+
+  const deleteReferralPhysician: AppContextType['deleteReferralPhysician'] = async (userId) => {
+    const target = availableUsers.find((user) => user.id === userId);
+    let result = await apiRequestWithResult<{ ok: boolean }>(
+      `/api/users/${encodeURIComponent(userId)}`,
+      'DELETE'
+    );
+    if (!result.ok && result.code === 'mfa_step_up_required') {
+      const verified = await requestStepUp();
+      if (!verified) return { ok: false, error: 'Deletion cancelled before MFA verification.' };
+      result = await apiRequestWithResult<{ ok: boolean }>(
+        `/api/users/${encodeURIComponent(userId)}`,
+        'DELETE'
+      );
+    }
+    if (!result.ok) {
+      return { ok: false, error: result.error || 'Referring physician could not be deleted.' };
+    }
+    setAvailableUsers((prev) => prev.filter((user) => user.id !== userId));
+    if (target) {
+      logAudit('Delete Referring Physician', 'User Administration', `Removed ${target.name} (${target.email}).`);
+    }
+    return { ok: true };
   };
 
   const updateOwnProfile: AppContextType['updateOwnProfile'] = async (payload) => {
@@ -1589,8 +1638,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!target) return;
     if (authenticatedUser?.role !== 'super_admin' && target.tenantId !== authenticatedUser?.tenantId) return;
     const nextStatus = target.status === 'suspended' ? 'active' : 'suspended';
+    let result = await apiRequestWithResult(`/api/users/${userId}`, 'PATCH', { status: nextStatus });
+    if (!result.ok && result.code === 'mfa_step_up_required') {
+      const verified = await requestStepUp();
+      if (!verified) return;
+      result = await apiRequestWithResult(`/api/users/${userId}`, 'PATCH', { status: nextStatus });
+    }
+    if (!result.ok) return;
     setAvailableUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, status: nextStatus } : u)));
-    await apiRequest(`/api/users/${userId}`, 'PATCH', { status: nextStatus });
     logAudit('Update Staff Status', 'Facility Governance', `Set ${target.name} account status to ${nextStatus}`);
   };
 
@@ -3552,6 +3607,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateStaffUser,
         updateOwnProfile,
         toggleUserStatus,
+        deleteReferralPhysician,
         saveUserSignature,
         refreshBootstrap,
         theme,

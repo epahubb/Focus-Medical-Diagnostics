@@ -181,7 +181,7 @@ export interface User {
   designation: string;
   licenseNumber?: string;
   avatarColor: string;
-  status?: 'active' | 'suspended';
+  status?: 'active' | 'suspended' | 'deleted';
   patientId?: string;
   lastLoginAt?: string;
   phone?: string;

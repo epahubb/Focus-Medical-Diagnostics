@@ -211,7 +211,7 @@ export function sanitizeUserRow(row: Partial<UserRow> & { id: string }): User {
     designation: row.designation as string,
     licenseNumber: row.licenseNumber ?? undefined,
     avatarColor: row.avatarColor || 'bg-teal-600',
-    status: (row.status as 'active' | 'suspended') || 'active',
+    status: (row.status as 'active' | 'suspended' | 'deleted') || 'active',
     patientId: row.patientId ?? undefined,
     lastLoginAt: row.lastLoginAt ?? undefined,
     phone: row.phone ?? undefined,
@@ -379,7 +379,7 @@ export async function getAuthenticatedSessionContext(
     return null;
   }
 
-  if (match.user.status === 'suspended') {
+  if (match.user.status === 'suspended' || match.user.status === 'deleted') {
     await db.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
     return null;
   }

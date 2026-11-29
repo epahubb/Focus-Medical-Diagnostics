@@ -2033,7 +2033,9 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         notifications: notificationRows,
         lisState: mapScopedStateRows(lisStateRows, stateTenantId),
         moduleState: mapScopedStateRows(moduleStateRows, stateTenantId),
-        users: userRows.map(sanitizeUserRow),
+        users: userRows
+          .filter((user) => user.role !== 'super_admin' && user.status !== 'deleted')
+          .map(sanitizeUserRow),
         physicianAffiliations: affilRows,
         physicianReferrals: referralRows,
         patientAppointments: appointmentRows,
@@ -2340,7 +2342,9 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
       notifications: notificationRows,
       lisState: mapScopedStateRows(lisStateRows, tid),
       moduleState: mapScopedStateRows(moduleStateRows, tid),
-      users: userRows.map(sanitizeUserRow),
+      users: userRows
+        .filter((user) => user.role !== 'super_admin' && user.status !== 'deleted')
+        .map(sanitizeUserRow),
       physicianAffiliations: affilRows,
       physicianReferrals: referralRows,
       patientAppointments: appointmentRows,
@@ -2613,8 +2617,8 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
 
     await limiterScopes.login.reset(key);
 
-    if (userRow.status === 'suspended') {
-      sendError(res, 403, 'This account has been suspended. Contact your facility administrator.', 'account_suspended');
+    if (userRow.status === 'suspended' || userRow.status === 'deleted') {
+      sendError(res, 403, 'This account is not active. Contact your facility administrator.', 'account_suspended');
       return;
     }
 
@@ -3746,7 +3750,11 @@ apiRouter.get('/users', async (req: Request, res: Response) => {
     }
     if (authUser.role === 'super_admin') {
       const rows = await db.select().from(users);
-      res.json({ users: rows.map(sanitizeUserRow) });
+      res.json({
+        users: rows
+          .filter((user) => user.role !== 'super_admin' && user.status !== 'deleted')
+          .map(sanitizeUserRow)
+      });
       return;
     }
     if (authUser.role === 'patient') {
@@ -3754,7 +3762,11 @@ apiRouter.get('/users', async (req: Request, res: Response) => {
       return;
     }
     const rows = await db.select().from(users).where(eq(users.tenantId, authUser.tenantId));
-    res.json({ users: rows.map(sanitizeUserRow) });
+    res.json({
+      users: rows
+        .filter((user) => user.role !== 'super_admin' && user.status !== 'deleted')
+        .map(sanitizeUserRow)
+    });
   } catch (err) {
     handleRouteError(res, 'list users', err);
   }
@@ -3959,6 +3971,81 @@ apiRouter.put('/users/me/signature', async (req: Request, res: Response) => {
   }
 });
 
+apiRouter.delete('/users/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required to delete a referring physician.', 'unauthenticated');
+      return;
+    }
+    if (authUser.role !== 'super_admin' && authUser.role !== 'org_admin') {
+      sendError(res, 403, 'Only a Facility Administrator or Platform Super Administrator may delete referring physicians.', 'role_forbidden');
+      return;
+    }
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid user ID.', 'invalid_request');
+      return;
+    }
+    const rows = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    const target = rows[0];
+    if (!target) {
+      sendError(res, 404, 'User not found.', 'not_found');
+      return;
+    }
+    if (target.role === 'super_admin') {
+      sendError(res, 403, 'The Platform Super Administrator account is permanent and cannot be deleted.', 'super_admin_permanent');
+      return;
+    }
+    if (target.role !== 'physician') {
+      sendError(res, 400, 'Only referring physician accounts can be deleted from this screen.', 'invalid_role');
+      return;
+    }
+    if (authUser.role !== 'super_admin' && target.tenantId !== authUser.tenantId) {
+      sendError(res, 403, 'Cannot delete a physician belonging to another facility.', 'tenant_forbidden');
+      return;
+    }
+    if (target.id === authUser.id) {
+      sendError(res, 400, 'You cannot delete your own account.', 'invalid_request');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const tombstoneEmail = `deleted+${target.id}@removed.local`.slice(0, 160).toLowerCase();
+    await db
+      .update(users)
+      .set({
+        status: 'deleted',
+        email: tombstoneEmail,
+        phone: null,
+        mfaEnabled: false,
+        mfaSecretEncrypted: null,
+        mfaRecoveryCodeHashes: []
+      })
+      .where(eq(users.id, id));
+    await db
+      .delete(physicianAffiliations)
+      .where(eq(physicianAffiliations.physicianUserId, id));
+    await revokeAllSessionsForUser(id);
+
+    await db.insert(auditLogs).values({
+      id: `log-user-delete-${crypto.randomUUID()}`,
+      tenantId: target.tenantId,
+      userName: authUser.name,
+      role: authUser.role,
+      module: 'User Administration',
+      action: 'Deleted Referring Physician',
+      details: `Removed referring physician ${target.name} (${target.email}). Clinical referral history retained for audit.`,
+      timestamp: nowIso
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'delete referring physician', err);
+  }
+});
+
 apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -4033,11 +4120,22 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
       sendError(res, 403, 'Cannot assign platform-level privileges.', 'role_forbidden');
       return;
     }
+    if (cur.role === 'super_admin') {
+      if (requestedRole !== 'super_admin' || nextStatus !== 'active' || nextEmail !== cur.email) {
+        sendError(
+          res,
+          403,
+          'The Platform Super Administrator account is permanent and cannot be suspended, deleted, renamed or demoted.',
+          'super_admin_permanent'
+        );
+        return;
+      }
+    }
     if (id === authUser.id && requestedRole !== cur.role) {
       sendError(res, 400, 'You cannot change your own role.', 'invalid_request');
       return;
     }
-    if (id === authUser.id && nextStatus === 'suspended') {
+    if (id === authUser.id && nextStatus !== 'active') {
       sendError(res, 400, 'You cannot suspend your own account.', 'invalid_request');
       return;
     }
@@ -11100,10 +11198,17 @@ apiRouter.delete('/facility-invitations/:id', async (req: Request, res: Response
       return;
     }
 
-    await db
-      .update(facilityInvitations)
-      .set({ status: 'revoked' })
-      .where(eq(facilityInvitations.id, id));
+    await db.delete(facilityInvitations).where(eq(facilityInvitations.id, id));
+    await db.insert(auditLogs).values({
+      id: `log-inv-delete-${crypto.randomUUID()}`,
+      tenantId: existing.tenantId,
+      userName: authUser.name,
+      role: authUser.role,
+      module: 'Facility Invitations',
+      action: 'Deleted Secure Registration Link',
+      details: `Deleted ${existing.role} invitation for ${existing.inviteeName}.`,
+      timestamp: new Date().toISOString()
+    });
 
     res.json({ ok: true });
   } catch (err) {
