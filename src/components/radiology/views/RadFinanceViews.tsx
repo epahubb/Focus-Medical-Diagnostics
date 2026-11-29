@@ -14,6 +14,7 @@ import { Invoice, PaymentMethod, PaymentReceipt } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { FinanceOperationsViews } from './FinanceOperationsViews';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -157,6 +158,24 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
       reason: refReason
     });
   };
+
+  const financeOpsMenus: RadiologyNavMenu[] = [
+    'fin_revenue',
+    'fin_expenses',
+    'fin_referral_commissions',
+    'fin_reconciliation',
+    'fin_profile',
+    'cash_dashboard',
+    'cash_pending',
+    'cash_received',
+    'cash_history',
+    'cash_receipts',
+    'cash_drawer',
+    'cash_profile'
+  ];
+  if (financeOpsMenus.includes(menu)) {
+    return <FinanceOperationsViews menu={menu} />;
+  }
 
   if (menu === 'fin_dashboard') {
     return (

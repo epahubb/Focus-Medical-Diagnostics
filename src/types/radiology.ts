@@ -9,6 +9,7 @@ export type RadiologyPortalRole =
   | 'pacs_admin'
   | 'referring_clinician'
   | 'rad_finance'
+  | 'rad_cashier'
   | 'rad_patient'
   | 'rad_management';
 
@@ -35,25 +36,36 @@ export type RadiologyNavMenu =
   | 'rad_viewer'
   | 'rad_reporting'
   | 'rad_verified'
-  // Radiographer: Dashboard, Worklist, Scheduled Examinations, Image Acquisition, Study Uploads
+  | 'rad_history'
+  | 'rad_notifications'
+  | 'rad_profile'
+  // Radiographer: Dashboard, Worklist, Patient Queue, Examination Workspace, DICOM Upload
   | 'tech_dashboard'
   | 'tech_worklist'
   | 'tech_scheduled'
   | 'tech_acquisition'
   | 'tech_uploads'
-  // Sonographer: Dashboard, Appointments, Ultrasound Worklist, Image Capture, Measurements, Reports
+  | 'tech_notifications'
+  | 'tech_profile'
+  // Sonographer: Dashboard, Worklist, Patient Queue, Examination Workspace, Image Management, Draft Findings
   | 'sono_dashboard'
   | 'sono_appointments'
   | 'sono_worklist'
   | 'sono_capture'
   | 'sono_measurements'
   | 'sono_reports'
-  // Reception: Dashboard, Patients, Imaging Requests, Appointments, Check-ins
+  | 'sono_images'
+  | 'sono_notifications'
+  | 'sono_profile'
+  // Reception: Dashboard, Patient Registration, Patient Directory, Appointments, Service Requests, Check-ins
   | 'rec_dashboard'
+  | 'rec_register'
   | 'rec_patients'
   | 'rec_requests'
   | 'rec_appointments'
   | 'rec_checkins'
+  | 'rec_notifications'
+  | 'rec_profile'
   // PACS Administrator: Dashboard, Studies, Storage, Local Server, Archives, Compression, DICOM Devices, System Logs
   | 'pacs_dashboard'
   | 'pacs_studies'
@@ -63,23 +75,46 @@ export type RadiologyNavMenu =
   | 'pacs_compression'
   | 'pacs_devices'
   | 'pacs_logs'
-  // Referring Clinician: Dashboard, Imaging Requests, Patient Reports, Images
+  // Referring Clinician: Dashboard, New Referrals, My Referrals, Diagnostic Report, Appointments, Analytics, Notifications, Profile
   | 'ref_dashboard'
+  | 'ref_new_referral'
+  | 'ref_referrals'
   | 'ref_requests'
   | 'ref_reports'
   | 'ref_images'
-  // Finance: Dashboard, Invoices, Payments, Refunds, Revenue Reports
+  | 'ref_appointments'
+  | 'ref_analytics'
+  | 'ref_notifications'
+  | 'ref_profile'
+  // Finance: Dashboard, Revenue, Expenses, Invoices, Referral Commissions, Reconciliation, Financial Reports, Profile
   | 'fin_dashboard'
+  | 'fin_revenue'
+  | 'fin_expenses'
   | 'fin_invoices'
   | 'fin_payments'
   | 'fin_refunds'
+  | 'fin_referral_commissions'
+  | 'fin_reconciliation'
   | 'fin_reports'
-  // Patient: Appointments, Imaging History, Reports, Images, Payments
+  | 'fin_profile'
+  // Cashier: Dashboard, Pending Payments, Received Payments, Payment History, Receipts, Cash Drawer, Profile
+  | 'cash_dashboard'
+  | 'cash_pending'
+  | 'cash_received'
+  | 'cash_history'
+  | 'cash_receipts'
+  | 'cash_drawer'
+  | 'cash_profile'
+  // Patient: Dashboard, Appointments, My Tests, Diagnostic Reports, Payment & Invoices, Profile, Notifications
+  | 'pat_dashboard'
   | 'pat_appointments'
   | 'pat_history'
+  | 'pat_tests'
   | 'pat_reports'
   | 'pat_images'
   | 'pat_payments'
+  | 'pat_profile'
+  | 'pat_notifications'
   // Management: Dashboard, Examination Analytics, Revenue, Turnaround Time, Equipment Performance
   | 'mgmt_dashboard'
   | 'mgmt_exam_analytics'

@@ -18,6 +18,7 @@ import {
   Camera,
   Ruler,
   UserCheck,
+  UserPlus,
   FilePlus2,
   Database,
   HardDrive,
@@ -117,32 +118,40 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     radiologist: [
       { id: 'rad_dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { id: 'rad_worklist', label: 'Worklist', icon: ClipboardList, badge: reportingQueueCount || undefined, badgeTone: 'amber' },
-      { id: 'rad_assigned', label: 'Assigned Studies', icon: FolderCheck },
       { id: 'rad_viewer', label: 'DICOM Viewer', icon: MonitorPlay },
       { id: 'rad_reporting', label: 'Reporting', icon: FileText },
-      { id: 'rad_verified', label: 'Verified Reports', icon: ShieldCheck, badge: verifiedCount || undefined, badgeTone: 'emerald' }
+      { id: 'rad_history', label: 'Report History', icon: History, badge: verifiedCount || undefined, badgeTone: 'emerald' },
+      { id: 'rad_notifications', label: 'Notifications', icon: Bell },
+      { id: 'rad_profile', label: 'Profile', icon: Users }
     ],
     radiographer: [
       { id: 'tech_dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { id: 'tech_worklist', label: 'Worklist', icon: ClipboardList, badge: scheduledCount || undefined, badgeTone: 'amber' },
-      { id: 'tech_scheduled', label: 'Scheduled Examinations', icon: CalendarClock },
-      { id: 'tech_acquisition', label: 'Image Acquisition', icon: ScanLine },
-      { id: 'tech_uploads', label: 'Study Uploads', icon: UploadCloud }
+      { id: 'tech_scheduled', label: 'Patient Queue', icon: CalendarClock },
+      { id: 'tech_acquisition', label: 'Examination Workspace', icon: ScanLine },
+      { id: 'tech_uploads', label: 'DICOM Upload', icon: UploadCloud },
+      { id: 'tech_notifications', label: 'Notifications', icon: Bell },
+      { id: 'tech_profile', label: 'My Profile', icon: Users }
     ],
     sonographer: [
       { id: 'sono_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'sono_appointments', label: 'Appointments', icon: Calendar },
-      { id: 'sono_worklist', label: 'Ultrasound Worklist', icon: ClipboardList, badge: usQueueCount || undefined, badgeTone: 'amber' },
-      { id: 'sono_capture', label: 'Image Capture', icon: Camera },
-      { id: 'sono_measurements', label: 'Measurements', icon: Ruler },
-      { id: 'sono_reports', label: 'Reports', icon: FileText }
+      { id: 'sono_worklist', label: 'Worklist', icon: ClipboardList, badge: usQueueCount || undefined, badgeTone: 'amber' },
+      { id: 'sono_appointments', label: 'Patient Queue', icon: Calendar },
+      { id: 'sono_capture', label: 'Examination Workspace', icon: Camera },
+      { id: 'sono_images', label: 'Image Management', icon: MonitorPlay },
+      { id: 'sono_measurements', label: 'Draft Findings', icon: Ruler },
+      { id: 'sono_notifications', label: 'Notifications', icon: Bell },
+      { id: 'sono_profile', label: 'My Profile', icon: Users }
     ],
     rad_reception: [
       { id: 'rec_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'rec_patients', label: 'Patients', icon: Users },
-      { id: 'rec_requests', label: 'Imaging Requests', icon: FilePlus2 },
+      { id: 'rec_register', label: 'Patient Registration', icon: UserPlus },
+      { id: 'rec_patients', label: 'Patient Directory', icon: Users },
       { id: 'rec_appointments', label: 'Appointments', icon: CalendarClock, badge: scheduledCount || undefined, badgeTone: 'amber' },
-      { id: 'rec_checkins', label: 'Check-ins', icon: UserCheck }
+      { id: 'rec_requests', label: 'Service Requested', icon: FilePlus2 },
+      { id: 'rec_checkins', label: 'Patient Check-in', icon: UserCheck },
+      { id: 'rec_notifications', label: 'Notifications', icon: Bell },
+      { id: 'rec_profile', label: 'My Profile', icon: Users }
     ],
     pacs_admin: [
       { id: 'pacs_dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -156,23 +165,41 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     ],
     referring_clinician: [
       { id: 'ref_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'ref_requests', label: 'Imaging Requests', icon: FilePlus2 },
-      { id: 'ref_reports', label: 'Patient Reports', icon: FileText, badge: verifiedCount || undefined, badgeTone: 'emerald' },
-      { id: 'ref_images', label: 'Images', icon: MonitorPlay }
+      { id: 'ref_new_referral', label: 'New Referrals', icon: FilePlus2 },
+      { id: 'ref_referrals', label: 'My Referrals', icon: ClipboardList },
+      { id: 'ref_reports', label: 'Diagnostic Report', icon: FileText, badge: verifiedCount || undefined, badgeTone: 'emerald' },
+      { id: 'ref_appointments', label: 'Appointments', icon: CalendarClock },
+      { id: 'ref_analytics', label: 'Referral Analytics', icon: BarChart3 },
+      { id: 'ref_notifications', label: 'Notifications', icon: Bell },
+      { id: 'ref_profile', label: 'Physician Profile', icon: Users }
     ],
     rad_finance: [
       { id: 'fin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'fin_revenue', label: 'Revenue', icon: TrendingUp },
+      { id: 'fin_expenses', label: 'Expenses', icon: RotateCcw },
       { id: 'fin_invoices', label: 'Invoices', icon: Receipt, badge: unpaidRadInvoices || undefined, badgeTone: 'amber' },
-      { id: 'fin_payments', label: 'Payments', icon: CreditCard },
-      { id: 'fin_refunds', label: 'Refunds', icon: RotateCcw },
-      { id: 'fin_reports', label: 'Revenue Reports', icon: BarChart3 }
+      { id: 'fin_referral_commissions', label: 'Referral Commissions', icon: Users },
+      { id: 'fin_reconciliation', label: 'Reconciliation', icon: ShieldCheck },
+      { id: 'fin_reports', label: 'Financial Reports', icon: BarChart3 },
+      { id: 'fin_profile', label: 'My Profile', icon: Users }
+    ],
+    rad_cashier: [
+      { id: 'cash_dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'cash_pending', label: 'Pending Payments', icon: Clock, badge: unpaidRadInvoices || undefined, badgeTone: 'amber' },
+      { id: 'cash_received', label: 'Received Payments', icon: CreditCard },
+      { id: 'cash_history', label: 'Payment History', icon: History },
+      { id: 'cash_receipts', label: 'Receipts', icon: Receipt },
+      { id: 'cash_drawer', label: 'Cash Drawer', icon: CreditCard },
+      { id: 'cash_profile', label: 'My Profile', icon: Users }
     ],
     rad_patient: [
+      { id: 'pat_dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { id: 'pat_appointments', label: 'Appointments', icon: CalendarClock },
-      { id: 'pat_history', label: 'Imaging History', icon: History },
-      { id: 'pat_reports', label: 'Reports', icon: FileText },
-      { id: 'pat_images', label: 'Images', icon: MonitorPlay },
-      { id: 'pat_payments', label: 'Payments', icon: CreditCard }
+      { id: 'pat_tests', label: 'My Tests', icon: ClipboardList },
+      { id: 'pat_reports', label: 'Diagnostic Reports', icon: FileText },
+      { id: 'pat_payments', label: 'Payment & Invoices', icon: CreditCard },
+      { id: 'pat_profile', label: 'My Profile', icon: Users },
+      { id: 'pat_notifications', label: 'Notifications', icon: Bell }
     ],
     rad_management: [
       { id: 'mgmt_dashboard', label: 'Dashboard', icon: LayoutDashboard },

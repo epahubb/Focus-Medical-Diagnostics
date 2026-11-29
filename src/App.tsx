@@ -5,6 +5,7 @@ import { LoginPage } from './components/auth/LoginPage';
 import { ReportVerificationModal } from './components/common/ReportVerificationModal';
 import { CookieConsent } from './components/common/CookieConsent';
 import { StepUpModal } from './components/common/StepUpModal';
+import { FacilityInviteModal } from './components/common/FacilityInviteModal';
 
 const RadiologyPortal = React.lazy(() =>
   import('./components/portals/RadiologyPortal').then((m) => ({ default: m.RadiologyPortal }))
@@ -21,13 +22,31 @@ const AppContent: React.FC = () => {
   const { authenticatedUser, authLoading, systemBranding, currentTenant } = useApp();
   const brandName = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
   const [verifyCodeParam, setVerifyCodeParam] = useState<string | null>(null);
+  const [inviteTokenParam, setInviteTokenParam] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const code = params.get('verify');
     if (code?.trim()) setVerifyCodeParam(code.trim());
+    const invite = params.get('invite');
+    if (invite?.trim()) setInviteTokenParam(invite.trim());
   }, []);
+
+  const closeInviteModal = () => {
+    setInviteTokenParam(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('invite')) {
+        url.searchParams.delete('invite');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    }
+  };
+
+  const inviteModal = inviteTokenParam ? (
+    <FacilityInviteModal token={inviteTokenParam} onClose={closeInviteModal} />
+  ) : null;
 
   useEffect(() => {
     document.title = `${brandName} · Radiology Information System`;
@@ -46,12 +65,15 @@ const AppContent: React.FC = () => {
 
   if (authLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0B0F17] font-sans text-slate-200">
-        <div className="flex items-center gap-3 text-sm font-semibold">
-          <Loader2 className="h-5 w-5 animate-spin text-teal-400" />
-          <span>Restoring {brandName} session…</span>
+      <>
+        <div className="flex min-h-screen items-center justify-center bg-[#0B0F17] font-sans text-slate-200">
+          <div className="flex items-center gap-3 text-sm font-semibold">
+            <Loader2 className="h-5 w-5 animate-spin text-teal-400" />
+            <span>Restoring {brandName} session…</span>
+          </div>
         </div>
-      </div>
+        {inviteModal}
+      </>
     );
   }
 
@@ -62,6 +84,7 @@ const AppContent: React.FC = () => {
         {verifyCodeParam && (
           <ReportVerificationModal initialCode={verifyCodeParam} onClose={handleCloseVerifyModal} />
         )}
+        {inviteModal}
       </>
     );
   }
@@ -89,6 +112,7 @@ const AppContent: React.FC = () => {
       {verifyCodeParam && (
         <ReportVerificationModal initialCode={verifyCodeParam} onClose={handleCloseVerifyModal} />
       )}
+      {inviteModal}
     </div>
   );
 };

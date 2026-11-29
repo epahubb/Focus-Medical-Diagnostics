@@ -177,6 +177,15 @@ interface AppContextType {
     dateOfBirth?: string;
     age?: number;
   }) => Promise<{ ok: boolean; error?: string; user?: User }>;
+  updateOwnProfile: (payload: {
+    name?: string;
+    phone?: string;
+    licenseNumber?: string;
+    designation?: string;
+    specialty?: string;
+    institution?: string;
+    bio?: string;
+  }) => Promise<{ ok: boolean; error?: string; user?: User }>;
   toggleUserStatus: (userId: string) => Promise<void>;
   saveUserSignature: (signatureDataUrl: string) => Promise<{ ok: boolean; error?: string }>;
   refreshBootstrap: () => Promise<void>;
@@ -1525,6 +1534,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'Facility Governance',
       `Updated ${user.role} account for ${user.name} (${user.email})`
     );
+    return { ok: true, user };
+  };
+
+  const updateOwnProfile: AppContextType['updateOwnProfile'] = async (payload) => {
+    const result = await apiRequestWithResult<{ user: User }>('/api/users/me/profile', 'PUT', payload);
+    if (!result.ok || !result.data?.user) {
+      return { ok: false, error: result.error || 'Profile could not be updated.' };
+    }
+    const user = result.data.user;
+    setAuthenticatedUser(user);
+    setCurrentUser(user);
+    setAvailableUsers((prev) => prev.map((item) => (item.id === user.id ? user : item)));
+    logAudit('Update Own Profile', 'User Profile', `Updated professional profile for ${user.name}`);
     return { ok: true, user };
   };
 
@@ -3472,6 +3494,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         logout,
         createStaffUser,
         updateStaffUser,
+        updateOwnProfile,
         toggleUserStatus,
         saveUserSignature,
         refreshBootstrap,

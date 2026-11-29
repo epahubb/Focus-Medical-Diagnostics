@@ -9,6 +9,7 @@ import { RadiologyNavMenu } from '../../../types/radiology';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
 
 interface Props {
@@ -60,6 +61,13 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
       // ignore read failure
     }
   };
+
+  if (menu === 'tech_notifications') {
+    return <PortalNotificationsView title="Radiographer Notifications" />;
+  }
+  if (menu === 'tech_profile') {
+    return <PortalProfileView title="Radiographer Profile" />;
+  }
 
   if (menu === 'tech_dashboard') {
     return (

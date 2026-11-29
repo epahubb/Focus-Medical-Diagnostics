@@ -621,6 +621,36 @@ test('16 RBAC role permissions can be updated and reverted', async () => {
   assert.deepEqual(reset.body.overrides, {});
 });
 
+test('17 self-service profile and secure registration invitations', async () => {
+  const profile = await superClient.put('/api/users/me/profile', {
+    name: 'Focus Administrator',
+    phone: '+233200001234',
+    designation: 'Radiology Administrator'
+  });
+  assert.equal(profile.status, 200, JSON.stringify(profile.body));
+  assert.equal(profile.body.user.phone, '+233200001234');
+
+  const invitation = await superClient.post('/api/facility-invitations', {
+    role: 'physician',
+    inviteeName: 'Invited Physician Test',
+    inviteeEmail: `invited.${Date.now()}@example.com`,
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(invitation.status, 201, JSON.stringify(invitation.body));
+  assert.match(invitation.body.inviteUrl, /\?invite=/);
+  const token = invitation.body.invitation.token as string;
+
+  const lookup = await new Client().get(`/api/public/invitation/${encodeURIComponent(token)}`);
+  assert.equal(lookup.status, 200, JSON.stringify(lookup.body));
+  assert.equal(lookup.body.invitation.role, 'physician');
+
+  const revoke = await superClient.request(
+    'DELETE',
+    `/api/facility-invitations/${encodeURIComponent(invitation.body.invitation.id)}`
+  );
+  assert.equal(revoke.status, 200, JSON.stringify(revoke.body));
+});
+
 test('14 impersonation responses never expose bearer tokens', async () => {
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const bootstrap = await admin.get('/api/bootstrap');

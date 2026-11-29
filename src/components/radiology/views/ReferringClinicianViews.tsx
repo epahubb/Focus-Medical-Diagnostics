@@ -16,7 +16,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
-import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { ReferringClinicianPortalViews } from './ReferringClinicianPortalViews';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -102,13 +102,16 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
     }
   };
 
-  if (menu === 'ref_dashboard') {
-    return (
-      <RadiologyOverviewDashboard
-        title="Referring Clinician Imaging Portal"
-        subtitle="Submit diagnostic imaging referrals, track study progress, review verified reports, and inspect DICOM images."
-      />
-    );
+  if (
+    menu === 'ref_dashboard' ||
+    menu === 'ref_new_referral' ||
+    menu === 'ref_referrals' ||
+    menu === 'ref_appointments' ||
+    menu === 'ref_analytics' ||
+    menu === 'ref_notifications' ||
+    menu === 'ref_profile'
+  ) {
+    return <ReferringClinicianPortalViews menu={menu} />;
   }
 
   if (menu === 'ref_requests') {

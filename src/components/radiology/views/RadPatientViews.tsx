@@ -16,6 +16,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -23,7 +24,14 @@ interface Props {
 
 export const RadPatientViews: React.FC<Props> = ({ menu }) => {
   const { currentTenant, authenticatedUser, patients, radiologyOrders, invoices, recordPayment } = useApp();
-  const { examCatalogue, activeBranchId, selectedViewerOrderId, setSelectedViewerOrderId, pushToast } = useRadiology();
+  const {
+    examCatalogue,
+    activeBranchId,
+    selectedViewerOrderId,
+    setSelectedViewerOrderId,
+    setActiveMenu,
+    pushToast
+  } = useRadiology();
 
   const tenantPatients = patients.filter((p) => p.tenantId === currentTenant.id);
   const isLockedPatient = authenticatedUser?.role === 'patient';
@@ -94,6 +102,98 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
     </div>
   );
 
+  if (menu === 'pat_notifications') {
+    return <PortalNotificationsView title="Patient Notifications" />;
+  }
+  if (menu === 'pat_profile') {
+    return <PortalProfileView title="My Patient Profile" />;
+  }
+
+  if (menu === 'pat_dashboard') {
+    const upcoming = myOrders.filter((order) => order.status === 'scheduled' || order.status === 'checked_in');
+    const reports = myOrders.filter((order) => order.status === 'verified');
+    const outstanding = myInvoices
+      .filter((invoice) => invoice.status !== 'paid')
+      .reduce((sum, invoice) => sum + Math.max(0, invoice.total - invoice.amountPaid), 0);
+    return (
+      <div className="space-y-5">
+        {patientSelectorHeader('Patient Dashboard', 'Your imaging appointments, reports and account at a glance.')}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            { label: 'Upcoming examinations', value: upcoming.length, hint: 'Scheduled or checked in' },
+            { label: 'Verified reports', value: reports.length, hint: 'Available to download' },
+            { label: 'Total studies', value: myOrders.length, hint: 'All imaging history' },
+            {
+              label: 'Outstanding balance',
+              value: `${currentTenant.currency} ${outstanding.toFixed(2)}`,
+              hint: 'Unpaid invoices'
+            }
+          ].map((stat) => (
+            <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{stat.label}</div>
+              <div className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">{stat.value}</div>
+              <div className="mt-1 text-[11px] text-slate-500">{stat.hint}</div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">Upcoming examinations</h3>
+              <button
+                type="button"
+                onClick={() => setActiveMenu('pat_appointments')}
+                className="text-[11px] font-bold text-[#2589FF] hover:underline"
+              >
+                View all
+              </button>
+            </div>
+            <div className="mt-3 space-y-2">
+              {upcoming.length === 0 ? (
+                <div className="rounded-xl bg-slate-50 p-4 text-xs text-slate-500">No upcoming appointments.</div>
+              ) : (
+                upcoming.slice(0, 4).map((order) => (
+                  <div key={order.id} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs">
+                    <div className="font-bold text-slate-800">{order.examName}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {order.accessionNumber} · {new Date(order.scheduledDate).toLocaleString()}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">Latest reports</h3>
+              <button
+                type="button"
+                onClick={() => setActiveMenu('pat_reports')}
+                className="text-[11px] font-bold text-[#2589FF] hover:underline"
+              >
+                View reports
+              </button>
+            </div>
+            <div className="mt-3 space-y-2">
+              {reports.length === 0 ? (
+                <div className="rounded-xl bg-slate-50 p-4 text-xs text-slate-500">No verified reports yet.</div>
+              ) : (
+                reports.slice(0, 4).map((order) => (
+                  <div key={order.id} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs">
+                    <div className="font-bold text-slate-800">{order.examName}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {order.accessionNumber} · Verified {order.verifiedAt ? new Date(order.verifiedAt).toLocaleDateString() : ''}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (menu === 'pat_appointments') {
     const upcoming = myOrders.filter((o) => o.status === 'scheduled' || o.status === 'checked_in');
     return (
@@ -144,7 +244,7 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
     );
   }
 
-  if (menu === 'pat_history') {
+  if (menu === 'pat_history' || menu === 'pat_tests') {
     return (
       <div className="space-y-5">
         {patientSelectorHeader(

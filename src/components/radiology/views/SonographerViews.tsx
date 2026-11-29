@@ -5,6 +5,7 @@ import { UltrasoundMeasurement } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
 
 interface Props {
@@ -59,6 +60,87 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
       // ignore read failure
     }
   };
+
+  if (menu === 'sono_notifications') {
+    return <PortalNotificationsView title="Sonographer Notifications" />;
+  }
+  if (menu === 'sono_profile') {
+    return <PortalProfileView title="Sonographer Profile" />;
+  }
+
+  if (menu === 'sono_images') {
+    return (
+      <div className="space-y-5">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <MonitorPlay className="h-5 w-5 text-[#2589FF]" /> Ultrasound Image Management
+          </h2>
+          <p className="text-xs text-slate-500">
+            Review acquired ultrasound series, image counts and PACS push state for every patient.
+          </p>
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Study</th>
+                  <th className="px-4 py-3 font-semibold">Patient</th>
+                  <th className="px-4 py-3 font-semibold">Examination</th>
+                  <th className="px-4 py-3 text-center font-semibold">Series</th>
+                  <th className="px-4 py-3 text-center font-semibold">Images</th>
+                  <th className="px-4 py-3 center font-semibold">Status</th>
+                  <th className="px-4 py-3 text-right font-semibold">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {usOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                      No ultrasound studies are available yet.
+                    </td>
+                  </tr>
+                ) : (
+                  usOrders.map((order) => {
+                    const patient = patients.find((p) => p.id === order.patientId);
+                    const images = (order.dicomSeries || []).reduce((sum, series) => sum + (series.slicesCount || 0), 0);
+                    return (
+                      <tr key={order.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 font-mono font-bold text-slate-900">{order.accessionNumber}</td>
+                        <td className="px-4 py-3 font-semibold text-slate-700">
+                          {patient ? `${patient.firstName} ${patient.lastName}` : order.patientId}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">{order.examName}</td>
+                        <td className="px-4 py-3 text-center font-mono">{(order.dicomSeries || []).length}</td>
+                        <td className="px-4 py-3 text-center font-mono">{images}</td>
+                        <td className="px-4 py-3 text-center">
+                          <span className="rounded bg-slate-100 px-2 py-1 text-[10px] font-bold uppercase text-slate-500">
+                            {order.status.replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedId(order.id);
+                              setActiveMenu('sono_capture');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]"
+                          >
+                            <Camera className="h-3 w-3" /> Open workspace
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (menu === 'sono_dashboard') {
     return (

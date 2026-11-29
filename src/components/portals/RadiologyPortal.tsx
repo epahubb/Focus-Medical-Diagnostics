@@ -226,7 +226,7 @@ const RadiologyWorkspace: React.FC = () => {
           {activeRole === 'referring_clinician' && (
             <ReferringClinicianViews menu={activeMenu} searchQuery={globalSearch} />
           )}
-          {activeRole === 'rad_finance' && (
+          {(activeRole === 'rad_finance' || activeRole === 'rad_cashier') && (
             <RadFinanceViews menu={activeMenu} searchQuery={globalSearch} />
           )}
           {activeRole === 'rad_patient' && <RadPatientViews menu={activeMenu} />}

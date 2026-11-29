@@ -12,6 +12,7 @@ import { RadiologyNavMenu } from '../../../types/radiology';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -71,6 +72,13 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
 
   const selectedExam = examCatalogue.find((e) => e.id === reqExamId) || examCatalogue[0];
 
+  if (menu === 'rec_notifications') {
+    return <PortalNotificationsView title="Reception Notifications" />;
+  }
+  if (menu === 'rec_profile') {
+    return <PortalProfileView title="Reception Profile" />;
+  }
+
   if (menu === 'rec_dashboard') {
     return (
       <RadiologyOverviewDashboard
@@ -80,7 +88,7 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
     );
   }
 
-  if (menu === 'rec_patients') {
+  if (menu === 'rec_register' || menu === 'rec_patients') {
     const filteredPats = tenantPatients.filter((p) => {
       const q = (patSearch || searchQuery).toLowerCase();
       return (
@@ -100,7 +108,7 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
           </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className={`grid grid-cols-1 gap-5 ${menu === 'rec_register' ? 'max-w-2xl' : 'lg:grid-cols-12'}`}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -133,7 +141,9 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
               setNationalId('');
               pushToast('success', `Registered ${created.firstName} ${created.lastName} (${created.mrn})`);
             }}
-            className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-5 space-y-3 text-xs"
+            className={`bg-white rounded-2xl border border-slate-200/80 p-5 space-y-3 text-xs ${
+              menu === 'rec_patients' ? 'hidden' : menu === 'rec_register' ? '' : 'lg:col-span-5'
+            }`}
           >
             <div className="font-bold text-slate-900 text-sm flex items-center gap-2 border-b border-slate-100 pb-2.5">
               <UserPlus className="w-4 h-4 text-[#2589FF]" /> Register New Patient
@@ -198,7 +208,11 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
             </button>
           </form>
 
-          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+          <div
+            className={`bg-white rounded-2xl border border-slate-200/80 overflow-hidden ${
+              menu === 'rec_register' ? 'hidden' : menu === 'rec_patients' ? 'lg:col-span-12' : 'lg:col-span-7'
+            }`}
+          >
             <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-3">
               <span className="font-bold text-sm text-slate-900">Registered Patients ({filteredPats.length})</span>
               <div className="relative w-60">

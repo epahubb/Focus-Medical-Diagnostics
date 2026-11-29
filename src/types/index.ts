@@ -380,6 +380,23 @@ export interface RadiologyExamItem {
   bodyRegion?: string;
   description?: string;
   requiresAppointment?: boolean;
+  /** Billing */
+  insurancePrice?: number;
+  nhisCovered?: boolean;
+  nhisCode?: string;
+  /** Referral commission attached to this procedure. */
+  referralCommissionEnabled?: boolean;
+  referralCommissionType?: 'percentage' | 'fixed';
+  referralCommissionValue?: number;
+  /** Examination instructions and reporting. */
+  patientInstructions?: string;
+  contrastRequired?: boolean;
+  reportRequired?: boolean;
+  reportTemplate?: string;
+  laterality?: 'not_applicable' | 'left' | 'right' | 'bilateral';
+  /** Operational settings. */
+  room?: string;
+  equipment?: string;
   status?: 'active' | 'inactive';
   effectiveDate?: string;
   priceHistory?: PriceChangeRecord[];

@@ -14,7 +14,7 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
-import type { RadiologyExamItem, RadiologyModality } from '../../../types';
+import type { ProcedureCommissionRule, RadiologyExamItem, RadiologyModality } from '../../../types';
 
 const MODALITIES: RadiologyModality[] = ['CT', 'MR', 'US', 'DX', 'DR', 'CR', 'MG', 'RF', 'DXA'];
 
@@ -26,9 +26,24 @@ interface FormState {
   bodyPart: string;
   durationMins: number;
   price: number;
+  insurancePrice: number;
+  nhisCovered: boolean;
+  nhisCode: string;
+  referralCommissionEnabled: boolean;
+  referralCommissionType: 'percentage' | 'fixed';
+  referralCommissionValue: number;
   preparationNotes: string;
+  patientInstructions: string;
   protocolSummary: string;
+  description: string;
   category: string;
+  contrastRequired: boolean;
+  reportRequired: boolean;
+  reportTemplate: string;
+  laterality: 'not_applicable' | 'left' | 'right' | 'bilateral';
+  room: string;
+  equipment: string;
+  appointmentRequired: boolean;
   status: 'active' | 'inactive';
 }
 
@@ -39,14 +54,35 @@ const emptyForm = (): FormState => ({
   bodyPart: '',
   durationMins: 30,
   price: 0,
+  insurancePrice: 0,
+  nhisCovered: false,
+  nhisCode: '',
+  referralCommissionEnabled: false,
+  referralCommissionType: 'percentage',
+  referralCommissionValue: 0,
   preparationNotes: '',
+  patientInstructions: '',
   protocolSummary: '',
+  description: '',
   category: 'Diagnostic',
+  contrastRequired: false,
+  reportRequired: true,
+  reportTemplate: '',
+  laterality: 'not_applicable',
+  room: '',
+  equipment: '',
+  appointmentRequired: true,
   status: 'active'
 });
 
 export const ProceduresPricingView: React.FC = () => {
-  const { currentTenant, authenticatedUser, currentUser, saveRadExamCatalog } = useApp();
+  const {
+    currentTenant,
+    authenticatedUser,
+    currentUser,
+    saveRadExamCatalog,
+    saveFacilityProfile
+  } = useApp();
   const {
     examCatalogue,
     addExamItem,
@@ -104,9 +140,24 @@ export const ProceduresPricingView: React.FC = () => {
       bodyPart: exam.bodyPart,
       durationMins: exam.durationMins,
       price: exam.price,
+      insurancePrice: exam.insurancePrice || 0,
+      nhisCovered: Boolean(exam.nhisCovered),
+      nhisCode: exam.nhisCode || '',
+      referralCommissionEnabled: Boolean(exam.referralCommissionEnabled),
+      referralCommissionType: exam.referralCommissionType || 'percentage',
+      referralCommissionValue: exam.referralCommissionValue || 0,
       preparationNotes: exam.preparationNotes || '',
+      patientInstructions: exam.patientInstructions || '',
       protocolSummary: exam.protocolSummary || '',
+      description: exam.description || '',
       category: exam.category || 'Diagnostic',
+      contrastRequired: Boolean(exam.contrastRequired),
+      reportRequired: exam.reportRequired !== false,
+      reportTemplate: exam.reportTemplate || '',
+      laterality: exam.laterality || 'not_applicable',
+      room: exam.room || '',
+      equipment: exam.equipment || '',
+      appointmentRequired: exam.requiresAppointment !== false,
       status: exam.status || 'active'
     });
   };
@@ -125,32 +176,37 @@ export const ProceduresPricingView: React.FC = () => {
       setError('Enter a valid non-negative price.');
       return;
     }
+    const payload = {
+      code: form.code.trim().toUpperCase(),
+      name: form.name.trim(),
+      modality: form.modality,
+      bodyPart: form.bodyPart.trim() || 'General',
+      durationMins: Math.max(1, Math.round(form.durationMins)),
+      price: Math.max(0, Number(form.price)),
+      insurancePrice: Math.max(0, Number(form.insurancePrice)),
+      nhisCovered: form.nhisCovered,
+      nhisCode: form.nhisCode.trim().toUpperCase(),
+      referralCommissionEnabled: form.referralCommissionEnabled,
+      referralCommissionType: form.referralCommissionType,
+      referralCommissionValue: Math.max(0, Number(form.referralCommissionValue)),
+      preparationNotes: form.preparationNotes.trim(),
+      patientInstructions: form.patientInstructions.trim(),
+      protocolSummary: form.protocolSummary.trim(),
+      description: form.description.trim(),
+      category: form.category.trim() || 'Diagnostic',
+      contrastRequired: form.contrastRequired,
+      reportRequired: form.reportRequired,
+      reportTemplate: form.reportTemplate.trim(),
+      laterality: form.laterality,
+      room: form.room.trim(),
+      equipment: form.equipment.trim(),
+      requiresAppointment: form.appointmentRequired,
+      status: form.status
+    };
     if (form.id) {
-      updateExamItem(form.id, {
-        code: form.code.trim().toUpperCase(),
-        name: form.name.trim(),
-        modality: form.modality,
-        bodyPart: form.bodyPart.trim() || 'General',
-        durationMins: Math.max(1, Math.round(form.durationMins)),
-        price: Math.max(0, Number(form.price)),
-        preparationNotes: form.preparationNotes.trim(),
-        protocolSummary: form.protocolSummary.trim(),
-        category: form.category.trim() || 'Diagnostic',
-        status: form.status
-      });
+      updateExamItem(form.id, payload);
     } else {
-      addExamItem({
-        code: form.code.trim().toUpperCase(),
-        name: form.name.trim(),
-        modality: form.modality,
-        bodyPart: form.bodyPart.trim() || 'General',
-        durationMins: Math.max(1, Math.round(form.durationMins)),
-        price: Math.max(0, Number(form.price)),
-        preparationNotes: form.preparationNotes.trim(),
-        protocolSummary: form.protocolSummary.trim(),
-        category: form.category.trim() || 'Diagnostic',
-        status: form.status
-      });
+      addExamItem(payload);
     }
     setDirty(true);
     setForm(null);
@@ -177,13 +233,42 @@ export const ProceduresPricingView: React.FC = () => {
     setError('');
     setSuccess('');
     const ok = await saveRadExamCatalog(examCatalogue);
-    setSaving(false);
     if (!ok) {
+      setSaving(false);
       setError('The catalogue could not be saved to the server. Check your connection and try again.');
       return;
     }
+    // Keep the server-side referral commission calculator aligned with the
+    // commission rules configured on each procedure.
+    const radiologyRules: ProcedureCommissionRule[] = examCatalogue
+      .filter(
+        (exam) =>
+          exam.referralCommissionEnabled &&
+          Number.isFinite(exam.referralCommissionValue) &&
+          Number(exam.referralCommissionValue) > 0
+      )
+      .map((exam) => ({
+        id: `comm-rad-${exam.id}`,
+        module: 'radiology' as const,
+        serviceCode: exam.code,
+        serviceName: exam.name,
+        commissionType: exam.referralCommissionType || 'percentage',
+        commissionValue: Number(exam.referralCommissionValue)
+      }));
+    const preservedRules = (currentTenant.procedureCommissions || []).filter(
+      (rule) => rule.module !== 'radiology'
+    );
+    const profileResult = await saveFacilityProfile({
+      ...currentTenant,
+      procedureCommissions: [...preservedRules, ...radiologyRules]
+    });
+    setSaving(false);
+    if (!profileResult.ok) {
+      setError(profileResult.error || 'The catalogue was saved but commission rules could not be updated.');
+      return;
+    }
     setDirty(false);
-    setSuccess('Procedures and pricing saved to the facility catalogue.');
+    setSuccess('Procedures, pricing and referral commission rules saved.');
     pushToast('success', 'Catalogue saved');
   };
 
@@ -510,6 +595,208 @@ export const ProceduresPricingView: React.FC = () => {
                   </select>
                 </div>
               </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Description</label>
+                <textarea
+                  value={form.description}
+                  onChange={(e) => updateForm({ description: e.target.value })}
+                  rows={2}
+                  placeholder="Clinical purpose and scope of the procedure…"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Pricing &amp; billing</h4>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      Standard price ({currentTenant.currency})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={form.price}
+                      onChange={(e) => updateForm({ price: Number(e.target.value) })}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      Insurance price ({currentTenant.currency})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={form.insurancePrice}
+                      onChange={(e) => updateForm({ insurancePrice: Number(e.target.value) })}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">NHIS code</label>
+                    <input
+                      value={form.nhisCode}
+                      onChange={(e) => updateForm({ nhisCode: e.target.value.toUpperCase() })}
+                      disabled={!form.nhisCovered}
+                      placeholder="e.g. NHIS-CT-CHEST"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-slate-900 disabled:bg-slate-100"
+                    />
+                  </div>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={form.nhisCovered}
+                    onChange={(e) => updateForm({ nhisCovered: e.target.checked })}
+                    className="h-4 w-4 accent-[#2589FF]"
+                  />
+                  NHIS covered
+                </label>
+              </div>
+
+              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Referral commission</h4>
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={form.referralCommissionEnabled}
+                    onChange={(e) => updateForm({ referralCommissionEnabled: e.target.checked })}
+                    className="h-4 w-4 accent-[#2589FF]"
+                  />
+                  Enable referral commission for this procedure
+                </label>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">Commission type</label>
+                    <select
+                      value={form.referralCommissionType}
+                      disabled={!form.referralCommissionEnabled}
+                      onChange={(e) =>
+                        updateForm({ referralCommissionType: e.target.value as 'percentage' | 'fixed' })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 disabled:bg-slate-100"
+                    >
+                      <option value="percentage">Percentage of procedure price</option>
+                      <option value="fixed">Flat rate (GHS)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      {form.referralCommissionType === 'percentage'
+                        ? 'Percentage (%)'
+                        : `Flat amount (${currentTenant.currency})`}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={form.referralCommissionValue}
+                      disabled={!form.referralCommissionEnabled}
+                      onChange={(e) => updateForm({ referralCommissionValue: Number(e.target.value) })}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-slate-900 disabled:bg-slate-100"
+                    />
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-500">
+                  The commission is linked to this procedure and the individual referral when it is performed.
+                </p>
+              </div>
+
+              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Examination</h4>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">Patient instructions</label>
+                  <textarea
+                    value={form.patientInstructions}
+                    onChange={(e) => updateForm({ patientInstructions: e.target.value })}
+                    rows={2}
+                    placeholder="What the patient should do before and after the examination…"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={form.contrastRequired}
+                      onChange={(e) => updateForm({ contrastRequired: e.target.checked })}
+                      className="h-4 w-4 accent-[#2589FF]"
+                    />
+                    Contrast required
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={form.reportRequired}
+                      onChange={(e) => updateForm({ reportRequired: e.target.checked })}
+                      className="h-4 w-4 accent-[#2589FF]"
+                    />
+                    Report required
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">Report template</label>
+                    <input
+                      value={form.reportTemplate}
+                      disabled={!form.reportRequired}
+                      onChange={(e) => updateForm({ reportTemplate: e.target.value })}
+                      placeholder="e.g. Standard CT chest template"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">Laterality</label>
+                    <select
+                      value={form.laterality}
+                      onChange={(e) => updateForm({ laterality: e.target.value as typeof form.laterality })}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                    >
+                      <option value="not_applicable">Not applicable</option>
+                      <option value="left">Left</option>
+                      <option value="right">Right</option>
+                      <option value="bilateral">Bilateral</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Operational settings</h4>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">Assign room</label>
+                    <input
+                      value={form.room}
+                      onChange={(e) => updateForm({ room: e.target.value })}
+                      placeholder="e.g. CT Suite 1"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">Assign equipment</label>
+                    <input
+                      value={form.equipment}
+                      onChange={(e) => updateForm({ equipment: e.target.value })}
+                      placeholder="e.g. Siemens SOMATOM go.Top"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                    />
+                  </div>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={form.appointmentRequired}
+                    onChange={(e) => updateForm({ appointmentRequired: e.target.checked })}
+                    className="h-4 w-4 accent-[#2589FF]"
+                  />
+                  Appointment required
+                </label>
+              </div>
+
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Preparation instructions</label>
                 <textarea

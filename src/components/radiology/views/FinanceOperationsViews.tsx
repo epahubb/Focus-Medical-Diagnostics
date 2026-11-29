@@ -1,0 +1,596 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  BarChart3,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  History,
+  Loader2,
+  Plus,
+  Printer,
+  Receipt,
+  RotateCcw,
+  ShieldCheck,
+  TrendingUp,
+  Users,
+  Wallet,
+  X
+} from 'lucide-react';
+import { useApp } from '../../../context/AppContext';
+import { useRadiology } from '../../../context/RadiologyContext';
+import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { PortalProfileView } from './PortalAccountViews';
+import type { Invoice, PaymentMethod, PaymentReceipt } from '../../../types';
+import type { RadiologyNavMenu } from '../../../types/radiology';
+
+const PAYMENT_LABELS: Record<PaymentMethod, string> = {
+  cash: 'Cash counter',
+  momo_mtn: 'MTN Mobile Money',
+  momo_telecel: 'Telecel Cash',
+  card: 'Visa / Mastercard POS',
+  paystack: 'Paystack online',
+  ussd: 'Paystack USSD',
+  bank_transfer: 'Bank transfer / Insurance',
+  insurance: 'Insurance / HMO'
+};
+
+const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'momo_mtn', 'momo_telecel', 'card', 'bank_transfer', 'insurance'];
+
+interface ExpenseRecord {
+  id: string;
+  date: string;
+  category: string;
+  description: string;
+  amount: number;
+  method: string;
+  recordedBy: string;
+}
+
+export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ menu }) => {
+  const {
+    currentTenant,
+    patients,
+    invoices,
+    recordPayment,
+    physicianReferrals,
+    updateReferralQuotation,
+    moduleState,
+    saveModuleState,
+    authenticatedUser,
+    currentUser
+  } = useApp();
+  const { pushToast } = useRadiology();
+  const activeUser = authenticatedUser || currentUser;
+  const currency = currentTenant.currency;
+  const tenantInvoices = invoices.filter(
+    (invoice) => invoice.tenantId === currentTenant.id && invoice.items.some((item) => item.module === 'radiology')
+  );
+  const tenantPayments = useMemo(
+    () =>
+      tenantInvoices
+        .flatMap((invoice) =>
+          (invoice.payments || []).map((payment) => ({
+            payment,
+            invoice,
+            patientName: invoice.patientName
+          }))
+        )
+        .sort((a, b) => new Date(b.payment.paidAt).getTime() - new Date(a.payment.paidAt).getTime()),
+    [tenantInvoices]
+  );
+  const pendingInvoices = tenantInvoices.filter((invoice) => invoice.status !== 'paid' && invoice.balance > 0);
+
+  const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [amount, setAmount] = useState('');
+  const [method, setMethod] = useState<PaymentMethod>('cash');
+  const [momoPhone, setMomoPhone] = useState('');
+  const [network, setNetwork] = useState('MTN');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [receiptModal, setReceiptModal] = useState<{ invoice: Invoice; receipt: PaymentReceipt } | null>(null);
+  const [busyReferral, setBusyReferral] = useState<string | null>(null);
+
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>(() => {
+    const raw = moduleState['rad_expenses'];
+    return Array.isArray(raw) ? (raw as ExpenseRecord[]) : [];
+  });
+  const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
+  const [expenseCategory, setExpenseCategory] = useState('Operations');
+  const [expenseDescription, setExpenseDescription] = useState('');
+  const [expenseAmount, setExpenseAmount] = useState('');
+  const [expenseMethod, setExpenseMethod] = useState('Bank transfer');
+
+  const [openingFloat, setOpeningFloat] = useState('0');
+  const [closingCash, setClosingCash] = useState('');
+  const [drawerNotes, setDrawerNotes] = useState('');
+
+  useEffect(() => {
+    const raw = moduleState['rad_expenses'];
+    if (Array.isArray(raw)) setExpenses(raw as ExpenseRecord[]);
+  }, [moduleState]);
+
+  const totalCollected = tenantPayments.reduce((sum, item) => sum + item.payment.amount, 0);
+  const totalPending = pendingInvoices.reduce((sum, invoice) => sum + invoice.balance, 0);
+  const totalInvoiced = tenantInvoices.reduce((sum, invoice) => sum + invoice.total, 0);
+  const today = new Date().toISOString().slice(0, 10);
+  const todaysPayments = tenantPayments.filter((item) => item.payment.paidAt.slice(0, 10) === today);
+  const cashPayments = tenantPayments.filter((item) => item.payment.method === 'cash');
+  const cashToday = todaysPayments
+    .filter((item) => item.payment.method === 'cash')
+    .reduce((sum, item) => sum + item.payment.amount, 0);
+  const cashCollected = cashPayments.reduce((sum, item) => sum + item.payment.amount, 0);
+
+  const byMethod = useMemo(() => {
+    const map = new Map<PaymentMethod, number>();
+    tenantPayments.forEach((item) => {
+      map.set(item.payment.method, (map.get(item.payment.method) || 0) + item.payment.amount);
+    });
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [tenantPayments]);
+
+  const referralCommissions = physicianReferrals.filter((referral) => referral.tenantId === currentTenant.id);
+  const commissionPending = referralCommissions
+    .filter((referral) => (referral.commissionStatus || 'pending') !== 'paid')
+    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+  const commissionPaid = referralCommissions
+    .filter((referral) => referral.commissionStatus === 'paid')
+    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+
+  const openPayment = (invoice: Invoice) => {
+    setSelectedInvoice(invoice);
+    setAmount(invoice.balance.toFixed(2));
+    setMethod('cash');
+    setMomoPhone('');
+    setError('');
+  };
+
+  const submitPayment = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedInvoice) return;
+    const numeric = Number(amount);
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+      setError('Enter a valid payment amount.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const receipt = recordPayment(
+        selectedInvoice.id,
+        numeric,
+        method,
+        momoPhone || undefined,
+        method === 'momo_mtn' ? 'MTN' : method === 'momo_telecel' ? 'Telecel' : undefined
+      );
+      setReceiptModal({ invoice: selectedInvoice, receipt });
+      setSelectedInvoice(null);
+      setSuccess(`Payment ${receipt.receiptNumber} recorded.`);
+      pushToast('success', `Payment received · ${receipt.receiptNumber}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Payment could not be recorded.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addExpense = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const numeric = Number(expenseAmount);
+    if (!expenseDescription.trim() || !Number.isFinite(numeric) || numeric <= 0) {
+      setError('Enter an expense description and a valid amount.');
+      return;
+    }
+    const record: ExpenseRecord = {
+      id: `exp-${Date.now()}`,
+      date: expenseDate,
+      category: expenseCategory,
+      description: expenseDescription.trim(),
+      amount: numeric,
+      method: expenseMethod,
+      recordedBy: activeUser.name
+    };
+    const next = [record, ...expenses];
+    setExpenses(next);
+    await saveModuleState('rad_expenses', next);
+    setExpenseDescription('');
+    setExpenseAmount('');
+    setSuccess('Expense recorded.');
+    pushToast('success', 'Expense recorded');
+  };
+
+  const removeExpense = async (id: string) => {
+    const next = expenses.filter((expense) => expense.id !== id);
+    setExpenses(next);
+    await saveModuleState('rad_expenses', next);
+  };
+
+  const saveDrawer = async () => {
+    const expected = Number(openingFloat || 0) + cashToday;
+    const counted = Number(closingCash || 0);
+    await saveModuleState('rad_cash_drawer', {
+      date: today,
+      openingFloat: Number(openingFloat || 0),
+      cashCollected: cashToday,
+      expectedClosing: expected,
+      countedClosing: counted,
+      variance: counted - expected,
+      notes: drawerNotes,
+      closedBy: activeUser.name,
+      closedAt: new Date().toISOString()
+    });
+    setSuccess('Cash drawer reconciliation saved.');
+    pushToast('success', 'Cash drawer reconciled');
+  };
+
+  const markCommissionPaid = async (referralId: string) => {
+    setBusyReferral(referralId);
+    const result = await updateReferralQuotation(referralId, { commissionStatus: 'paid' });
+    setBusyReferral(null);
+    if (!result.ok) {
+      setError(result.error || 'Commission could not be marked paid.');
+      return;
+    }
+    pushToast('success', 'Commission marked paid');
+  };
+
+  if (menu === 'fin_profile' || menu === 'cash_profile') {
+    return <PortalProfileView title="My Finance Profile" />;
+  }
+
+  if (menu === 'fin_revenue') {
+    return (
+      <div className="space-y-5">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <TrendingUp className="h-5 w-5 text-[#2589FF]" /> Revenue
+          </h2>
+          <p className="text-xs text-slate-500">Collected revenue, outstanding balances and payment-channel mix.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            { label: 'Invoiced', value: `${currency} ${totalInvoiced.toFixed(2)}`, hint: 'Radiology services' },
+            { label: 'Collected', value: `${currency} ${totalCollected.toFixed(2)}`, hint: 'All receipts' },
+            { label: 'Outstanding', value: `${currency} ${totalPending.toFixed(2)}`, hint: 'Pending balances' },
+            { label: 'Today', value: `${currency} ${todaysPayments.reduce((s, i) => s + i.payment.amount, 0).toFixed(2)}`, hint: 'Received today' }
+          ].map((stat) => (
+            <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{stat.label}</div>
+              <div className="mt-1 text-xl font-extrabold tabular-nums text-slate-900">{stat.value}</div>
+              <div className="mt-1 text-[11px] text-slate-500">{stat.hint}</div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            <h3 className="text-sm font-bold text-slate-900">Revenue by payment channel</h3>
+            <div className="mt-3 space-y-2">
+              {byMethod.length === 0 ? (
+                <div className="text-xs text-slate-500">No payments recorded.</div>
+              ) : (
+                byMethod.map(([paymentMethod, value]) => (
+                  <div key={paymentMethod} className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs">
+                    <span className="font-semibold text-slate-700">{PAYMENT_LABELS[paymentMethod]}</span>
+                    <span className="font-mono font-bold text-slate-900">{currency} {value.toFixed(2)}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            <h3 className="text-sm font-bold text-slate-900">Recent receipts</h3>
+            <div className="mt-3 space-y-2">
+              {tenantPayments.slice(0, 6).map(({ payment, invoice }) => (
+                <div key={payment.id} className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-xs">
+                  <div>
+                    <div className="font-bold text-slate-800">{invoice.patientName}</div>
+                    <div className="font-mono text-[10px] text-slate-400">{payment.receiptNumber}</div>
+                  </div>
+                  <span className="font-mono font-bold text-emerald-700">{currency} {payment.amount.toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (menu === 'fin_expenses') {
+    const totalExpenses = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+              <Wallet className="h-5 w-5 text-[#2589FF]" /> Expenses
+            </h2>
+            <p className="text-xs text-slate-500">Facility operating expenses and payment records.</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs">
+            Total recorded: <strong className="font-mono">{currency} {totalExpenses.toFixed(2)}</strong>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
+          <form onSubmit={addExpense} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
+            <h3 className="text-sm font-bold text-slate-900">Record expense</h3>
+            <input type="date" value={expenseDate} onChange={(e) => setExpenseDate(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900" />
+            <select value={expenseCategory} onChange={(e) => setExpenseCategory(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900">
+              {['Operations', 'Utilities', 'Maintenance', 'Supplies', 'Transport', 'Professional fees', 'Other'].map((category) => (
+                <option key={category}>{category}</option>
+              ))}
+            </select>
+            <input required value={expenseDescription} onChange={(e) => setExpenseDescription(e.target.value)} placeholder="Description" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900" />
+            <input required type="number" min={0} step="0.01" value={expenseAmount} onChange={(e) => setExpenseAmount(e.target.value)} placeholder={`Amount (${currency})`} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900" />
+            <select value={expenseMethod} onChange={(e) => setExpenseMethod(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900">
+              {['Bank transfer', 'Cash', 'Cheque', 'Mobile money', 'Card'].map((option) => <option key={option}>{option}</option>)}
+            </select>
+            <button type="submit" className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600">
+              <Plus className="h-3.5 w-3.5" /> Record expense
+            </button>
+          </form>
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">Expense ledger ({expenses.length})</div>
+            <div className="max-h-[520px] overflow-y-auto divide-y divide-slate-100">
+              {expenses.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">No expenses recorded.</div>
+              ) : (
+                expenses.map((expense) => (
+                  <div key={expense.id} className="flex items-start justify-between gap-3 px-4 py-3 text-xs">
+                    <div>
+                      <div className="font-bold text-slate-800">{expense.description}</div>
+                      <div className="text-[11px] text-slate-500">{expense.category} · {expense.date} · {expense.method}</div>
+                      <div className="text-[10px] text-slate-400">Recorded by {expense.recordedBy}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-mono font-bold text-slate-900">{currency} {expense.amount.toFixed(2)}</div>
+                      <button type="button" onClick={() => void removeExpense(expense.id)} className="mt-1 text-[10px] font-bold text-rose-600 hover:underline">Remove</button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (menu === 'fin_referral_commissions') {
+    return (
+      <div className="space-y-5">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <Users className="h-5 w-5 text-[#2589FF]" /> Referral Commissions
+          </h2>
+          <p className="text-xs text-slate-500">Commission earned by referring clinicians, linked to each procedure.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {[
+            { label: 'Outstanding', value: commissionPending, hint: 'Earned or pending' },
+            { label: 'Paid', value: commissionPaid, hint: 'Settled to date' },
+            { label: 'Referrals', value: referralCommissions.length, hint: 'Commission-bearing' }
+          ].map((stat) => (
+            <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{stat.label}</div>
+              <div className="mt-1 text-xl font-extrabold tabular-nums text-slate-900">
+                {stat.label === 'Referrals' ? stat.value : `${currency} ${Number(stat.value).toFixed(2)}`}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500">{stat.hint}</div>
+            </div>
+          ))}
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Referral</th>
+                  <th className="px-4 py-3 font-semibold">Clinician</th>
+                  <th className="px-4 py-3 font-semibold">Procedure</th>
+                  <th className="px-4 py-3 text-right font-semibold">Service value</th>
+                  <th className="px-4 py-3 text-right font-semibold">Commission</th>
+                  <th className="px-4 py-3 text-center font-semibold">Status</th>
+                  <th className="px-4 py-3 text-right font-semibold">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {referralCommissions.length === 0 ? (
+                  <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-400">No referral commissions.</td></tr>
+                ) : (
+                  referralCommissions.map((referral) => {
+                    const status = referral.commissionStatus || 'pending';
+                    return (
+                      <tr key={referral.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3"><div className="font-mono font-bold text-slate-900">{referral.referralNumber}</div><div className="text-[10px] text-slate-400">{referral.patientName}</div></td>
+                        <td className="px-4 py-3 font-semibold text-slate-700">{referral.physicianName}</td>
+                        <td className="px-4 py-3 text-slate-600">{referral.serviceSummary}</td>
+                        <td className="px-4 py-3 text-right font-mono text-slate-700">{currency} {referral.totalCost.toFixed(2)}</td>
+                        <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">{currency} {(referral.commissionAmount || 0).toFixed(2)}</td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase ${status === 'paid' ? 'bg-emerald-50 text-emerald-700' : status === 'earned' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>{status}</span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {status !== 'paid' ? (
+                            <button type="button" disabled={busyReferral === referral.id} onClick={() => void markCommissionPaid(referral.id)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-60">
+                              {busyReferral === referral.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />} Mark paid
+                            </button>
+                          ) : <span className="text-[10px] text-slate-400">Settled</span>}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (menu === 'fin_reconciliation') {
+    return (
+      <div className="space-y-5">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <ShieldCheck className="h-5 w-5 text-[#2589FF]" /> Reconciliation
+          </h2>
+          <p className="text-xs text-slate-500">Match receipts by payment channel against invoiced value and outstanding balances.</p>
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500">
+              <tr><th className="px-4 py-3 font-semibold">Channel</th><th className="px-4 py-3 text-right font-semibold">Receipts</th><th className="px-4 py-3 text-right font-semibold">Amount</th><th className="px-4 py-3 text-right font-semibold">Share</th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {byMethod.map(([paymentMethod, value]) => (
+                <tr key={paymentMethod}>
+                  <td className="px-4 py-3 font-semibold text-slate-700">{PAYMENT_LABELS[paymentMethod]}</td>
+                  <td className="px-4 py-3 text-right font-mono text-slate-600">{tenantPayments.filter((item) => item.payment.method === paymentMethod).length}</td>
+                  <td className="px-4 py-3 text-right font-mono font-bold text-slate-900">{currency} {value.toFixed(2)}</td>
+                  <td className="px-4 py-3 text-right font-mono text-slate-500">{totalCollected > 0 ? ((value / totalCollected) * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5"><div className="text-[11px] font-semibold uppercase text-slate-400">Invoiced</div><div className="mt-1 text-lg font-extrabold font-mono">{currency} {totalInvoiced.toFixed(2)}</div></div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5"><div className="text-[11px] font-semibold uppercase text-slate-400">Collected</div><div className="mt-1 text-lg font-extrabold font-mono text-emerald-700">{currency} {totalCollected.toFixed(2)}</div></div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5"><div className="text-[11px] font-semibold uppercase text-slate-400">Outstanding</div><div className="mt-1 text-lg font-extrabold font-mono text-amber-700">{currency} {totalPending.toFixed(2)}</div></div>
+        </div>
+      </div>
+    );
+  }
+
+  if (menu === 'cash_pending') {
+    return (
+      <div className="space-y-5">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Clock className="h-5 w-5 text-[#2589FF]" /> Pending Payments</h2>
+          <p className="text-xs text-slate-500">Outstanding radiology balances awaiting collection.</p>
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Invoice</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 text-right font-semibold">Total</th><th className="px-4 py-3 text-right font-semibold">Balance</th><th className="px-4 py-3 text-right font-semibold">Collect</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {pendingInvoices.length === 0 ? <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-400">No pending payments.</td></tr> : pendingInvoices.map((invoice) => (
+                  <tr key={invoice.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3"><div className="font-mono font-bold text-slate-900">{invoice.invoiceNumber}</div><div className="text-[10px] text-slate-400">{new Date(invoice.createdAt).toLocaleDateString()}</div></td>
+                    <td className="px-4 py-3 font-semibold text-slate-700">{invoice.patientName}</td>
+                    <td className="px-4 py-3 text-right font-mono text-slate-600">{currency} {invoice.total.toFixed(2)}</td>
+                    <td className="px-4 py-3 text-right font-mono font-bold text-amber-700">{currency} {invoice.balance.toFixed(2)}</td>
+                    <td className="px-4 py-3 text-right"><button type="button" onClick={() => openPayment(invoice)} className="inline-flex items-center gap-1 rounded-lg bg-[#2589FF] px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-blue-600"><CreditCard className="h-3 w-3" /> Collect</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {selectedInvoice && (
+          <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
+            <form onSubmit={submitPayment} className="my-8 w-full max-w-md space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+              <div className="flex items-start justify-between"><div><h3 className="text-base font-bold text-slate-900">Collect payment</h3><p className="text-[11px] text-slate-500">{selectedInvoice.invoiceNumber} · {selectedInvoice.patientName}</p></div><button type="button" onClick={() => setSelectedInvoice(null)} className="text-slate-400 hover:text-slate-700"><X className="h-4 w-4" /></button></div>
+              <div className="rounded-xl bg-slate-50 p-3 text-xs"><div className="flex justify-between"><span>Balance</span><strong className="font-mono">{currency} {selectedInvoice.balance.toFixed(2)}</strong></div></div>
+              <input required type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900" placeholder={`Amount (${currency})`} />
+              <select value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900">{PAYMENT_METHODS.map((paymentMethod) => <option key={paymentMethod} value={paymentMethod}>{PAYMENT_LABELS[paymentMethod]}</option>)}</select>
+              {method.startsWith('momo') && <input value={momoPhone} onChange={(e) => setMomoPhone(e.target.value)} placeholder="Mobile money phone number" className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900" />}
+              {error && <div className="text-[11px] font-semibold text-rose-700">{error}</div>}
+              <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-60">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Receipt className="h-3.5 w-3.5" />} Confirm payment</button>
+            </form>
+          </div>
+        )}
+        {receiptModal && <MedicalReportPrintModal type="receipt" tenant={currentTenant} patient={patients.find((p) => p.id === receiptModal.invoice.patientId)} receiptData={{ ...receiptModal.receipt, invoice: receiptModal.invoice }} onClose={() => setReceiptModal(null)} />}
+      </div>
+    );
+  }
+
+  if (menu === 'cash_received' || menu === 'cash_history' || menu === 'cash_receipts') {
+    const showTitle = menu === 'cash_received' ? 'Received Payments' : menu === 'cash_history' ? 'Payment History' : 'Receipts';
+    return (
+      <div className="space-y-5">
+        <div><h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Receipt className="h-5 w-5 text-[#2589FF]" /> {showTitle}</h2><p className="text-xs text-slate-500">Receipts issued against radiology invoices.</p></div>
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Receipt</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 font-semibold">Channel</th><th className="px-4 py-3 text-right font-semibold">Amount</th><th className="px-4 py-3 text-right font-semibold">Paid</th><th className="px-4 py-3 text-right font-semibold">Print</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {tenantPayments.length === 0 ? <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">No receipts recorded.</td></tr> : tenantPayments.map(({ payment, invoice }) => (
+                  <tr key={payment.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3 font-mono font-bold text-slate-900">{payment.receiptNumber}</td>
+                    <td className="px-4 py-3"><div className="font-semibold text-slate-800">{invoice.patientName}</div><div className="font-mono text-[10px] text-slate-400">{invoice.invoiceNumber}</div></td>
+                    <td className="px-4 py-3 text-slate-600">{PAYMENT_LABELS[payment.method]}</td>
+                    <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">{currency} {payment.amount.toFixed(2)}</td>
+                    <td className="px-4 py-3 text-right font-mono text-[11px] text-slate-500">{new Date(payment.paidAt).toLocaleString()}</td>
+                    <td className="px-4 py-3 text-right"><button type="button" onClick={() => setReceiptModal({ invoice, receipt: payment })} className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"><Printer className="h-3.5 w-3.5" /></button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {receiptModal && <MedicalReportPrintModal type="receipt" tenant={currentTenant} patient={patients.find((p) => p.id === receiptModal.invoice.patientId)} receiptData={{ ...receiptModal.receipt, invoice: receiptModal.invoice }} onClose={() => setReceiptModal(null)} />}
+      </div>
+    );
+  }
+
+  if (menu === 'cash_drawer') {
+    const expected = Number(openingFloat || 0) + cashToday;
+    const counted = Number(closingCash || 0);
+    const variance = counted - expected;
+    return (
+      <div className="space-y-5">
+        <div><h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Wallet className="h-5 w-5 text-[#2589FF]" /> Cash Drawer</h2><p className="text-xs text-slate-500">Daily cash position and end-of-shift reconciliation.</p></div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[{ label: 'Opening float', value: Number(openingFloat || 0) }, { label: 'Cash collected today', value: cashToday }, { label: 'Expected closing', value: expected }, { label: 'Total cash collected', value: cashCollected }].map((stat) => (
+            <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5"><div className="text-[11px] font-semibold uppercase text-slate-400">{stat.label}</div><div className="mt-1 text-xl font-extrabold font-mono">{currency} {stat.value.toFixed(2)}</div></div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
+            <h3 className="text-sm font-bold text-slate-900">Close cash drawer</h3>
+            <div><label className="mb-1 block text-xs font-semibold text-slate-700">Opening float</label><input type="number" min={0} step="0.01" value={openingFloat} onChange={(e) => setOpeningFloat(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold" /></div>
+            <div><label className="mb-1 block text-xs font-semibold text-slate-700">Counted closing cash</label><input type="number" min={0} step="0.01" value={closingCash} onChange={(e) => setClosingCash(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold" /></div>
+            <div className="rounded-xl bg-slate-50 p-3 text-xs"><div className="flex justify-between"><span>Variance</span><strong className={`font-mono ${variance < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{currency} {variance.toFixed(2)}</strong></div></div>
+            <textarea value={drawerNotes} onChange={(e) => setDrawerNotes(e.target.value)} rows={2} placeholder="Notes (optional)" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+            <button type="button" onClick={() => void saveDrawer()} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"><SaveIcon /> Save reconciliation</button>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            <h3 className="text-sm font-bold text-slate-900">Today's cash receipts</h3>
+            <div className="mt-3 space-y-2">
+              {todaysPayments.filter((item) => item.payment.method === 'cash').length === 0 ? <div className="text-xs text-slate-500">No cash receipts today.</div> : todaysPayments.filter((item) => item.payment.method === 'cash').map(({ payment, invoice }) => (
+                <div key={payment.id} className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-xs"><div><div className="font-bold text-slate-800">{invoice.patientName}</div><div className="font-mono text-[10px] text-slate-400">{payment.receiptNumber}</div></div><span className="font-mono font-bold">{currency} {payment.amount.toFixed(2)}</span></div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // cash_dashboard
+  return (
+    <div className="space-y-5">
+      <div><h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Receipt className="h-5 w-5 text-[#2589FF]" /> Cashier Dashboard</h2><p className="text-xs text-slate-500">Collections, outstanding balances and the cash drawer at a glance.</p></div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[{ label: 'Pending payments', value: `${currency} ${totalPending.toFixed(2)}`, hint: `${pendingInvoices.length} invoice(s)` }, { label: 'Collected today', value: `${currency} ${todaysPayments.reduce((s, i) => s + i.payment.amount, 0).toFixed(2)}`, hint: `${todaysPayments.length} receipt(s)` }, { label: 'Cash today', value: `${currency} ${cashToday.toFixed(2)}`, hint: 'Cash counter' }, { label: 'Total receipts', value: tenantPayments.length, hint: 'All time' }].map((stat) => (
+          <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5"><div className="text-[11px] font-semibold uppercase text-slate-400">{stat.label}</div><div className="mt-1 text-xl font-extrabold tabular-nums">{stat.value}</div><div className="mt-1 text-[11px] text-slate-500">{stat.hint}</div></div>
+        ))}
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">Latest receipts</div>
+        <div className="divide-y divide-slate-100">
+          {tenantPayments.slice(0, 8).map(({ payment, invoice }) => (
+            <div key={payment.id} className="flex items-center justify-between px-4 py-3 text-xs"><div><div className="font-bold text-slate-800">{invoice.patientName}</div><div className="font-mono text-[10px] text-slate-400">{payment.receiptNumber} · {PAYMENT_LABELS[payment.method]}</div></div><span className="font-mono font-bold text-emerald-700">{currency} {payment.amount.toFixed(2)}</span></div>
+          ))}
+          {tenantPayments.length === 0 && <div className="px-4 py-8 text-center text-xs text-slate-400">No payments recorded.</div>}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const SaveIcon = () => <CheckCircle2 className="h-3.5 w-3.5" />;

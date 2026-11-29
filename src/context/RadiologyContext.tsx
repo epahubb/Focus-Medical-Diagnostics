@@ -50,7 +50,8 @@ export const RADIOLOGY_ROLE_TABS: Array<{
   { id: 'rad_reception', label: 'Reception & Scheduling', shortDesc: 'Requests, Slots & Check-ins' },
   { id: 'pacs_admin', label: 'PACS Administrator', shortDesc: 'Orthanc, Storage & Compression' },
   { id: 'referring_clinician', label: 'Referring Clinician', shortDesc: 'Orders, Reports & Images' },
-  { id: 'rad_finance', label: 'Finance & Billing', shortDesc: 'Invoices, MoMo, Insurance & Refunds' },
+  { id: 'rad_finance', label: 'Finance Officer', shortDesc: 'Revenue, Reconciliation & Reports' },
+  { id: 'rad_cashier', label: 'Cashier', shortDesc: 'Payments, Receipts & Cash Drawer' },
   { id: 'rad_patient', label: 'Patient Portal', shortDesc: 'Appointments, Reports & Scans' },
   { id: 'rad_management', label: 'Management & Analytics', shortDesc: 'Volumes, TAT & Utilisation' }
 ];
@@ -75,6 +76,7 @@ export function getPrimaryRadiologyRole(userRole?: UserRole): RadiologyPortalRol
     case 'receptionist':
       return 'rad_reception';
     case 'cashier':
+      return 'rad_cashier';
     case 'finance_officer':
       return 'rad_finance';
     case 'patient':
@@ -106,7 +108,8 @@ export const RADIOLOGY_DEFAULT_MENU: Record<RadiologyPortalRole, RadiologyNavMen
   pacs_admin: 'pacs_dashboard',
   referring_clinician: 'ref_dashboard',
   rad_finance: 'fin_dashboard',
-  rad_patient: 'pat_appointments',
+  rad_cashier: 'cash_dashboard',
+  rad_patient: 'pat_dashboard',
   rad_management: 'mgmt_dashboard'
 };
 
@@ -871,13 +874,19 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (!exam) return null;
 
     const tempRef = `rad-req-${Date.now()}`;
+    const chargeablePrice =
+      data.insuranceProvider && exam.insurancePrice && exam.insurancePrice > 0
+        ? exam.insurancePrice
+        : exam.price;
     const inv = createCombinedInvoice(data.patientId, [
       {
         module: 'radiology',
         serviceCode: exam.code,
-        description: `${exam.name} (${exam.modality})`,
+        description: `${exam.name} (${exam.modality})${
+          data.insuranceProvider ? ` · ${data.insuranceProvider}` : ''
+        }`,
         quantity: 1,
-        unitPrice: exam.price,
+        unitPrice: chargeablePrice,
         referenceId: tempRef
       }
     ]);

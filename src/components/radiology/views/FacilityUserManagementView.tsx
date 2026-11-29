@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Link2,
   Loader2,
   Mail,
   Pencil,
@@ -128,6 +129,9 @@ export const FacilityUserManagementView: React.FC = () => {
     updateStaffUser,
     toggleUserStatus,
     impersonateUser,
+    facilityInvitations,
+    createFacilityInvitation,
+    revokeFacilityInvitation,
     currentTenant,
     tenants,
     authenticatedUser,
@@ -145,6 +149,14 @@ export const FacilityUserManagementView: React.FC = () => {
   const [actionError, setActionError] = useState('');
   const [success, setSuccess] = useState('');
   const [impersonatingId, setImpersonatingId] = useState<string | null>(null);
+  const [inviteRole, setInviteRole] = useState<'patient' | 'physician'>('physician');
+  const [inviteName, setInviteName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [invitePhone, setInvitePhone] = useState('');
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteError, setInviteError] = useState('');
+  const [inviteSuccess, setInviteSuccess] = useState('');
+  const [latestInviteUrl, setLatestInviteUrl] = useState('');
 
   const tenantById = useMemo(() => {
     const map = new Map<string, Tenant>();
@@ -274,6 +286,41 @@ export const FacilityUserManagementView: React.FC = () => {
     }
     setActionError('');
     await toggleUserStatus(user.id);
+  };
+
+  const generateInvitation = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setInviteBusy(true);
+    setInviteError('');
+    setInviteSuccess('');
+    const result = await createFacilityInvitation({
+      role: inviteRole,
+      inviteeName: inviteName.trim(),
+      inviteeEmail: inviteEmail.trim() || undefined,
+      inviteePhone: invitePhone.trim() || undefined,
+      tenantId: currentTenant.id,
+      branchId: currentTenant.activeBranchId
+    });
+    setInviteBusy(false);
+    if (!result.ok) {
+      setInviteError(result.error || 'The secure invitation could not be generated.');
+      return;
+    }
+    const url = result.inviteUrl || (result.invitation?.token ? `${window.location.origin}/?invite=${result.invitation.token}` : '');
+    setLatestInviteUrl(url);
+    setInviteSuccess(`Secure ${inviteRole} registration link generated.`);
+    setInviteName('');
+    setInviteEmail('');
+    setInvitePhone('');
+  };
+
+  const copyInvite = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setInviteSuccess('Registration link copied to the clipboard.');
+    } catch {
+      setInviteError('Copy failed. Select the link and copy it manually.');
+    }
   };
 
   const handleImpersonate = async (user: User) => {
@@ -474,6 +521,128 @@ export const FacilityUserManagementView: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {canManage && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <Link2 className="h-4 w-4 text-[#2589FF]" /> Secure Registration Links
+            </h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Generate a one-time invitation for a referring physician or patient. The link expires automatically and
+              can be revoked at any time.
+            </p>
+          </div>
+
+          {inviteError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-800">
+              {inviteError}
+            </div>
+          )}
+          {inviteSuccess && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] font-semibold text-emerald-800">
+              {inviteSuccess}
+            </div>
+          )}
+
+          <form onSubmit={generateInvitation} className="grid grid-cols-1 gap-3 sm:grid-cols-5">
+            <select
+              value={inviteRole}
+              onChange={(e) => setInviteRole(e.target.value as 'patient' | 'physician')}
+              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"
+            >
+              <option value="physician">Referring physician</option>
+              <option value="patient">Patient</option>
+            </select>
+            <input
+              required
+              value={inviteName}
+              onChange={(e) => setInviteName(e.target.value)}
+              placeholder="Invitee name"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"
+            />
+            <input
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+              placeholder="Email (optional)"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"
+            />
+            <input
+              value={invitePhone}
+              onChange={(e) => setInvitePhone(e.target.value)}
+              placeholder="Phone (optional)"
+              className="rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900"
+            />
+            <button
+              type="submit"
+              disabled={inviteBusy}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-60"
+            >
+              {inviteBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}
+              Generate link
+            </button>
+          </form>
+
+          {latestInviteUrl && (
+            <div className="flex flex-col gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:flex-row sm:items-center">
+              <input
+                readOnly
+                value={latestInviteUrl}
+                className="min-w-0 flex-1 rounded-lg border border-emerald-200 bg-white px-3 py-2 font-mono text-[11px] text-slate-700"
+              />
+              <button
+                type="button"
+                onClick={() => void copyInvite(latestInviteUrl)}
+                className="rounded-lg bg-emerald-700 px-3 py-2 text-[11px] font-bold text-white hover:bg-emerald-800"
+              >
+                Copy link
+              </button>
+            </div>
+          )}
+
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {facilityInvitations.filter((invitation) => invitation.tenantId === currentTenant.id).length === 0 ? (
+              <div className="p-4 text-center text-[11px] text-slate-400">No registration links generated yet.</div>
+            ) : (
+              facilityInvitations
+                .filter((invitation) => invitation.tenantId === currentTenant.id)
+                .map((invitation) => {
+                  const url = `${window.location.origin}/?invite=${invitation.token}`;
+                  return (
+                    <div key={invitation.id} className="flex flex-col gap-2 px-3 py-2.5 text-[11px] sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <div className="font-bold text-slate-800">
+                          {invitation.role === 'physician' ? 'Referring physician' : 'Patient'} · {invitation.inviteeName}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {invitation.status} · expires {new Date(invitation.expiresAt).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void copyInvite(url)}
+                          className="rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF]"
+                        >
+                          Copy
+                        </button>
+                        {invitation.status === 'pending' && (
+                          <button
+                            type="button"
+                            onClick={() => void revokeFacilityInvitation(invitation.id)}
+                            className="rounded-lg bg-rose-50 px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
+                          >
+                            Revoke
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+            )}
+          </div>
+        </div>
+      )}
 
       {form && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">

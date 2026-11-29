@@ -25,6 +25,7 @@ const DiagnosticDicomViewer = React.lazy(() =>
 );
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -933,10 +934,17 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
     );
   }
 
-  // Worklist, Assigned Studies, Verified Reports
+  if (menu === 'rad_notifications') {
+    return <PortalNotificationsView title="Radiologist Notifications" />;
+  }
+  if (menu === 'rad_profile') {
+    return <PortalProfileView title="Radiologist Profile" />;
+  }
+
+  // Worklist, Assigned Studies, Report History
   const listOrders = filteredOrders.filter((o) => {
     if (menu === 'rad_assigned') return Boolean(o.assignedRadiologist) && o.status !== 'verified';
-    if (menu === 'rad_verified') return o.status === 'verified';
+    if (menu === 'rad_verified' || menu === 'rad_history') return o.status === 'verified';
     return o.status !== 'verified';
   });
   const canAssignStudies = roleHasPermission(
@@ -953,8 +961,8 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
           <h2 className="text-lg font-bold text-slate-900">
             {menu === 'rad_assigned'
               ? 'Assigned Reading Studies'
-              : menu === 'rad_verified'
-              ? 'Verified & Signed Radiology Reports'
+              : menu === 'rad_verified' || menu === 'rad_history'
+              ? 'Report History & Verified Radiology Reports'
               : 'Radiologist Interpretation Worklist'}
           </h2>
           <p className="text-xs text-slate-500">

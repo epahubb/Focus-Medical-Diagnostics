@@ -3887,6 +3887,51 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
   }
 });
 
+apiRouter.put('/users/me/profile', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required to update your profile.', 'unauthenticated');
+      return;
+    }
+    const name = asTrimmedString(req.body?.name, 140) || authUser.name;
+    const phone = asTrimmedString(req.body?.phone, 40) || null;
+    const licenseNumber = asTrimmedString(req.body?.licenseNumber, 80) || null;
+    const designation = asTrimmedString(req.body?.designation, 140) || authUser.designation;
+    const specialty = asTrimmedString(req.body?.specialty, 100) || null;
+    const institution = asTrimmedString(req.body?.institution, 160) || null;
+    const bio = asTrimmedString(req.body?.bio, 1000) || null;
+    if (name.length < 2) {
+      sendError(res, 400, 'Full name is required.', 'invalid_request');
+      return;
+    }
+
+    await db
+      .update(users)
+      .set({ name, phone, licenseNumber, designation, specialty, institution, bio })
+      .where(eq(users.id, authUser.id));
+
+    const updated = await db.select().from(users).where(eq(users.id, authUser.id)).limit(1);
+    await db.insert(auditLogs).values({
+      id: `log-profile-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.role,
+      module: 'User Profile',
+      action: 'Updated Own Profile',
+      details: `Updated contact and professional profile fields.`,
+      timestamp: new Date().toISOString()
+    });
+    res.json({
+      ok: true,
+      user: updated[0] ? sanitizeUserRow(updated[0]) : { ...authUser, name, phone, licenseNumber, designation }
+    });
+  } catch (err) {
+    handleRouteError(res, 'update own profile', err);
+  }
+});
+
 apiRouter.put('/users/me/signature', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
