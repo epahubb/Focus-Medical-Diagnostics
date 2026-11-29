@@ -205,6 +205,7 @@ export interface Patient {
   tenantId: string;
   mrn: string; // Unique Medical Record Number e.g. TPC-2026-0124
   firstName: string;
+  middleName?: string | null;
   lastName: string;
   dateOfBirth: string;
   age: number;
@@ -213,6 +214,8 @@ export interface Patient {
   email: string;
   nationalId: string; // e.g. Ghana Card GHA-72314-1
   address: string;
+  city?: string | null;
+  region?: string | null;
   bloodGroup: 'A+' | 'A-' | 'B+' | 'B-' | 'AB+' | 'AB-' | 'O+' | 'O-' | 'Unknown';
   genotype: 'AA' | 'AS' | 'SS' | 'AC' | 'SC' | 'CC' | 'Not Recorded';
   identityVerificationStatus?: 'verified' | 'pending_review' | 'unverified';

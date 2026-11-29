@@ -1,0 +1,580 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  MapPin,
+  Pencil,
+  Phone,
+  Search,
+  UserPlus,
+  Users,
+  X
+} from 'lucide-react';
+import { useApp } from '../../../context/AppContext';
+import { roleHasPermission } from '../../../config/rbacCatalog';
+import type { Patient } from '../../../types';
+
+const GHANA_REGIONS = [
+  'Ahafo',
+  'Ashanti',
+  'Bono',
+  'Bono East',
+  'Central',
+  'Eastern',
+  'Greater Accra',
+  'North East',
+  'Northern',
+  'Oti',
+  'Savannah',
+  'Upper East',
+  'Upper West',
+  'Volta',
+  'Western',
+  'Western North'
+];
+
+const PAGE_SIZE = 10;
+
+export const ReceptionPatientRegistryView: React.FC = () => {
+  const {
+    currentTenant,
+    patients,
+    addPatient,
+    updatePatient,
+    checkDuplicatePatient,
+    authenticatedUser,
+    currentUser
+  } = useApp();
+  const activeUser = authenticatedUser || currentUser;
+  const canEdit = roleHasPermission(activeUser.role, 'patient.edit', currentTenant.rolePermissions);
+  const canView = roleHasPermission(activeUser.role, 'patient.view', currentTenant.rolePermissions);
+
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<Patient | null>(null);
+  const [firstName, setFirstName] = useState('');
+  const [middleName, setMiddleName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Female');
+  const [phone, setPhone] = useState('');
+  const [nationalId, setNationalId] = useState('');
+  const [city, setCity] = useState('');
+  const [region, setRegion] = useState('Greater Accra');
+  const [emergencyName, setEmergencyName] = useState('');
+  const [emergencyRelationship, setEmergencyRelationship] = useState('');
+  const [emergencyPhone, setEmergencyPhone] = useState('');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [duplicate, setDuplicate] = useState<Patient | null>(null);
+  const [viewing, setViewing] = useState<Patient | null>(null);
+  const [search, setSearch] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+  const [page, setPage] = useState(1);
+
+  const calculatedAge = useMemo(() => {
+    if (!dateOfBirth) return 0;
+    const birth = new Date(dateOfBirth);
+    if (Number.isNaN(birth.getTime())) return 0;
+    const now = new Date();
+    let age = now.getFullYear() - birth.getFullYear();
+    const beforeBirthday =
+      now.getMonth() < birth.getMonth() ||
+      (now.getMonth() === birth.getMonth() && now.getDate() < birth.getDate());
+    if (beforeBirthday) age -= 1;
+    return Math.max(0, age);
+  }, [dateOfBirth]);
+
+  const tenantPatients = useMemo(
+    () => patients.filter((patient) => patient.tenantId === currentTenant.id),
+    [patients, currentTenant.id]
+  );
+
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return tenantPatients
+      .filter((patient) => {
+        if (!term) return true;
+        const name = [patient.firstName, patient.middleName, patient.lastName].filter(Boolean).join(' ').toLowerCase();
+        return (
+          name.includes(term) ||
+          patient.mrn.toLowerCase().includes(term) ||
+          patient.phone.toLowerCase().includes(term) ||
+          (patient.nationalId || '').toLowerCase().includes(term)
+        );
+      })
+      .filter((patient) => {
+        if (!dateFilter) return true;
+        return new Date(patient.createdAt).toISOString().slice(0, 10) === dateFilter;
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [tenantPatients, search, dateFilter]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, dateFilter]);
+
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
+
+  const resetForm = () => {
+    setEditing(null);
+    setFirstName('');
+    setMiddleName('');
+    setLastName('');
+    setDateOfBirth('');
+    setGender('Female');
+    setPhone('');
+    setNationalId('');
+    setCity('');
+    setRegion('Greater Accra');
+    setEmergencyName('');
+    setEmergencyRelationship('');
+    setEmergencyPhone('');
+    setError('');
+    setDuplicate(null);
+  };
+
+  const openCreate = () => {
+    resetForm();
+    setSuccess('');
+    setShowForm(true);
+  };
+
+  const openEdit = (patient: Patient) => {
+    setEditing(patient);
+    setFirstName(patient.firstName);
+    setMiddleName(patient.middleName || '');
+    setLastName(patient.lastName);
+    setDateOfBirth(patient.dateOfBirth === 'Not Recorded' ? '' : patient.dateOfBirth);
+    setGender(
+      patient.gender === 'Male' || patient.gender === 'Female' || patient.gender === 'Other'
+        ? patient.gender
+        : 'Female'
+    );
+    setPhone(patient.phone);
+    setNationalId(patient.nationalId || '');
+    setCity(patient.city || '');
+    setRegion(patient.region || 'Greater Accra');
+    setEmergencyName(patient.emergencyContact?.name || '');
+    setEmergencyRelationship(patient.emergencyContact?.relationship || '');
+    setEmergencyPhone(patient.emergencyContact?.phone || '');
+    setError('');
+    setDuplicate(null);
+    setSuccess('');
+    setShowForm(true);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const findDuplicate = (): Patient | null => {
+    const normalizedPhone = phone.replace(/[^0-9]/g, '');
+    return (
+      tenantPatients.find((patient) => {
+        if (editing && patient.id === editing.id) return false;
+        if (nationalId.trim() && patient.nationalId && patient.nationalId.toLowerCase() === nationalId.trim().toLowerCase()) {
+          return true;
+        }
+        if (normalizedPhone && patient.phone && patient.phone.replace(/[^0-9]/g, '') === normalizedPhone) {
+          return true;
+        }
+        if (
+          dateOfBirth &&
+          patient.dateOfBirth === dateOfBirth &&
+          patient.firstName.toLowerCase() === firstName.trim().toLowerCase() &&
+          patient.lastName.toLowerCase() === lastName.trim().toLowerCase()
+        ) {
+          return true;
+        }
+        return false;
+      }) || null
+    );
+  };
+
+  const submit = (saveAndAnother: boolean) => {
+    setError('');
+    setSuccess('');
+    setDuplicate(null);
+    if (!firstName.trim() || !lastName.trim()) {
+      setError('First name and last name are required.');
+      return;
+    }
+    if (!phone.trim()) {
+      setError('Phone number is required.');
+      return;
+    }
+    if (!city.trim()) {
+      setError('City is required.');
+      return;
+    }
+
+    const duplicatePatient = findDuplicate();
+    if (duplicatePatient) {
+      setDuplicate(duplicatePatient);
+      return;
+    }
+
+    const emergencyContact =
+      emergencyName.trim() || emergencyPhone.trim()
+        ? {
+            name: emergencyName.trim() || 'Next of Kin',
+            relationship: emergencyRelationship.trim() || 'Relative',
+            phone: emergencyPhone.trim() || phone.trim()
+          }
+        : { name: '', relationship: '', phone: '' };
+
+    const address = [city.trim(), region].filter(Boolean).join(', ');
+
+    if (editing) {
+      updatePatient({
+        ...editing,
+        firstName: firstName.trim(),
+        middleName: middleName.trim() || undefined,
+        lastName: lastName.trim(),
+        dateOfBirth: dateOfBirth || 'Not Recorded',
+        age: calculatedAge,
+        gender,
+        phone: phone.trim(),
+        nationalId: nationalId.trim(),
+        city: city.trim(),
+        region,
+        address: address || editing.address,
+        emergencyContact
+      });
+      setSuccess(`Patient ${editing.mrn} updated successfully.`);
+      setShowForm(false);
+      resetForm();
+      return;
+    }
+
+    const created = addPatient({
+      firstName: firstName.trim(),
+      middleName: middleName.trim() || undefined,
+      lastName: lastName.trim(),
+      dateOfBirth: dateOfBirth || 'Not Recorded',
+      age: calculatedAge,
+      gender,
+      phone: phone.trim(),
+      email: `${firstName.trim().toLowerCase()}.${lastName.trim().toLowerCase()}@patient.${currentTenant.code.toLowerCase()}`,
+      nationalId: nationalId.trim(),
+      address,
+      city: city.trim(),
+      region,
+      bloodGroup: 'Unknown',
+      genotype: 'Not Recorded',
+      allergies: [],
+      emergencyContact,
+      identityVerificationStatus: 'unverified'
+    });
+
+    setSuccess(`Patient registered successfully. Patient ID: ${created.mrn}`);
+    if (saveAndAnother) {
+      resetForm();
+      setShowForm(true);
+    } else {
+      setShowForm(false);
+      resetForm();
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">Patient Registration</h2>
+          <p className="text-xs text-slate-500">
+            Register new patients and manage the facility&apos;s patient registry.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openCreate}
+          className="inline-flex items-center gap-1.5 self-start rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
+        >
+          <UserPlus className="h-3.5 w-3.5" /> Register New Patient
+        </button>
+      </div>
+
+      {success && (
+        <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-semibold text-emerald-800">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{success}</span>
+        </div>
+      )}
+      {error && (
+        <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {duplicate && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <div className="font-bold">Possible duplicate patient</div>
+              <div className="mt-1">
+                A matching patient already exists: <strong>{duplicate.firstName} {duplicate.middleName || ''} {duplicate.lastName}</strong> ({duplicate.mrn}, {duplicate.phone}).
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" onClick={() => setViewing(duplicate)} className="rounded-lg bg-amber-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-800">
+                  View existing patient
+                </button>
+                <button type="button" onClick={() => setDuplicate(null)} className="rounded-lg border border-amber-300 px-3 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100">
+                  Change details
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showForm && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">{editing ? 'Edit Patient' : 'Register New Patient'}</h3>
+              <p className="text-[11px] text-slate-500">
+                {editing ? `Update demographics for ${editing.mrn}.` : 'Fields marked with * are required.'}
+              </p>
+            </div>
+            <button type="button" onClick={() => { setShowForm(false); resetForm(); }} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close registration form">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <section className="space-y-3">
+            <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Personal information</h4>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">First name *</label>
+                <input value={firstName} onChange={(e) => setFirstName(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Middle name</label>
+                <input value={middleName} onChange={(e) => setMiddleName(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Last name *</label>
+                <input value={lastName} onChange={(e) => setLastName(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Date of birth</label>
+                <input type="date" value={dateOfBirth} onChange={(e) => setDateOfBirth(e.target.value)} max={new Date().toISOString().slice(0, 10)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Age</label>
+                <input value={calculatedAge ? `${calculatedAge} years` : 'Not calculated'} readOnly className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-sm font-medium text-slate-700" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Gender</label>
+                <select value={gender} onChange={(e) => setGender(e.target.value as typeof gender)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none">
+                  <option value="Female">Female</option>
+                  <option value="Male">Male</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
+          <section className="space-y-3 border-t border-slate-100 pt-4">
+            <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Contact &amp; identification</h4>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Phone number *</label>
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+233 24 000 0000" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Ghana Card / National ID</label>
+                <input value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="GHA-..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">City *</label>
+                <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Accra" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Region</label>
+                <select value={region} onChange={(e) => setRegion(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none">
+                  {GHANA_REGIONS.map((item) => <option key={item}>{item}</option>)}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Emergency contact (optional)</label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input value={emergencyName} onChange={(e) => setEmergencyName(e.target.value)} placeholder="Name" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
+                  <input value={emergencyRelationship} onChange={(e) => setEmergencyRelationship(e.target.value)} placeholder="Relationship" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
+                  <input value={emergencyPhone} onChange={(e) => setEmergencyPhone(e.target.value)} placeholder="Phone" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
+            <button type="button" onClick={() => { setShowForm(false); resetForm(); }} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">
+              Cancel
+            </button>
+            {!editing && (
+              <button type="button" onClick={() => submit(true)} className="rounded-xl border border-[#2589FF] bg-white px-4 py-2 text-xs font-bold text-[#2589FF] hover:bg-blue-50">
+                Save &amp; Register Another
+              </button>
+            )}
+            <button type="button" onClick={() => submit(false)} className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600">
+              <CheckCircle2 className="h-3.5 w-3.5" /> {editing ? 'Save Changes' : 'Save Patient'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, Patient ID, phone or Ghana Card…"
+              className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-2 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <CalendarDays className="h-3.5 w-3.5 text-slate-400" />
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
+              aria-label="Filter by registration date"
+            />
+            {dateFilter && (
+              <button type="button" onClick={() => setDateFilter('')} className="text-[10px] font-bold text-slate-500 hover:text-slate-800">
+                Clear
+              </button>
+            )}
+          </div>
+          <span className="text-[11px] font-semibold text-slate-500">{filtered.length} patient(s)</span>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Patient ID</th>
+                <th className="px-4 py-3 font-semibold">Patient Name</th>
+                <th className="px-4 py-3 font-semibold">Gender</th>
+                <th className="px-4 py-3 text-right font-semibold">Age</th>
+                <th className="px-4 py-3 font-semibold">Phone</th>
+                <th className="px-4 py-3 font-semibold">Date Registered</th>
+                <th className="px-4 py-3 text-right font-semibold">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {paged.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                    No patients match the current search or registration-date filter.
+                  </td>
+                </tr>
+              ) : (
+                paged.map((patient) => (
+                  <tr key={patient.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3 font-mono font-bold text-slate-900">{patient.mrn}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-slate-900">
+                        {patient.firstName} {patient.middleName || ''} {patient.lastName}
+                      </div>
+                      {patient.nationalId && <div className="font-mono text-[10px] text-slate-400">{patient.nationalId}</div>}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">{patient.gender}</td>
+                    <td className="px-4 py-3 text-right font-mono text-slate-700">{patient.age}</td>
+                    <td className="px-4 py-3 font-mono text-slate-600">{patient.phone}</td>
+                    <td className="px-4 py-3 text-slate-500">{new Date(patient.createdAt).toLocaleDateString()}</td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {canView && (
+                          <button type="button" onClick={() => setViewing(patient)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]">
+                            <Eye className="h-3 w-3" /> View Profile
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button type="button" onClick={() => openEdit(patient)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]">
+                            <Pencil className="h-3 w-3" /> Edit
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex flex-col gap-2 border-t border-slate-100 px-4 py-3 text-[11px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+          <span>
+            Page {page} of {pageCount} · {filtered.length} record(s)
+          </span>
+          <div className="flex items-center gap-2">
+            <button type="button" disabled={page <= 1} onClick={() => setPage((prev) => Math.max(1, prev - 1))} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold text-slate-600 disabled:opacity-40">
+              <ChevronLeft className="h-3 w-3" /> Previous
+            </button>
+            <button type="button" disabled={page >= pageCount} onClick={() => setPage((prev) => Math.min(pageCount, prev + 1))} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold text-slate-600 disabled:opacity-40">
+              Next <ChevronRight className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {viewing && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
+          <div className="my-8 w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                  <Users className="h-4 w-4 text-[#2589FF]" /> {viewing.firstName} {viewing.middleName || ''} {viewing.lastName}
+                </h3>
+                <p className="mt-0.5 font-mono text-[11px] text-slate-500">{viewing.mrn} · Registered {new Date(viewing.createdAt).toLocaleString()}</p>
+              </div>
+              <button type="button" onClick={() => setViewing(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close patient profile">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2">
+              {[
+                ['Gender', viewing.gender],
+                ['Age', `${viewing.age} years`],
+                ['Date of birth', viewing.dateOfBirth],
+                ['Phone', viewing.phone],
+                ['Ghana Card / National ID', viewing.nationalId || 'Not provided'],
+                ['City', viewing.city || 'Not recorded'],
+                ['Region', viewing.region || 'Not recorded'],
+                ['Address', viewing.address || 'Not recorded'],
+                ['Emergency contact', viewing.emergencyContact?.name ? `${viewing.emergencyContact.name} (${viewing.emergencyContact.relationship || 'Contact'}) · ${viewing.emergencyContact.phone}` : 'Not provided'],
+                ['Identity status', viewing.identityVerificationStatus || 'unverified']
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-xl bg-slate-50 p-3">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">{label}</div>
+                  <div className="mt-1 text-xs font-semibold text-slate-800">{value}</div>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end border-t border-slate-100 p-4">
+              {canEdit && (
+                <button type="button" onClick={() => { const patient = viewing; setViewing(null); openEdit(patient); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600">
+                  <Pencil className="h-3.5 w-3.5" /> Edit patient
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

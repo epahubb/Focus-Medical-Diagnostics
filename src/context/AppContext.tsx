@@ -445,7 +445,13 @@ interface AppContextType {
   patients: Patient[];
   addPatient: (data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>) => Patient;
   updatePatient: (patient: Patient) => void;
-  checkDuplicatePatient: (firstName: string, lastName: string, phone: string, nationalId: string) => Patient | null;
+  checkDuplicatePatient: (
+    firstName: string,
+    lastName: string,
+    phone: string,
+    nationalId: string,
+    dateOfBirth?: string
+  ) => Patient | null;
   selectedPatientId: string | null;
   setSelectedPatientId: (id: string | null) => void;
 
@@ -2444,15 +2450,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void apiRequest('/api/notifications', 'POST', notif);
   };
 
-  const checkDuplicatePatient = (firstName: string, lastName: string, phone: string, nationalId: string): Patient | null => {
+  const checkDuplicatePatient = (
+    firstName: string,
+    lastName: string,
+    phone: string,
+    nationalId: string,
+    dateOfBirth?: string
+  ): Patient | null => {
     const norm = (s: string) => s.trim().toLowerCase();
-    return patients
-      .filter((p) => p.tenantId === currentTenant.id)
-      .find(p => {
-        if (nationalId && p.nationalId && norm(p.nationalId) === norm(nationalId)) return true;
-        if (norm(p.firstName) === norm(firstName) && norm(p.lastName) === norm(lastName) && p.phone === phone) return true;
-        return false;
-      }) || null;
+    const normPhone = (s: string) => s.replace(/[^0-9]/g, '');
+    return (
+      patients
+        .filter((p) => p.tenantId === currentTenant.id)
+        .find((p) => {
+          if (nationalId && p.nationalId && norm(p.nationalId) === norm(nationalId)) return true;
+          if (phone && p.phone && normPhone(p.phone) === normPhone(phone)) return true;
+          if (
+            dateOfBirth &&
+            p.dateOfBirth &&
+            norm(p.firstName) === norm(firstName) &&
+            norm(p.lastName) === norm(lastName) &&
+            p.dateOfBirth === dateOfBirth
+          ) {
+            return true;
+          }
+          return false;
+        }) || null
+    );
   };
 
   const addPatient = (data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>): Patient => {

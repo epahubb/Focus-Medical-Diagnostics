@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   UserPlus,
   FilePlus2,
@@ -13,6 +13,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
+import { ReceptionPatientRegistryView } from './ReceptionPatientRegistryView';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -89,176 +90,7 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
   }
 
   if (menu === 'rec_register' || menu === 'rec_patients') {
-    const filteredPats = tenantPatients.filter((p) => {
-      const q = (patSearch || searchQuery).toLowerCase();
-      return (
-        !q ||
-        `${p.firstName} ${p.lastName}`.toLowerCase().includes(q) ||
-        p.mrn.toLowerCase().includes(q) ||
-        p.phone.includes(q)
-      );
-    });
-
-    return (
-      <div className="space-y-5">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">Patient Registration &amp; Radiology Identification</h2>
-          <p className="text-xs text-slate-500">
-            Shared TeapCare Patient Registry — zero duplicate entry across Reception, Modality Worklist, PACS, and Billing.
-          </p>
-        </div>
-
-        <div className={`grid grid-cols-1 gap-5 ${menu === 'rec_register' ? 'max-w-2xl' : 'lg:grid-cols-12'}`}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!firstName.trim() || !lastName.trim()) return;
-              const dup = checkDuplicatePatient(firstName, lastName, phone, nationalId);
-              if (dup) {
-                pushToast('warning', `Patient already exists in registry: ${dup.firstName} ${dup.lastName} (${dup.mrn})`);
-                setReqPatientId(dup.id);
-                return;
-              }
-              const birthYear = new Date(dob).getFullYear() || 1990;
-              const created = addPatient({
-                firstName: firstName.trim(),
-                lastName: lastName.trim(),
-                dateOfBirth: dob,
-                age: Math.max(1, new Date().getFullYear() - birthYear),
-                gender,
-                phone: phone.trim(),
-                email: `${firstName.trim().toLowerCase()}.${lastName.trim().toLowerCase()}@patient.${currentTenant.code.toLowerCase()}`,
-                nationalId: nationalId || `ID-${Math.floor(100000000 + Math.random() * 899999999)}`,
-                address: address || currentTenant.address || '',
-                bloodGroup: 'Unknown',
-                genotype: 'Not Recorded',
-                allergies: [],
-                emergencyContact: { name: 'Next of Kin', relationship: 'Relative', phone: phone.trim() }
-              });
-              setReqPatientId(created.id);
-              setFirstName('');
-              setLastName('');
-              setNationalId('');
-              pushToast('success', `Registered ${created.firstName} ${created.lastName} (${created.mrn})`);
-            }}
-            className={`bg-white rounded-2xl border border-slate-200/80 p-5 space-y-3 text-xs ${
-              menu === 'rec_patients' ? 'hidden' : menu === 'rec_register' ? '' : 'lg:col-span-5'
-            }`}
-          >
-            <div className="font-bold text-slate-900 text-sm flex items-center gap-2 border-b border-slate-100 pb-2.5">
-              <UserPlus className="w-4 h-4 text-[#2589FF]" /> Register New Patient
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                required
-                placeholder="First Name"
-                value={firstName}
-                onChange={(e) => setFirstName(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
-              />
-              <input
-                required
-                placeholder="Last Name"
-                value={lastName}
-                onChange={(e) => setLastName(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                type="date"
-                value={dob}
-                onChange={(e) => setDob(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
-              />
-              <select
-                value={gender}
-                onChange={(e) => setGender(e.target.value as any)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
-              >
-                <option value="Female">Female</option>
-                <option value="Male">Male</option>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-            <input
-              required
-              placeholder="Phone (+233 ...)"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
-            />
-            <input
-              placeholder="Ghana Card / National ID"
-              value={nationalId}
-              onChange={(e) => setNationalId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
-            />
-            <input
-              placeholder="Residential Address"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="w-full py-2.5 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl font-bold"
-            >
-              Save Patient to Shared Registry
-            </button>
-          </form>
-
-          <div
-            className={`bg-white rounded-2xl border border-slate-200/80 overflow-hidden ${
-              menu === 'rec_register' ? 'hidden' : menu === 'rec_patients' ? 'lg:col-span-12' : 'lg:col-span-7'
-            }`}
-          >
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-3">
-              <span className="font-bold text-sm text-slate-900">Registered Patients ({filteredPats.length})</span>
-              <div className="relative w-60">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  value={patSearch}
-                  onChange={(e) => setPatSearch(e.target.value)}
-                  placeholder="Search MRN, name, phone..."
-                  className="w-full rounded-xl border border-slate-200 bg-[#F6F8FC] pl-8 pr-3 py-2 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:bg-white focus:outline-none"
-                />
-              </div>
-            </div>
-            <div className="divide-y divide-slate-100 text-xs max-h-[420px] overflow-y-auto">
-              {filteredPats.length === 0 ? (
-                <div className="p-8 text-center text-slate-400">
-                  No patients match your search in this facility. Register a new patient using the form.
-                </div>
-              ) : (
-                filteredPats.map((p) => (
-                  <div key={p.id} className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70">
-                    <div>
-                      <div className="font-bold text-slate-900">
-                        {p.firstName} {p.lastName}{' '}
-                        <span className="font-mono font-normal text-slate-400">· {p.mrn}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        {p.gender} · {p.age}y · {p.phone} · ID: {p.nationalId}
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => {
-                        setReqPatientId(p.id);
-                        setActiveMenu('rec_requests');
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-[#2589FF]/10 hover:bg-[#2589FF] text-[#2589FF] hover:text-white font-semibold text-[11px] whitespace-nowrap transition-colors"
-                    >
-                      Order Imaging
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+    return <ReceptionPatientRegistryView />;
   }
 
   if (menu === 'rec_requests') {
@@ -300,7 +132,7 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
                 className="w-full border border-slate-200 rounded-xl px-3 py-2.5 font-semibold"
               >
                 {tenantPatients.length === 0 ? (
-                  <option value="">No registered patients — register one first</option>
+                  <option value="">No registered patients � register one first</option>
                 ) : (
                   tenantPatients.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -319,7 +151,7 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
               >
                 {examCatalogue.map((ex) => (
                   <option key={ex.id} value={ex.id}>
-                    [{ex.modality}] {ex.name} — {currentTenant.currency} {ex.price.toFixed(2)}
+                    [{ex.modality}] {ex.name} � {currentTenant.currency} {ex.price.toFixed(2)}
                   </option>
                 ))}
               </select>
@@ -333,7 +165,7 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
                 <span className="font-bold text-slate-900">Patient Preparation Instructions:</span>{' '}
                 {selectedExam.preparationNotes}{' '}
                 <span className="font-mono text-[11px] text-slate-500">
-                  ({selectedExam.durationMins} mins · {selectedExam.protocolSummary || selectedExam.modality})
+                  ({selectedExam.durationMins} mins � {selectedExam.protocolSummary || selectedExam.modality})
                 </span>
               </div>
             </div>
@@ -481,7 +313,7 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
                     </td>
                     <td className="py-3 px-4 max-w-xs">
                       <div className="font-semibold text-slate-800">
-                        <span className="font-mono text-[#2589FF] mr-1">{o.modality}</span> · {o.examName}
+                        <span className="font-mono text-[#2589FF] mr-1">{o.modality}</span> � {o.examName}
                       </div>
                       <div className="text-[11px] text-slate-500 truncate">{exam?.preparationNotes || 'Standard protocol'}</div>
                     </td>
