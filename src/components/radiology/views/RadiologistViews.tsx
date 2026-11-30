@@ -23,6 +23,8 @@ const DiagnosticDicomViewer = React.lazy(() =>
   import('../../dicom/DiagnosticDicomViewer').then((m) => ({ default: m.DiagnosticDicomViewer }))
 );
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 
@@ -106,6 +108,9 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
     null;
 
   const [modalityFilter, setModalityFilter] = useState<string>('all');
+  const [tableSearch, setTableSearch] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [findings, setFindings] = useState('');
   const [impression, setImpression] = useState('');
   const [recommendations, setRecommendations] = useState('');
@@ -201,15 +206,28 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
 
   const filteredOrders = tenantOrders.filter((o) => {
     const pat = patients.find((p) => p.id === o.patientId);
-    const patName = pat ? `${pat.firstName} ${pat.lastName}`.toLowerCase() : '';
-    const q = searchQuery.toLowerCase();
-    const matchSearch =
-      !q ||
-      o.accessionNumber.toLowerCase().includes(q) ||
-      o.examName.toLowerCase().includes(q) ||
-      patName.includes(q);
+    const haystack = [
+      o.accessionNumber,
+      o.examName,
+      o.modality,
+      o.priority,
+      o.status,
+      o.referringDoctor,
+      o.assignedRadiologist || '',
+      pat?.firstName,
+      pat?.lastName,
+      pat?.mrn,
+      pat?.phone
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    const q = `${searchQuery} ${tableSearch}`.trim().toLowerCase();
+    const matchSearch = !q || haystack.includes(q);
     const matchMod = modalityFilter === 'all' || o.modality === modalityFilter;
-    return matchSearch && matchMod;
+    const matchPriority = priorityFilter === 'all' || o.priority === priorityFilter;
+    const matchStatus = statusFilter === 'all' || o.status === statusFilter;
+    return matchSearch && matchMod && matchPriority && matchStatus;
   });
 
   const radiologistStaff = staffUsers.filter((u) => u.role === 'Consultant Radiologist' || u.role === 'Radiology Admin');
@@ -937,6 +955,48 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
         </div>
       )}
 
+      <TableToolbar
+        search={tableSearch}
+        onSearchChange={setTableSearch}
+        placeholder="Search accession, patient, MRN, examination or clinician…"
+        resultCount={listOrders.length}
+        resultLabel="study"
+        onClear={() => {
+          setTableSearch('');
+          setModalityFilter('all');
+          setPriorityFilter('all');
+          setStatusFilter('all');
+        }}
+        filters={[
+          {
+            key: 'priority',
+            label: 'Filter by priority',
+            value: priorityFilter,
+            onChange: setPriorityFilter,
+            options: [
+              { value: 'all', label: 'All priorities' },
+              { value: 'stat', label: 'STAT' },
+              { value: 'urgent', label: 'Urgent' },
+              { value: 'routine', label: 'Routine' }
+            ]
+          },
+          {
+            key: 'status',
+            label: 'Filter by status',
+            value: statusFilter,
+            onChange: setStatusFilter,
+            options: [
+              { value: 'all', label: 'All statuses' },
+              { value: 'scheduled', label: 'Scheduled' },
+              { value: 'checked_in', label: 'Checked in' },
+              { value: 'acquired', label: 'Acquired' },
+              { value: 'reported', label: 'Reported' },
+              { value: 'verified', label: 'Verified' }
+            ]
+          }
+        ]}
+      />
+
       <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -1045,7 +1105,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                        <button
+                        <RowAction
                           disabled={!assignedToMe}
                           title={
                             assignedToMe
@@ -1056,15 +1116,12 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                             setSelectedViewerOrderId(o.id);
                             setActiveMenu('rad_viewer');
                           }}
-                          className={`px-2.5 py-1.5 rounded-lg font-semibold text-[11px] inline-flex items-center gap-1 ${
-                            assignedToMe
-                              ? 'bg-slate-900 hover:bg-slate-800 text-white'
-                              : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                          }`}
+                          icon={assignedToMe ? <MonitorPlay className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
                         >
-                          {assignedToMe ? <MonitorPlay className="w-3 h-3" /> : <Lock className="w-3 h-3" />} DICOM
-                        </button>
-                        <button
+                          DICOM
+                        </RowAction>
+                        <RowAction
+                          variant="primary"
                           disabled={!assignedToMe}
                           title={
                             assignedToMe
@@ -1075,22 +1132,17 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                             setSelectedViewerOrderId(o.id);
                             setActiveMenu('rad_reporting');
                           }}
-                          className={`px-2.5 py-1.5 rounded-lg font-semibold text-[11px] inline-flex items-center gap-1 ${
-                            assignedToMe
-                              ? 'bg-[#2589FF] hover:bg-blue-600 text-white'
-                              : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                          }`}
+                          icon={assignedToMe ? <FileText className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
                         >
-                          {assignedToMe ? <FileText className="w-3 h-3" /> : <Lock className="w-3 h-3" />}{' '}
                           {o.status === 'verified' ? 'View/Amend' : 'Report'}
-                        </button>
+                        </RowAction>
                         {o.status === 'verified' && (
-                          <button
+                          <RowAction
+                            icon={<Printer className="h-3 w-3" />}
                             onClick={() => setPrintOrder(o)}
-                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-[11px] inline-flex items-center gap-1"
                           >
-                            <Printer className="w-3 h-3" /> PDF
-                          </button>
+                            PDF
+                          </RowAction>
                         )}
                       </td>
                     </tr>

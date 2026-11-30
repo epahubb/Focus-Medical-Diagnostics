@@ -11,6 +11,8 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
+import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
 
 interface Props {
@@ -39,6 +41,9 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
   const [uploadedFileName, setUploadedFileName] = useState<string>('');
   const [techNotes, setTechNotes] = useState('');
   const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
+  const [tableSearch, setTableSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [modalityFilter, setModalityFilter] = useState('all');
 
   useEffect(() => {
     if (!selectedOrderId || !nonUsOrders.some((o) => o.id === selectedOrderId)) {
@@ -308,6 +313,31 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
 
   // tech_worklist & tech_scheduled
   const displayList = menu === 'tech_scheduled' ? pendingOrders : nonUsOrders;
+  const modalityOptions = Array.from(new Set(displayList.map((order) => order.modality))).sort();
+  const filteredDisplayList = displayList.filter((order) => {
+    if (statusFilter !== 'all' && order.status !== statusFilter) return false;
+    if (modalityFilter !== 'all' && order.modality !== modalityFilter) return false;
+    const term = tableSearch.trim().toLowerCase();
+    if (!term) return true;
+    const patient = patients.find((item) => item.id === order.patientId);
+    return [
+      order.accessionNumber,
+      order.examName,
+      order.modality,
+      order.priority,
+      order.status,
+      order.referringDoctor,
+      patient?.firstName,
+      patient?.lastName,
+      patient?.mrn,
+      patient?.phone
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(term);
+  });
+
   return (
     <div className="space-y-5">
       <div>
@@ -318,6 +348,45 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
           Select an examination to verify patient preparation, acquire images and assign the study to a radiologist.
         </p>
       </div>
+
+      <TableToolbar
+        search={tableSearch}
+        onSearchChange={setTableSearch}
+        placeholder="Search accession, patient, MRN, modality or examination…"
+        resultCount={filteredDisplayList.length}
+        resultLabel="examination"
+        onClear={() => {
+          setTableSearch('');
+          setStatusFilter('all');
+          setModalityFilter('all');
+        }}
+        filters={[
+          {
+            key: 'status',
+            label: 'Filter by status',
+            value: statusFilter,
+            onChange: setStatusFilter,
+            options: [
+              { value: 'all', label: 'All statuses' },
+              { value: 'scheduled', label: 'Scheduled' },
+              { value: 'checked_in', label: 'Checked in' },
+              { value: 'acquired', label: 'Acquired' },
+              { value: 'reported', label: 'Reported' },
+              { value: 'verified', label: 'Verified' }
+            ]
+          },
+          {
+            key: 'modality',
+            label: 'Filter by modality',
+            value: modalityFilter,
+            onChange: setModalityFilter,
+            options: [
+              { value: 'all', label: 'All modalities' },
+              ...modalityOptions.map((modality) => ({ value: modality, label: modality }))
+            ]
+          }
+        ]}
+      />
 
       <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
         <div className="overflow-x-auto">
@@ -333,14 +402,16 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
               </tr>
             </thead>
           <tbody className="divide-y divide-slate-100">
-            {displayList.length === 0 ? (
+            {filteredDisplayList.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-10 text-center text-slate-400">
-                  No examinations in this modality worklist.
+                  {displayList.length === 0
+                    ? 'No examinations in this modality worklist.'
+                    : 'No examinations match the current search or filters.'}
                 </td>
               </tr>
             ) : (
-              displayList.map((o) => {
+              filteredDisplayList.map((o) => {
                 const p = patients.find((pt) => pt.id === o.patientId);
                 return (
                   <tr key={o.id} className="hover:bg-slate-50/70">
@@ -363,15 +434,16 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
                       {o.status.replace('_', ' ')}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <button
+                      <RowAction
+                        variant="primary"
+                        icon={<ScanLine className="h-3 w-3" />}
                         onClick={() => {
                           setSelectedOrderId(o.id);
                           setActiveMenu('tech_acquisition');
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-[#2589FF] hover:bg-blue-600 text-white font-semibold text-[11px] inline-flex items-center gap-1"
                       >
-                        <ScanLine className="w-3 h-3" /> Acquire Study
-                      </button>
+                        Acquire study
+                      </RowAction>
                     </td>
                   </tr>
                 );

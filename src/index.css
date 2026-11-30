@@ -840,3 +840,13 @@ html.dark .tc-portal .tc-stage select,
 html.dark .tc-portal .tc-stage textarea {
   color: #f1f5f9;
 }
+/* Active workspace navigation must always be a filled brand pill. */
+.tc-portal aside nav button[aria-current='page'] {
+  background-color: var(--tc-brand) !important;
+  border-color: var(--tc-brand) !important;
+  color: #ffffff !important;
+}
+
+.tc-portal aside nav button[aria-current='page'] * {
+  color: #ffffff !important;
+}

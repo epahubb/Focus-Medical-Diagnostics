@@ -5,6 +5,7 @@ import {
   X
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
+import { TableToolbar } from '../../common/TableToolbar';
 import type { PhysicianReferral } from '../../../types';
 
 type ReferralProgress = 'submitted' | 'scheduled' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled';
@@ -53,6 +54,8 @@ export const ReferringMyReferralsView: React.FC = () => {
   const [tab, setTab] = useState<'patient' | 'commission'>('patient');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ReferralProgress>('all');
+  const [commissionSearch, setCommissionSearch] = useState('');
+  const [commissionStatus, setCommissionStatus] = useState('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const myReferrals = useMemo(
@@ -165,6 +168,17 @@ export const ReferringMyReferralsView: React.FC = () => {
         : '—'
     }))
   );
+
+  const filteredCommissionLines = commissionLines.filter((line) => {
+    if (commissionStatus !== 'all' && line.status !== commissionStatus) return false;
+    const term = commissionSearch.trim().toLowerCase();
+    if (!term) return true;
+    return [line.procedure, line.referralId, line.patientName, line.status, line.settlement]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(term);
+  });
 
   const downloadStatement = () => {
     const rows: string[][] = [
@@ -367,6 +381,33 @@ export const ReferringMyReferralsView: React.FC = () => {
                 <Download className="h-3.5 w-3.5" /> Download commission statement
               </button>
             </div>
+            <div className="p-3">
+              <TableToolbar
+                search={commissionSearch}
+                onSearchChange={setCommissionSearch}
+                placeholder="Search procedure, referral, patient or settlement…"
+                resultCount={filteredCommissionLines.length}
+                resultLabel="commission line"
+                onClear={() => {
+                  setCommissionSearch('');
+                  setCommissionStatus('all');
+                }}
+                filters={[
+                  {
+                    key: 'status',
+                    label: 'Filter by commission status',
+                    value: commissionStatus,
+                    onChange: setCommissionStatus,
+                    options: [
+                      { value: 'all', label: 'All statuses' },
+                      { value: 'pending', label: 'Pending' },
+                      { value: 'earned', label: 'Earned' },
+                      { value: 'paid', label: 'Paid' }
+                    ]
+                  }
+                ]}
+              />
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-500">
@@ -379,14 +420,16 @@ export const ReferringMyReferralsView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {commissionLines.length === 0 ? (
+                  {filteredCommissionLines.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
-                        No commission has been calculated for this facility yet.
+                        {commissionLines.length === 0
+                          ? 'No commission has been calculated for this facility yet.'
+                          : 'No commission lines match the current search or filters.'}
                       </td>
                     </tr>
                   ) : (
-                    commissionLines.map((line, index) => (
+                    filteredCommissionLines.map((line, index) => (
                       <tr key={`${line.referralId}-${index}`} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3 font-semibold text-slate-800">{line.procedure}</td>
                         <td className="px-4 py-3 font-mono text-[11px] text-slate-500">{line.referralId}</td>

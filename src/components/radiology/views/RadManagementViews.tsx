@@ -12,6 +12,7 @@ import { RadiologyNavMenu } from '../../../types/radiology';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { TableToolbar } from '../../common/TableToolbar';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -21,6 +22,8 @@ export const RadManagementViews: React.FC<Props> = ({ menu }) => {
   const { currentTenant, radiologyOrders, invoices } = useApp();
   const { modalities, storagePools, examCatalogue, staffUsers } = useRadiology();
   const [period, setPeriod] = useState<'7d' | '30d' | '90d'>('30d');
+  const [equipmentSearch, setEquipmentSearch] = useState('');
+  const [equipmentStatus, setEquipmentStatus] = useState('all');
 
   const orders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
   const radInvoices = invoices.filter(
@@ -316,6 +319,14 @@ export const RadManagementViews: React.FC<Props> = ({ menu }) => {
   const onlineDevices = modalities.filter((m) => m.status === 'online' || m.status === 'busy').length;
   const deviceAvailability =
     modalities.length > 0 ? Math.round((onlineDevices / modalities.length) * 100) : null;
+  const equipmentTerm = equipmentSearch.trim().toLowerCase();
+  const filteredModalities = modalities.filter((m) => {
+    if (equipmentStatus !== 'all' && m.status !== equipmentStatus) return false;
+    if (!equipmentTerm) return true;
+    return [m.name, m.modality, m.aeTitle, m.roomLocation, m.manufacturer, m.model, m.status, m.qaStatus]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(equipmentTerm));
+  });
 
   return (
     <div className="space-y-6">
@@ -333,6 +344,34 @@ export const RadManagementViews: React.FC<Props> = ({ menu }) => {
               <Cpu className="w-4 h-4 text-[#2589FF]" /> Imaging Modality Performance ({modalities.length} Devices)
             </h2>
           </div>
+          <div className="px-4 pt-3">
+            <TableToolbar
+              search={equipmentSearch}
+              onSearchChange={setEquipmentSearch}
+              placeholder="Search modality, device, AE title or room…"
+              filters={[
+                {
+                  key: 'status',
+                  label: 'Device status',
+                  value: equipmentStatus,
+                  onChange: setEquipmentStatus,
+                  options: [
+                    { value: 'all', label: 'All statuses' },
+                    { value: 'online', label: 'Online' },
+                    { value: 'busy', label: 'Busy' },
+                    { value: 'maintenance', label: 'Maintenance' },
+                    { value: 'offline', label: 'Offline' }
+                  ]
+                }
+              ]}
+              resultCount={filteredModalities.length}
+              resultLabel="device"
+              onClear={() => {
+                setEquipmentSearch('');
+                setEquipmentStatus('all');
+              }}
+            />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50/70 text-slate-500 border-b border-slate-100">
@@ -345,14 +384,14 @@ export const RadManagementViews: React.FC<Props> = ({ menu }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {modalities.length === 0 ? (
+                {filteredModalities.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-slate-400">
-                      No DICOM modalities registered yet for {currentTenant.name}.
+                      No DICOM modalities match the current search or filter.
                     </td>
                   </tr>
                 ) : (
-                  modalities.map((m) => (
+                  filteredModalities.map((m) => (
                     <tr key={m.id} className="hover:bg-slate-50/60">
                       <td className="py-3 px-4">
                         <div className="font-semibold text-slate-900">{m.name}</div>

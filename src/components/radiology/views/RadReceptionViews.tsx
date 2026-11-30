@@ -1,12 +1,227 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { CheckCircle2, FilePlus2, UserCheck } from 'lucide-react';
 import type { RadiologyNavMenu } from '../../../types/radiology';
+import type { Patient, RadiologyExamItem, RadiologyOrder } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { ReceptionPatientRegistryView } from './ReceptionPatientRegistryView';
 import { ReceptionServiceRequestsView } from './ReceptionServiceRequestsView';
+import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
+
+interface AppointmentTableProps {
+  menu: RadiologyNavMenu;
+  orders: RadiologyOrder[];
+  patients: Patient[];
+  exams: RadiologyExamItem[];
+  onCheckIn: (orderId: string) => void;
+  onNewRequest: () => void;
+}
+
+const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
+  menu,
+  orders,
+  patients,
+  exams,
+  onCheckIn,
+  onNewRequest
+}) => {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [modalityFilter, setModalityFilter] = useState('all');
+
+  const baseOrders = useMemo(
+    () =>
+      menu === 'rec_checkins'
+        ? orders.filter((order) => order.status === 'scheduled' || order.status === 'checked_in')
+        : orders,
+    [menu, orders]
+  );
+
+  const modalityOptions = useMemo(
+    () => Array.from(new Set(baseOrders.map((order) => order.modality))).sort(),
+    [baseOrders]
+  );
+
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return baseOrders.filter((order) => {
+      if (statusFilter !== 'all' && order.status !== statusFilter) return false;
+      if (modalityFilter !== 'all' && order.modality !== modalityFilter) return false;
+      if (!term) return true;
+      const patient = patients.find((item) => item.id === order.patientId);
+      return [
+        order.accessionNumber,
+        order.examName,
+        order.modality,
+        order.referringDoctor,
+        patient?.firstName,
+        patient?.lastName,
+        patient?.mrn,
+        patient?.phone
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
+    });
+  }, [baseOrders, search, statusFilter, modalityFilter, patients]);
+
+  const clearFilters = () => {
+    setSearch('');
+    setStatusFilter('all');
+    setModalityFilter('all');
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">
+            {menu === 'rec_checkins' ? 'Patient Arrival Check-Ins' : 'Imaging Appointments & Modality Schedule'}
+          </h2>
+          <p className="text-xs text-slate-500">
+            Check in arriving patients to flag their study READY on the Radiographer / Sonographer Modality Worklist.
+          </p>
+        </div>
+        <RowAction
+          variant="primary"
+          icon={<FilePlus2 className="h-3.5 w-3.5" />}
+          onClick={onNewRequest}
+          className="self-start px-4 py-2 text-xs"
+        >
+          New Request
+        </RowAction>
+      </div>
+
+      <TableToolbar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search accession, patient, MRN, phone or examination…"
+        resultCount={filtered.length}
+        resultLabel="appointment"
+        onClear={clearFilters}
+        filters={[
+          {
+            key: 'status',
+            label: 'Filter by status',
+            value: statusFilter,
+            onChange: setStatusFilter,
+            options: [
+              { value: 'all', label: 'All statuses' },
+              { value: 'scheduled', label: 'Scheduled' },
+              { value: 'checked_in', label: 'Checked in' },
+              { value: 'acquired', label: 'Acquired' },
+              { value: 'reported', label: 'Reported' },
+              { value: 'verified', label: 'Verified' }
+            ]
+          },
+          {
+            key: 'modality',
+            label: 'Filter by modality',
+            value: modalityFilter,
+            onChange: setModalityFilter,
+            options: [
+              { value: 'all', label: 'All modalities' },
+              ...modalityOptions.map((modality) => ({ value: modality, label: modality }))
+            ]
+          }
+        ]}
+      />
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[680px] text-left text-xs">
+            <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Accession</th>
+                <th className="px-4 py-3 font-semibold">Patient</th>
+                <th className="px-4 py-3 font-semibold">Examination &amp; Prep</th>
+                <th className="px-4 py-3 font-semibold">Scheduled Slot</th>
+                <th className="px-4 py-3 font-semibold">Status</th>
+                <th className="px-4 py-3 text-right font-semibold">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                    {baseOrders.length === 0
+                      ? menu === 'rec_checkins'
+                        ? 'No scheduled or checked-in imaging patients in queue.'
+                        : 'No imaging appointments scheduled yet for this facility.'
+                      : 'No appointments match the current search or filters.'}
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((order) => {
+                  const patient = patients.find((item) => item.id === order.patientId);
+                  const exam = exams.find((item) => item.id === order.examId);
+                  return (
+                    <tr key={order.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3 font-mono font-bold text-slate-900">
+                        {order.accessionNumber}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-bold text-slate-900">
+                          {patient ? `${patient.firstName} ${patient.lastName}` : 'Patient'}
+                        </div>
+                        <div className="font-mono text-[11px] text-slate-400">
+                          {patient?.mrn || 'No MRN'} · {patient?.phone || 'No phone'}
+                        </div>
+                      </td>
+                      <td className="max-w-xs px-4 py-3">
+                        <div className="font-semibold text-slate-800">
+                          <span className="mr-1 font-mono text-[#2589FF]">{order.modality}</span> · {order.examName}
+                        </div>
+                        <div className="truncate text-[11px] text-slate-500">
+                          {exam?.preparationNotes || 'Standard protocol'}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-slate-600">
+                        {new Date(order.scheduledDate).toLocaleString()}
+                      </td>
+                      <td className="px-4 py-3 font-semibold capitalize">
+                        <span
+                          className={
+                            order.status === 'checked_in'
+                              ? 'text-emerald-700'
+                              : order.status === 'scheduled'
+                                ? 'text-amber-700'
+                                : 'text-[#2589FF]'
+                          }
+                        >
+                          {order.status.replace('_', ' ')}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {order.status === 'scheduled' ? (
+                          <RowAction
+                            variant="primary"
+                            icon={<UserCheck className="h-3 w-3" />}
+                            onClick={() => onCheckIn(order.id)}
+                          >
+                            Check in
+                          </RowAction>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> On worklist
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -43,115 +258,14 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
     return <ReceptionServiceRequestsView initialSearch={searchQuery} />;
   }
 
-  // rec_appointments & rec_checkins
-  const list =
-    menu === 'rec_checkins'
-      ? tenantOrders.filter((order) => order.status === 'scheduled' || order.status === 'checked_in')
-      : tenantOrders;
-
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            {menu === 'rec_checkins' ? 'Patient Arrival Check-Ins' : 'Imaging Appointments & Modality Schedule'}
-          </h2>
-          <p className="text-xs text-slate-500">
-            Check in arriving patients to immediately flag their study READY on the Radiographer / Sonographer Modality
-            Worklist.
-          </p>
-        </div>
-        <button
-          onClick={() => setActiveMenu('rec_requests')}
-          className="flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
-        >
-          <FilePlus2 className="h-3.5 w-3.5" /> New Request
-        </button>
-      </div>
-
-      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-left text-xs">
-            <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
-              <tr>
-                <th className="px-4 py-3 font-semibold">Accession</th>
-                <th className="px-4 py-3 font-semibold">Patient</th>
-                <th className="px-4 py-3 font-semibold">Examination &amp; Prep</th>
-                <th className="px-4 py-3 font-semibold">Scheduled Slot</th>
-                <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 text-right font-semibold">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {list.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-400">
-                    {menu === 'rec_checkins'
-                      ? 'No scheduled or checked-in imaging patients in queue.'
-                      : 'No imaging appointments scheduled yet for this facility.'}
-                  </td>
-                </tr>
-              ) : (
-                list.map((order) => {
-                  const patient = patients.find((item) => item.id === order.patientId);
-                  const exam = examCatalogue.find((item) => item.id === order.examId);
-                  return (
-                    <tr key={order.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-mono font-bold text-slate-900">
-                        {order.accessionNumber}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-bold text-slate-900">
-                          {patient ? `${patient.firstName} ${patient.lastName}` : 'Patient'}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-400">{patient?.phone}</div>
-                      </td>
-                      <td className="max-w-xs px-4 py-3">
-                        <div className="font-semibold text-slate-800">
-                          <span className="mr-1 font-mono text-[#2589FF]">{order.modality}</span> · {order.examName}
-                        </div>
-                        <div className="truncate text-[11px] text-slate-500">
-                          {exam?.preparationNotes || 'Standard protocol'}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-slate-600">
-                        {new Date(order.scheduledDate).toLocaleString()}
-                      </td>
-                      <td className="px-4 py-3 font-semibold capitalize">
-                        <span
-                          className={
-                            order.status === 'checked_in'
-                              ? 'text-emerald-700'
-                              : order.status === 'scheduled'
-                                ? 'text-amber-700'
-                                : 'text-[#2589FF]'
-                          }
-                        >
-                          {order.status.replace('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {order.status === 'scheduled' ? (
-                          <button
-                            onClick={() => checkInRadiologyPatient(order.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#2589FF] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-600"
-                          >
-                            <UserCheck className="h-3 w-3" /> Check In Patient
-                          </button>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                            <CheckCircle2 className="h-3.5 w-3.5" /> On Worklist
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+    <ReceptionAppointmentTable
+      menu={menu}
+      orders={tenantOrders}
+      patients={patients}
+      exams={examCatalogue}
+      onCheckIn={checkInRadiologyPatient}
+      onNewRequest={() => setActiveMenu('rec_requests')}
+    />
   );
 };

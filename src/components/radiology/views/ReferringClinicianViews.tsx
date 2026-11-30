@@ -16,6 +16,8 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
 import { ReferringClinicianPortalViews } from './ReferringClinicianPortalViews';
 
 interface Props {
@@ -69,6 +71,9 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
 
   // Reports filter & modal state
   const [reportFilter, setReportFilter] = useState<'all' | 'verified' | 'critical'>('all');
+  const [referralSearch, setReferralSearch] = useState('');
+  const [referralStatusFilter, setReferralStatusFilter] = useState('all');
+  const [referralPriorityFilter, setReferralPriorityFilter] = useState('all');
   const [printOrder, setPrintOrder] = useState<RadiologyOrder | null>(null);
   const [shareRecipient, setShareRecipient] = useState('Specialist Consultation Team');
 
@@ -116,6 +121,28 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
 
   if (menu === 'ref_requests') {
     const selectedExam = examCatalogue.find((e) => e.id === reqExamId);
+    const worklistOrders = filteredOrders.filter((order) => {
+      if (referralStatusFilter !== 'all' && order.status !== referralStatusFilter) return false;
+      if (referralPriorityFilter !== 'all' && order.priority !== referralPriorityFilter) return false;
+      const term = referralSearch.trim().toLowerCase();
+      if (!term) return true;
+      const patient = patients.find((item) => item.id === order.patientId);
+      return [
+        order.accessionNumber,
+        order.examName,
+        order.modality,
+        order.status,
+        order.priority,
+        order.referringDoctor,
+        patient?.firstName,
+        patient?.lastName,
+        patient?.mrn
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
+    });
     return (
       <div className="space-y-6">
         <div>
@@ -234,8 +261,50 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
           {/* Submitted Referrals Tracking Table */}
           <div className="xl:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_14px_-3px_rgba(15,23,42,0.05)] overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">Referred Imaging Orders ({filteredOrders.length})</h2>
+              <h2 className="text-sm font-bold text-slate-900">Referred Imaging Orders ({worklistOrders.length})</h2>
               <span className="text-[11px] font-mono text-slate-400">Live RIS Sync</span>
+            </div>
+            <div className="p-3">
+              <TableToolbar
+                search={referralSearch}
+                onSearchChange={setReferralSearch}
+                placeholder="Search accession, patient, MRN, examination or status…"
+                resultCount={worklistOrders.length}
+                resultLabel="referral"
+                onClear={() => {
+                  setReferralSearch('');
+                  setReferralStatusFilter('all');
+                  setReferralPriorityFilter('all');
+                }}
+                filters={[
+                  {
+                    key: 'status',
+                    label: 'Filter by referral status',
+                    value: referralStatusFilter,
+                    onChange: setReferralStatusFilter,
+                    options: [
+                      { value: 'all', label: 'All statuses' },
+                      { value: 'scheduled', label: 'Scheduled' },
+                      { value: 'checked_in', label: 'Checked in' },
+                      { value: 'acquired', label: 'Acquired' },
+                      { value: 'reported', label: 'Reported' },
+                      { value: 'verified', label: 'Verified' }
+                    ]
+                  },
+                  {
+                    key: 'priority',
+                    label: 'Filter by priority',
+                    value: referralPriorityFilter,
+                    onChange: setReferralPriorityFilter,
+                    options: [
+                      { value: 'all', label: 'All priorities' },
+                      { value: 'stat', label: 'STAT' },
+                      { value: 'urgent', label: 'Urgent' },
+                      { value: 'routine', label: 'Routine' }
+                    ]
+                  }
+                ]}
+              />
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -249,14 +318,16 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredOrders.length === 0 ? (
+                  {worklistOrders.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-10 text-center text-slate-400">
-                        No imaging referrals submitted yet for this facility.
+                        {filteredOrders.length === 0
+                          ? 'No imaging referrals submitted yet for this facility.'
+                          : 'No referrals match the current search or filters.'}
                       </td>
                     </tr>
                   ) : (
-                    filteredOrders.map((o) => {
+                    worklistOrders.map((o) => {
                       const pat = patients.find((p) => p.id === o.patientId);
                       return (
                         <tr key={o.id} className="hover:bg-slate-50/60">
@@ -294,19 +365,18 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
                           </td>
                           <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                             {o.status === 'verified' && (
-                              <button
-                                onClick={() => setPrintOrder(o)}
-                                className="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white text-[11px] font-semibold transition-colors"
-                              >
+                              <RowAction variant="success" onClick={() => setPrintOrder(o)}>
                                 Report
-                              </button>
+                              </RowAction>
                             )}
-                            <button
-                              onClick={() => setSelectedViewerOrderId(o.id)}
-                              className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-[#2589FF] text-[#2589FF] hover:text-white text-[11px] font-semibold transition-colors"
+                            <RowAction
+                              onClick={() => {
+                                setSelectedViewerOrderId(o.id);
+                                setActiveMenu('ref_images');
+                              }}
                             >
-                              Select
-                            </button>
+                              View images
+                            </RowAction>
                           </td>
                         </tr>
                       );

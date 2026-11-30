@@ -7,6 +7,8 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
+import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
 
 interface Props {
@@ -21,8 +23,32 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
   const usOrders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id && o.modality === 'US');
   const [selectedId, setSelectedId] = useState<string>(usOrders[0]?.id || '');
   const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
+  const [tableSearch, setTableSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
   const selectedOrder = usOrders.find((o) => o.id === selectedId) || usOrders[0] || null;
   const previewOrder = usOrders.find((order) => order.id === previewOrderId) || null;
+  const filteredUsOrders = usOrders.filter((order) => {
+    if (statusFilter !== 'all' && order.status !== statusFilter) return false;
+    const term = tableSearch.trim().toLowerCase();
+    if (!term) return true;
+    const patient = patients.find((item) => item.id === order.patientId);
+    return [
+      order.accessionNumber,
+      order.examName,
+      order.modality,
+      order.priority,
+      order.status,
+      order.referringDoctor,
+      patient?.firstName,
+      patient?.lastName,
+      patient?.mrn,
+      patient?.phone
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(term);
+  });
 
   const [measurements, setMeasurements] = useState<UltrasoundMeasurement[]>(
     selectedOrder?.ultrasoundMeasurements || []
@@ -82,6 +108,33 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
             Review acquired ultrasound series, image counts, archive state and radiologist assignment.
           </p>
         </div>
+        <TableToolbar
+          search={tableSearch}
+          onSearchChange={setTableSearch}
+          placeholder="Search accession, patient, MRN or examination…"
+          resultCount={filteredUsOrders.length}
+          resultLabel="study"
+          onClear={() => {
+            setTableSearch('');
+            setStatusFilter('all');
+          }}
+          filters={[
+            {
+              key: 'status',
+              label: 'Filter by status',
+              value: statusFilter,
+              onChange: setStatusFilter,
+              options: [
+                { value: 'all', label: 'All statuses' },
+                { value: 'scheduled', label: 'Scheduled' },
+                { value: 'checked_in', label: 'Checked in' },
+                { value: 'acquired', label: 'Acquired' },
+                { value: 'reported', label: 'Reported' },
+                { value: 'verified', label: 'Verified' }
+              ]
+            }
+          ]}
+        />
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -97,14 +150,16 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {usOrders.length === 0 ? (
+                {filteredUsOrders.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
-                      No ultrasound studies are available yet.
+                      {usOrders.length === 0
+                        ? 'No ultrasound studies are available yet.'
+                        : 'No studies match the current search or filters.'}
                     </td>
                   </tr>
                 ) : (
-                  usOrders.map((order) => {
+                  filteredUsOrders.map((order) => {
                     const patient = patients.find((p) => p.id === order.patientId);
                     const images = (order.dicomSeries || []).reduce((sum, series) => sum + (series.slicesCount || 0), 0);
                     return (
@@ -122,16 +177,15 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
+                          <RowAction
+                            icon={<Camera className="h-3 w-3" />}
                             onClick={() => {
                               setSelectedId(order.id);
                               setActiveMenu('sono_capture');
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]"
                           >
-                            <Camera className="h-3 w-3" /> Open workspace
-                          </button>
+                            Open workspace
+                          </RowAction>
                         </td>
                       </tr>
                     );
@@ -166,6 +220,34 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
           </p>
         </div>
 
+        <TableToolbar
+          search={tableSearch}
+          onSearchChange={setTableSearch}
+          placeholder="Search accession, patient, MRN, examination or clinician…"
+          resultCount={filteredUsOrders.length}
+          resultLabel="examination"
+          onClear={() => {
+            setTableSearch('');
+            setStatusFilter('all');
+          }}
+          filters={[
+            {
+              key: 'status',
+              label: 'Filter by status',
+              value: statusFilter,
+              onChange: setStatusFilter,
+              options: [
+                { value: 'all', label: 'All statuses' },
+                { value: 'scheduled', label: 'Scheduled' },
+                { value: 'checked_in', label: 'Checked in' },
+                { value: 'acquired', label: 'Acquired' },
+                { value: 'reported', label: 'Reported' },
+                { value: 'verified', label: 'Verified' }
+              ]
+            }
+          ]}
+        />
+
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs min-w-[680px]">
@@ -180,14 +262,16 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
                 </tr>
               </thead>
             <tbody className="divide-y divide-slate-100">
-              {usOrders.length === 0 ? (
+              {filteredUsOrders.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-slate-400">
-                    No ultrasound examinations scheduled.
+                    {usOrders.length === 0
+                      ? 'No ultrasound examinations scheduled.'
+                      : 'No examinations match the current search or filters.'}
                   </td>
                 </tr>
               ) : (
-                usOrders.map((o) => {
+                filteredUsOrders.map((o) => {
                   const pat = patients.find((p) => p.id === o.patientId);
                   return (
                     <tr key={o.id} className="hover:bg-slate-50/70">
@@ -209,24 +293,25 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
                         {o.status.replace('_', ' ')}
                       </td>
                       <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                        <button
+                        <RowAction
+                          variant="primary"
+                          icon={<Camera className="h-3 w-3" />}
                           onClick={() => {
                             setSelectedId(o.id);
                             setActiveMenu('sono_capture');
                           }}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#2589FF] hover:bg-blue-600 text-white font-semibold text-[11px] inline-flex items-center gap-1"
                         >
-                          <Camera className="w-3 h-3" /> Capture
-                        </button>
-                        <button
+                          Capture
+                        </RowAction>
+                        <RowAction
+                          icon={<Ruler className="h-3 w-3" />}
                           onClick={() => {
                             setSelectedId(o.id);
                             setActiveMenu('sono_measurements');
                           }}
-                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-[11px] inline-flex items-center gap-1"
                         >
-                          <Ruler className="w-3 h-3" /> Biometry
-                        </button>
+                          Biometry
+                        </RowAction>
                       </td>
                     </tr>
                   );

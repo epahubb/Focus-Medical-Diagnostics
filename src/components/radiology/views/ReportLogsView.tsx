@@ -5,12 +5,13 @@ import {
   FileClock,
   FileText,
   FlaskConical,
-  Search,
   ShieldCheck,
   X
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import type { RadiologyOrder } from '../../../types';
+import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
 
 type ReportFilter = 'all' | 'verified' | 'awaiting' | 'critical' | 'amended';
 
@@ -35,6 +36,7 @@ export const ReportLogsView: React.FC = () => {
   const { currentTenant, radiologyOrders, patients, auditLogs } = useApp();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ReportFilter>('all');
+  const [modalityFilter, setModalityFilter] = useState('all');
   const [selected, setSelected] = useState<RadiologyOrder | null>(null);
 
   const tenantOrders = useMemo(
@@ -57,6 +59,11 @@ export const ReportLogsView: React.FC = () => {
     return patient ? `${patient.firstName} ${patient.lastName}` : patientId;
   };
 
+  const modalities = useMemo(
+    () => Array.from(new Set(reportOrders.map((order) => order.modality))).sort(),
+    [reportOrders]
+  );
+
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return reportOrders
@@ -67,10 +74,13 @@ export const ReportLogsView: React.FC = () => {
         if (filter === 'amended' && !(order.reportVersions?.some((version) => version.status === 'amended'))) {
           return false;
         }
+        if (modalityFilter !== 'all' && order.modality !== modalityFilter) return false;
         if (!term) return true;
         return [
           order.accessionNumber,
           order.examName,
+          order.modality,
+          order.status,
           order.reportedBy,
           order.verifiedBy,
           patientName(order.patientId)
@@ -83,7 +93,7 @@ export const ReportLogsView: React.FC = () => {
         const bDate = new Date(b.verifiedAt || b.reportedAt || b.createdAt).getTime();
         return bDate - aDate;
       });
-  }, [reportOrders, filter, search, patients]);
+  }, [reportOrders, filter, modalityFilter, search, patients]);
 
   const verified = reportOrders.filter((order) => order.status === 'verified').length;
   const awaiting = reportOrders.filter((order) => order.status !== 'verified').length;
@@ -162,31 +172,43 @@ export const ReportLogsView: React.FC = () => {
         ))}
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search accession, patient, examination or radiologist…"
-              className="w-full rounded-xl border border-slate-200 pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
-            />
-          </div>
-          <select
-            value={filter}
-            onChange={(e) => setFilter(e.target.value as ReportFilter)}
-            className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800"
-          >
-            <option value="all">All reports</option>
-            <option value="verified">Verified</option>
-            <option value="awaiting">Awaiting verification</option>
-            <option value="critical">Critical findings</option>
-            <option value="amended">Amended</option>
-          </select>
-          <span className="text-[11px] font-semibold text-slate-500">{filtered.length} shown</span>
-        </div>
-      </div>
+      <TableToolbar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search accession, patient, examination or radiologist…"
+        filters={[
+          {
+            key: 'status',
+            label: 'Report status',
+            value: filter,
+            onChange: (value) => setFilter(value as ReportFilter),
+            options: [
+              { value: 'all', label: 'All reports' },
+              { value: 'verified', label: 'Verified' },
+              { value: 'awaiting', label: 'Awaiting verification' },
+              { value: 'critical', label: 'Critical findings' },
+              { value: 'amended', label: 'Amended' }
+            ]
+          },
+          {
+            key: 'modality',
+            label: 'Modality',
+            value: modalityFilter,
+            onChange: setModalityFilter,
+            options: [
+              { value: 'all', label: 'All modalities' },
+              ...modalities.map((modality) => ({ value: modality, label: modality }))
+            ]
+          }
+        ]}
+        resultCount={filtered.length}
+        resultLabel="report log"
+        onClear={() => {
+          setSearch('');
+          setFilter('all');
+          setModalityFilter('all');
+        }}
+      />
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
@@ -207,7 +229,7 @@ export const ReportLogsView: React.FC = () => {
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-slate-400">
-                    No report logs match the current filter.
+                    No report logs match the current search or filter.
                   </td>
                 </tr>
               ) : (
@@ -262,13 +284,13 @@ export const ReportLogsView: React.FC = () => {
                       {order.reportVersions?.length || 0}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
+                      <RowAction
+                        variant="secondary"
+                        icon={<FileClock className="h-3 w-3" />}
                         onClick={() => setSelected(order)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]"
                       >
-                        <FileClock className="h-3 w-3" /> Open
-                      </button>
+                        Open
+                      </RowAction>
                     </td>
                   </tr>
                 ))

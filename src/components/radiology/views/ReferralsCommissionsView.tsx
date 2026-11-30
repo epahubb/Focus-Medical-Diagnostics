@@ -6,7 +6,6 @@ import {
   Loader2,
   Plus,
   Save,
-  Search,
   Trash2,
   TrendingUp,
   Users
@@ -15,6 +14,8 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import type { ProcedureCommissionRule, ReferralCommissionMode } from '../../../types';
+import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
 
 type CommissionType = 'percentage' | 'fixed';
 
@@ -75,7 +76,9 @@ export const ReferralsCommissionsView: React.FC = () => {
           referral.referralNumber,
           referral.patientName,
           referral.physicianName,
-          referral.serviceSummary
+          referral.serviceSummary,
+          referral.priority,
+          referral.commissionStatus || 'pending'
         ]
           .filter(Boolean)
           .some((value) => String(value).toLowerCase().includes(term));
@@ -381,30 +384,31 @@ export const ReferralsCommissionsView: React.FC = () => {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search referral, patient, clinician or service…"
-              className="w-full rounded-xl border border-slate-200 pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
-            />
-          </div>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-            className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800"
-          >
-            <option value="all">All commission states</option>
-            <option value="pending">Pending</option>
-            <option value="earned">Earned</option>
-            <option value="paid">Paid</option>
-          </select>
-          <span className="text-[11px] font-semibold text-slate-500">{filteredReferrals.length} shown</span>
-        </div>
-      </div>
+      <TableToolbar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search referral, patient, clinician or service…"
+        filters={[
+          {
+            key: 'status',
+            label: 'Commission state',
+            value: statusFilter,
+            onChange: (value) => setStatusFilter(value as typeof statusFilter),
+            options: [
+              { value: 'all', label: 'All commission states' },
+              { value: 'pending', label: 'Pending' },
+              { value: 'earned', label: 'Earned' },
+              { value: 'paid', label: 'Paid' }
+            ]
+          }
+        ]}
+        resultCount={filteredReferrals.length}
+        resultLabel="referral"
+        onClear={() => {
+          setSearch('');
+          setStatusFilter('all');
+        }}
+      />
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
@@ -424,7 +428,7 @@ export const ReferralsCommissionsView: React.FC = () => {
               {filteredReferrals.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
-                    No referrals match the current filter.
+                    No referrals match the current search or filter.
                   </td>
                 </tr>
               ) : (
@@ -470,8 +474,8 @@ export const ReferralsCommissionsView: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 text-right">
                         {canManage && status !== 'paid' ? (
-                          <button
-                            type="button"
+                          <RowAction
+                            variant="success"
                             disabled={busyReferral === referral.id}
                             onClick={() =>
                               void markCommission(
@@ -479,15 +483,16 @@ export const ReferralsCommissionsView: React.FC = () => {
                                 status === 'pending' ? 'earned' : 'paid'
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-60"
+                            icon={
+                              busyReferral === referral.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="h-3 w-3" />
+                              )
+                            }
                           >
-                            {busyReferral === referral.id ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <CheckCircle2 className="h-3 w-3" />
-                            )}
                             {status === 'pending' ? 'Mark earned' : 'Mark paid'}
-                          </button>
+                          </RowAction>
                         ) : (
                           <span className="text-[10px] text-slate-400">Settled</span>
                         )}

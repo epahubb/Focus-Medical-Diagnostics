@@ -20,6 +20,8 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import type { Tenant, User, UserRole } from '../../../types';
+import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
 
 const STAFF_ROLES: Array<{ value: UserRole; label: string; description: string }> = [
   { value: 'org_admin', label: 'Facility Administrator', description: 'Full control of the facility, staff and settings.' },
@@ -162,6 +164,9 @@ export const FacilityUserManagementView: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
 
   const tenantById = useMemo(() => {
     const map = new Map<string, Tenant>();
@@ -186,6 +191,36 @@ export const FacilityUserManagementView: React.FC = () => {
         return rank(a.role) - rank(b.role) || a.name.localeCompare(b.name);
       });
   }, [availableUsers, activeUser.tenantId, isSuperAdmin]);
+
+  const roleOptions = useMemo(
+    () =>
+      Array.from(new Set(staffUsers.map((user) => user.role)))
+        .map((role) => ({ value: role, label: ROLE_LABELS[role] || role }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [staffUsers]
+  );
+
+  const filteredStaff = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return staffUsers.filter((user) => {
+      if (roleFilter !== 'all' && user.role !== roleFilter) return false;
+      const status = user.status === 'suspended' ? 'suspended' : 'active';
+      if (statusFilter !== 'all' && status !== statusFilter) return false;
+      if (!term) return true;
+      return [
+        user.name,
+        user.email,
+        user.phone,
+        user.status,
+        ROLE_LABELS[user.role] || user.role,
+        user.designation,
+        user.licenseNumber,
+        tenantById.get(user.tenantId)?.name
+      ]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(term));
+    });
+  }, [staffUsers, roleFilter, statusFilter, search, tenantById]);
 
   const openCreate = () => {
     setError('');
@@ -406,6 +441,39 @@ export const FacilityUserManagementView: React.FC = () => {
         </div>
       )}
 
+      <TableToolbar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search user, email, role, facility or phone…"
+        filters={[
+          {
+            key: 'role',
+            label: 'Staff role',
+            value: roleFilter,
+            onChange: setRoleFilter,
+            options: [{ value: 'all', label: 'All roles' }, ...roleOptions]
+          },
+          {
+            key: 'status',
+            label: 'Account status',
+            value: statusFilter,
+            onChange: (value) => setStatusFilter(value as 'all' | 'active' | 'suspended'),
+            options: [
+              { value: 'all', label: 'All statuses' },
+              { value: 'active', label: 'Active' },
+              { value: 'suspended', label: 'Suspended' }
+            ]
+          }
+        ]}
+        resultCount={filteredStaff.length}
+        resultLabel="staff account"
+        onClear={() => {
+          setSearch('');
+          setRoleFilter('all');
+          setStatusFilter('all');
+        }}
+      />
+
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -420,14 +488,14 @@ export const FacilityUserManagementView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {staffUsers.length === 0 ? (
+              {filteredStaff.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
-                    No staff accounts found yet. Create the first facility administrator above.
+                    No staff accounts match the current search or filter.
                   </td>
                 </tr>
               ) : (
-                staffUsers.map((user) => {
+                filteredStaff.map((user) => {
                   const tenant = tenantById.get(user.tenantId);
                   const isSelf = user.id === activeUser.id;
                   const platformAccount = ['super_admin', 'platform_support'].includes(user.role);
@@ -501,52 +569,48 @@ export const FacilityUserManagementView: React.FC = () => {
                         {rowCanManage ? (
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
                             {canImpersonate && (
-                              <button
-                                type="button"
+                              <RowAction
+                                variant="warning"
                                 disabled={Boolean(impersonatingId)}
                                 onClick={() => void handleImpersonate(user)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-60"
                                 title="Start an audited impersonation session"
+                                icon={
+                                  impersonatingId === user.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <UserCheck className="h-3 w-3" />
+                                  )
+                                }
                               >
-                                {impersonatingId === user.id ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <UserCheck className="h-3 w-3" />
-                                )}
                                 Impersonate
-                              </button>
+                              </RowAction>
                             )}
-                            <button
-                              type="button"
+                            <RowAction
+                              variant="secondary"
                               onClick={() => openEdit(user)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-bold text-slate-600 hover:border-[#2589FF] hover:bg-blue-50 hover:text-[#2589FF]"
+                              icon={<Pencil className="h-3 w-3" />}
                             >
-                              <Pencil className="h-3 w-3" /> Edit
-                            </button>
+                              Edit
+                            </RowAction>
                             {!isSelf && (
-                              <button
-                                type="button"
+                              <RowAction
+                                variant={user.status === 'suspended' ? 'success' : 'danger'}
                                 onClick={() => void handleToggleStatus(user)}
-                                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold ${
-                                  user.status === 'suspended'
-                                    ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                    : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
-                                }`}
                               >
                                 {user.status === 'suspended' ? 'Activate' : 'Suspend'}
-                              </button>
+                              </RowAction>
                             )}
                             {user.role === 'physician' && !isSelf && (
-                              <button
-                                type="button"
+                              <RowAction
+                                variant="danger"
                                 onClick={() => {
                                   setDeleteTarget(user);
                                   setDeleteError('');
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                                icon={<Trash2 className="h-3 w-3" />}
                               >
-                                <Trash2 className="h-3 w-3" /> Delete
-                              </button>
+                                Delete
+                              </RowAction>
                             )}
                           </div>
                         ) : (

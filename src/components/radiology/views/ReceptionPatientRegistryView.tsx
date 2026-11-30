@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
+import { RowAction } from '../../common/RowAction';
 import type { Patient } from '../../../types';
 
 const GHANA_REGIONS = [
@@ -516,14 +517,14 @@ export const ReceptionPatientRegistryView: React.FC = () => {
                     <td className="px-4 py-3 text-right">
                       <div className="flex flex-wrap items-center justify-end gap-1.5">
                         {canView && (
-                          <button type="button" onClick={() => setViewing(patient)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]">
-                            <Eye className="h-3 w-3" /> View Profile
-                          </button>
+                          <RowAction icon={<Eye className="h-3 w-3" />} onClick={() => setViewing(patient)}>
+                            View profile
+                          </RowAction>
                         )}
                         {canEdit && (
-                          <button type="button" onClick={() => openEdit(patient)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]">
-                            <Pencil className="h-3 w-3" /> Edit
-                          </button>
+                          <RowAction icon={<Pencil className="h-3 w-3" />} onClick={() => openEdit(patient)}>
+                            Edit
+                          </RowAction>
                         )}
                       </div>
                     </td>

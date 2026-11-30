@@ -14,6 +14,7 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import type { FacilityMessage, NotificationLog } from '../../../types';
+import { TableToolbar } from '../../common/TableToolbar';
 
 type Tab = 'outbound' | 'inbox';
 type ChannelFilter = 'all' | NotificationLog['type'];
@@ -43,6 +44,8 @@ export const GatewayMessagesView: React.FC = () => {
 
   const [tab, setTab] = useState<Tab>('outbound');
   const [channel, setChannel] = useState<ChannelFilter>('all');
+  const [status, setStatus] = useState<'all' | NotificationLog['status']>('all');
+  const [readFilter, setReadFilter] = useState<'all' | 'unread' | 'read'>('all');
   const [search, setSearch] = useState('');
   const [composeOpen, setComposeOpen] = useState(false);
   const [recipientType, setRecipientType] = useState<'patient' | 'physician'>('patient');
@@ -73,22 +76,31 @@ export const GatewayMessagesView: React.FC = () => {
     const term = search.trim().toLowerCase();
     return tenantNotifications.filter((notification) => {
       if (channel !== 'all' && notification.type !== channel) return false;
+      if (status !== 'all' && notification.status !== status) return false;
       if (!term) return true;
-      return [notification.recipient, notification.title, notification.message]
+      return [
+        notification.recipient,
+        notification.title,
+        notification.message,
+        CHANNEL_LABELS[notification.type],
+        notification.status
+      ]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(term));
     });
-  }, [tenantNotifications, channel, search]);
+  }, [tenantNotifications, channel, status, search]);
 
   const filteredMessages = useMemo(() => {
     const term = search.trim().toLowerCase();
     return tenantMessages.filter((message) => {
+      if (readFilter === 'unread' && message.read) return false;
+      if (readFilter === 'read' && !message.read) return false;
       if (!term) return true;
-      return [message.subject, message.body, message.senderName]
+      return [message.subject, message.body, message.senderName, message.senderRole]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(term));
     });
-  }, [tenantMessages, search]);
+  }, [tenantMessages, search, readFilter]);
 
   const unread = tenantMessages.filter((message) => !message.read).length;
   const delivered = tenantNotifications.filter((notification) =>
@@ -242,6 +254,64 @@ export const GatewayMessagesView: React.FC = () => {
         })}
       </div>
 
+      <TableToolbar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder={tab === 'outbound' ? 'Search recipient, subject or message…' : 'Search subject, sender or message…'}
+        filters={
+          tab === 'outbound'
+            ? [
+                {
+                  key: 'channel',
+                  label: 'Delivery channel',
+                  value: channel,
+                  onChange: (value) => setChannel(value as ChannelFilter),
+                  options: [
+                    { value: 'all', label: 'All channels' },
+                    { value: 'sms', label: 'SMS' },
+                    { value: 'email', label: 'Email' },
+                    { value: 'whatsapp', label: 'WhatsApp' },
+                    { value: 'telegram', label: 'Telegram' },
+                    { value: 'system', label: 'System' }
+                  ]
+                },
+                {
+                  key: 'status',
+                  label: 'Delivery status',
+                  value: status,
+                  onChange: (value) => setStatus(value as 'all' | NotificationLog['status']),
+                  options: [
+                    { value: 'all', label: 'All statuses' },
+                    { value: 'delivered', label: 'Delivered' },
+                    { value: 'sent', label: 'Sent' },
+                    { value: 'queued', label: 'Queued' }
+                  ]
+                }
+              ]
+            : [
+                {
+                  key: 'read',
+                  label: 'Read status',
+                  value: readFilter,
+                  onChange: (value) => setReadFilter(value as 'all' | 'unread' | 'read'),
+                  options: [
+                    { value: 'all', label: 'All conversations' },
+                    { value: 'unread', label: 'Unread' },
+                    { value: 'read', label: 'Read' }
+                  ]
+                }
+              ]
+        }
+        resultCount={tab === 'outbound' ? filteredNotifications.length : filteredMessages.length}
+        resultLabel={tab === 'outbound' ? 'message' : 'conversation'}
+        onClear={() => {
+          setSearch('');
+          setChannel('all');
+          setStatus('all');
+          setReadFilter('all');
+        }}
+      />
+
       <div className="rounded-2xl border border-slate-200 bg-white">
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
@@ -261,28 +331,6 @@ export const GatewayMessagesView: React.FC = () => {
               </button>
             ))}
           </div>
-          <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:justify-end">
-            {tab === 'outbound' && (
-              <select
-                value={channel}
-                onChange={(e) => setChannel(e.target.value as ChannelFilter)}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800"
-              >
-                <option value="all">All channels</option>
-                <option value="sms">SMS</option>
-                <option value="email">Email</option>
-                <option value="whatsapp">WhatsApp</option>
-                <option value="telegram">Telegram</option>
-                <option value="system">System</option>
-              </select>
-            )}
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search recipient, subject or message…"
-              className="min-w-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none sm:w-72"
-            />
-          </div>
         </div>
 
         {tab === 'outbound' ? (
@@ -301,7 +349,7 @@ export const GatewayMessagesView: React.FC = () => {
                 {filteredNotifications.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
-                      No outbound gateway messages recorded yet.
+                      No outbound gateway messages match the current search or filter.
                     </td>
                   </tr>
                 ) : (

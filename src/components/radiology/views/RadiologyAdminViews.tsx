@@ -27,6 +27,8 @@ import { GatewayMessagesView } from './GatewayMessagesView';
 import { FacilitySettingsView } from './FacilitySettingsView';
 import { ReportLogsView } from './ReportLogsView';
 import { ComplianceLicenseView } from './ComplianceLicenseView';
+import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -73,6 +75,8 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   const [devAeTitle, setDevAeTitle] = useState('TEAP_MOD_01');
   const [devIp, setDevIp] = useState('10.42.10.75');
   const [devPort, setDevPort] = useState(104);
+  const [modalitySearch, setModalitySearch] = useState('');
+  const [modalityStatusFilter, setModalityStatusFilter] = useState('all');
 
   // Local settings draft
   const [settingsDraft, setSettingsDraft] = useState(settings);
@@ -253,6 +257,26 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   }
 
   if (menu === 'admin_modalities') {
+    const filteredModalities = modalities.filter((modality) => {
+      if (modalityStatusFilter !== 'all' && modality.status !== modalityStatusFilter) return false;
+      const term = modalitySearch.trim().toLowerCase();
+      if (!term) return true;
+      return [
+        modality.name,
+        modality.modality,
+        modality.manufacturer,
+        modality.model,
+        modality.roomLocation,
+        modality.aeTitle,
+        modality.ipAddress,
+        modality.status,
+        modality.qaStatus
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
+    });
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -353,6 +377,33 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
           </form>
         )}
 
+        <TableToolbar
+          search={modalitySearch}
+          onSearchChange={setModalitySearch}
+          placeholder="Search modality, device, AE title, IP address or room…"
+          resultCount={filteredModalities.length}
+          resultLabel="device"
+          onClear={() => {
+            setModalitySearch('');
+            setModalityStatusFilter('all');
+          }}
+          filters={[
+            {
+              key: 'status',
+              label: 'Filter by device status',
+              value: modalityStatusFilter,
+              onChange: setModalityStatusFilter,
+              options: [
+                { value: 'all', label: 'All statuses' },
+                { value: 'online', label: 'Online' },
+                { value: 'busy', label: 'Scanning' },
+                { value: 'maintenance', label: 'Maintenance' },
+                { value: 'offline', label: 'Offline' }
+              ]
+            }
+          ]}
+        />
+
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -367,14 +418,16 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {modalities.length === 0 ? (
+                {filteredModalities.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-slate-400">
-                      No imaging modality nodes registered yet for this facility.
+                      {modalities.length === 0
+                        ? 'No imaging modality nodes registered yet for this facility.'
+                        : 'No devices match the current search or filters.'}
                     </td>
                   </tr>
                 ) : (
-                  modalities.map((m) => (
+                  filteredModalities.map((m) => (
                   <tr key={m.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4">
                       <div className="font-bold text-slate-900">
@@ -420,18 +473,19 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                       <div className="text-slate-400">Next PM: {m.nextMaintenanceDate}</div>
                     </td>
                     <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                      <button
+                      <RowAction
+                        icon={<Radio className="h-3 w-3" />}
                         onClick={() => runDicomEcho(m.id)}
-                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] inline-flex items-center gap-1"
                       >
-                        <Radio className="w-3 h-3 text-[#2589FF]" /> Test PACS
-                      </button>
-                      <button
+                        Test PACS
+                      </RowAction>
+                      <RowAction
+                        variant="success"
+                        icon={<Wrench className="h-3 w-3" />}
                         onClick={() => recordEquipmentQa(m.id, 'passed')}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold text-[11px] inline-flex items-center gap-1"
                       >
-                        <Wrench className="w-3 h-3" /> Log QA Pass
-                      </button>
+                        Log QA pass
+                      </RowAction>
                     </td>
                   </tr>
                   ))

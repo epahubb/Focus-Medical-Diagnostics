@@ -10,7 +10,6 @@ import {
   Radio,
   RefreshCw,
   ShieldCheck,
-  Search,
   Plus,
   Server,
   Upload,
@@ -29,6 +28,8 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
 import { getAuthToken } from '../../../utils/authTokenStore';
+import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -97,6 +98,18 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   const [ingestStudyId, setIngestStudyId] = useState('');
   const [ingestRawSizeMb, setIngestRawSizeMb] = useState('84');
   const [ingestSimulateDuplicate, setIngestSimulateDuplicate] = useState(false);
+
+  // Table search / filter state
+  const [studyModalityFilter, setStudyModalityFilter] = useState('all');
+  const [studyBranchFilter, setStudyBranchFilter] = useState('all');
+  const [queueSearch, setQueueSearch] = useState('');
+  const [queueModalityFilter, setQueueModalityFilter] = useState('all');
+  const [archiveSearch, setArchiveSearch] = useState('');
+  const [archiveStatusFilter, setArchiveStatusFilter] = useState('all');
+  const [compressionSearch, setCompressionSearch] = useState('');
+  const [compressionModalityFilter, setCompressionModalityFilter] = useState('all');
+  const [logSearch, setLogSearch] = useState('');
+  const [logStatusFilter, setLogStatusFilter] = useState('all');
 
   const tenantOrders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
 
@@ -184,7 +197,10 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
         .reduce((sum, order) => sum + (order.compressedSizeMb || order.rawSizeMb || 0), 0) / 1024
     ).toFixed(2)
   );
+  const studyModalities = Array.from(new Set(tenantOrders.map((o) => o.modality))).sort();
   const filteredStudies = tenantOrders.filter((o) => {
+    if (studyModalityFilter !== 'all' && o.modality !== studyModalityFilter) return false;
+    if (studyBranchFilter !== 'all' && o.branchId !== studyBranchFilter) return false;
     const p = patients.find((pt) => pt.id === o.patientId);
     const pName = p ? `${p.firstName} ${p.lastName}`.toLowerCase() : '';
     const q = (cFindQuery || searchQuery).toLowerCase();
@@ -193,6 +209,8 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
       o.accessionNumber.toLowerCase().includes(q) ||
       o.studyInstanceUid.toLowerCase().includes(q) ||
       o.examName.toLowerCase().includes(q) ||
+      o.modality.toLowerCase().includes(q) ||
+      o.compressionSyntax?.toLowerCase().includes(q) ||
       pName.includes(q)
     );
   });
@@ -216,33 +234,58 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
               Query Orthanc C-FIND / WADO-RS index, authorise inter-branch study sharing, and inspect series/instances.
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="relative w-64">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                value={cFindQuery}
-                onChange={(e) => setCFindQuery(e.target.value)}
-                placeholder="C-FIND Accession, UID, Patient..."
-                className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs"
-              />
-            </div>
-            <button
-              onClick={() => {
-                appendPacsLog({
-                  sourceAe: 'OHIF_VIEWER',
-                  targetAe: 'ORTHANC_MAIN_PACS',
-                  protocol: 'DICOM C-FIND',
-                  status: 'success',
-                  message: `C-FIND query returned ${filteredStudies.length} matching DICOM studies.`
-                });
-                pushToast('success', `DICOM C-FIND returned ${filteredStudies.length} studies`);
-              }}
-              className="px-3.5 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold whitespace-nowrap"
-            >
-              Run C-FIND
-            </button>
-          </div>
         </div>
+
+        <TableToolbar
+          search={cFindQuery}
+          onSearchChange={setCFindQuery}
+          placeholder="C-FIND accession, UID, patient, modality…"
+          filters={[
+            {
+              key: 'modality',
+              label: 'Modality',
+              value: studyModalityFilter,
+              onChange: setStudyModalityFilter,
+              options: [
+                { value: 'all', label: 'All modalities' },
+                ...studyModalities.map((modality) => ({ value: modality, label: modality }))
+              ]
+            },
+            {
+              key: 'branch',
+              label: 'Branch',
+              value: studyBranchFilter,
+              onChange: setStudyBranchFilter,
+              options: [
+                { value: 'all', label: 'All branches' },
+                ...currentTenant.branches.map((branch) => ({ value: branch.id, label: branch.name }))
+              ]
+            }
+          ]}
+          resultCount={filteredStudies.length}
+          resultLabel="study"
+          onClear={() => {
+            setCFindQuery('');
+            setStudyModalityFilter('all');
+            setStudyBranchFilter('all');
+          }}
+        >
+          <button
+            onClick={() => {
+              appendPacsLog({
+                sourceAe: 'OHIF_VIEWER',
+                targetAe: 'ORTHANC_MAIN_PACS',
+                protocol: 'DICOM C-FIND',
+                status: 'success',
+                message: `C-FIND query returned ${filteredStudies.length} matching DICOM studies.`
+              });
+              pushToast('success', `DICOM C-FIND returned ${filteredStudies.length} studies`);
+            }}
+            className="px-3.5 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold whitespace-nowrap"
+          >
+            Run C-FIND
+          </button>
+        </TableToolbar>
 
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
           <div className="overflow-x-auto">
@@ -261,7 +304,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                 {filteredStudies.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-slate-400">
-                      No DICOM studies stored in PACS yet for this facility.
+                      No DICOM studies match the current search or filter.
                     </td>
                   </tr>
                 ) : (
@@ -292,19 +335,16 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                         </div>
                       </td>
                       <td className="py-3 px-4 text-center">
-                        <button
+                        <RowAction
+                          variant={o.interBranchAuthorized ? 'success' : 'secondary'}
                           onClick={() => toggleInterBranchAuth(o.id)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
-                            o.interBranchAuthorized
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
                         >
                           {o.interBranchAuthorized ? 'Authorised' : 'Branch-Locked'}
-                        </button>
+                        </RowAction>
                       </td>
                       <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                        <button
+                        <RowAction
+                          variant="primary"
                           onClick={() => {
                             appendPacsLog({
                               sourceAe: 'ORTHANC_MAIN_PACS',
@@ -316,10 +356,10 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                             });
                             openStudyInDicomViewer(o.id, true);
                           }}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#2589FF] hover:bg-blue-600 text-white font-semibold text-[11px] inline-flex items-center gap-1"
+                          icon={<MonitorPlay className="w-3 h-3" />}
                         >
-                          <MonitorPlay className="w-3 h-3" /> Retrieve &amp; View
-                        </button>
+                          Retrieve &amp; View
+                        </RowAction>
                       </td>
                     </tr>
                   );
@@ -430,6 +470,22 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
 
   if (menu === 'pacs_local_server') {
     const queuedItems = (hybridNode?.queuedSyncItems || []).filter((q) => q.status === 'queued_offline');
+    const queueModalities = Array.from(new Set(queuedItems.map((q) => q.modality))).sort();
+    const queueTerm = queueSearch.trim().toLowerCase();
+    const filteredQueueItems = queuedItems.filter((item) => {
+      if (queueModalityFilter !== 'all' && item.modality !== queueModalityFilter) return false;
+      if (!queueTerm) return true;
+      return [
+        item.accessionNumber,
+        item.studyUid,
+        item.modality,
+        item.examName,
+        item.compressionSyntax,
+        item.syncType
+      ]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(queueTerm));
+    });
     const localUsedPct = hybridNode
       ? Math.min(100, Math.round((hybridNode.localNvmeUsedGb / Math.max(1, hybridNode.localNvmeCapacityGb)) * 100))
       : 8;
@@ -936,6 +992,31 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
               </button>
             )}
           </div>
+          <div className="px-4 pt-3">
+            <TableToolbar
+              search={queueSearch}
+              onSearchChange={setQueueSearch}
+              placeholder="Search accession, study UID, modality or exam…"
+              filters={[
+                {
+                  key: 'modality',
+                  label: 'Modality',
+                  value: queueModalityFilter,
+                  onChange: setQueueModalityFilter,
+                  options: [
+                    { value: 'all', label: 'All modalities' },
+                    ...queueModalities.map((modality) => ({ value: modality, label: modality }))
+                  ]
+                }
+              ]}
+              resultCount={filteredQueueItems.length}
+              resultLabel="queued study"
+              onClear={() => {
+                setQueueSearch('');
+                setQueueModalityFilter('all');
+              }}
+            />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
@@ -949,15 +1030,16 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {queuedItems.length === 0 ? (
+                {filteredQueueItems.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8 text-center text-slate-500">
-                      All local studies, metadata, and verified reports are synchronised with TeapCare Cloud. Toggle{' '}
-                      <strong>Simulate Offline Mode</strong> above and ingest a study to verify offline buffering and auto-resume.
+                      {queuedItems.length === 0
+                        ? 'All local studies, metadata, and verified reports are synchronised with TeapCare Cloud. Toggle Simulate Offline Mode above and ingest a study to verify offline buffering and auto-resume.'
+                        : 'No queued studies match the current search or filter.'}
                     </td>
                   </tr>
                 ) : (
-                  queuedItems.map((item) => (
+                  filteredQueueItems.map((item) => (
                     <tr key={item.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4 font-mono">
                         <div className="font-bold text-slate-900">{item.accessionNumber}</div>
@@ -990,6 +1072,15 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   }
 
   if (menu === 'pacs_archives') {
+    const archiveTerm = archiveSearch.trim().toLowerCase();
+    const filteredArchiveJobs = archiveJobs.filter((job) => {
+      if (archiveStatusFilter !== 'all' && job.status !== archiveStatusFilter) return false;
+      if (!archiveTerm) return true;
+      return [job.jobCode, job.type, job.sourcePool, job.targetPool, job.status]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(archiveTerm));
+    });
+
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1031,6 +1122,32 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
           </div>
         </div>
 
+        <TableToolbar
+          search={archiveSearch}
+          onSearchChange={setArchiveSearch}
+          placeholder="Search job code, operation or storage pool…"
+          filters={[
+            {
+              key: 'status',
+              label: 'Job status',
+              value: archiveStatusFilter,
+              onChange: setArchiveStatusFilter,
+              options: [
+                { value: 'all', label: 'All job statuses' },
+                { value: 'completed', label: 'Completed' },
+                { value: 'running', label: 'Running' },
+                { value: 'scheduled', label: 'Scheduled' }
+              ]
+            }
+          ]}
+          resultCount={filteredArchiveJobs.length}
+          resultLabel="archive job"
+          onClear={() => {
+            setArchiveSearch('');
+            setArchiveStatusFilter('all');
+          }}
+        />
+
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -1045,14 +1162,14 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {archiveJobs.length === 0 ? (
+                {filteredArchiveJobs.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-slate-400">
-                      No archival or S3 backup jobs executed yet for this facility.
+                      No archival or S3 backup jobs match the current search or filter.
                     </td>
                   </tr>
                 ) : (
-                  archiveJobs.map((job) => (
+                  filteredArchiveJobs.map((job) => (
                     <tr key={job.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4 font-mono font-bold text-slate-900">{job.jobCode}</td>
                       <td className="py-3 px-4 font-semibold text-slate-800">{job.type}</td>
@@ -1081,6 +1198,15 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
     const totalRaw = tenantOrders.reduce((s, o) => s + (o.rawSizeMb || 0), 0);
     const totalComp = tenantOrders.reduce((s, o) => s + (o.compressedSizeMb || 0), 0);
     const savingsPct = totalRaw > 0 && totalComp > 0 ? Math.round(((totalRaw - totalComp) / totalRaw) * 100) : null;
+    const compressionModalities = Array.from(new Set(tenantOrders.map((o) => o.modality))).sort();
+    const compressionTerm = compressionSearch.trim().toLowerCase();
+    const filteredCompressionOrders = tenantOrders.filter((o) => {
+      if (compressionModalityFilter !== 'all' && o.modality !== compressionModalityFilter) return false;
+      if (!compressionTerm) return true;
+      return [o.accessionNumber, o.modality, o.examName, o.compressionSyntax, o.status]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(compressionTerm));
+    });
 
     return (
       <div className="space-y-5">
@@ -1121,6 +1247,30 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
           </div>
         </div>
 
+        <TableToolbar
+          search={compressionSearch}
+          onSearchChange={setCompressionSearch}
+          placeholder="Search accession, study, modality or transfer syntax…"
+          filters={[
+            {
+              key: 'modality',
+              label: 'Modality',
+              value: compressionModalityFilter,
+              onChange: setCompressionModalityFilter,
+              options: [
+                { value: 'all', label: 'All modalities' },
+                ...compressionModalities.map((modality) => ({ value: modality, label: modality }))
+              ]
+            }
+          ]}
+          resultCount={filteredCompressionOrders.length}
+          resultLabel="study"
+          onClear={() => {
+            setCompressionSearch('');
+            setCompressionModalityFilter('all');
+          }}
+        />
+
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -1134,14 +1284,14 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {tenantOrders.length === 0 ? (
+                {filteredCompressionOrders.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-slate-400">
-                      No radiology studies available for lossless compression.
+                      No radiology studies match the current search or filter.
                     </td>
                   </tr>
                 ) : (
-                  tenantOrders.map((o) => (
+                  filteredCompressionOrders.map((o) => (
                     <tr key={o.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4 font-mono font-bold text-slate-900">{o.accessionNumber}</td>
                       <td className="py-3 px-4 font-medium text-slate-800">
@@ -1154,12 +1304,13 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                         {(o.rawSizeMb || 48).toFixed(1)} MB → {(o.compressedSizeMb || 20).toFixed(1)} MB
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <button
+                        <RowAction
+                          variant="primary"
                           onClick={() => compressStudyLossless(o.id, selectedSyntax)}
-                          className="px-3 py-1.5 rounded-lg bg-[#2589FF]/10 hover:bg-[#2589FF] text-[#2589FF] hover:text-white font-semibold text-[11px] inline-flex items-center gap-1 transition-colors"
+                          icon={<Minimize className="w-3 h-3" />}
                         >
-                          <Minimize className="w-3 h-3" /> Apply {selectedSyntax.split(' ')[0]}
-                        </button>
+                          Apply {selectedSyntax.split(' ')[0]}
+                        </RowAction>
                       </td>
                     </tr>
                   ))
@@ -1559,12 +1710,46 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   }
 
   // pacs_logs
+  const logTerm = logSearch.trim().toLowerCase();
+  const filteredPacsLogs = pacsLogs.filter((log) => {
+    if (logStatusFilter !== 'all' && log.status !== logStatusFilter) return false;
+    if (!logTerm) return true;
+    return [log.protocol, log.sourceAe, log.targetAe, log.message, log.status, log.studyUid]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(logTerm));
+  });
   return (
     <div className="space-y-5">
       <div>
         <h2 className="text-lg font-bold text-slate-900">PACS, DICOM &amp; HL7/FHIR System Logs</h2>
         <p className="text-xs text-slate-500">Real-time audit stream for C-STORE, C-FIND, C-MOVE, Modality Worklist, HL7 ORM, and S3 replication.</p>
       </div>
+
+      <TableToolbar
+        search={logSearch}
+        onSearchChange={setLogSearch}
+        placeholder="Search protocol, AE title, message or study UID…"
+        filters={[
+          {
+            key: 'status',
+            label: 'Outcome',
+            value: logStatusFilter,
+            onChange: setLogStatusFilter,
+            options: [
+              { value: 'all', label: 'All outcomes' },
+              { value: 'success', label: 'Success' },
+              { value: 'warning', label: 'Warning' },
+              { value: 'error', label: 'Error' }
+            ]
+          }
+        ]}
+        resultCount={filteredPacsLogs.length}
+        resultLabel="log event"
+        onClear={() => {
+          setLogSearch('');
+          setLogStatusFilter('all');
+        }}
+      />
 
       <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
         <div className="overflow-x-auto">
@@ -1579,14 +1764,14 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {pacsLogs.length === 0 ? (
+              {filteredPacsLogs.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-10 text-center text-slate-400">
-                    No DICOM / HL7 telemetry events logged yet for this facility.
+                    No DICOM / HL7 telemetry events match the current search or filter.
                   </td>
                 </tr>
               ) : (
-                pacsLogs.map((l) => (
+                filteredPacsLogs.map((l) => (
                   <tr key={l.id} className="hover:bg-slate-50/70">
                     <td className="py-2.5 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">
                       {new Date(l.timestamp).toLocaleString()}

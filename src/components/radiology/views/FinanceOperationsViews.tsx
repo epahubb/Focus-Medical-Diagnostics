@@ -21,6 +21,8 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
+import { RowAction } from '../../common/RowAction';
+import { TableToolbar } from '../../common/TableToolbar';
 import { PortalProfileView } from './PortalAccountViews';
 import type { Invoice, PaymentMethod, PaymentReceipt } from '../../../types';
 import type { RadiologyNavMenu } from '../../../types/radiology';
@@ -37,6 +39,31 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
 };
 
 const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'momo_mtn', 'momo_telecel', 'card', 'bank_transfer', 'insurance'];
+
+const DATE_FILTER_OPTIONS = [
+  { value: 'all', label: 'All dates' },
+  { value: 'today', label: 'Today' },
+  { value: 'week', label: 'Last 7 days' },
+  { value: 'month', label: 'This month' }
+];
+
+const matchesDateFilter = (value: string | undefined, filter: string) => {
+  if (filter === 'all') return true;
+  if (!value) return false;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return false;
+  const now = new Date();
+  if (filter === 'today') return date.toDateString() === now.toDateString();
+  if (filter === 'week') {
+    const start = new Date(now);
+    start.setDate(now.getDate() - 7);
+    return date >= start;
+  }
+  if (filter === 'month') {
+    return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
+  }
+  return true;
+};
 
 interface ExpenseRecord {
   id: string;
@@ -111,6 +138,18 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   const [closingCash, setClosingCash] = useState('');
   const [drawerNotes, setDrawerNotes] = useState('');
 
+  const [referralSearch, setReferralSearch] = useState('');
+  const [referralStatusFilter, setReferralStatusFilter] = useState('all');
+  const [pendingSearch, setPendingSearch] = useState('');
+  const [pendingDateFilter, setPendingDateFilter] = useState('all');
+  const [receiptSearch, setReceiptSearch] = useState('');
+  const [receiptChannelFilter, setReceiptChannelFilter] = useState('all');
+  const [receiptDateFilter, setReceiptDateFilter] = useState('all');
+  const [reconciliationSearch, setReconciliationSearch] = useState('');
+  const [reconciliationChannel, setReconciliationChannel] = useState('all');
+  const [expenseSearch, setExpenseSearch] = useState('');
+  const [expenseCategoryFilter, setExpenseCategoryFilter] = useState('all');
+
   useEffect(() => {
     const raw = moduleState['rad_expenses'];
     if (Array.isArray(raw)) setExpenses(raw as ExpenseRecord[]);
@@ -142,6 +181,108 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   const commissionPaid = referralCommissions
     .filter((referral) => referral.commissionStatus === 'paid')
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+
+  const referralSearchText = referralSearch.trim().toLowerCase();
+  const filteredReferrals = referralCommissions.filter((referral) => {
+    const status = referral.commissionStatus || 'pending';
+    const haystack = [
+      referral.referralNumber,
+      referral.patientName,
+      referral.physicianName,
+      referral.serviceSummary,
+      status,
+      referral.totalCost.toFixed(2),
+      (referral.commissionAmount || 0).toFixed(2)
+    ]
+      .join(' ')
+      .toLowerCase();
+    return (
+      (!referralSearchText || haystack.includes(referralSearchText)) &&
+      (referralStatusFilter === 'all' || status === referralStatusFilter)
+    );
+  });
+
+  const pendingSearchText = pendingSearch.trim().toLowerCase();
+  const filteredPendingInvoices = pendingInvoices.filter((invoice) => {
+    const haystack = [
+      invoice.invoiceNumber,
+      invoice.patientName,
+      invoice.status,
+      invoice.total.toFixed(2),
+      invoice.balance.toFixed(2)
+    ]
+      .join(' ')
+      .toLowerCase();
+    return (
+      (!pendingSearchText || haystack.includes(pendingSearchText)) &&
+      matchesDateFilter(invoice.createdAt, pendingDateFilter)
+    );
+  });
+
+  const receiptSearchText = receiptSearch.trim().toLowerCase();
+  const filteredTenantPayments = tenantPayments.filter(({ payment, invoice }) => {
+    const haystack = [
+      payment.receiptNumber,
+      invoice.patientName,
+      invoice.invoiceNumber,
+      PAYMENT_LABELS[payment.method],
+      payment.amount.toFixed(2),
+      new Date(payment.paidAt).toLocaleDateString()
+    ]
+      .join(' ')
+      .toLowerCase();
+    return (
+      (!receiptSearchText || haystack.includes(receiptSearchText)) &&
+      (receiptChannelFilter === 'all' || payment.method === receiptChannelFilter) &&
+      matchesDateFilter(payment.paidAt, receiptDateFilter)
+    );
+  });
+  const receiptChannelOptions = [
+    { value: 'all', label: 'All channels' },
+    ...Array.from(new Set(tenantPayments.map((item) => item.payment.method))).map((paymentMethod) => ({
+      value: paymentMethod,
+      label: PAYMENT_LABELS[paymentMethod]
+    }))
+  ];
+
+  const reconciliationSearchText = reconciliationSearch.trim().toLowerCase();
+  const filteredByMethod = byMethod.filter(
+    ([paymentMethod]) =>
+      (reconciliationChannel === 'all' || paymentMethod === reconciliationChannel) &&
+      (!reconciliationSearchText || PAYMENT_LABELS[paymentMethod].toLowerCase().includes(reconciliationSearchText))
+  );
+  const reconciliationChannelOptions = [
+    { value: 'all', label: 'All channels' },
+    ...Array.from(new Set(byMethod.map(([paymentMethod]) => paymentMethod))).map((paymentMethod) => ({
+      value: paymentMethod,
+      label: PAYMENT_LABELS[paymentMethod]
+    }))
+  ];
+
+  const expenseSearchText = expenseSearch.trim().toLowerCase();
+  const filteredExpenses = expenses.filter((expense) => {
+    const haystack = [
+      expense.description,
+      expense.category,
+      expense.method,
+      expense.recordedBy,
+      expense.date,
+      expense.amount.toFixed(2)
+    ]
+      .join(' ')
+      .toLowerCase();
+    return (
+      (!expenseSearchText || haystack.includes(expenseSearchText)) &&
+      (expenseCategoryFilter === 'all' || expense.category === expenseCategoryFilter)
+    );
+  });
+  const expenseCategoryOptions = [
+    { value: 'all', label: 'All categories' },
+    ...Array.from(new Set(expenses.map((expense) => expense.category))).map((category) => ({
+      value: category,
+      label: category
+    }))
+  ];
 
   const openPayment = (invoice: Invoice) => {
     setSelectedInvoice(invoice);
@@ -350,26 +491,50 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
               <Plus className="h-3.5 w-3.5" /> Record expense
             </button>
           </form>
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">Expense ledger ({expenses.length})</div>
-            <div className="max-h-[520px] overflow-y-auto divide-y divide-slate-100">
-              {expenses.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-400">No expenses recorded.</div>
-              ) : (
-                expenses.map((expense) => (
-                  <div key={expense.id} className="flex items-start justify-between gap-3 px-4 py-3 text-xs">
-                    <div>
-                      <div className="font-bold text-slate-800">{expense.description}</div>
-                      <div className="text-[11px] text-slate-500">{expense.category} · {expense.date} · {expense.method}</div>
-                      <div className="text-[10px] text-slate-400">Recorded by {expense.recordedBy}</div>
-                    </div>
-                    <div className="text-right">
-                      <div className="font-mono font-bold text-slate-900">{currency} {expense.amount.toFixed(2)}</div>
-                      <button type="button" onClick={() => void removeExpense(expense.id)} className="mt-1 text-[10px] font-bold text-rose-600 hover:underline">Remove</button>
-                    </div>
+          <div className="space-y-3">
+            <TableToolbar
+              search={expenseSearch}
+              onSearchChange={setExpenseSearch}
+              placeholder="Search description, category, method, recorder…"
+              filters={[
+                {
+                  key: 'category',
+                  label: 'Expense category',
+                  value: expenseCategoryFilter,
+                  options: expenseCategoryOptions,
+                  onChange: setExpenseCategoryFilter
+                }
+              ]}
+              resultCount={filteredExpenses.length}
+              resultLabel="expense"
+              onClear={() => {
+                setExpenseSearch('');
+                setExpenseCategoryFilter('all');
+              }}
+            />
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+              <div className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">Expense ledger ({filteredExpenses.length})</div>
+              <div className="max-h-[520px] overflow-y-auto divide-y divide-slate-100">
+                {filteredExpenses.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-400">
+                    {expenses.length === 0 ? 'No expenses recorded.' : 'No expenses match the current search or filters.'}
                   </div>
-                ))
-              )}
+                ) : (
+                  filteredExpenses.map((expense) => (
+                    <div key={expense.id} className="flex items-start justify-between gap-3 px-4 py-3 text-xs">
+                      <div>
+                        <div className="font-bold text-slate-800">{expense.description}</div>
+                        <div className="text-[11px] text-slate-500">{expense.category} · {expense.date} · {expense.method}</div>
+                        <div className="text-[10px] text-slate-400">Recorded by {expense.recordedBy}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-mono font-bold text-slate-900">{currency} {expense.amount.toFixed(2)}</div>
+                        <RowAction variant="danger" className="mt-1" onClick={() => void removeExpense(expense.id)}>Remove</RowAction>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -401,6 +566,31 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
             </div>
           ))}
         </div>
+        <TableToolbar
+          search={referralSearch}
+          onSearchChange={setReferralSearch}
+          placeholder="Search referral, patient, clinician, procedure, amount…"
+          filters={[
+            {
+              key: 'status',
+              label: 'Commission status',
+              value: referralStatusFilter,
+              options: [
+                { value: 'all', label: 'All statuses' },
+                { value: 'pending', label: 'Pending' },
+                { value: 'earned', label: 'Earned' },
+                { value: 'paid', label: 'Paid' }
+              ],
+              onChange: setReferralStatusFilter
+            }
+          ]}
+          resultCount={filteredReferrals.length}
+          resultLabel="referral commission"
+          onClear={() => {
+            setReferralSearch('');
+            setReferralStatusFilter('all');
+          }}
+        />
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -416,10 +606,10 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {referralCommissions.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-400">No referral commissions.</td></tr>
+                {filteredReferrals.length === 0 ? (
+                  <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-400">{referralCommissions.length === 0 ? 'No referral commissions.' : 'No referral commissions match the current search or filters.'}</td></tr>
                 ) : (
-                  referralCommissions.map((referral) => {
+                  filteredReferrals.map((referral) => {
                     const status = referral.commissionStatus || 'pending';
                     return (
                       <tr key={referral.id} className="hover:bg-slate-50/70">
@@ -433,9 +623,13 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                         </td>
                         <td className="px-4 py-3 text-right">
                           {status === 'earned' ? (
-                            <button type="button" onClick={() => { setSettleReferralId(referral.id); setSettleMethod('paystack'); setSettleReference(''); setError(''); }} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100">
-                              <CheckCircle2 className="h-3 w-3" /> Settle
-                            </button>
+                            <RowAction
+                              variant="success"
+                              icon={<CheckCircle2 className="h-3 w-3" />}
+                              onClick={() => { setSettleReferralId(referral.id); setSettleMethod('paystack'); setSettleReference(''); setError(''); }}
+                            >
+                              Settle
+                            </RowAction>
                           ) : status === 'paid' ? (
                             <span className="text-[10px] text-slate-400">Settled</span>
                           ) : (
@@ -503,20 +697,44 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
           </h2>
           <p className="text-xs text-slate-500">Match receipts by payment channel against invoiced value and outstanding balances.</p>
         </div>
+        <TableToolbar
+          search={reconciliationSearch}
+          onSearchChange={setReconciliationSearch}
+          placeholder="Search payment channel…"
+          filters={[
+            {
+              key: 'channel',
+              label: 'Payment channel',
+              value: reconciliationChannel,
+              options: reconciliationChannelOptions,
+              onChange: setReconciliationChannel
+            }
+          ]}
+          resultCount={filteredByMethod.length}
+          resultLabel="payment channel"
+          onClear={() => {
+            setReconciliationSearch('');
+            setReconciliationChannel('all');
+          }}
+        />
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-500">
               <tr><th className="px-4 py-3 font-semibold">Channel</th><th className="px-4 py-3 text-right font-semibold">Receipts</th><th className="px-4 py-3 text-right font-semibold">Amount</th><th className="px-4 py-3 text-right font-semibold">Share</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {byMethod.map(([paymentMethod, value]) => (
-                <tr key={paymentMethod}>
-                  <td className="px-4 py-3 font-semibold text-slate-700">{PAYMENT_LABELS[paymentMethod]}</td>
-                  <td className="px-4 py-3 text-right font-mono text-slate-600">{tenantPayments.filter((item) => item.payment.method === paymentMethod).length}</td>
-                  <td className="px-4 py-3 text-right font-mono font-bold text-slate-900">{currency} {value.toFixed(2)}</td>
-                  <td className="px-4 py-3 text-right font-mono text-slate-500">{totalCollected > 0 ? ((value / totalCollected) * 100).toFixed(1) : '0.0'}%</td>
-                </tr>
-              ))}
+              {filteredByMethod.length === 0 ? (
+                <tr><td colSpan={4} className="px-4 py-10 text-center text-slate-400">{byMethod.length === 0 ? 'No payments recorded.' : 'No payment channels match the current search or filters.'}</td></tr>
+              ) : (
+                filteredByMethod.map(([paymentMethod, value]) => (
+                  <tr key={paymentMethod}>
+                    <td className="px-4 py-3 font-semibold text-slate-700">{PAYMENT_LABELS[paymentMethod]}</td>
+                    <td className="px-4 py-3 text-right font-mono text-slate-600">{tenantPayments.filter((item) => item.payment.method === paymentMethod).length}</td>
+                    <td className="px-4 py-3 text-right font-mono font-bold text-slate-900">{currency} {value.toFixed(2)}</td>
+                    <td className="px-4 py-3 text-right font-mono text-slate-500">{totalCollected > 0 ? ((value / totalCollected) * 100).toFixed(1) : '0.0'}%</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -536,18 +754,38 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
           <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Clock className="h-5 w-5 text-[#2589FF]" /> Pending Payments</h2>
           <p className="text-xs text-slate-500">Outstanding radiology balances awaiting collection.</p>
         </div>
+        <TableToolbar
+          search={pendingSearch}
+          onSearchChange={setPendingSearch}
+          placeholder="Search invoice, patient, amount, status…"
+          filters={[
+            {
+              key: 'date',
+              label: 'Invoice date',
+              value: pendingDateFilter,
+              options: DATE_FILTER_OPTIONS,
+              onChange: setPendingDateFilter
+            }
+          ]}
+          resultCount={filteredPendingInvoices.length}
+          resultLabel="pending invoice"
+          onClear={() => {
+            setPendingSearch('');
+            setPendingDateFilter('all');
+          }}
+        />
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Invoice</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 text-right font-semibold">Total</th><th className="px-4 py-3 text-right font-semibold">Balance</th><th className="px-4 py-3 text-right font-semibold">Collect</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {pendingInvoices.length === 0 ? <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-400">No pending payments.</td></tr> : pendingInvoices.map((invoice) => (
+                {filteredPendingInvoices.length === 0 ? <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-400">{pendingInvoices.length === 0 ? 'No pending payments.' : 'No pending payments match the current search or filters.'}</td></tr> : filteredPendingInvoices.map((invoice) => (
                   <tr key={invoice.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3"><div className="font-mono font-bold text-slate-900">{invoice.invoiceNumber}</div><div className="text-[10px] text-slate-400">{new Date(invoice.createdAt).toLocaleDateString()}</div></td>
                     <td className="px-4 py-3 font-semibold text-slate-700">{invoice.patientName}</td>
                     <td className="px-4 py-3 text-right font-mono text-slate-600">{currency} {invoice.total.toFixed(2)}</td>
                     <td className="px-4 py-3 text-right font-mono font-bold text-amber-700">{currency} {invoice.balance.toFixed(2)}</td>
-                    <td className="px-4 py-3 text-right"><button type="button" onClick={() => openPayment(invoice)} className="inline-flex items-center gap-1 rounded-lg bg-[#2589FF] px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-blue-600"><CreditCard className="h-3 w-3" /> Collect</button></td>
+                    <td className="px-4 py-3 text-right"><RowAction variant="primary" icon={<CreditCard className="h-3 w-3" />} onClick={() => openPayment(invoice)}>Collect</RowAction></td>
                   </tr>
                 ))}
               </tbody>
@@ -596,19 +834,47 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
     return (
       <div className="space-y-5">
         <div><h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Receipt className="h-5 w-5 text-[#2589FF]" /> {showTitle}</h2><p className="text-xs text-slate-500">Receipts issued against radiology invoices.</p></div>
+        <TableToolbar
+          search={receiptSearch}
+          onSearchChange={setReceiptSearch}
+          placeholder="Search receipt, patient, invoice, channel, amount…"
+          filters={[
+            {
+              key: 'channel',
+              label: 'Payment channel',
+              value: receiptChannelFilter,
+              options: receiptChannelOptions,
+              onChange: setReceiptChannelFilter
+            },
+            {
+              key: 'date',
+              label: 'Payment date',
+              value: receiptDateFilter,
+              options: DATE_FILTER_OPTIONS,
+              onChange: setReceiptDateFilter
+            }
+          ]}
+          resultCount={filteredTenantPayments.length}
+          resultLabel="receipt"
+          onClear={() => {
+            setReceiptSearch('');
+            setReceiptChannelFilter('all');
+            setReceiptDateFilter('all');
+          }}
+        />
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Receipt</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 font-semibold">Channel</th><th className="px-4 py-3 text-right font-semibold">Amount</th><th className="px-4 py-3 text-right font-semibold">Paid</th><th className="px-4 py-3 text-right font-semibold">Print</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {tenantPayments.length === 0 ? <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">No receipts recorded.</td></tr> : tenantPayments.map(({ payment, invoice }) => (
+                {filteredTenantPayments.length === 0 ? <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">{tenantPayments.length === 0 ? 'No receipts recorded.' : 'No receipts match the current search or filters.'}</td></tr> : filteredTenantPayments.map(({ payment, invoice }) => (
                   <tr key={payment.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3 font-mono font-bold text-slate-900">{payment.receiptNumber}</td>
                     <td className="px-4 py-3"><div className="font-semibold text-slate-800">{invoice.patientName}</div><div className="font-mono text-[10px] text-slate-400">{invoice.invoiceNumber}</div></td>
                     <td className="px-4 py-3 text-slate-600">{PAYMENT_LABELS[payment.method]}</td>
                     <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">{currency} {payment.amount.toFixed(2)}</td>
                     <td className="px-4 py-3 text-right font-mono text-[11px] text-slate-500">{new Date(payment.paidAt).toLocaleString()}</td>
-                    <td className="px-4 py-3 text-right"><button type="button" onClick={() => setReceiptModal({ invoice, receipt: payment })} className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"><Printer className="h-3.5 w-3.5" /></button></td>
+                    <td className="px-4 py-3 text-right"><RowAction variant="ghost" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => setReceiptModal({ invoice, receipt: payment })} aria-label={`Print receipt ${payment.receiptNumber}`} title="Print receipt" /></td>
                   </tr>
                 ))}
               </tbody>

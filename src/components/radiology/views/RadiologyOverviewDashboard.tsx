@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
+import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
 import { PortalHero } from '../../ui/PortalHero';
 
 interface RadiologyOverviewDashboardProps {
@@ -25,6 +27,9 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
   const { currentTenant, radiologyOrders, patients } = useApp();
   const { modalities, storagePools, openStudyInDicomViewer, setActiveMenu, allowedRoles } = useRadiology();
   const [branchFilter, setBranchFilter] = useState<'all' | 'active'>('all');
+  const [tableSearch, setTableSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [modalityFilter, setModalityFilter] = useState('all');
 
   const orders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
   const acquiredOrReported = orders.filter((o) => o.status === 'acquired' || o.status === 'reported');
@@ -60,6 +65,29 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
   const totalModCount = Math.max(1, orders.length);
 
   const displayOrders = branchFilter === 'all' ? orders : orders.filter((o) => o.status !== 'verified');
+  const modalityOptions = Array.from(new Set(displayOrders.map((order) => order.modality))).sort();
+  const filteredDisplayOrders = displayOrders.filter((order) => {
+    if (statusFilter !== 'all' && order.status !== statusFilter) return false;
+    if (modalityFilter !== 'all' && order.modality !== modalityFilter) return false;
+    const term = tableSearch.trim().toLowerCase();
+    if (!term) return true;
+    const patient = patients.find((item) => item.id === order.patientId);
+    return [
+      order.accessionNumber,
+      order.examName,
+      order.modality,
+      order.priority,
+      order.status,
+      order.referringDoctor,
+      patient?.firstName,
+      patient?.lastName,
+      patient?.mrn
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(term);
+  });
 
   return (
     <div className="space-y-6">
@@ -368,6 +396,46 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
             </p>
           </div>
         </div>
+        <div className="p-3">
+          <TableToolbar
+            search={tableSearch}
+            onSearchChange={setTableSearch}
+            placeholder="Search accession, patient, MRN, examination or clinician…"
+            resultCount={filteredDisplayOrders.length}
+            resultLabel="study"
+            onClear={() => {
+              setTableSearch('');
+              setStatusFilter('all');
+              setModalityFilter('all');
+            }}
+            filters={[
+              {
+                key: 'status',
+                label: 'Filter by study status',
+                value: statusFilter,
+                onChange: setStatusFilter,
+                options: [
+                  { value: 'all', label: 'All statuses' },
+                  { value: 'scheduled', label: 'Scheduled' },
+                  { value: 'checked_in', label: 'Checked in' },
+                  { value: 'acquired', label: 'Acquired' },
+                  { value: 'reported', label: 'Reported' },
+                  { value: 'verified', label: 'Verified' }
+                ]
+              },
+              {
+                key: 'modality',
+                label: 'Filter by modality',
+                value: modalityFilter,
+                onChange: setModalityFilter,
+                options: [
+                  { value: 'all', label: 'All modalities' },
+                  ...modalityOptions.map((modality) => ({ value: modality, label: modality }))
+                ]
+              }
+            ]}
+          />
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/70 text-slate-500 border-b border-slate-100">
@@ -382,14 +450,16 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {displayOrders.length === 0 ? (
+              {filteredDisplayOrders.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-slate-400">
-                    No imaging studies recorded yet for {currentTenant.name}. Click New Request in the sidebar to create your first RIS study.
+                    {displayOrders.length === 0
+                      ? `No imaging studies recorded yet for ${currentTenant.name}.`
+                      : 'No studies match the current search or filters.'}
                   </td>
                 </tr>
               ) : (
-                displayOrders.map((o) => {
+                filteredDisplayOrders.map((o) => {
                 const pat = patients.find((p) => p.id === o.patientId);
                 return (
                   <tr key={o.id} className="hover:bg-slate-50/70 transition-colors">
@@ -437,13 +507,12 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
                     </td>
                     <td className="py-3 px-4 text-right">
                       {allowedRoles.includes('radiologist') || allowedRoles.includes('pacs_admin') ? (
-                        <button
+                        <RowAction
+                          icon={<MonitorPlay className="h-3.5 w-3.5" />}
                           onClick={() => openStudyInDicomViewer(o.id, true)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2589FF]/10 hover:bg-[#2589FF] text-[#2589FF] hover:text-white font-semibold text-[11px] transition-colors"
                         >
-                          <MonitorPlay className="w-3.5 h-3.5" />
                           Open DICOM
-                        </button>
+                        </RowAction>
                       ) : (
                         <span className="text-[10px] font-semibold text-slate-400">
                           Impersonate a radiologist to view

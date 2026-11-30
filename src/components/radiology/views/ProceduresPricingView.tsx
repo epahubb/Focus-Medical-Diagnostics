@@ -8,13 +8,14 @@ import {
   Plus,
   Receipt,
   Save,
-  Search,
   X
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import type { ProcedureCommissionRule, RadiologyExamItem, RadiologyModality } from '../../../types';
+import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
 
 const MODALITIES: RadiologyModality[] = ['CT', 'MR', 'US', 'DX', 'DR', 'CR', 'MG', 'RF', 'DXA'];
 
@@ -110,7 +111,7 @@ export const ProceduresPricingView: React.FC = () => {
       if (modalityFilter !== 'all' && exam.modality !== modalityFilter) return false;
       if (statusFilter !== 'all' && (exam.status || 'active') !== statusFilter) return false;
       if (!term) return true;
-      return [exam.code, exam.name, exam.bodyPart, exam.category, exam.preparationNotes]
+      return [exam.code, exam.name, exam.bodyPart, exam.category, exam.modality, exam.status || 'active', exam.preparationNotes]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(term));
     });
@@ -347,41 +348,41 @@ export const ProceduresPricingView: React.FC = () => {
         ))}
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search code, procedure, body part or preparation…"
-              className="w-full rounded-xl border border-slate-200 pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
-            />
-          </div>
-          <select
-            value={modalityFilter}
-            onChange={(e) => setModalityFilter(e.target.value as 'all' | RadiologyModality)}
-            className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800"
-          >
-            <option value="all">All modalities</option>
-            {MODALITIES.map((modality) => (
-              <option key={modality} value={modality}>
-                {modality}
-              </option>
-            ))}
-          </select>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
-            className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800"
-          >
-            <option value="all">All statuses</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-          </select>
-          <span className="text-[11px] font-semibold text-slate-500">{filtered.length} shown</span>
-        </div>
-      </div>
+      <TableToolbar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search code, procedure, body part or preparation…"
+        filters={[
+          {
+            key: 'modality',
+            label: 'Modality',
+            value: modalityFilter,
+            onChange: (value) => setModalityFilter(value as 'all' | RadiologyModality),
+            options: [
+              { value: 'all', label: 'All modalities' },
+              ...MODALITIES.map((modality) => ({ value: modality, label: modality }))
+            ]
+          },
+          {
+            key: 'status',
+            label: 'Procedure status',
+            value: statusFilter,
+            onChange: (value) => setStatusFilter(value as 'all' | 'active' | 'inactive'),
+            options: [
+              { value: 'all', label: 'All statuses' },
+              { value: 'active', label: 'Active' },
+              { value: 'inactive', label: 'Inactive' }
+            ]
+          }
+        ]}
+        resultCount={filtered.length}
+        resultLabel="procedure"
+        onClear={() => {
+          setSearch('');
+          setModalityFilter('all');
+          setStatusFilter('all');
+        }}
+      />
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
@@ -401,7 +402,7 @@ export const ProceduresPricingView: React.FC = () => {
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
-                    No procedures match the current filter. Add the first imaging procedure above.
+                    No procedures match the current search or filter. Add the first imaging procedure above.
                   </td>
                 </tr>
               ) : (
@@ -446,28 +447,23 @@ export const ProceduresPricingView: React.FC = () => {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <button
-                        type="button"
+                      <RowAction
+                        variant={(exam.status || 'active') === 'active' ? 'success' : 'secondary'}
                         onClick={() => toggleStatus(exam)}
                         disabled={!canManage}
-                        className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
-                          (exam.status || 'active') === 'active'
-                            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                            : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-                        }`}
                       >
                         {(exam.status || 'active') === 'active' ? 'Active' : 'Inactive'}
-                      </button>
+                      </RowAction>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(exam)}
+                      <RowAction
+                        variant="secondary"
                         disabled={!canManage}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF] disabled:opacity-50"
+                        onClick={() => openEdit(exam)}
+                        icon={<Pencil className="h-3 w-3" />}
                       >
-                        <Pencil className="h-3 w-3" /> Edit
-                      </button>
+                        Edit
+                      </RowAction>
                     </td>
                   </tr>
                 ))

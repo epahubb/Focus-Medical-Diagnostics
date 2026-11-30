@@ -16,6 +16,8 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
+import { RowAction } from '../../common/RowAction';
+import { TableToolbar } from '../../common/TableToolbar';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -67,6 +69,17 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   const [editingExamId, setEditingExamId] = useState<string | null>(null);
   const [editingPrice, setEditingPrice] = useState<string>('');
 
+  // Registry filters
+  const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('all');
+  const [receiptSearch, setReceiptSearch] = useState('');
+  const [receiptChannelFilter, setReceiptChannelFilter] = useState('all');
+  const [refundSearch, setRefundSearch] = useState('');
+  const [refundStatusFilter, setRefundStatusFilter] = useState('all');
+  const [refundChannelFilter, setRefundChannelFilter] = useState('all');
+  const [tariffSearch, setTariffSearch] = useState('');
+  const [tariffModalityFilter, setTariffModalityFilter] = useState('all');
+
   useEffect(() => {
     setSelectedInvoiceId((prev) =>
       radInvoices.some((i) => i.id === prev)
@@ -94,13 +107,28 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   }, [currentTenant.id]);
 
   const q = searchQuery.toLowerCase();
-  const filteredInvoices = radInvoices.filter(
-    (inv) =>
+  const invoiceSearchText = invoiceSearch.trim().toLowerCase();
+  const filteredInvoices = radInvoices.filter((inv) => {
+    const matchGlobal =
       !q ||
       inv.invoiceNumber.toLowerCase().includes(q) ||
       inv.patientName.toLowerCase().includes(q) ||
-      inv.items.some((i) => i.description.toLowerCase().includes(q))
-  );
+      inv.items.some((i) => i.description.toLowerCase().includes(q));
+    const haystack = [
+      inv.invoiceNumber,
+      inv.patientName,
+      inv.status,
+      inv.total.toFixed(2),
+      inv.amountPaid.toFixed(2),
+      inv.balance.toFixed(2),
+      ...inv.items.map((i) => i.description)
+    ]
+      .join(' ')
+      .toLowerCase();
+    const matchSearch = !invoiceSearchText || haystack.includes(invoiceSearchText);
+    const matchStatus = invoiceStatusFilter === 'all' || inv.status === invoiceStatusFilter;
+    return matchGlobal && matchSearch && matchStatus;
+  });
 
   const totalBilled = radInvoices.reduce((s, i) => s + i.total, 0);
   const totalCollected = radInvoices.reduce((s, i) => s + i.amountPaid, 0);
@@ -301,6 +329,32 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
           </button>
         </form>
 
+        <TableToolbar
+          search={invoiceSearch}
+          onSearchChange={setInvoiceSearch}
+          placeholder="Search invoice, patient, imaging service, amount…"
+          filters={[
+            {
+              key: 'status',
+              label: 'Invoice status',
+              value: invoiceStatusFilter,
+              options: [
+                { value: 'all', label: 'All statuses' },
+                { value: 'unpaid', label: 'Unpaid' },
+                { value: 'partial', label: 'Partially paid' },
+                { value: 'paid', label: 'Paid' }
+              ],
+              onChange: setInvoiceStatusFilter
+            }
+          ]}
+          resultCount={filteredInvoices.length}
+          resultLabel="invoice"
+          onClear={() => {
+            setInvoiceSearch('');
+            setInvoiceStatusFilter('all');
+          }}
+        />
+
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_14px_-3px_rgba(15,23,42,0.05)] overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -319,7 +373,9 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                 {filteredInvoices.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-10 text-center text-slate-400">
-                      No radiology invoices generated yet.
+                      {radInvoices.length === 0
+                        ? 'No radiology invoices generated yet.'
+                        : 'No radiology invoices match the current search or filters.'}
                     </td>
                   </tr>
                 ) : (
@@ -356,6 +412,30 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   if (menu === 'fin_payments') {
     const activeInv = radInvoices.find((i) => i.id === selectedInvoiceId) || radInvoices[0];
     const allReceipts = radInvoices.flatMap((i) => i.payments.map((p) => ({ ...p, invoiceNumber: i.invoiceNumber, patientName: i.patientName })));
+    const receiptSearchText = receiptSearch.trim().toLowerCase();
+    const filteredReceipts = allReceipts.filter((receipt) => {
+      const haystack = [
+        receipt.receiptNumber,
+        receipt.patientName,
+        receipt.invoiceNumber,
+        PAYMENT_LABELS[receipt.method],
+        receipt.amount.toFixed(2),
+        new Date(receipt.paidAt).toLocaleDateString()
+      ]
+        .join(' ')
+        .toLowerCase();
+      return (
+        (!receiptSearchText || haystack.includes(receiptSearchText)) &&
+        (receiptChannelFilter === 'all' || receipt.method === receiptChannelFilter)
+      );
+    });
+    const receiptChannelOptions = [
+      { value: 'all', label: 'All channels' },
+      ...Array.from(new Set(allReceipts.map((receipt) => receipt.method))).map((method) => ({
+        value: method,
+        label: PAYMENT_LABELS[method]
+      }))
+    ];
 
     return (
       <div className="space-y-6">
@@ -462,7 +542,29 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
 
           <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">Recent Payment Receipts ({allReceipts.length})</h2>
+              <h2 className="text-sm font-bold text-slate-900">Recent Payment Receipts ({filteredReceipts.length})</h2>
+            </div>
+            <div className="border-b border-slate-100 p-3.5">
+              <TableToolbar
+                search={receiptSearch}
+                onSearchChange={setReceiptSearch}
+                placeholder="Search receipt, patient, invoice, channel, amount…"
+                filters={[
+                  {
+                    key: 'channel',
+                    label: 'Payment channel',
+                    value: receiptChannelFilter,
+                    options: receiptChannelOptions,
+                    onChange: setReceiptChannelFilter
+                  }
+                ]}
+                resultCount={filteredReceipts.length}
+                resultLabel="receipt"
+                onClear={() => {
+                  setReceiptSearch('');
+                  setReceiptChannelFilter('all');
+                }}
+              />
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -476,14 +578,16 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {allReceipts.length === 0 ? (
+                  {filteredReceipts.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-10 text-center text-slate-400">
-                        No radiology payment receipts recorded yet.
+                        {allReceipts.length === 0
+                          ? 'No radiology payment receipts recorded yet.'
+                          : 'No payment receipts match the current search or filters.'}
                       </td>
                     </tr>
                   ) : (
-                    allReceipts.map((r) => {
+                    filteredReceipts.map((r) => {
                       const parentInv = radInvoices.find((i) => i.id === r.invoiceId);
                       return (
                         <tr key={r.id} className="hover:bg-slate-50/60">
@@ -498,13 +602,13 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                           </td>
                           <td className="py-3 px-4 text-right">
                             {parentInv && (
-                              <button
+                              <RowAction
+                                variant="ghost"
+                                icon={<Printer className="w-3.5 h-3.5" />}
                                 onClick={() => setReceiptModal({ invoice: parentInv, receipt: r })}
-                                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
+                                aria-label={`Print receipt ${r.receiptNumber}`}
                                 title="Print Receipt"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                              </button>
+                              />
                             )}
                           </td>
                         </tr>
@@ -545,6 +649,34 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   }
 
   if (menu === 'fin_refunds') {
+    const refundSearchText = refundSearch.trim().toLowerCase();
+    const filteredRefunds = refunds.filter((refund) => {
+      const haystack = [
+        refund.refundNumber,
+        refund.invoiceNumber,
+        refund.accessionNumber || '',
+        refund.patientName,
+        refund.reason,
+        PAYMENT_LABELS[refund.method],
+        refund.status,
+        refund.amount.toFixed(2),
+        new Date(refund.processedAt).toLocaleDateString()
+      ]
+        .join(' ')
+        .toLowerCase();
+      return (
+        (!refundSearchText || haystack.includes(refundSearchText)) &&
+        (refundStatusFilter === 'all' || refund.status === refundStatusFilter) &&
+        (refundChannelFilter === 'all' || refund.method === refundChannelFilter)
+      );
+    });
+    const refundChannelOptions = [
+      { value: 'all', label: 'All channels' },
+      ...Array.from(new Set(refunds.map((refund) => refund.method))).map((method) => ({
+        value: method,
+        label: PAYMENT_LABELS[method]
+      }))
+    ];
     return (
       <div className="space-y-6">
         <div>
@@ -553,6 +685,39 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
             Audit-logged cancellations, duplicate charge reversals, and MoMo/card refund settlements.
           </p>
         </div>
+
+        <TableToolbar
+          search={refundSearch}
+          onSearchChange={setRefundSearch}
+          placeholder="Search refund, patient, invoice, reason, amount…"
+          filters={[
+            {
+              key: 'status',
+              label: 'Refund status',
+              value: refundStatusFilter,
+              options: [
+                { value: 'all', label: 'All statuses' },
+                { value: 'completed', label: 'Completed' },
+                { value: 'pending_approval', label: 'Pending approval' }
+              ],
+              onChange: setRefundStatusFilter
+            },
+            {
+              key: 'channel',
+              label: 'Refund channel',
+              value: refundChannelFilter,
+              options: refundChannelOptions,
+              onChange: setRefundChannelFilter
+            }
+          ]}
+          resultCount={filteredRefunds.length}
+          resultLabel="refund"
+          onClear={() => {
+            setRefundSearch('');
+            setRefundStatusFilter('all');
+            setRefundChannelFilter('all');
+          }}
+        />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <form onSubmit={handleCreateRefund} className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-5 space-y-3 text-xs">
@@ -630,7 +795,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
 
           <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100">
-              <h2 className="text-sm font-bold text-slate-900">Refund Ledger ({refunds.length})</h2>
+              <h2 className="text-sm font-bold text-slate-900">Refund Ledger ({filteredRefunds.length})</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -643,14 +808,16 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {refunds.length === 0 ? (
+                  {filteredRefunds.length === 0 ? (
                     <tr>
                       <td colSpan={4} className="py-10 text-center text-slate-400">
-                        No radiology refunds recorded for this facility.
+                        {refunds.length === 0
+                          ? 'No radiology refunds recorded for this facility.'
+                          : 'No refunds match the current search or filters.'}
                       </td>
                     </tr>
                   ) : (
-                    refunds.map((rf) => (
+                    filteredRefunds.map((rf) => (
                       <tr key={rf.id}>
                         <td className="py-3 px-4 font-mono font-semibold text-slate-800">{rf.refundNumber}</td>
                         <td className="py-3 px-4">
@@ -683,6 +850,21 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
     }, 0);
     return { mod, count: modOrders.length, estValue };
   });
+  const tariffSearchText = tariffSearch.trim().toLowerCase();
+  const filteredExams = examCatalogue.filter((exam) => {
+    const haystack = [exam.code, exam.name, exam.modality, exam.price.toFixed(2)].join(' ').toLowerCase();
+    return (
+      (!tariffSearchText || haystack.includes(tariffSearchText)) &&
+      (tariffModalityFilter === 'all' || exam.modality === tariffModalityFilter)
+    );
+  });
+  const tariffModalityOptions = [
+    { value: 'all', label: 'All modalities' },
+    ...Array.from(new Set(examCatalogue.map((exam) => exam.modality))).map((modality) => ({
+      value: modality,
+      label: modality
+    }))
+  ];
 
   return (
     <div className="space-y-6">
@@ -719,9 +901,30 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
         </div>
       </div>
 
+      <TableToolbar
+        search={tariffSearch}
+        onSearchChange={setTariffSearch}
+        placeholder="Search examination code, name, modality, tariff…"
+        filters={[
+          {
+            key: 'modality',
+            label: 'Imaging modality',
+            value: tariffModalityFilter,
+            options: tariffModalityOptions,
+            onChange: setTariffModalityFilter
+          }
+        ]}
+        resultCount={filteredExams.length}
+        resultLabel="examination"
+        onClear={() => {
+          setTariffSearch('');
+          setTariffModalityFilter('all');
+        }}
+      />
+
       <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-slate-900">Imaging Examination Tariff Schedule ({examCatalogue.length})</h2>
+          <h2 className="text-sm font-bold text-slate-900">Imaging Examination Tariff Schedule ({filteredExams.length})</h2>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -735,49 +938,60 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {examCatalogue.map((ex) => (
-                <tr key={ex.id} className="hover:bg-slate-50/60">
-                  <td className="py-2.5 px-4 font-mono font-semibold text-slate-800">{ex.code}</td>
-                  <td className="py-2.5 px-4 font-medium text-slate-900">{ex.name}</td>
-                  <td className="py-2.5 px-4 font-mono text-[#2589FF] font-semibold">{ex.modality}</td>
-                  <td className="py-2.5 px-4 text-right font-mono font-bold tabular-nums">
-                    {editingExamId === ex.id ? (
-                      <input
-                        type="number"
-                        value={editingPrice}
-                        onChange={(e) => setEditingPrice(e.target.value)}
-                        className="w-24 text-right border border-[#2589FF] rounded-lg px-2 py-1 text-xs"
-                      />
-                    ) : (
-                      `${currency} ${ex.price.toFixed(2)}`
-                    )}
-                  </td>
-                  <td className="py-2.5 px-4 text-right">
-                    {editingExamId === ex.id ? (
-                      <button
-                        onClick={() => {
-                          const p = Number(editingPrice);
-                          if (p > 0) updateExamPrice(ex.id, p);
-                          setEditingExamId(null);
-                        }}
-                        className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1"
-                      >
-                        <CheckCircle2 className="w-3 h-3" /> Save
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => {
-                          setEditingExamId(ex.id);
-                          setEditingPrice(String(ex.price));
-                        }}
-                        className="text-xs font-semibold text-[#2589FF] hover:underline"
-                      >
-                        Update Price
-                      </button>
-                    )}
+              {filteredExams.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-10 text-center text-slate-400">
+                    {examCatalogue.length === 0
+                      ? 'No examinations in the tariff catalogue.'
+                      : 'No examinations match the current search or filters.'}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredExams.map((ex) => (
+                  <tr key={ex.id} className="hover:bg-slate-50/60">
+                    <td className="py-2.5 px-4 font-mono font-semibold text-slate-800">{ex.code}</td>
+                    <td className="py-2.5 px-4 font-medium text-slate-900">{ex.name}</td>
+                    <td className="py-2.5 px-4 font-mono text-[#2589FF] font-semibold">{ex.modality}</td>
+                    <td className="py-2.5 px-4 text-right font-mono font-bold tabular-nums">
+                      {editingExamId === ex.id ? (
+                        <input
+                          type="number"
+                          value={editingPrice}
+                          onChange={(e) => setEditingPrice(e.target.value)}
+                          className="w-24 text-right border border-[#2589FF] rounded-lg px-2 py-1 text-xs"
+                        />
+                      ) : (
+                        `${currency} ${ex.price.toFixed(2)}`
+                      )}
+                    </td>
+                    <td className="py-2.5 px-4 text-right">
+                      {editingExamId === ex.id ? (
+                        <RowAction
+                          variant="success"
+                          icon={<CheckCircle2 className="w-3 h-3" />}
+                          onClick={() => {
+                            const p = Number(editingPrice);
+                            if (p > 0) updateExamPrice(ex.id, p);
+                            setEditingExamId(null);
+                          }}
+                        >
+                          Save
+                        </RowAction>
+                      ) : (
+                        <RowAction
+                          variant="secondary"
+                          onClick={() => {
+                            setEditingExamId(ex.id);
+                            setEditingPrice(String(ex.price));
+                          }}
+                        >
+                          Update Price
+                        </RowAction>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

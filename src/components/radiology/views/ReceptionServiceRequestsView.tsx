@@ -20,6 +20,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { assessRadiologyEligibility } from '../../../utils/radiologyEligibility';
+import { RowAction } from '../../common/RowAction';
 import type {
   Patient,
   RadiologyContrastReadiness,
@@ -1117,21 +1118,17 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setViewing(order)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]"
-                          >
-                            <Eye className="h-3 w-3" /> View
-                          </button>
+                          <RowAction icon={<Eye className="h-3 w-3" />} onClick={() => setViewing(order)}>
+                            View
+                          </RowAction>
                           {order.status === 'scheduled' && (
-                            <button
-                              type="button"
+                            <RowAction
+                              variant="primary"
+                              icon={<UserCheck className="h-3 w-3" />}
                               onClick={() => checkInRadiologyPatient(order.id)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#2589FF] px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-600"
                             >
-                              <UserCheck className="h-3 w-3" /> Check in
-                            </button>
+                              Check in
+                            </RowAction>
                           )}
                         </div>
                       </td>

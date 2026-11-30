@@ -16,6 +16,8 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { RowAction } from '../../common/RowAction';
+import { TableToolbar } from '../../common/TableToolbar';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 
@@ -72,6 +74,46 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
 
   const [printOrder, setPrintOrder] = useState<RadiologyOrder | null>(null);
   const [paystackInvoice, setPaystackInvoice] = useState<Invoice | null>(null);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyStatus, setHistoryStatus] = useState('all');
+  const [paymentSearch, setPaymentSearch] = useState('');
+  const [paymentStatus, setPaymentStatus] = useState('all');
+
+  const filteredMyOrders = myOrders.filter((order) => {
+    if (historyStatus !== 'all' && order.status !== historyStatus) return false;
+    const term = historySearch.trim().toLowerCase();
+    if (!term) return true;
+    return [
+      order.accessionNumber,
+      order.examName,
+      order.modality,
+      order.referringDoctor,
+      order.status.replace('_', ' '),
+      new Date(order.scheduledDate).toLocaleDateString()
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(term);
+  });
+
+  const filteredMyInvoices = myInvoices.filter((invoice) => {
+    if (paymentStatus !== 'all' && invoice.status !== paymentStatus) return false;
+    const term = paymentSearch.trim().toLowerCase();
+    if (!term) return true;
+    return [
+      invoice.invoiceNumber,
+      invoice.status,
+      invoice.total.toFixed(2),
+      invoice.amountPaid.toFixed(2),
+      invoice.balance.toFixed(2),
+      ...invoice.items.map((item) => item.description)
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(term);
+  });
 
   const patientSelectorHeader = (title: string, subtitle: string) => (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200/80 p-4">
@@ -256,6 +298,34 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
           'Complete longitudinal record of X-Ray, CT, MRI, Ultrasound, and screening examinations.'
         )}
 
+        <TableToolbar
+          search={historySearch}
+          onSearchChange={setHistorySearch}
+          placeholder="Search accession, examination, modality or clinician…"
+          resultCount={filteredMyOrders.length}
+          resultLabel="examination"
+          onClear={() => {
+            setHistorySearch('');
+            setHistoryStatus('all');
+          }}
+          filters={[
+            {
+              key: 'status',
+              label: 'Filter by status',
+              value: historyStatus,
+              onChange: setHistoryStatus,
+              options: [
+                { value: 'all', label: 'All statuses' },
+                { value: 'scheduled', label: 'Scheduled' },
+                { value: 'checked_in', label: 'Checked in' },
+                { value: 'acquired', label: 'Acquired' },
+                { value: 'reported', label: 'Reported' },
+                { value: 'verified', label: 'Verified' }
+              ]
+            }
+          ]}
+        />
+
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -269,14 +339,16 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {myOrders.length === 0 ? (
+                {filteredMyOrders.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-slate-400">
-                      No radiology examinations recorded yet for this patient.
+                      {myOrders.length === 0
+                        ? 'No radiology examinations recorded yet for this patient.'
+                        : 'No examinations match the current search or filters.'}
                     </td>
                   </tr>
                 ) : (
-                  myOrders.map((o) => (
+                  filteredMyOrders.map((o) => (
                     <tr key={o.id} className="hover:bg-slate-50/60">
                       <td className="py-3 px-4 font-mono font-semibold text-slate-800">{o.accessionNumber}</td>
                       <td className="py-3 px-4">
@@ -432,6 +504,32 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
         facility cashier. You can pay online at any time; a receipt is issued immediately after verification.
       </div>
 
+      <TableToolbar
+        search={paymentSearch}
+        onSearchChange={setPaymentSearch}
+        placeholder="Search invoice number, examination or payment status…"
+        resultCount={filteredMyInvoices.length}
+        resultLabel="invoice"
+        onClear={() => {
+          setPaymentSearch('');
+          setPaymentStatus('all');
+        }}
+        filters={[
+          {
+            key: 'status',
+            label: 'Filter by payment status',
+            value: paymentStatus,
+            onChange: setPaymentStatus,
+            options: [
+              { value: 'all', label: 'All statuses' },
+              { value: 'unpaid', label: 'Unpaid' },
+              { value: 'partial', label: 'Partially paid' },
+              { value: 'paid', label: 'Paid' }
+            ]
+          }
+        ]}
+      />
+
       <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -446,14 +544,16 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {myInvoices.length === 0 ? (
+              {filteredMyInvoices.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-slate-400">
-                    No radiology bills or payment statements for this patient yet.
+                    {myInvoices.length === 0
+                      ? 'No radiology bills or payment statements for this patient yet.'
+                      : 'No invoices match the current search or filters.'}
                   </td>
                 </tr>
               ) : (
-                myInvoices.map((inv) => (
+                filteredMyInvoices.map((inv) => (
                   <tr key={inv.id}>
                     <td className="py-3 px-4 font-mono font-semibold text-slate-800">{inv.invoiceNumber}</td>
                     <td className="py-3 px-4 text-slate-700">{inv.items.map((i) => i.description).join(', ')}</td>
@@ -463,13 +563,12 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
                     <td className="py-3 px-4 text-right">
                       {inv.balance > 0 ? (
                         <div className="flex flex-col items-end gap-1">
-                          <button
-                            type="button"
+                          <RowAction
+                            variant="primary"
                             onClick={() => setPaystackInvoice(inv)}
-                            className="px-3 py-1.5 bg-[#2589FF] hover:bg-blue-600 text-white rounded-lg font-bold text-[11px]"
                           >
                             Pay online
-                          </button>
+                          </RowAction>
                           <span className="text-[9px] text-slate-400">Card, MoMo, bank or USSD via Paystack</span>
                         </div>
                       ) : (
