@@ -45,6 +45,8 @@ export interface RadiologyMenuItem {
   id: RadiologyNavMenu;
   label: string;
   icon: ComponentType<{ className?: string }>;
+  /** Optional capability required to display this workspace. */
+  permission?: string;
 }
 
 /**
@@ -63,6 +65,18 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog },
     { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt },
     { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp },
+    {
+      id: 'cash_pending',
+      label: 'Pending Payments',
+      icon: Clock,
+      permission: 'finance.payment.pending.view'
+    },
+    {
+      id: 'fin_payments',
+      label: 'Payments & Receipts',
+      icon: CreditCard,
+      permission: 'finance.receipt.view'
+    },
     { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare },
     { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText },
     { id: 'admin_facility', label: 'Facility Settings', icon: Building },
@@ -132,7 +146,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'fin_revenue', label: 'Revenue', icon: TrendingUp },
     { id: 'fin_expenses', label: 'Expenses', icon: Wallet },
     { id: 'fin_invoices', label: 'Invoices', icon: Receipt },
-    { id: 'fin_payments', label: 'Payments & Receipts', icon: CreditCard },
+    { id: 'fin_payments', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view' },
     { id: 'fin_referral_commissions', label: 'Referral Commissions', icon: Users },
     { id: 'fin_reconciliation', label: 'Reconciliation', icon: ShieldCheck },
     { id: 'fin_reports', label: 'Financial Reports', icon: BarChart3 },
@@ -140,8 +154,8 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
   ],
   rad_cashier: [
     { id: 'cash_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'cash_pending', label: 'Pending Payments', icon: Clock },
-    { id: 'cash_received', label: 'Payments & Receipts', icon: CreditCard },
+    { id: 'cash_pending', label: 'Pending Payments', icon: Clock, permission: 'finance.payment.pending.view' },
+    { id: 'cash_received', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view' },
     { id: 'cash_drawer', label: 'Cash Drawer', icon: Banknote },
     { id: 'cash_profile', label: 'My Profile', icon: Users }
   ],

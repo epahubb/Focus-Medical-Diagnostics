@@ -60,8 +60,10 @@ export type Permission =
   | 'finance.invoice.edit'
   | 'finance.invoice.void'
   | 'finance.payment.record'
+  | 'finance.payment.pending.view'
   | 'finance.payment.refund'
   | 'finance.report.view'
+  | 'finance.receipt.view'
   | 'finance.receipt.print'
   | 'appointment.manage'
   | 'message.send'
@@ -83,7 +85,8 @@ const ALL: Permission[] = [
   'radiology.pacs.manage','radiology.export','pharmacy.dispense','pharmacy.prescription.verify',
   'pharmacy.stock.view','pharmacy.stock.adjust','pharmacy.procurement.manage','pharmacy.price.manage',
   'finance.invoice.create','finance.invoice.edit','finance.invoice.void','finance.payment.record',
-  'finance.payment.refund','finance.report.view','finance.receipt.print','appointment.manage',
+  'finance.payment.pending.view','finance.payment.refund','finance.report.view','finance.receipt.view',
+  'finance.receipt.print','appointment.manage',
   'message.send','referral.create','referral.manage','report.verify','own.records.view',
   'own.payment.make','own.consent.manage'
 ];
@@ -98,13 +101,14 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
     'facility.user.manage','facility.settings.manage','facility.branding.manage','facility.audit.view','patient.view',
     'patient.view.clinical','patient.create','patient.edit','patient.export','patient.link',
     'appointment.manage','message.send','lab.order.create','radiology.order.create',
-    'finance.invoice.create','finance.invoice.edit','finance.payment.record','finance.receipt.print',
+    'finance.invoice.create','finance.invoice.edit','finance.payment.record',
+    'finance.payment.pending.view','finance.receipt.view','finance.receipt.print',
     'finance.report.view','pharmacy.stock.view','report.verify','referral.manage'
   ],
   receptionist: [
     'patient.view','patient.create','patient.edit','patient.link','appointment.manage','message.send',
     'lab.order.create','radiology.order.create','finance.invoice.create','finance.payment.record',
-    'finance.receipt.print','referral.create','own.payment.make'
+    'finance.payment.pending.view','finance.receipt.view','finance.receipt.print','referral.create','own.payment.make'
   ],
   lab_scientist: [
     'patient.view','patient.view.clinical','lab.order.create','lab.result.enter','lab.qc.manage',
@@ -132,23 +136,24 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
   ],
   pharmacist: [
     'patient.view','patient.view.clinical','pharmacy.dispense','pharmacy.prescription.verify',
-    'pharmacy.stock.view','finance.invoice.create','finance.payment.record','finance.receipt.print',
-    'message.send'
+    'pharmacy.stock.view','finance.invoice.create','finance.payment.record',
+    'finance.payment.pending.view','finance.receipt.view','finance.receipt.print','message.send'
   ],
   pharmacy_manager: [
     'patient.view','patient.view.clinical','pharmacy.dispense','pharmacy.prescription.verify',
     'pharmacy.stock.view','pharmacy.stock.adjust','pharmacy.procurement.manage','pharmacy.price.manage',
-    'finance.invoice.create','finance.payment.record','finance.receipt.print','facility.audit.view',
-    'message.send'
+    'finance.invoice.create','finance.payment.record','finance.payment.pending.view',
+    'finance.receipt.view','finance.receipt.print','facility.audit.view','message.send'
   ],
   finance_officer: [
     'patient.view','finance.invoice.create','finance.invoice.edit','finance.invoice.void',
-    'finance.payment.record','finance.payment.refund','finance.report.view','finance.receipt.print',
+    'finance.payment.record','finance.payment.pending.view','finance.payment.refund',
+    'finance.report.view','finance.receipt.view','finance.receipt.print',
     'facility.audit.view'
   ],
   cashier: [
-    'patient.view','finance.invoice.create','finance.payment.record','finance.receipt.print',
-    'finance.report.view'
+    'patient.view','finance.invoice.create','finance.payment.record','finance.payment.pending.view',
+    'finance.receipt.view','finance.receipt.print','finance.report.view'
   ],
   physician: [
     'patient.view','patient.view.clinical','referral.create','referral.manage','message.send',

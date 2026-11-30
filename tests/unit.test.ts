@@ -338,6 +338,18 @@ test('uniform and per-procedure facility commissions calculate correctly', async
   assert.equal(scaled.commissionAmount, 55, 'percentage lines scale with the quotation; fixed lines stay flat');
 });
 
+test('pending payments and receipt visibility are granular finance permissions', async () => {
+  const { permissionsForRole } = await import('../src/server/permissions.ts');
+  for (const role of ['org_admin', 'branch_admin', 'finance_officer', 'cashier']) {
+    const permissions = permissionsForRole(role);
+    assert.ok(permissions.includes('finance.payment.pending.view'), `${role} can view pending payments`);
+    assert.ok(permissions.includes('finance.receipt.view'), `${role} can view receipts`);
+  }
+  const { ALL_CONFIGURABLE_PERMISSIONS } = await import('../src/config/rbacCatalog.ts');
+  assert.ok(ALL_CONFIGURABLE_PERMISSIONS.includes('finance.payment.pending.view'));
+  assert.ok(ALL_CONFIGURABLE_PERMISSIONS.includes('finance.receipt.view'));
+});
+
 test('radiology workspace routing grants leaders PACS and management access', async () => {
   const { getAllowedRadiologyRoles } = await import('../src/context/RadiologyContext.tsx');
   assert.deepEqual(getAllowedRadiologyRoles('org_admin'), [

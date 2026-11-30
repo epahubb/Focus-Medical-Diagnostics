@@ -2,6 +2,7 @@ import React from 'react';
 import { Bell, Plus, Scan, ScanLine, Search, X } from 'lucide-react';
 import type { RadiologyNavMenu } from '../../types/radiology';
 import { RADIOLOGY_NAVIGATION } from '../../config/radiologyNavigation';
+import { roleHasPermission } from '../../config/rbacCatalog';
 import { useApp } from '../../context/AppContext';
 import { useRadiology } from '../../context/RadiologyContext';
 import { SidebarSessionControls } from '../navigation/SidebarSessionControls';
@@ -81,6 +82,11 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   const canManageBranding = ['super_admin', 'org_admin', 'branch_admin'].includes(activeUser.role);
   const items = RADIOLOGY_NAVIGATION[activeRole]
     .filter((item) => item.id !== 'admin_branding' || canManageBranding)
+    .filter(
+      (item) =>
+        !item.permission ||
+        roleHasPermission(activeUser.role, item.permission, currentTenant.rolePermissions)
+    )
     .map((item) => ({ ...item, ...badgeFor(item.id) }));
   const supportsSearch = ['radiologist', 'rad_reception', 'pacs_admin', 'referring_clinician', 'rad_finance', 'rad_cashier'].includes(
     activeRole

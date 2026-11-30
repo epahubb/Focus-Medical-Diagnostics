@@ -30,6 +30,9 @@ import { ComplianceLicenseView } from './ComplianceLicenseView';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
+import { FinanceOperationsViews } from './FinanceOperationsViews';
+import { RadFinanceViews } from './RadFinanceViews';
+import { roleHasPermission } from '../../../config/rbacCatalog';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -38,6 +41,21 @@ interface Props {
 export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   const { currentTenant, currentUser, authenticatedUser } = useApp();
   const activeUser = authenticatedUser || currentUser;
+  const canCollectPayments = roleHasPermission(
+    activeUser.role,
+    'finance.payment.record',
+    currentTenant.rolePermissions
+  );
+  const canViewPendingPayments = roleHasPermission(
+    activeUser.role,
+    'finance.payment.pending.view',
+    currentTenant.rolePermissions
+  );
+  const canViewReceipts = roleHasPermission(
+    activeUser.role,
+    'finance.receipt.view',
+    currentTenant.rolePermissions
+  );
   const {
     departments,
     addDepartment,
@@ -610,6 +628,30 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
 
   if (menu === 'admin_facility') {
     return <FacilitySettingsView />;
+  }
+
+  if (menu === 'cash_pending') {
+    if (!canViewPendingPayments || !canCollectPayments) {
+      return (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
+          You do not have permission to view pending payments. Ask the Facility Administrator to grant
+          “View pending payments” and “Record payments”.
+        </div>
+      );
+    }
+    return <FinanceOperationsViews menu="cash_pending" />;
+  }
+
+  if (menu === 'fin_payments') {
+    if (!canViewReceipts) {
+      return (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
+          You do not have permission to view payments and receipts. Ask the Facility Administrator to grant
+          “View payments and receipts”.
+        </div>
+      );
+    }
+    return <RadFinanceViews menu="fin_payments" />;
   }
 
   if (menu === 'admin_compliance') {

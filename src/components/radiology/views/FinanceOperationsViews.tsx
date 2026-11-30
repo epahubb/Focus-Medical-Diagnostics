@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
+import { roleHasPermission } from '../../../config/rbacCatalog';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 import { RowAction } from '../../common/RowAction';
@@ -91,6 +92,26 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   } = useApp();
   const { pushToast } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
+  const canRecordPayment = roleHasPermission(
+    activeUser.role,
+    'finance.payment.record',
+    currentTenant.rolePermissions
+  );
+  const canViewPendingPayments = roleHasPermission(
+    activeUser.role,
+    'finance.payment.pending.view',
+    currentTenant.rolePermissions
+  );
+  const canPrintReceipt = roleHasPermission(
+    activeUser.role,
+    'finance.receipt.print',
+    currentTenant.rolePermissions
+  );
+  const canViewReceipts = roleHasPermission(
+    activeUser.role,
+    'finance.receipt.view',
+    currentTenant.rolePermissions
+  );
   const currency = currentTenant.currency;
   const tenantInvoices = invoices.filter(
     (invoice) => invoice.tenantId === currentTenant.id && invoice.items.some((item) => item.module === 'radiology')
@@ -764,6 +785,13 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   }
 
   if (menu === 'cash_pending') {
+    if (!canViewPendingPayments) {
+      return (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
+          You do not have permission to view pending payments.
+        </div>
+      );
+    }
     return (
       <div className="space-y-5">
         <div>
@@ -809,7 +837,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                     <td className="px-4 py-3 font-semibold text-slate-700">{invoice.patientName}</td>
                     <td className="px-4 py-3 text-right font-mono text-slate-600">{currency} {invoice.total.toFixed(2)}</td>
                     <td className="px-4 py-3 text-right font-mono font-bold text-amber-700">{currency} {invoice.balance.toFixed(2)}</td>
-                    <td className="px-4 py-3 text-right"><RowAction variant="primary" icon={<CreditCard className="h-3 w-3" />} onClick={() => openPayment(invoice)}>Collect</RowAction></td>
+                    <td className="px-4 py-3 text-right">{canRecordPayment ? <RowAction variant="primary" icon={<CreditCard className="h-3 w-3" />} onClick={() => openPayment(invoice)}>Collect</RowAction> : <span className="text-[10px] font-semibold text-slate-400">View only</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -854,6 +882,13 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   }
 
   if (menu === 'cash_received' || menu === 'cash_history' || menu === 'cash_receipts') {
+    if (!canViewReceipts) {
+      return (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
+          You do not have permission to view payments and receipts.
+        </div>
+      );
+    }
     const showTitle = menu === 'cash_received' ? 'Received Payments' : menu === 'cash_history' ? 'Payment History' : 'Receipts';
     return (
       <div className="space-y-5">
@@ -911,7 +946,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                     <td className="px-4 py-3 text-slate-600">{PAYMENT_LABELS[payment.method]}</td>
                     <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">{currency} {payment.amount.toFixed(2)}</td>
                     <td className="px-4 py-3 text-right font-mono text-[11px] text-slate-500">{new Date(payment.paidAt).toLocaleString()}</td>
-                    <td className="px-4 py-3 text-right"><RowAction variant="ghost" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => setReceiptModal({ invoice, receipt: payment })} aria-label={`Print receipt ${payment.receiptNumber}`} title="Print receipt" /></td>
+                    <td className="px-4 py-3 text-right">{canPrintReceipt ? <RowAction variant="ghost" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => setReceiptModal({ invoice, receipt: payment })} aria-label={`Print receipt ${payment.receiptNumber}`} title="Print receipt" /> : <span className="text-[10px] text-slate-400">No print access</span>}</td>
                   </tr>
                 ))}
               </tbody>

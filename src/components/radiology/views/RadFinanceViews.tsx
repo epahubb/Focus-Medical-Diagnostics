@@ -19,6 +19,7 @@ import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
+import { roleHasPermission } from '../../../config/rbacCatalog';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -37,8 +38,24 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
 };
 
 export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
-  const { currentTenant, patients, radiologyOrders, invoices, createCombinedInvoice, recordPayment } = useApp();
+  const { currentTenant, patients, radiologyOrders, invoices, createCombinedInvoice, recordPayment, authenticatedUser, currentUser } = useApp();
   const { examCatalogue, refunds, processRadiologyRefund, pushToast, updateExamPrice, setActiveMenu } = useRadiology();
+  const activeUser = authenticatedUser || currentUser;
+  const canRecordPayment = roleHasPermission(
+    activeUser.role,
+    'finance.payment.record',
+    currentTenant.rolePermissions
+  );
+  const canViewReceipts = roleHasPermission(
+    activeUser.role,
+    'finance.receipt.view',
+    currentTenant.rolePermissions
+  );
+  const canPrintReceipt = roleHasPermission(
+    activeUser.role,
+    'finance.receipt.print',
+    currentTenant.rolePermissions
+  );
 
   const tenantPatients = patients.filter((p) => p.tenantId === currentTenant.id);
   const radOrders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
@@ -410,7 +427,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        {inv.balance > 0 ? (
+                        {inv.balance > 0 && canRecordPayment ? (
                           <RowAction
                             variant="primary"
                             icon={<CreditCard className="h-3 w-3" />}
@@ -421,6 +438,8 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                           >
                             Collect
                           </RowAction>
+                        ) : inv.balance > 0 ? (
+                          <span className="text-[10px] font-semibold text-slate-400">Payment pending</span>
                         ) : (
                           <span className="text-[10px] font-semibold text-emerald-700">Settled</span>
                         )}
@@ -437,6 +456,13 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   }
 
   if (menu === 'fin_payments') {
+    if (!canViewReceipts) {
+      return (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
+          You do not have permission to view payments and receipts.
+        </div>
+      );
+    }
     const activeInv = radInvoices.find((i) => i.id === selectedInvoiceId) || radInvoices[0];
     const allReceipts = radInvoices.flatMap((i) => i.payments.map((p) => ({ ...p, invoiceNumber: i.invoiceNumber, patientName: i.patientName })));
     const receiptSearchText = receiptSearch.trim().toLowerCase();
@@ -477,6 +503,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {canRecordPayment ? (
           <form
             onSubmit={handleCollectPayment}
             className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4 text-xs"
@@ -569,6 +596,12 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
               </button>
             )}
           </form>
+          ) : (
+            <div className="lg:col-span-5 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-xs leading-relaxed text-amber-900">
+              You have view-only access to payment receipts. The “Record payments” permission is required to
+              accept a new payment.
+            </div>
+          )}
 
           <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -644,10 +677,10 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                             {currency} {r.amount.toFixed(2)}
                           </td>
                           <td className="py-3 px-4 text-right">
-                            {parentInv && (
+                            {parentInv && canPrintReceipt && (
                               <RowAction
                                 variant="ghost"
-                                icon={<Printer className="w-3.5 h-3.5" />}
+                                icon={<Printer className="w-3.5 w-3.5" />}
                                 onClick={() => setReceiptModal({ invoice: parentInv, receipt: r })}
                                 aria-label={`Print receipt ${r.receiptNumber}`}
                                 title="Print Receipt"

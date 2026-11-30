@@ -79,8 +79,10 @@ export const PERMISSION_GROUPS: Array<{
       { key: 'finance.invoice.edit', label: 'Edit invoices' },
       { key: 'finance.invoice.void', label: 'Void invoices' },
       { key: 'finance.payment.record', label: 'Record payments' },
+      { key: 'finance.payment.pending.view', label: 'View pending payments' },
       { key: 'finance.payment.refund', label: 'Process refunds' },
       { key: 'finance.report.view', label: 'View financial reports' },
+      { key: 'finance.receipt.view', label: 'View payments and receipts' },
       { key: 'finance.receipt.print', label: 'Print receipts' }
     ]
   },
@@ -126,6 +128,8 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.invoice.create',
     'finance.invoice.edit',
     'finance.payment.record',
+    'finance.payment.pending.view',
+    'finance.receipt.view',
     'finance.receipt.print',
     'finance.report.view',
     'pharmacy.stock.view',
@@ -143,6 +147,8 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'radiology.order.create',
     'finance.invoice.create',
     'finance.payment.record',
+    'finance.payment.pending.view',
+    'finance.receipt.view',
     'finance.receipt.print',
     'referral.create',
     'own.payment.make'
@@ -214,6 +220,8 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'pharmacy.stock.view',
     'finance.invoice.create',
     'finance.payment.record',
+    'finance.payment.pending.view',
+    'finance.receipt.view',
     'finance.receipt.print',
     'message.send'
   ],
@@ -228,6 +236,8 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'pharmacy.price.manage',
     'finance.invoice.create',
     'finance.payment.record',
+    'finance.payment.pending.view',
+    'finance.receipt.view',
     'finance.receipt.print',
     'facility.audit.view',
     'message.send'
@@ -238,8 +248,10 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.invoice.edit',
     'finance.invoice.void',
     'finance.payment.record',
+    'finance.payment.pending.view',
     'finance.payment.refund',
     'finance.report.view',
+    'finance.receipt.view',
     'finance.receipt.print',
     'facility.audit.view'
   ],
@@ -247,6 +259,8 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'patient.view',
     'finance.invoice.create',
     'finance.payment.record',
+    'finance.payment.pending.view',
+    'finance.receipt.view',
     'finance.receipt.print',
     'finance.report.view'
   ],
