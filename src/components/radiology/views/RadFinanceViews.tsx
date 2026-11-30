@@ -38,7 +38,7 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
 
 export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   const { currentTenant, patients, radiologyOrders, invoices, createCombinedInvoice, recordPayment } = useApp();
-  const { examCatalogue, refunds, processRadiologyRefund, pushToast, updateExamPrice } = useRadiology();
+  const { examCatalogue, refunds, processRadiologyRefund, pushToast, updateExamPrice, setActiveMenu } = useRadiology();
 
   const tenantPatients = patients.filter((p) => p.tenantId === currentTenant.id);
   const radOrders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
@@ -377,12 +377,13 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                   <th className="py-2.5 px-4 font-semibold text-right">Paid</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Balance</th>
                   <th className="py-2.5 px-4 font-semibold">Status</th>
+                  <th className="py-2.5 px-4 text-right font-semibold">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredInvoices.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-400">
+                    <td colSpan={8} className="py-10 text-center text-slate-400">
                       {radInvoices.length === 0
                         ? 'No radiology invoices generated yet.'
                         : 'No radiology invoices match the current search or filters.'}
@@ -407,6 +408,22 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                         >
                           {inv.status}
                         </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        {inv.balance > 0 ? (
+                          <RowAction
+                            variant="primary"
+                            icon={<CreditCard className="h-3 w-3" />}
+                            onClick={() => {
+                              setSelectedInvoiceId(inv.id);
+                              setActiveMenu('fin_payments');
+                            }}
+                          >
+                            Collect
+                          </RowAction>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-emerald-700">Settled</span>
+                        )}
                       </td>
                     </tr>
                   ))

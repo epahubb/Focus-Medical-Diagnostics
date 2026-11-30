@@ -132,6 +132,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'fin_revenue', label: 'Revenue', icon: TrendingUp },
     { id: 'fin_expenses', label: 'Expenses', icon: Wallet },
     { id: 'fin_invoices', label: 'Invoices', icon: Receipt },
+    { id: 'fin_payments', label: 'Payments & Receipts', icon: CreditCard },
     { id: 'fin_referral_commissions', label: 'Referral Commissions', icon: Users },
     { id: 'fin_reconciliation', label: 'Reconciliation', icon: ShieldCheck },
     { id: 'fin_reports', label: 'Financial Reports', icon: BarChart3 },
