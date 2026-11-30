@@ -8,6 +8,7 @@ import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
 
@@ -108,6 +109,34 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
             Review acquired ultrasound series, image counts, archive state and radiologist assignment.
           </p>
         </div>
+        <TableSummaryCards
+          cards={[
+            { label: 'Ultrasound studies', value: usOrders.length, hint: 'All ultrasound records', tone: 'brand' },
+            {
+              label: 'Series stored',
+              value: usOrders.reduce((sum, order) => sum + (order.dicomSeries || []).length, 0),
+              hint: 'DICOM series captured',
+              tone: 'info'
+            },
+            {
+              label: 'Images captured',
+              value: usOrders.reduce(
+                (sum, order) =>
+                  sum + (order.dicomSeries || []).reduce((count, series) => count + (series.slicesCount || 0), 0),
+                0
+              ),
+              hint: 'Across all ultrasound series',
+              tone: 'success'
+            },
+            {
+              label: 'Archive pending',
+              value: usOrders.filter((order) => !order.pacsArchived).length,
+              hint: 'Awaiting confirmed PACS ingest',
+              tone: usOrders.some((order) => !order.pacsArchived) ? 'warning' : 'neutral'
+            }
+          ]}
+        />
+
         <TableToolbar
           search={tableSearch}
           onSearchChange={setTableSearch}
@@ -219,6 +248,32 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
             Obstetric, abdominal, pelvic, and vascular Doppler studies scheduled at this centre.
           </p>
         </div>
+
+        <TableSummaryCards
+          cards={[
+            { label: 'Scheduled studies', value: usOrders.length, hint: 'Ultrasound worklist', tone: 'brand' },
+            {
+              label: 'Awaiting arrival',
+              value: usOrders.filter((order) => order.status === 'scheduled').length,
+              hint: 'Not yet checked in',
+              tone: 'info'
+            },
+            {
+              label: 'Ready for capture',
+              value: usOrders.filter((order) => order.status === 'checked_in').length,
+              hint: 'Patient present',
+              tone: 'warning'
+            },
+            {
+              label: 'Acquired',
+              value: usOrders.filter(
+                (order) => order.status === 'acquired' || order.status === 'reported' || order.status === 'verified'
+              ).length,
+              hint: 'Images saved',
+              tone: 'success'
+            }
+          ]}
+        />
 
         <TableToolbar
           search={tableSearch}

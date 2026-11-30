@@ -22,6 +22,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import type { Tenant, User, UserRole } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 
 const STAFF_ROLES: Array<{ value: UserRole; label: string; description: string }> = [
   { value: 'org_admin', label: 'Facility Administrator', description: 'Full control of the facility, staff and settings.' },
@@ -440,6 +441,35 @@ export const FacilityUserManagementView: React.FC = () => {
           <span>{actionError}</span>
         </div>
       )}
+
+      <TableSummaryCards
+        cards={[
+          {
+            label: 'Total accounts',
+            value: staffUsers.length,
+            hint: 'Staff in scope',
+            tone: 'brand'
+          },
+          {
+            label: 'Active',
+            value: staffUsers.filter((user) => user.status !== 'suspended').length,
+            hint: 'Can sign in',
+            tone: 'success'
+          },
+          {
+            label: 'Suspended',
+            value: staffUsers.filter((user) => user.status === 'suspended').length,
+            hint: 'Access disabled',
+            tone: 'danger'
+          },
+          {
+            label: 'MFA enabled',
+            value: staffUsers.filter((user) => user.mfaEnabled).length,
+            hint: 'Two-factor protected',
+            tone: 'info'
+          }
+        ]}
+      />
 
       <TableToolbar
         search={search}

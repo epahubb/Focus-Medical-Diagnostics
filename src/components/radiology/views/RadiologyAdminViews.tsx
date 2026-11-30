@@ -28,6 +28,7 @@ import { FacilitySettingsView } from './FacilitySettingsView';
 import { ReportLogsView } from './ReportLogsView';
 import { ComplianceLicenseView } from './ComplianceLicenseView';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 
 interface Props {
@@ -376,6 +377,30 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
             </button>
           </form>
         )}
+
+        <TableSummaryCards
+          cards={[
+            { label: 'Registered devices', value: modalities.length, hint: 'Imaging equipment nodes', tone: 'brand' },
+            {
+              label: 'Online',
+              value: modalities.filter((device) => device.status === 'online' || device.status === 'busy').length,
+              hint: 'Available for scanning',
+              tone: 'success'
+            },
+            {
+              label: 'Maintenance',
+              value: modalities.filter((device) => device.status === 'maintenance').length,
+              hint: 'Planned service activity',
+              tone: 'warning'
+            },
+            {
+              label: 'Offline',
+              value: modalities.filter((device) => device.status === 'offline').length,
+              hint: 'Requires engineering attention',
+              tone: modalities.some((device) => device.status === 'offline') ? 'danger' : 'neutral'
+            }
+          ]}
+        />
 
         <TableToolbar
           search={modalitySearch}

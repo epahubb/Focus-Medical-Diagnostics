@@ -22,6 +22,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 import { RowAction } from '../../common/RowAction';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
 import { PortalProfileView } from './PortalAccountViews';
 import type { Invoice, PaymentMethod, PaymentReceipt } from '../../../types';
@@ -460,18 +461,18 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
 
   if (menu === 'fin_expenses') {
     const totalExpenses = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+    const expenseCategoryCount = new Set(expenses.map((expense) => expense.category)).size;
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    const monthExpenseTotal = expenses
+      .filter((expense) => expense.date.slice(0, 7) === currentMonth)
+      .reduce((sum, expense) => sum + expense.amount, 0);
     return (
       <div className="space-y-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-              <Wallet className="h-5 w-5 text-[#2589FF]" /> Expenses
-            </h2>
-            <p className="text-xs text-slate-500">Facility operating expenses and payment records.</p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs">
-            Total recorded: <strong className="font-mono">{currency} {totalExpenses.toFixed(2)}</strong>
-          </div>
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <Wallet className="h-5 w-5 text-[#2589FF]" /> Expenses
+          </h2>
+          <p className="text-xs text-slate-500">Facility operating expenses and payment records.</p>
         </div>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
           <form onSubmit={addExpense} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
@@ -492,6 +493,14 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
             </button>
           </form>
           <div className="space-y-3">
+            <TableSummaryCards
+              cards={[
+                { label: 'Expense entries', value: expenses.length, hint: `${filteredExpenses.length} in view`, tone: 'neutral' },
+                { label: 'Categories', value: expenseCategoryCount, hint: 'Distinct expense categories', tone: 'info' },
+                { label: 'Total recorded', value: `${currency} ${totalExpenses.toFixed(2)}`, hint: 'All recorded expenses', tone: 'brand' },
+                { label: 'This month', value: `${currency} ${monthExpenseTotal.toFixed(2)}`, hint: 'Current calendar month', tone: 'warning' }
+              ]}
+            />
             <TableToolbar
               search={expenseSearch}
               onSearchChange={setExpenseSearch}
@@ -543,6 +552,12 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   }
 
   if (menu === 'fin_referral_commissions') {
+    const pendingCommissionCount = referralCommissions.filter(
+      (referral) => (referral.commissionStatus || 'pending') === 'pending'
+    ).length;
+    const earnedCommissionCount = referralCommissions.filter(
+      (referral) => referral.commissionStatus === 'earned'
+    ).length;
     return (
       <div className="space-y-5">
         <div>
@@ -551,21 +566,14 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
           </h2>
           <p className="text-xs text-slate-500">Commission earned by referring clinicians, linked to each procedure.</p>
         </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          {[
-            { label: 'Outstanding', value: commissionPending, hint: 'Earned or pending' },
-            { label: 'Paid', value: commissionPaid, hint: 'Settled to date' },
-            { label: 'Referrals', value: referralCommissions.length, hint: 'Commission-bearing' }
-          ].map((stat) => (
-            <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{stat.label}</div>
-              <div className="mt-1 text-xl font-extrabold tabular-nums text-slate-900">
-                {stat.label === 'Referrals' ? stat.value : `${currency} ${Number(stat.value).toFixed(2)}`}
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500">{stat.hint}</div>
-            </div>
-          ))}
-        </div>
+        <TableSummaryCards
+          cards={[
+            { label: 'Commission lines', value: referralCommissions.length, hint: `${filteredReferrals.length} in view`, tone: 'neutral' },
+            { label: 'Pending', value: pendingCommissionCount, hint: `${currency} ${commissionPending.toFixed(2)} awaiting`, tone: 'warning' },
+            { label: 'Earned', value: earnedCommissionCount, hint: 'Ready to settle', tone: 'info' },
+            { label: 'Paid', value: `${currency} ${commissionPaid.toFixed(2)}`, hint: 'Settled to date', tone: 'success' }
+          ]}
+        />
         <TableToolbar
           search={referralSearch}
           onSearchChange={setReferralSearch}
@@ -697,6 +705,19 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
           </h2>
           <p className="text-xs text-slate-500">Match receipts by payment channel against invoiced value and outstanding balances.</p>
         </div>
+        <TableSummaryCards
+          cards={[
+            { label: 'Receipts', value: tenantPayments.length, hint: `${byMethod.length} payment channel(s)`, tone: 'neutral' },
+            { label: 'Invoiced', value: `${currency} ${totalInvoiced.toFixed(2)}`, hint: 'Radiology services', tone: 'brand' },
+            { label: 'Collected', value: `${currency} ${totalCollected.toFixed(2)}`, hint: 'Matched receipts', tone: 'success' },
+            {
+              label: 'Variance',
+              value: `${currency} ${(totalInvoiced - totalCollected).toFixed(2)}`,
+              hint: 'Invoiced less collected',
+              tone: totalInvoiced - totalCollected > 0 ? 'warning' : 'success'
+            }
+          ]}
+        />
         <TableToolbar
           search={reconciliationSearch}
           onSearchChange={setReconciliationSearch}
@@ -738,11 +759,6 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
             </tbody>
           </table>
         </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5"><div className="text-[11px] font-semibold uppercase text-slate-400">Invoiced</div><div className="mt-1 text-lg font-extrabold font-mono">{currency} {totalInvoiced.toFixed(2)}</div></div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-5"><div className="text-[11px] font-semibold uppercase text-slate-400">Collected</div><div className="mt-1 text-lg font-extrabold font-mono text-emerald-700">{currency} {totalCollected.toFixed(2)}</div></div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-5"><div className="text-[11px] font-semibold uppercase text-slate-400">Outstanding</div><div className="mt-1 text-lg font-extrabold font-mono text-amber-700">{currency} {totalPending.toFixed(2)}</div></div>
-        </div>
       </div>
     );
   }
@@ -754,6 +770,14 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
           <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Clock className="h-5 w-5 text-[#2589FF]" /> Pending Payments</h2>
           <p className="text-xs text-slate-500">Outstanding radiology balances awaiting collection.</p>
         </div>
+        <TableSummaryCards
+          cards={[
+            { label: 'Pending invoices', value: pendingInvoices.length, hint: `${filteredPendingInvoices.length} in view`, tone: 'warning' },
+            { label: 'Outstanding', value: `${currency} ${totalPending.toFixed(2)}`, hint: 'Balance awaiting collection', tone: 'danger' },
+            { label: 'Partially paid', value: pendingInvoices.filter((invoice) => invoice.status === 'partial').length, hint: 'Part-payment received', tone: 'info' },
+            { label: 'Patients', value: new Set(pendingInvoices.map((invoice) => invoice.patientId)).size, hint: 'With open balances', tone: 'neutral' }
+          ]}
+        />
         <TableToolbar
           search={pendingSearch}
           onSearchChange={setPendingSearch}
@@ -834,6 +858,19 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
     return (
       <div className="space-y-5">
         <div><h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Receipt className="h-5 w-5 text-[#2589FF]" /> {showTitle}</h2><p className="text-xs text-slate-500">Receipts issued against radiology invoices.</p></div>
+        <TableSummaryCards
+          cards={[
+            { label: 'Receipts', value: tenantPayments.length, hint: `${filteredTenantPayments.length} in view`, tone: 'neutral' },
+            { label: 'Total collected', value: `${currency} ${totalCollected.toFixed(2)}`, hint: 'All receipted payments', tone: 'success' },
+            { label: 'Channels', value: receiptChannelOptions.length - 1, hint: 'Distinct payment channels', tone: 'info' },
+            {
+              label: 'Today',
+              value: `${currency} ${todaysPayments.reduce((sum, item) => sum + item.payment.amount, 0).toFixed(2)}`,
+              hint: `${todaysPayments.length} receipt(s) today`,
+              tone: 'brand'
+            }
+          ]}
+        />
         <TableToolbar
           search={receiptSearch}
           onSearchChange={setReceiptSearch}

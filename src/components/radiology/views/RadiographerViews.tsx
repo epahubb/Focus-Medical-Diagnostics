@@ -12,6 +12,7 @@ import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
 
@@ -348,6 +349,32 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
           Select an examination to verify patient preparation, acquire images and assign the study to a radiologist.
         </p>
       </div>
+
+      <TableSummaryCards
+        cards={[
+          { label: 'Worklist studies', value: displayList.length, hint: 'Current modality queue', tone: 'brand' },
+          {
+            label: 'Scheduled',
+            value: displayList.filter((order) => order.status === 'scheduled').length,
+            hint: 'Waiting for patient arrival',
+            tone: 'info'
+          },
+          {
+            label: 'Checked in',
+            value: displayList.filter((order) => order.status === 'checked_in').length,
+            hint: 'Ready for acquisition',
+            tone: 'warning'
+          },
+          {
+            label: 'Acquired',
+            value: displayList.filter(
+              (order) => order.status === 'acquired' || order.status === 'reported' || order.status === 'verified'
+            ).length,
+            hint: 'Images already captured',
+            tone: 'success'
+          }
+        ]}
+      />
 
       <TableToolbar
         search={tableSearch}

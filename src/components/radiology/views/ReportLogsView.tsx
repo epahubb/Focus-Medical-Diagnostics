@@ -12,6 +12,7 @@ import { useApp } from '../../../context/AppContext';
 import type { RadiologyOrder } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 
 type ReportFilter = 'all' | 'verified' | 'awaiting' | 'critical' | 'amended';
 
@@ -157,20 +158,34 @@ export const ReportLogsView: React.FC = () => {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          { label: 'Reports on file', value: reportOrders.length, hint: 'Draft, reported & verified' },
-          { label: 'Verified', value: verified, hint: 'Signed by a clinician' },
-          { label: 'Awaiting verification', value: awaiting, hint: 'Requires sign-off' },
-          { label: 'Amended versions', value: amended, hint: `${critical} critical finding(s)` }
-        ].map((stat) => (
-          <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{stat.label}</div>
-            <div className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">{stat.value}</div>
-            <div className="mt-1 text-[11px] text-slate-500">{stat.hint}</div>
-          </div>
-        ))}
-      </div>
+      <TableSummaryCards
+        cards={[
+          {
+            label: 'Total reports',
+            value: reportOrders.length,
+            hint: 'Draft, reported & verified',
+            tone: 'brand'
+          },
+          {
+            label: 'Verified',
+            value: verified,
+            hint: awaiting > 0 ? `${awaiting} awaiting sign-off` : 'Signed by a clinician',
+            tone: 'success'
+          },
+          {
+            label: 'Amended',
+            value: amended,
+            hint: 'Reports with amendments',
+            tone: 'warning'
+          },
+          {
+            label: 'Critical',
+            value: critical,
+            hint: 'Critical findings flagged',
+            tone: 'danger'
+          }
+        ]}
+      />
 
       <TableToolbar
         search={search}

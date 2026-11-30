@@ -13,6 +13,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -317,6 +318,8 @@ export const RadManagementViews: React.FC<Props> = ({ menu }) => {
   const totalUsedGb = storagePools.reduce((s, p) => s + p.usedGb, 0);
   const totalAllocGb = storagePools.reduce((s, p) => s + p.allocatedGb, 0);
   const onlineDevices = modalities.filter((m) => m.status === 'online' || m.status === 'busy').length;
+  const qaPassedDevices = modalities.filter((m) => m.qaStatus === 'passed').length;
+  const downtimeHours = modalities.reduce((sum, m) => sum + m.downtimeHoursMonth, 0);
   const deviceAvailability =
     modalities.length > 0 ? Math.round((onlineDevices / modalities.length) * 100) : null;
   const equipmentTerm = equipmentSearch.trim().toLowerCase();
@@ -343,6 +346,36 @@ export const RadManagementViews: React.FC<Props> = ({ menu }) => {
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Cpu className="w-4 h-4 text-[#2589FF]" /> Imaging Modality Performance ({modalities.length} Devices)
             </h2>
+          </div>
+          <div className="px-4 pt-4">
+            <TableSummaryCards
+              cards={[
+                {
+                  label: 'Total devices',
+                  value: modalities.length,
+                  hint: 'Registered imaging machines',
+                  tone: 'brand'
+                },
+                {
+                  label: 'Online',
+                  value: onlineDevices,
+                  hint: 'Online or busy',
+                  tone: 'success'
+                },
+                {
+                  label: 'QA passed',
+                  value: qaPassedDevices,
+                  hint: 'Current quality assurance',
+                  tone: 'info'
+                },
+                {
+                  label: 'Downtime hours',
+                  value: `${downtimeHours}h`,
+                  hint: 'This month across devices',
+                  tone: 'warning'
+                }
+              ]}
+            />
           </div>
           <div className="px-4 pt-3">
             <TableToolbar

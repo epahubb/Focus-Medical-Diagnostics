@@ -17,6 +17,7 @@ import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 import { RowAction } from '../../common/RowAction';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
 
 interface Props {
@@ -329,6 +330,15 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
           </button>
         </form>
 
+        <TableSummaryCards
+          cards={[
+            { label: 'Invoices', value: radInvoices.length, hint: `${filteredInvoices.length} in view`, tone: 'neutral' },
+            { label: 'Unpaid', value: radInvoices.filter((inv) => inv.status === 'unpaid').length, hint: 'No payment received', tone: 'warning' },
+            { label: 'Partially paid', value: radInvoices.filter((inv) => inv.status === 'partial').length, hint: 'Balance remaining', tone: 'info' },
+            { label: 'Outstanding', value: `${currency} ${totalOutstanding.toFixed(2)}`, hint: 'Across all radiology invoices', tone: 'danger' }
+          ]}
+        />
+
         <TableToolbar
           search={invoiceSearch}
           onSearchChange={setInvoiceSearch}
@@ -436,6 +446,9 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
         label: PAYMENT_LABELS[method]
       }))
     ];
+    const totalReceipted = allReceipts.reduce((sum, receipt) => sum + receipt.amount, 0);
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const receiptsToday = allReceipts.filter((receipt) => receipt.paidAt.slice(0, 10) === todayKey);
 
     return (
       <div className="space-y-6">
@@ -544,7 +557,20 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <h2 className="text-sm font-bold text-slate-900">Recent Payment Receipts ({filteredReceipts.length})</h2>
             </div>
-            <div className="border-b border-slate-100 p-3.5">
+            <div className="border-b border-slate-100 p-3.5 space-y-3">
+              <TableSummaryCards
+                cards={[
+                  { label: 'Receipts', value: allReceipts.length, hint: `${filteredReceipts.length} in view`, tone: 'neutral' },
+                  { label: 'Collected', value: `${currency} ${totalReceipted.toFixed(2)}`, hint: 'All receipted payments', tone: 'success' },
+                  { label: 'Channels', value: receiptChannelOptions.length - 1, hint: 'Distinct payment channels', tone: 'info' },
+                  {
+                    label: 'Today',
+                    value: `${currency} ${receiptsToday.reduce((sum, receipt) => sum + receipt.amount, 0).toFixed(2)}`,
+                    hint: `${receiptsToday.length} receipt(s) today`,
+                    tone: 'brand'
+                  }
+                ]}
+              />
               <TableToolbar
                 search={receiptSearch}
                 onSearchChange={setReceiptSearch}
@@ -677,6 +703,8 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
         label: PAYMENT_LABELS[method]
       }))
     ];
+    const completedRefunds = refunds.filter((refund) => refund.status === 'completed').length;
+    const pendingRefunds = refunds.filter((refund) => refund.status === 'pending_approval').length;
     return (
       <div className="space-y-6">
         <div>
@@ -685,6 +713,15 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
             Audit-logged cancellations, duplicate charge reversals, and MoMo/card refund settlements.
           </p>
         </div>
+
+        <TableSummaryCards
+          cards={[
+            { label: 'Refunds', value: refunds.length, hint: `${filteredRefunds.length} in view`, tone: 'neutral' },
+            { label: 'Completed', value: completedRefunds, hint: 'Settled reversals', tone: 'success' },
+            { label: 'Pending approval', value: pendingRefunds, hint: 'Awaiting sign-off', tone: 'warning' },
+            { label: 'Refunded amount', value: `${currency} ${totalRefunded.toFixed(2)}`, hint: 'Across all refund records', tone: 'danger' }
+          ]}
+        />
 
         <TableToolbar
           search={refundSearch}
@@ -865,6 +902,12 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
       label: modality
     }))
   ];
+  const tariffModalityCount = new Set(examCatalogue.map((exam) => exam.modality)).size;
+  const averageTariff =
+    examCatalogue.length > 0
+      ? examCatalogue.reduce((sum, exam) => sum + exam.price, 0) / examCatalogue.length
+      : 0;
+  const nhisCoveredCount = examCatalogue.filter((exam) => exam.nhisCovered).length;
 
   return (
     <div className="space-y-6">
@@ -900,6 +943,15 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
           })}
         </div>
       </div>
+
+      <TableSummaryCards
+        cards={[
+          { label: 'Procedures', value: examCatalogue.length, hint: `${filteredExams.length} in view`, tone: 'neutral' },
+          { label: 'Modalities', value: tariffModalityCount, hint: 'Covered in the catalogue', tone: 'info' },
+          { label: 'Average tariff', value: `${currency} ${averageTariff.toFixed(2)}`, hint: 'Mean examination price', tone: 'brand' },
+          { label: 'NHIS covered', value: nhisCoveredCount, hint: 'NHIS-eligible procedures', tone: 'success' }
+        ]}
+      />
 
       <TableToolbar
         search={tariffSearch}

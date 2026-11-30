@@ -17,6 +17,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { ReferringClinicianPortalViews } from './ReferringClinicianPortalViews';
 
@@ -264,7 +265,32 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
               <h2 className="text-sm font-bold text-slate-900">Referred Imaging Orders ({worklistOrders.length})</h2>
               <span className="text-[11px] font-mono text-slate-400">Live RIS Sync</span>
             </div>
-            <div className="p-3">
+            <div className="p-3 space-y-3">
+              <TableSummaryCards
+                cards={[
+                  { label: 'Referred orders', value: worklistOrders.length, hint: 'Visible referrals', tone: 'brand' },
+                  {
+                    label: 'STAT priority',
+                    value: worklistOrders.filter((order) => order.priority === 'stat').length,
+                    hint: 'Urgent clinical review',
+                    tone: 'danger'
+                  },
+                  {
+                    label: 'Completed',
+                    value: worklistOrders.filter(
+                      (order) => order.status === 'acquired' || order.status === 'reported' || order.status === 'verified'
+                    ).length,
+                    hint: 'Imaging performed',
+                    tone: 'info'
+                  },
+                  {
+                    label: 'Verified reports',
+                    value: worklistOrders.filter((order) => order.status === 'verified').length,
+                    hint: 'Ready to print or share',
+                    tone: 'success'
+                  }
+                ]}
+              />
               <TableToolbar
                 search={referralSearch}
                 onSearchChange={setReferralSearch}

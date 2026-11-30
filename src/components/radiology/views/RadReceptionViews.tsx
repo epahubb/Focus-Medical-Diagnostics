@@ -9,6 +9,7 @@ import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews
 import { ReceptionPatientRegistryView } from './ReceptionPatientRegistryView';
 import { ReceptionServiceRequestsView } from './ReceptionServiceRequestsView';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 
 interface AppointmentTableProps {
@@ -75,6 +76,13 @@ const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
     setModalityFilter('all');
   };
 
+  const scheduledCount = baseOrders.filter((order) => order.status === 'scheduled').length;
+  const checkedInCount = baseOrders.filter((order) => order.status === 'checked_in').length;
+  const completedCount = baseOrders.filter(
+    (order) => order.status === 'acquired' || order.status === 'reported' || order.status === 'verified'
+  ).length;
+  const statCount = baseOrders.filter((order) => order.priority === 'stat' && order.status !== 'verified').length;
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -95,6 +103,20 @@ const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
           New Request
         </RowAction>
       </div>
+
+      <TableSummaryCards
+        cards={[
+          { label: 'Appointments', value: baseOrders.length, hint: 'In this schedule', tone: 'brand' },
+          { label: 'Awaiting check-in', value: scheduledCount, hint: 'Not yet arrived', tone: 'warning' },
+          { label: 'Checked in', value: checkedInCount, hint: 'Ready for modality worklist', tone: 'success' },
+          {
+            label: 'Completed studies',
+            value: completedCount,
+            hint: statCount > 0 ? `${statCount} STAT still open` : 'Acquired or reported',
+            tone: statCount > 0 ? 'danger' : 'neutral'
+          }
+        ]}
+      />
 
       <TableToolbar
         search={search}

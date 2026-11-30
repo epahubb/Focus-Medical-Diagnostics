@@ -30,6 +30,7 @@ import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
 import { getAuthToken } from '../../../utils/authTokenStore';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -235,6 +236,35 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
             </p>
           </div>
         </div>
+
+        <TableSummaryCards
+          cards={[
+            {
+              label: 'Total studies',
+              value: tenantOrders.length,
+              hint: 'Tenant PACS index',
+              tone: 'brand'
+            },
+            {
+              label: 'Archived',
+              value: tenantOrders.filter((o) => o.pacsArchived).length,
+              hint: 'Stored in cloud archive',
+              tone: 'success'
+            },
+            {
+              label: 'Modalities',
+              value: studyModalities.length,
+              hint: 'Distinct imaging types',
+              tone: 'info'
+            },
+            {
+              label: 'Inter-branch authorised',
+              value: tenantOrders.filter((o) => o.interBranchAuthorized).length,
+              hint: 'Shared beyond own branch',
+              tone: 'warning'
+            }
+          ]}
+        />
 
         <TableToolbar
           search={cFindQuery}
@@ -992,6 +1022,36 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
               </button>
             )}
           </div>
+          <div className="px-4 pt-4">
+            <TableSummaryCards
+              cards={[
+                {
+                  label: 'Queued',
+                  value: queuedItems.length,
+                  hint: 'Buffered offline',
+                  tone: 'warning'
+                },
+                {
+                  label: 'Synced',
+                  value: (hybridNode?.queuedSyncItems || []).filter((q) => q.status === 'synced').length,
+                  hint: 'Uploaded to cloud',
+                  tone: 'success'
+                },
+                {
+                  label: 'Conflicts',
+                  value: hybridNode?.duplicateStudiesDetected ?? 0,
+                  hint: 'Duplicate study UIDs',
+                  tone: 'danger'
+                },
+                {
+                  label: 'Archived',
+                  value: tenantOrders.filter((o) => o.pacsArchived).length,
+                  hint: 'Studies in long-term store',
+                  tone: 'neutral'
+                }
+              ]}
+            />
+          </div>
           <div className="px-4 pt-3">
             <TableToolbar
               search={queueSearch}
@@ -1122,6 +1182,38 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
           </div>
         </div>
 
+        <TableSummaryCards
+          cards={[
+            {
+              label: 'Total jobs',
+              value: archiveJobs.length,
+              hint: 'Backups, restores & audits',
+              tone: 'brand'
+            },
+            {
+              label: 'Completed',
+              value: archiveJobs.filter((job) => job.status === 'completed').length,
+              hint: 'Finished successfully',
+              tone: 'success'
+            },
+            {
+              label: 'Scheduled / running',
+              value: archiveJobs.filter((job) => job.status !== 'completed').length,
+              hint: 'In progress or queued',
+              tone: 'info'
+            },
+            {
+              label: 'GB archived',
+              value: `${archiveJobs
+                .filter((job) => job.status === 'completed')
+                .reduce((sum, job) => sum + job.sizeGb, 0)
+                .toFixed(2)} GB`,
+              hint: 'Completed job volume',
+              tone: 'neutral'
+            }
+          ]}
+        />
+
         <TableToolbar
           search={archiveSearch}
           onSearchChange={setArchiveSearch}
@@ -1230,22 +1322,34 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
-            <div className="text-xs text-slate-500">Uncompressed Raw Volume</div>
-            <div className="text-2xl font-extrabold font-mono text-slate-900 mt-1 tabular-nums">{totalRaw.toFixed(1)} MB</div>
-          </div>
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
-            <div className="text-xs text-slate-500">Lossless PACS Stored Volume</div>
-            <div className="text-2xl font-extrabold font-mono text-[#2589FF] mt-1 tabular-nums">{totalComp.toFixed(1)} MB</div>
-          </div>
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
-            <div className="text-xs text-slate-500">Bit-Exact Space Saved</div>
-            <div className="text-2xl font-extrabold font-mono text-emerald-600 mt-1 tabular-nums">
-              {savingsPct === null ? 'No data' : `${savingsPct}% Saved`}
-            </div>
-          </div>
-        </div>
+        <TableSummaryCards
+          cards={[
+            {
+              label: 'Studies',
+              value: tenantOrders.length,
+              hint: 'Orders in compression scope',
+              tone: 'brand'
+            },
+            {
+              label: 'Raw volume',
+              value: `${totalRaw.toFixed(1)} MB`,
+              hint: 'Uncompressed DICOM payload',
+              tone: 'neutral'
+            },
+            {
+              label: 'Stored volume',
+              value: `${totalComp.toFixed(1)} MB`,
+              hint: 'Lossless PACS footprint',
+              tone: 'info'
+            },
+            {
+              label: 'Savings',
+              value: savingsPct === null ? 'No data' : `${savingsPct}%`,
+              hint: 'Bit-exact space saved',
+              tone: 'success'
+            }
+          ]}
+        />
 
         <TableToolbar
           search={compressionSearch}
@@ -1617,6 +1721,35 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
           </div>
         )}
 
+        <TableSummaryCards
+          cards={[
+            {
+              label: 'Total devices',
+              value: modalities.length,
+              hint: 'Paired radiological machines',
+              tone: 'brand'
+            },
+            {
+              label: 'Online',
+              value: modalities.filter((m) => m.status === 'online').length,
+              hint: 'Available for acquisition',
+              tone: 'success'
+            },
+            {
+              label: 'Maintenance',
+              value: modalities.filter((m) => m.status === 'maintenance').length,
+              hint: 'Under service',
+              tone: 'warning'
+            },
+            {
+              label: 'Offline',
+              value: modalities.filter((m) => m.status === 'offline').length,
+              hint: 'Not reachable on LAN',
+              tone: 'danger'
+            }
+          ]}
+        />
+
         {/* Connected Modalities Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {modalities.length === 0 ? (
@@ -1718,12 +1851,44 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
       .filter(Boolean)
       .some((value) => String(value).toLowerCase().includes(logTerm));
   });
+  const successLogCount = pacsLogs.filter((log) => log.status === 'success').length;
+  const warningLogCount = pacsLogs.filter((log) => log.status === 'warning').length;
+  const errorLogCount = pacsLogs.filter((log) => log.status === 'error').length;
   return (
     <div className="space-y-5">
       <div>
         <h2 className="text-lg font-bold text-slate-900">PACS, DICOM &amp; HL7/FHIR System Logs</h2>
         <p className="text-xs text-slate-500">Real-time audit stream for C-STORE, C-FIND, C-MOVE, Modality Worklist, HL7 ORM, and S3 replication.</p>
       </div>
+
+      <TableSummaryCards
+        cards={[
+          {
+            label: 'Total events',
+            value: pacsLogs.length,
+            hint: 'Captured telemetry entries',
+            tone: 'brand'
+          },
+          {
+            label: 'Success',
+            value: successLogCount,
+            hint: 'Completed without error',
+            tone: 'success'
+          },
+          {
+            label: 'Warning',
+            value: warningLogCount,
+            hint: 'Needs review',
+            tone: 'warning'
+          },
+          {
+            label: 'Error',
+            value: errorLogCount,
+            hint: 'Failed exchanges',
+            tone: 'danger'
+          }
+        ]}
+      />
 
       <TableToolbar
         search={logSearch}

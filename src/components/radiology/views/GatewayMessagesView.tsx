@@ -15,6 +15,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import type { FacilityMessage, NotificationLog } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 
 type Tab = 'outbound' | 'inbox';
 type ChannelFilter = 'all' | NotificationLog['type'];
@@ -187,20 +188,34 @@ export const GatewayMessagesView: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          { label: 'Outbound messages', value: tenantNotifications.length, hint: 'All channels' },
-          { label: 'Delivered / sent', value: delivered, hint: 'Gateway accepted' },
-          { label: 'Queued', value: queued, hint: 'Awaiting gateway' },
-          { label: 'Unread inbox', value: unread, hint: 'Facility conversations' }
-        ].map((stat) => (
-          <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{stat.label}</div>
-            <div className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">{stat.value}</div>
-            <div className="mt-1 text-[11px] text-slate-500">{stat.hint}</div>
-          </div>
-        ))}
-      </div>
+      <TableSummaryCards
+        cards={[
+          {
+            label: 'Total messages',
+            value: tenantNotifications.length,
+            hint: 'All outbound channels',
+            tone: 'brand'
+          },
+          {
+            label: 'Delivered / sent',
+            value: delivered,
+            hint: 'Gateway accepted',
+            tone: 'success'
+          },
+          {
+            label: 'Queued',
+            value: queued,
+            hint: 'Awaiting gateway',
+            tone: 'warning'
+          },
+          {
+            label: 'Unread inbox',
+            value: unread,
+            hint: 'Facility conversations',
+            tone: 'info'
+          }
+        ]}
+      />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[

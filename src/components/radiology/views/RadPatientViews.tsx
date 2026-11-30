@@ -18,6 +18,7 @@ import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportMod
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RowAction } from '../../common/RowAction';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 
@@ -298,6 +299,32 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
           'Complete longitudinal record of X-Ray, CT, MRI, Ultrasound, and screening examinations.'
         )}
 
+        <TableSummaryCards
+          cards={[
+            { label: 'Imaging examinations', value: myOrders.length, hint: 'Full imaging history', tone: 'brand' },
+            {
+              label: 'In progress',
+              value: myOrders.filter(
+                (order) => order.status === 'scheduled' || order.status === 'checked_in' || order.status === 'acquired'
+              ).length,
+              hint: 'Scheduled, checked in or acquired',
+              tone: 'info'
+            },
+            {
+              label: 'Verified reports',
+              value: myOrders.filter((order) => order.status === 'verified').length,
+              hint: 'Signed by a radiologist',
+              tone: 'success'
+            },
+            {
+              label: 'Awaiting report',
+              value: myOrders.filter((order) => order.status === 'acquired' || order.status === 'reported').length,
+              hint: 'Not yet verified',
+              tone: 'warning'
+            }
+          ]}
+        />
+
         <TableToolbar
           search={historySearch}
           onSearchChange={setHistorySearch}
@@ -503,6 +530,30 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
         Online payments are processed securely by Paystack. Cash, insurance and other counter payments are recorded by the
         facility cashier. You can pay online at any time; a receipt is issued immediately after verification.
       </div>
+
+      <TableSummaryCards
+        cards={[
+          { label: 'Invoices', value: myInvoices.length, hint: 'Radiology billing records', tone: 'brand' },
+          {
+            label: 'Total billed',
+            value: `${currentTenant.currency} ${myInvoices.reduce((sum, invoice) => sum + invoice.total, 0).toFixed(2)}`,
+            hint: 'All imaging invoices',
+            tone: 'info'
+          },
+          {
+            label: 'Paid to date',
+            value: `${currentTenant.currency} ${myInvoices.reduce((sum, invoice) => sum + invoice.amountPaid, 0).toFixed(2)}`,
+            hint: 'Verified payments',
+            tone: 'success'
+          },
+          {
+            label: 'Outstanding',
+            value: `${currentTenant.currency} ${myInvoices.reduce((sum, invoice) => sum + invoice.balance, 0).toFixed(2)}`,
+            hint: `${myInvoices.filter((invoice) => invoice.balance > 0).length} invoice(s) with a balance`,
+            tone: myInvoices.some((invoice) => invoice.balance > 0) ? 'warning' : 'neutral'
+          }
+        ]}
+      />
 
       <TableToolbar
         search={paymentSearch}

@@ -24,6 +24,7 @@ const DiagnosticDicomViewer = React.lazy(() =>
 );
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
@@ -954,6 +955,30 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
           </span>
         </div>
       )}
+
+      <TableSummaryCards
+        cards={[
+          { label: 'Studies in view', value: listOrders.length, hint: 'Current reading queue', tone: 'brand' },
+          {
+            label: 'Unassigned',
+            value: listOrders.filter((order) => !order.assignedRadiologist).length,
+            hint: 'Need a reporting radiologist',
+            tone: 'warning'
+          },
+          {
+            label: 'STAT priority',
+            value: listOrders.filter((order) => order.priority === 'stat').length,
+            hint: 'Immediate review required',
+            tone: 'danger'
+          },
+          {
+            label: 'Verified reports',
+            value: listOrders.filter((order) => order.status === 'verified').length,
+            hint: 'Signed and released',
+            tone: 'success'
+          }
+        ]}
+      />
 
       <TableToolbar
         search={tableSearch}

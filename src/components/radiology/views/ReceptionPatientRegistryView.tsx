@@ -17,6 +17,7 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { RowAction } from '../../common/RowAction';
+import { TableSummaryCards } from '../../common/TableSummaryCards';
 import type { Patient } from '../../../types';
 
 const GHANA_REGIONS = [
@@ -123,6 +124,12 @@ export const ReceptionPatientRegistryView: React.FC = () => {
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const currentMonth = localDateKey(new Date()).slice(0, 7);
+  const newThisMonth = tenantPatients.filter((patient) => localDateKey(patient.createdAt).startsWith(currentMonth)).length;
+  const verifiedCount = tenantPatients.filter(
+    (patient) => patient.identityVerificationStatus === 'verified'
+  ).length;
+  const missingNationalId = tenantPatients.filter((patient) => !patient.nationalId?.trim()).length;
 
   useEffect(() => {
     setPage(1);
@@ -448,6 +455,15 @@ export const ReceptionPatientRegistryView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <TableSummaryCards
+        cards={[
+          { label: 'Registered patients', value: tenantPatients.length, hint: 'Active facility registry', tone: 'brand' },
+          { label: 'New this month', value: newThisMonth, hint: 'Registrations this month', tone: 'info' },
+          { label: 'Identity verified', value: verifiedCount, hint: 'Ghana Card or national ID', tone: 'success' },
+          { label: 'Missing national ID', value: missingNationalId, hint: 'Needs follow-up', tone: missingNationalId > 0 ? 'warning' : 'neutral' }
+        ]}
+      />
 
       <div className="rounded-2xl border border-slate-200 bg-white p-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
