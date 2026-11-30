@@ -245,7 +245,16 @@ export interface PacsSystemLog {
   timestamp: string;
   sourceAe: string;
   targetAe: string;
-  protocol: 'DICOM C-STORE' | 'DICOM C-FIND' | 'DICOM C-MOVE' | 'DICOM MWL' | 'HL7 ORM^O01' | 'FHIR DiagnosticReport' | 'S3 Sync';
+  protocol:
+    | 'DICOM C-STORE'
+    | 'DICOM C-FIND'
+    | 'DICOM C-ECHO'
+    | 'DICOM C-MOVE'
+    | 'DICOM MWL'
+    | 'HL7 ORM^O01'
+    | 'FHIR DiagnosticReport'
+    | 'S3 Sync'
+    | 'LOCAL WORKFLOW';
   status: 'success' | 'warning' | 'error';
   message: string;
   studyUid?: string;

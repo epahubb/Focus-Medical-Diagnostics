@@ -42,14 +42,14 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
   const avgTatLabel =
     tatDurationsMins.length > 0
       ? `Avg TAT ${Math.round(tatDurationsMins.reduce((a, b) => a + b, 0) / tatDurationsMins.length)}m`
-      : 'No verified TAT yet';
+      : 'TAT awaiting verified reports';
 
   const totalUsedGb = storagePools.reduce((s, p) => s + p.usedGb, 0);
   const totalAllocGb = storagePools.reduce((s, p) => s + p.allocatedGb, 0);
   const avgCompression =
     storagePools.length > 0
       ? (storagePools.reduce((s, p) => s + p.compressionRatio, 0) / storagePools.length).toFixed(2)
-      : '2.40';
+      : null;
 
   const modalityCounts = [
     { code: 'CT / MRI', count: orders.filter((o) => o.modality === 'CT' || o.modality === 'MR').length, color: '#2589FF' },
@@ -67,7 +67,7 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
         eyebrow="Imaging command center"
         title={title}
         description={subtitle}
-        statusLabel={statCount > 0 ? `${statCount} STAT priorit${statCount === 1 ? 'y' : 'ies'}` : 'Worklist current'}
+        statusLabel={statCount > 0 ? `${statCount} STAT priorit${statCount === 1 ? 'y' : 'ies'}` : 'Live worklist'}
         metrics={[
           { label: 'Total studies', value: orders.length, hint: `${orders.filter((o) => o.status === 'scheduled' || o.status === 'checked_in').length} scheduled`, tone: 'sky' },
           { label: 'Awaiting read', value: acquiredOrReported.length, hint: avgTatLabel, tone: 'amber' },
@@ -155,7 +155,7 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
             </div>
             <div>
               <div className="text-2xl font-extrabold text-slate-900 tabular-nums">{acquiredOrReported.length}</div>
-              <div className="text-xs text-slate-500 font-medium">Awaiting Interpretation</div>
+              <div className="text-xs text-slate-500 font-medium">Awaiting interpretation</div>
             </div>
           </div>
           <div className="mt-3 pt-2.5 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
@@ -175,8 +175,8 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
             </div>
           </div>
           <div className="mt-3 pt-2.5 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-            <span>PDF &amp; FHIR dispatched</span>
-            <span className="font-mono text-emerald-700 font-semibold">100% Signed</span>
+            <span>Digitally signed reports</span>
+            <span className="font-mono text-emerald-700 font-semibold">Verified</span>
           </div>
         </div>
 
@@ -192,11 +192,14 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
           </div>
           <div className="mt-3 pt-2.5 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
             <span>Lossless compression ratio</span>
-            <span className="font-mono text-slate-800 font-semibold">{avgCompression}× saved</span>
+            <span className="font-mono text-slate-800 font-semibold">
+              {avgCompression ? `${avgCompression}× saved` : 'No compression data'}
+            </span>
           </div>
         </div>
       </div>
 
+      <h2 className="sr-only">Radiology dashboard analytics</h2>
       {/* Middle Analytics Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Concentric Modality Mix Radial */}
@@ -313,7 +316,7 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
                   <div>
                     <div className="font-bold text-slate-900">{statCount} STAT Study Pending Read</div>
                     <div className="text-[11px] text-slate-500">
-                      Immediate radiologist sign-off required. Impersonate the assigned radiologist to read it.
+                      Immediate radiologist review and sign-off required.
                     </div>
                   </div>
                 </div>
@@ -344,8 +347,10 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
               <div className="flex items-center gap-2.5">
                 <HardDrive className="w-4 h-4 text-[#2589FF] shrink-0" />
                 <div>
-                  <div className="font-semibold text-slate-900">S3 Archive &amp; JPEG-LS Active</div>
-                  <div className="text-[11px] text-slate-500">Automated 6h backup synced to encrypted vault</div>
+                  <div className="font-semibold text-slate-900">PACS archive &amp; compression</div>
+                  <div className="text-[11px] text-slate-500">
+                    Review storage pools, archive jobs and lossless compression in PACS Administration.
+                  </div>
                 </div>
               </div>
             </div>

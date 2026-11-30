@@ -463,9 +463,15 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
 
   return (
     <div className="space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 flex-wrap">
-          <span className="text-xs font-bold text-slate-800">Select Patient Study:</span>
+      <div>
+        <h2 className="text-lg font-bold text-slate-900">Diagnostic Images</h2>
+        <p className="text-xs text-slate-500">
+          Review referred studies and create time-limited, audited image-sharing links for other clinicians.
+        </p>
+      </div>
+      <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 lg:flex-row lg:items-center">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs font-bold text-slate-800">Select patient study</span>
           <select
             value={activeOrder?.id || ''}
             onChange={(e) => setSelectedViewerOrderId(e.target.value)}

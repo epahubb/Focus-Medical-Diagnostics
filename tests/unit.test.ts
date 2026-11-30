@@ -1,6 +1,7 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Patient, RadiologyExamItem, RadiologyOrder } from '../src/types/index.ts';
+import type { RadiologyPortalRole } from '../src/types/radiology.ts';
 
 // Set a dedicated key before any server module loads its configuration.
 process.env.REPORT_SIGNING_KEY =
@@ -335,6 +336,44 @@ test('uniform and per-procedure facility commissions calculate correctly', async
     ]
   );
   assert.equal(scaled.commissionAmount, 55, 'percentage lines scale with the quotation; fixed lines stay flat');
+});
+
+test('radiology workspace routing grants leaders PACS and management access', async () => {
+  const { getAllowedRadiologyRoles } = await import('../src/context/RadiologyContext.tsx');
+  assert.deepEqual(getAllowedRadiologyRoles('org_admin'), [
+    'rad_admin',
+    'pacs_admin',
+    'rad_management',
+    'radiologist'
+  ]);
+  assert.deepEqual(getAllowedRadiologyRoles('receptionist'), ['rad_reception']);
+  assert.deepEqual(getAllowedRadiologyRoles('lab_scientist'), []);
+  assert.deepEqual(getAllowedRadiologyRoles('pharmacist'), []);
+});
+
+test('radiology navigation has one clear destination per menu', async () => {
+  const { RADIOLOGY_NAVIGATION, getRadiologyMenuLabel } = await import(
+    '../src/config/radiologyNavigation.ts'
+  );
+  const deprecatedDuplicates = new Set(['rec_patients', 'cash_history', 'cash_receipts']);
+
+  for (const [role, items] of Object.entries(RADIOLOGY_NAVIGATION)) {
+    assert.ok(items.length > 0, `${role} must expose at least one workspace`);
+    assert.equal(new Set(items.map((item) => item.id)).size, items.length, `${role} has duplicate menu ids`);
+    assert.equal(
+      new Set(items.map((item) => item.label)).size,
+      items.length,
+      `${role} has duplicate menu labels`
+    );
+    assert.ok(
+      items.some((item) => item.label === 'Dashboard'),
+      `${role} must expose a dashboard`
+    );
+    for (const item of items) {
+      assert.ok(!deprecatedDuplicates.has(item.id), `${role} still exposes duplicate menu ${item.id}`);
+      assert.equal(getRadiologyMenuLabel(role as RadiologyPortalRole, item.id), item.label);
+    }
+  }
 });
 
 const eligibilityPatient = (overrides: Partial<Patient> = {}): Patient => ({

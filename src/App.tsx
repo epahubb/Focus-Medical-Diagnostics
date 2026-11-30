@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2, RefreshCw, ScanLine, WifiOff } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { LoginPage } from './components/auth/LoginPage';
 import { ReportVerificationModal } from './components/common/ReportVerificationModal';
@@ -12,17 +12,45 @@ const RadiologyPortal = React.lazy(() =>
 );
 
 const PortalLoading: React.FC = () => (
-  <div className="flex min-h-[60vh] items-center justify-center text-sm font-semibold text-slate-300">
-    <Loader2 className="mr-2 h-5 w-5 animate-spin text-teal-400" />
-    Loading radiology workspace…
+  <div className="flex min-h-[60vh] items-center justify-center px-4">
+    <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-[#111827] p-7 text-center shadow-2xl">
+      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-teal-500/30 bg-teal-500/10 text-teal-300">
+        <ScanLine className="h-6 w-6" />
+      </div>
+      <div className="mt-4 flex items-center justify-center gap-2 text-sm font-bold text-slate-200">
+        <Loader2 className="h-4 w-4 animate-spin text-teal-400" />
+        Preparing secure workspace
+      </div>
+      <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+        Loading the RIS, PACS and reporting console for your facility.
+      </p>
+      <div className="mt-5 h-1 overflow-hidden rounded-full bg-slate-800">
+        <div className="h-full w-1/2 animate-pulse rounded-full bg-teal-500/70" />
+      </div>
+    </div>
   </div>
 );
 
 const AppContent: React.FC = () => {
-  const { authenticatedUser, authLoading, systemBranding, currentTenant } = useApp();
+  const { authenticatedUser, authLoading, startupError, retryStartup, systemBranding, currentTenant } =
+    useApp();
   const brandName = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
   const [verifyCodeParam, setVerifyCodeParam] = useState<string | null>(null);
   const [inviteTokenParam, setInviteTokenParam] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+
+  useEffect(() => {
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -66,14 +94,50 @@ const AppContent: React.FC = () => {
   if (authLoading) {
     return (
       <>
-        <div className="flex min-h-screen items-center justify-center bg-[#0B0F17] font-sans text-slate-200">
-          <div className="flex items-center gap-3 text-sm font-semibold">
-            <Loader2 className="h-5 w-5 animate-spin text-teal-400" />
-            <span>Restoring {brandName} session…</span>
+        <div className="flex min-h-screen items-center justify-center bg-[#0B0F17] px-4 font-sans text-slate-200">
+          <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-[#111827] p-7 text-center shadow-2xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-teal-500/30 bg-teal-500/10 text-teal-300">
+              <ScanLine className="h-6 w-6" />
+            </div>
+            <div className="mt-4 text-sm font-bold text-white">{brandName}</div>
+            <div className="mt-2 flex items-center justify-center gap-2 text-xs font-semibold text-slate-400">
+              <Loader2 className="h-4 w-4 animate-spin text-teal-400" />
+              Restoring your secure session…
+            </div>
           </div>
         </div>
         {inviteModal}
       </>
+    );
+  }
+
+  if (startupError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0B0F17] p-4 font-sans text-slate-100">
+        <div className="w-full max-w-md rounded-3xl border border-rose-500/25 bg-[#111827] p-7 text-center shadow-2xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-rose-500/30 bg-rose-500/10 text-rose-300">
+            <AlertTriangle className="h-6 w-6" />
+          </div>
+          <h1 className="mt-4 text-lg font-bold text-white">{brandName} is temporarily unavailable</h1>
+          <p className="mt-2 text-sm leading-relaxed text-slate-400">{startupError}</p>
+          <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={retryStartup}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-teal-600"
+            >
+              <RefreshCw className="h-4 w-4" /> Retry connection
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center justify-center rounded-xl border border-slate-700 px-4 py-2.5 text-xs font-bold text-slate-300 hover:bg-slate-800"
+            >
+              Reload page
+            </button>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -91,13 +155,25 @@ const AppContent: React.FC = () => {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#0B0F17] font-sans text-slate-100">
-      <main className="flex-1 w-full px-1.5 py-2 sm:px-3 lg:px-4">
+      <a href="#workspace-main" className="tc-skip-link">
+        Skip to workspace
+      </a>
+      {!isOnline && (
+        <div
+          role="status"
+          className="no-print flex items-center justify-center gap-2 border-b border-amber-400/30 bg-amber-500/15 px-4 py-2 text-[11px] font-semibold text-amber-100"
+        >
+          <WifiOff className="h-3.5 w-3.5" />
+          You are offline. Review and save actions may fail until the connection returns.
+        </div>
+      )}
+      <main id="workspace-main" tabIndex={-1} className="flex-1 w-full px-1.5 py-2 sm:px-3 lg:px-4 focus:outline-none">
         <Suspense fallback={<PortalLoading />}>
           <RadiologyPortal />
         </Suspense>
       </main>
 
-      <footer className="no-print border-t border-slate-800 bg-black py-2 text-[10px] text-slate-500">
+      <footer className="no-print border-t border-slate-800 bg-black py-2 text-[10px] text-slate-400">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-4">
           <span>
             <strong className="text-slate-300">{brandName}</strong> · Radiology Information System &

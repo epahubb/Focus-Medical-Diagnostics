@@ -6,6 +6,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
+import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
 
 interface Props {
@@ -15,11 +16,13 @@ interface Props {
 export const SonographerViews: React.FC<Props> = ({ menu }) => {
   const { currentTenant, authenticatedUser, currentUser, patients, radiologyOrders, updateRadiologyOrder } = useApp();
   const activeUser = authenticatedUser || currentUser;
-  const { acquireAndPushToPacs, openStudyInDicomViewer, setActiveMenu, pushToast } = useRadiology();
+  const { acquireAndPushToPacs, setActiveMenu, pushToast } = useRadiology();
 
   const usOrders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id && o.modality === 'US');
   const [selectedId, setSelectedId] = useState<string>(usOrders[0]?.id || '');
+  const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
   const selectedOrder = usOrders.find((o) => o.id === selectedId) || usOrders[0] || null;
+  const previewOrder = usOrders.find((order) => order.id === previewOrderId) || null;
 
   const [measurements, setMeasurements] = useState<UltrasoundMeasurement[]>(
     selectedOrder?.ultrasoundMeasurements || []
@@ -76,7 +79,7 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
             <MonitorPlay className="h-5 w-5 text-[#2589FF]" /> Ultrasound Image Management
           </h2>
           <p className="text-xs text-slate-500">
-            Review acquired ultrasound series, image counts and PACS push state for every patient.
+            Review acquired ultrasound series, image counts, archive state and radiologist assignment.
           </p>
         </div>
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -243,7 +246,7 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
         <div>
           <h2 className="text-lg font-bold text-slate-900">
             {menu === 'sono_capture'
-              ? 'Ultrasound Image Capture & PACS Push'
+              ? 'Ultrasound Image Capture & Study Assignment'
               : menu === 'sono_measurements'
               ? 'Sonographic Biometry & Organ Measurements'
               : 'Preliminary Sonographer Findings'}
@@ -402,7 +405,7 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
               <button
-                onClick={() => openStudyInDicomViewer(selectedOrder.id, true)}
+                onClick={() => setPreviewOrderId(selectedOrder.id)}
                 className="px-3.5 py-2 border border-slate-200 hover:bg-slate-50 rounded-xl font-bold text-slate-700 flex items-center gap-1.5"
               >
                 <MonitorPlay className="w-3.5 h-3.5" /> DICOM Viewer
@@ -435,7 +438,7 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
                 }}
                 className="px-4 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl font-bold flex items-center gap-1.5"
               >
-                <UploadCloud className="w-3.5 h-3.5" /> Push to PACS &amp; Radiologist
+                <UploadCloud className="w-3.5 h-3.5" /> Save Acquisition &amp; Assign Radiologist
               </button>
             </div>
           </div>
@@ -444,6 +447,14 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
         <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs text-slate-500">
           No ultrasound orders found. Create an Ultrasound request in Reception &amp; Scheduling first.
         </div>
+      )}
+      {previewOrder && (
+        <DiagnosticImageReportModal
+          order={previewOrder}
+          patient={patients.find((patient) => patient.id === previewOrder.patientId)}
+          tenant={currentTenant}
+          onClose={() => setPreviewOrderId(null)}
+        />
       )}
     </div>
   );

@@ -1,64 +1,17 @@
 import React from 'react';
-import {
-  LayoutDashboard,
-  Building2,
-  Cpu,
-  Users,
-  GitBranch,
-  Settings,
-  ClipboardList,
-  FolderCheck,
-  MonitorPlay,
-  FileText,
-  ShieldCheck,
-  CalendarClock,
-  UploadCloud,
-  ScanLine,
-  Calendar,
-  Camera,
-  Ruler,
-  UserCheck,
-  UserPlus,
-  FilePlus2,
-  Database,
-  HardDrive,
-  Archive,
-  Minimize,
-  Network,
-  ScrollText,
-  Receipt,
-  CreditCard,
-  RotateCcw,
-  BarChart3,
-  TrendingUp,
-  Clock,
-  Activity,
-  History,
-  Plus,
-  Scan,
-  Search,
-  Bell,
-  Server,
-  Palette,
-  MessageSquare,
-  UserCog,
-  X
-} from 'lucide-react';
-import { RadiologyPortalRole, RadiologyNavMenu } from '../../types/radiology';
+import { Bell, Plus, Scan, ScanLine, Search, X } from 'lucide-react';
+import type { RadiologyNavMenu } from '../../types/radiology';
+import { RADIOLOGY_NAVIGATION } from '../../config/radiologyNavigation';
 import { useApp } from '../../context/AppContext';
 import { useRadiology } from '../../context/RadiologyContext';
 import { SidebarSessionControls } from '../navigation/SidebarSessionControls';
 
-interface MenuConfig {
-  id: RadiologyNavMenu;
-  label: string;
-  icon: React.FC<{ className?: string }>;
+type MenuBadge = {
   badge?: number | string;
   badgeTone?: 'amber' | 'rose' | 'emerald' | 'slate';
-}
+};
 
 interface RadiologySidebarProps {
-  onQuickRequestClick: () => void;
   searchQuery: string;
   onSearchChange: (val: string) => void;
   mobileOpen?: boolean;
@@ -66,7 +19,6 @@ interface RadiologySidebarProps {
 }
 
 export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
-  onQuickRequestClick,
   searchQuery,
   onSearchChange,
   mobileOpen = false,
@@ -98,128 +50,56 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   ).length;
   const offlineDevices = modalities.filter((m) => m.status !== 'online' && m.status !== 'busy').length;
 
-  const menusByRole: Record<RadiologyPortalRole, MenuConfig[]> = {
-    rad_admin: [
-      { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'admin_departments', label: 'Departments', icon: Building2 },
-      { id: 'admin_modalities', label: 'Modalities', icon: Cpu, badge: modalities.length || undefined, badgeTone: 'slate' },
-      { id: 'admin_users', label: 'Users & Impersonation', icon: Users },
-      { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog },
-      { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt },
-      { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp },
-      { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare },
-      { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText },
-      { id: 'admin_facility', label: 'Facility Settings', icon: Building2 },
-      { id: 'admin_compliance', label: 'Compliance & License', icon: ShieldCheck },
-      { id: 'admin_workflows', label: 'Workflows', icon: GitBranch },
-      { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette },
-      { id: 'admin_settings', label: 'Integrations & PACS', icon: Settings }
-    ],
-    radiologist: [
-      { id: 'rad_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'rad_worklist', label: 'Worklist', icon: ClipboardList, badge: reportingQueueCount || undefined, badgeTone: 'amber' },
-      { id: 'rad_viewer', label: 'DICOM Viewer', icon: MonitorPlay },
-      { id: 'rad_reporting', label: 'Reporting', icon: FileText },
-      { id: 'rad_history', label: 'Report History', icon: History, badge: verifiedCount || undefined, badgeTone: 'emerald' },
-      { id: 'rad_notifications', label: 'Notifications', icon: Bell },
-      { id: 'rad_profile', label: 'Profile', icon: Users }
-    ],
-    radiographer: [
-      { id: 'tech_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'tech_worklist', label: 'Worklist', icon: ClipboardList, badge: scheduledCount || undefined, badgeTone: 'amber' },
-      { id: 'tech_scheduled', label: 'Patient Queue', icon: CalendarClock },
-      { id: 'tech_acquisition', label: 'Examination Workspace', icon: ScanLine },
-      { id: 'tech_uploads', label: 'DICOM Upload', icon: UploadCloud },
-      { id: 'tech_notifications', label: 'Notifications', icon: Bell },
-      { id: 'tech_profile', label: 'My Profile', icon: Users }
-    ],
-    sonographer: [
-      { id: 'sono_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'sono_worklist', label: 'Worklist', icon: ClipboardList, badge: usQueueCount || undefined, badgeTone: 'amber' },
-      { id: 'sono_appointments', label: 'Patient Queue', icon: Calendar },
-      { id: 'sono_capture', label: 'Examination Workspace', icon: Camera },
-      { id: 'sono_images', label: 'Image Management', icon: MonitorPlay },
-      { id: 'sono_measurements', label: 'Draft Findings', icon: Ruler },
-      { id: 'sono_notifications', label: 'Notifications', icon: Bell },
-      { id: 'sono_profile', label: 'My Profile', icon: Users }
-    ],
-    rad_reception: [
-      { id: 'rec_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'rec_register', label: 'Patient Registration', icon: UserPlus },
-      { id: 'rec_patients', label: 'Patient Directory', icon: Users },
-      { id: 'rec_appointments', label: 'Appointments', icon: CalendarClock, badge: scheduledCount || undefined, badgeTone: 'amber' },
-      { id: 'rec_requests', label: 'Service Requested', icon: FilePlus2 },
-      { id: 'rec_checkins', label: 'Patient Check-in', icon: UserCheck },
-      { id: 'rec_notifications', label: 'Notifications', icon: Bell },
-      { id: 'rec_profile', label: 'My Profile', icon: Users }
-    ],
-    pacs_admin: [
-      { id: 'pacs_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'pacs_studies', label: 'Studies', icon: Database, badge: tenantOrders.length || undefined, badgeTone: 'slate' },
-      { id: 'pacs_storage', label: 'Storage', icon: HardDrive },
-      { id: 'pacs_local_server', label: 'Local Server & Sync', icon: Server },
-      { id: 'pacs_archives', label: 'Archives', icon: Archive },
-      { id: 'pacs_compression', label: 'Compression', icon: Minimize },
-      { id: 'pacs_devices', label: 'DICOM Devices', icon: Network, badge: offlineDevices || undefined, badgeTone: 'rose' },
-      { id: 'pacs_logs', label: 'System Logs', icon: ScrollText }
-    ],
-    referring_clinician: [
-      { id: 'ref_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'ref_new_referral', label: 'New Referrals', icon: FilePlus2 },
-      { id: 'ref_referrals', label: 'My Referrals', icon: ClipboardList },
-      { id: 'ref_reports', label: 'Diagnostic Report', icon: FileText, badge: verifiedCount || undefined, badgeTone: 'emerald' },
-      { id: 'ref_appointments', label: 'Appointments', icon: CalendarClock },
-      { id: 'ref_analytics', label: 'Referral Analytics', icon: BarChart3 },
-      { id: 'ref_notifications', label: 'Notifications', icon: Bell },
-      { id: 'ref_profile', label: 'Physician Profile', icon: Users }
-    ],
-    rad_finance: [
-      { id: 'fin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'fin_revenue', label: 'Revenue', icon: TrendingUp },
-      { id: 'fin_expenses', label: 'Expenses', icon: RotateCcw },
-      { id: 'fin_invoices', label: 'Invoices', icon: Receipt, badge: unpaidRadInvoices || undefined, badgeTone: 'amber' },
-      { id: 'fin_referral_commissions', label: 'Referral Commissions', icon: Users },
-      { id: 'fin_reconciliation', label: 'Reconciliation', icon: ShieldCheck },
-      { id: 'fin_reports', label: 'Financial Reports', icon: BarChart3 },
-      { id: 'fin_profile', label: 'My Profile', icon: Users }
-    ],
-    rad_cashier: [
-      { id: 'cash_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'cash_pending', label: 'Pending Payments', icon: Clock, badge: unpaidRadInvoices || undefined, badgeTone: 'amber' },
-      { id: 'cash_received', label: 'Received Payments', icon: CreditCard },
-      { id: 'cash_history', label: 'Payment History', icon: History },
-      { id: 'cash_receipts', label: 'Receipts', icon: Receipt },
-      { id: 'cash_drawer', label: 'Cash Drawer', icon: CreditCard },
-      { id: 'cash_profile', label: 'My Profile', icon: Users }
-    ],
-    rad_patient: [
-      { id: 'pat_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'pat_appointments', label: 'Appointments', icon: CalendarClock },
-      { id: 'pat_tests', label: 'My Tests', icon: ClipboardList },
-      { id: 'pat_reports', label: 'Diagnostic Reports', icon: FileText },
-      { id: 'pat_payments', label: 'Payment & Invoices', icon: CreditCard },
-      { id: 'pat_profile', label: 'My Profile', icon: Users },
-      { id: 'pat_notifications', label: 'Notifications', icon: Bell }
-    ],
-    rad_management: [
-      { id: 'mgmt_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'mgmt_exam_analytics', label: 'Examination Analytics', icon: BarChart3 },
-      { id: 'mgmt_revenue', label: 'Revenue', icon: TrendingUp },
-      { id: 'mgmt_tat', label: 'Turnaround Time', icon: Clock },
-      { id: 'mgmt_equipment', label: 'Equipment Performance', icon: Activity }
-    ]
+  const badgeFor = (id: RadiologyNavMenu): MenuBadge => {
+    switch (id) {
+      case 'admin_modalities':
+        return modalities.length ? { badge: modalities.length, badgeTone: 'slate' } : {};
+      case 'rad_worklist':
+        return reportingQueueCount ? { badge: reportingQueueCount, badgeTone: 'amber' } : {};
+      case 'rad_history':
+        return verifiedCount ? { badge: verifiedCount, badgeTone: 'emerald' } : {};
+      case 'tech_worklist':
+        return scheduledCount ? { badge: scheduledCount, badgeTone: 'amber' } : {};
+      case 'sono_worklist':
+        return usQueueCount ? { badge: usQueueCount, badgeTone: 'amber' } : {};
+      case 'rec_appointments':
+        return scheduledCount ? { badge: scheduledCount, badgeTone: 'amber' } : {};
+      case 'pacs_studies':
+        return tenantOrders.length ? { badge: tenantOrders.length, badgeTone: 'slate' } : {};
+      case 'pacs_devices':
+        return offlineDevices ? { badge: offlineDevices, badgeTone: 'rose' } : {};
+      case 'ref_reports':
+        return verifiedCount ? { badge: verifiedCount, badgeTone: 'emerald' } : {};
+      case 'fin_invoices':
+      case 'cash_pending':
+        return unpaidRadInvoices ? { badge: unpaidRadInvoices, badgeTone: 'amber' } : {};
+      default:
+        return {};
+    }
   };
 
   const canManageBranding = ['super_admin', 'org_admin', 'branch_admin'].includes(activeUser.role);
-  const items = menusByRole[activeRole].filter(
-    (item) => item.id !== 'admin_branding' || canManageBranding
+  const items = RADIOLOGY_NAVIGATION[activeRole]
+    .filter((item) => item.id !== 'admin_branding' || canManageBranding)
+    .map((item) => ({ ...item, ...badgeFor(item.id) }));
+  const supportsSearch = ['radiologist', 'rad_reception', 'pacs_admin', 'referring_clinician', 'rad_finance', 'rad_cashier'].includes(
+    activeRole
   );
   const isReferringClinician = activeRole === 'referring_clinician';
-  const canCreateQuickRequest =
-    isReferringClinician || (activeUser.role !== 'patient' && activeUser.role !== 'cashier');
+  const isReception = activeRole === 'rad_reception';
+  const canCreateQuickRequest = isReferringClinician || isReception;
   const primaryAction = isReferringClinician
     ? () => setActiveMenu('ref_new_referral')
-    : onQuickRequestClick;
+    : () => {
+        try {
+          sessionStorage.setItem('teapcare:open-service-request', '1');
+        } catch {
+          // Storage can be unavailable in hardened browser modes.
+        }
+        setActiveMenu('rec_requests');
+        window.setTimeout(() => window.dispatchEvent(new Event('teapcare:open-service-request')), 30);
+      };
+  const primaryLabel = isReferringClinician ? 'New Referral' : 'New Service Request';
 
   return (
     <aside
@@ -243,7 +123,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
               </div>
             )}
             <div className="min-w-0">
-              <span className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white block leading-tight truncate">
+              <span className="block text-[13px] font-extrabold leading-tight tracking-tight text-slate-900 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden dark:text-white">
                 {brandName} RIS
               </span>
               <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 block truncate">
@@ -263,16 +143,19 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
           )}
         </div>
 
-        {/* Sidebar Study Search */}
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-          <input
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Filter Accession, Patient, Modality..."
-            className="w-full pl-8 pr-3 py-1.5 bg-[#F6F8FC] border border-slate-200/80 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-[#2589FF]"
-          />
-        </div>
+        {/* Sidebar search only appears on workspaces that actually support it. */}
+        {supportsSearch && (
+          <div className="relative">
+            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Search patients, accessions or studies…"
+              aria-label="Search the current workspace"
+              className="w-full rounded-xl border border-slate-200/80 bg-[#F6F8FC] py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:border-[#2589FF] focus:bg-white focus:outline-none"
+            />
+          </div>
+        )}
 
         {/* Branch selector. Portal switching is intentionally absent; use the
             audited Users → Impersonate flow instead. */}
@@ -284,7 +167,8 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
             <select
               value={activeBranchId}
               onChange={(e) => setActiveBranchId(e.target.value)}
-              className="w-full bg-white border border-slate-200/80 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-[#2589FF] cursor-pointer"
+              aria-label="Imaging centre or branch"
+              className="w-full cursor-pointer rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-[#2589FF]"
             >
               {currentTenant.branches.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -304,11 +188,12 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
               <button
                 key={item.id}
                 type="button"
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => {
                   setActiveMenu(item.id);
                   onCloseMobile?.();
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-colors cursor-pointer ${
+                className={`group w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-150 cursor-pointer ${
                   isActive
                     ? 'bg-[#2589FF] text-white shadow-[0_6px_16px_-4px_rgba(37,137,255,0.45)]'
                     : 'text-slate-600 hover:bg-slate-50/90 hover:text-slate-900'
@@ -370,17 +255,17 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
               <Scan className="w-4 h-4" />
             </div>
             <div className="text-xs font-semibold text-slate-700 leading-snug">
-              {isReferringClinician ? 'New Patient Referral' : 'New Imaging Request'}
+              {isReferringClinician ? 'New Patient Referral' : isReception ? 'New Imaging Request' : 'New Imaging Request'}
               <br />
-              {isReferringClinician ? 'Send to the facility' : 'or Modality Schedule'}
+              {isReferringClinician ? 'Send to the facility' : isReception ? 'with eligibility check' : 'or modality schedule'}
             </div>
             <button
               type="button"
               onClick={primaryAction}
-              className="w-full py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold shadow-[0_6px_14px_-4px_rgba(37,137,255,0.5)] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] py-2 text-xs font-bold text-white shadow-[0_6px_14px_-4px_rgba(37,137,255,0.5)] transition-colors hover:bg-blue-600"
             >
               <Plus className="w-3.5 h-3.5" />
-              {isReferringClinician ? 'New Referral' : 'New Request'}
+              {primaryLabel}
             </button>
           </div>
         )}

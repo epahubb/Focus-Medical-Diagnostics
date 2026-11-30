@@ -196,6 +196,24 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   }, [initialSearch]);
 
   useEffect(() => {
+    const openComposer = () => {
+      setSuccess('');
+      setFormError('');
+      setShowForm(true);
+    };
+    window.addEventListener('teapcare:open-service-request', openComposer);
+    try {
+      if (sessionStorage.getItem('teapcare:open-service-request') === '1') {
+        sessionStorage.removeItem('teapcare:open-service-request');
+        openComposer();
+      }
+    } catch {
+      // Storage can be unavailable in hardened browser modes.
+    }
+    return () => window.removeEventListener('teapcare:open-service-request', openComposer);
+  }, []);
+
+  useEffect(() => {
     if (!activeExams.some((exam) => exam.id === examId)) {
       setExamId(activeExams[0]?.id || '');
     }

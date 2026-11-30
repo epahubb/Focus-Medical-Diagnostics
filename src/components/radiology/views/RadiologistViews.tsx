@@ -18,7 +18,6 @@ import { RadiologyOrder } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { isStudyAssignedToClinician, useRadiology } from '../../../context/RadiologyContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
-import { DicomViewer } from '../../dicom/DicomViewer';
 
 const DiagnosticDicomViewer = React.lazy(() =>
   import('../../dicom/DiagnosticDicomViewer').then((m) => ({ default: m.DiagnosticDicomViewer }))
@@ -84,33 +83,15 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
   const { currentTenant, authenticatedUser, currentUser, availableUsers, patients, radiologyOrders, verifyRadiologyOrder } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const {
-    activeBranchId,
     selectedViewerOrderId,
     setSelectedViewerOrderId,
     setActiveMenu,
     staffUsers,
     assignStudyToRadiologist,
     saveDraftReport,
-    saveViewerAnnotation,
-    updateViewerAnnotation,
-    deleteViewerAnnotation,
-    clearTemporaryAnnotations,
     saveDicomMeasurement,
-    updateDicomMeasurement,
     deleteDicomMeasurement,
-    savePresentationState,
-    deletePresentationState,
-    saveKeyImage,
-    removeKeyImage,
     appendMeasurementsToReport,
-    saveVoiceReportNote,
-    deleteVoiceReportNote,
-    modalities,
-    settings,
-    addModalityDevice,
-    runDicomEcho,
-    importImagesToStudySeries,
-    createSharedLink,
     pushToast
   } = useRadiology();
 
@@ -135,7 +116,6 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
 
   // Voice Dictation state
   const [isDictating, setIsDictating] = useState(false);
-  const [viewerMode, setViewerMode] = useState<'diagnostic' | 'reference'>('diagnostic');
   const [dictationTarget, setDictationTarget] = useState<'findings' | 'impression'>('findings');
   const recognitionRef = useRef<any>(null);
 
@@ -183,17 +163,10 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
 
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
-      // Graceful browser fallback clinical dictation snippet
-      const samplePhrase =
-        dictationTarget === 'findings'
-          ? ' Dictated note: No acute focal lesion or mass effect demonstrated across the visualised planes.'
-          : ' No acute pathology identified.';
-      if (dictationTarget === 'findings') {
-        setFindings((prev) => (prev ? `${prev}${samplePhrase}` : samplePhrase.trim()));
-      } else {
-        setImpression((prev) => (prev ? `${prev}${samplePhrase}` : samplePhrase.trim()));
-      }
-      pushToast('info', 'Inserted clinical voice dictation snippet (Web Speech API unavailable in sandbox)');
+      pushToast(
+        'error',
+        'Voice dictation is not supported by this browser. Please type the findings and impression manually.'
+      );
       return;
     }
 
@@ -320,7 +293,6 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
 
         {selectedOrder ? (
           canViewSelectedDicom ? (
-            viewerMode === 'diagnostic' ? (
               <React.Suspense
                 fallback={
                   <div className="rounded-2xl border border-slate-800 bg-[#0B0F12] min-h-[480px] flex items-center justify-center text-sm text-slate-300">
@@ -376,51 +348,15 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                   onOpenFullReport={() => setActiveMenu('rad_reporting')}
                 />
               </React.Suspense>
-            ) : (
-            <DicomViewer
-              order={selectedOrder}
-              patient={activePatient}
-              availableStudies={myAssignedOrders}
-              currentUserName={activeUser.name}
-              defaultBranchId={activeBranchId}
-              onOpenReporting={() => setActiveMenu('rad_reporting')}
-              onSaveAnnotation={(ann) => saveViewerAnnotation(selectedOrder.id, ann)}
-              onUpdateAnnotation={(ann) => updateViewerAnnotation(selectedOrder.id, ann)}
-              onDeleteAnnotation={(annId) => deleteViewerAnnotation(selectedOrder.id, annId)}
-              onClearTempAnnotations={(sliceIdx) => clearTemporaryAnnotations(selectedOrder.id, sliceIdx)}
-              onSaveMeasurement={(meas) => saveDicomMeasurement(selectedOrder.id, meas)}
-              onUpdateMeasurement={(meas) => updateDicomMeasurement(selectedOrder.id, meas)}
-              onDeleteMeasurement={(measId) => deleteDicomMeasurement(selectedOrder.id, measId)}
-              onSavePresentationState={(ps) => savePresentationState(selectedOrder.id, ps)}
-              onDeletePresentationState={(psId) => deletePresentationState(selectedOrder.id, psId)}
-              onSaveKeyImage={(ki) => saveKeyImage(selectedOrder.id, ki)}
-              onRemoveKeyImage={(kiId) => removeKeyImage(selectedOrder.id, kiId)}
-              onSendToReport={(summary) => appendMeasurementsToReport(selectedOrder.id, summary)}
-              onSaveDraftReport={(f, i, r, crit) => saveDraftReport(selectedOrder.id, f, i, r, crit)}
-              onVerifyReport={(f, i, r, crit) =>
-                verifyRadiologyOrder(selectedOrder.id, f, i, r, activeUser.name, {
-                  isCriticalFinding: crit
-                })
-              }
-              onSaveVoiceNote={(note) => saveVoiceReportNote(selectedOrder.id, note)}
-              onDeleteVoiceNote={(noteId) => deleteVoiceReportNote(selectedOrder.id, noteId)}
-              modalities={modalities}
-              pacsEndpoint={settings.orthancEndpoint}
-              onConnectModality={addModalityDevice}
-              onTestModalityEcho={runDicomEcho}
-              onIngestMachineImages={(payload) => importImagesToStudySeries(selectedOrder.id, payload)}
-              onShareStudy={(recipient, scope) => createSharedLink(selectedOrder, recipient, scope)}
-            />
-            )
           ) : (
             <div className="bg-white rounded-2xl border border-amber-200 p-8 sm:p-10 text-center space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 mx-auto flex items-center justify-center">
                 <Lock className="w-6 h-6" />
               </div>
               <div className="space-y-1.5 max-w-lg mx-auto">
-                <h3 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-slate-900">
                   DICOM Viewer Restricted to Assigned Clinician
-                </h3>
+                </h2>
                 <p className="text-xs text-slate-600 leading-relaxed">
                   Study <strong className="font-mono">{selectedOrder.accessionNumber}</strong> ({selectedOrder.examName}) is assigned to{' '}
                   <strong>{selectedOrder.assignedRadiologist || 'Unassigned'}</strong>. Only the assigned clinician can open its interactive DICOM workstation and interpret this study.
@@ -847,7 +783,10 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                   {selectedOrder.status === 'verified' ? (
                     <span className="flex items-center gap-1.5 text-emerald-700 font-semibold">
                       <CheckCircle2 className="w-4 h-4" />
-                      Signed by {selectedOrder.verifiedBy} · {new Date(selectedOrder.verifiedAt!).toLocaleString()}
+                      Signed by {selectedOrder.verifiedBy} ·{' '}
+                      {selectedOrder.verifiedAt
+                        ? new Date(selectedOrder.verifiedAt).toLocaleString()
+                        : 'verification time not recorded'}
                     </span>
                   ) : (
                     <span>Assigned to {selectedOrder.assignedRadiologist || activeUser.name}</span>

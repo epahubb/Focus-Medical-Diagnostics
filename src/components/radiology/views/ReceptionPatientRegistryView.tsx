@@ -39,13 +39,18 @@ const GHANA_REGIONS = [
 
 const PAGE_SIZE = 10;
 
+const localDateKey = (value: string | Date) => {
+  const date = value instanceof Date ? value : new Date(value);
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
 export const ReceptionPatientRegistryView: React.FC = () => {
   const {
     currentTenant,
     patients,
     addPatient,
     updatePatient,
-    checkDuplicatePatient,
     authenticatedUser,
     currentUser
   } = useApp();
@@ -61,6 +66,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Female');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [nationalId, setNationalId] = useState('');
   const [city, setCity] = useState('');
   const [region, setRegion] = useState('Greater Accra');
@@ -103,12 +109,13 @@ export const ReceptionPatientRegistryView: React.FC = () => {
           name.includes(term) ||
           patient.mrn.toLowerCase().includes(term) ||
           patient.phone.toLowerCase().includes(term) ||
+          (patient.email || '').toLowerCase().includes(term) ||
           (patient.nationalId || '').toLowerCase().includes(term)
         );
       })
       .filter((patient) => {
         if (!dateFilter) return true;
-        return new Date(patient.createdAt).toISOString().slice(0, 10) === dateFilter;
+        return localDateKey(patient.createdAt) === dateFilter;
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [tenantPatients, search, dateFilter]);
@@ -132,6 +139,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     setDateOfBirth('');
     setGender('Female');
     setPhone('');
+    setEmail('');
     setNationalId('');
     setCity('');
     setRegion('Greater Accra');
@@ -160,6 +168,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
         : 'Female'
     );
     setPhone(patient.phone);
+    setEmail(patient.email?.endsWith('@patient.invalid') ? '' : patient.email || '');
     setNationalId(patient.nationalId || '');
     setCity(patient.city || '');
     setRegion(patient.region || 'Greater Accra');
@@ -241,6 +250,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
         age: calculatedAge,
         gender,
         phone: phone.trim(),
+        email: email.trim() || editing.email,
         nationalId: nationalId.trim(),
         city: city.trim(),
         region,
@@ -261,7 +271,9 @@ export const ReceptionPatientRegistryView: React.FC = () => {
       age: calculatedAge,
       gender,
       phone: phone.trim(),
-      email: `${firstName.trim().toLowerCase()}.${lastName.trim().toLowerCase()}@patient.${currentTenant.code.toLowerCase()}`,
+      email:
+        email.trim() ||
+        `${firstName.trim().toLowerCase()}.${lastName.trim().toLowerCase()}.${Date.now()}@patient.invalid`,
       nationalId: nationalId.trim(),
       address,
       city: city.trim(),
@@ -367,7 +379,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Date of birth</label>
-                <input type="date" value={dateOfBirth} onChange={(e) => setDateOfBirth(e.target.value)} max={new Date().toISOString().slice(0, 10)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none" />
+                <input type="date" value={dateOfBirth} onChange={(e) => setDateOfBirth(e.target.value)} max={localDateKey(new Date())} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none" />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Age</label>
@@ -390,6 +402,10 @@ export const ReceptionPatientRegistryView: React.FC = () => {
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Phone number *</label>
                 <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+233 24 000 0000" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Email address (optional)</label>
+                <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="patient@example.com" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Ghana Card / National ID</label>
@@ -552,6 +568,12 @@ export const ReceptionPatientRegistryView: React.FC = () => {
                 ['Age', `${viewing.age} years`],
                 ['Date of birth', viewing.dateOfBirth],
                 ['Phone', viewing.phone],
+                [
+                  'Email',
+                  viewing.email && !viewing.email.endsWith('@patient.invalid')
+                    ? viewing.email
+                    : 'Not provided'
+                ],
                 ['Ghana Card / National ID', viewing.nationalId || 'Not provided'],
                 ['City', viewing.city || 'Not recorded'],
                 ['Region', viewing.region || 'Not recorded'],

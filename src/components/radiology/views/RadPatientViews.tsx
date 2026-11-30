@@ -40,7 +40,9 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
     ? tenantPatients.find(
         (p) =>
           p.id === authenticatedUser?.patientId ||
-          (authenticatedUser?.email && p.email.toLowerCase() === authenticatedUser.email.toLowerCase())
+          (authenticatedUser?.email &&
+            p.email &&
+            p.email.toLowerCase() === authenticatedUser.email.toLowerCase())
       )
     : undefined;
 

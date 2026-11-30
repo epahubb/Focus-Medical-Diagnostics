@@ -513,6 +513,7 @@ export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = ({
   } | null>(null);
   const [localNotice, setLocalNotice] = useState('');
   const [priorMenuOpen, setPriorMenuOpen] = useState(false);
+  const [showViewerAlerts, setShowViewerAlerts] = useState(false);
 
   const layoutTouchedRef = useRef(false);
   const syncScrollRef = useRef(false);
@@ -2260,14 +2261,76 @@ export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = ({
         </div>
 
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            className="relative rounded-md p-1.5 text-slate-400 hover:bg-white/5 hover:text-white"
-            title="Notifications"
-            aria-label="Notifications"
-          >
-            <Bell className="h-4 w-4" />
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowViewerAlerts((visible) => !visible)}
+              className={`relative rounded-md p-1.5 text-slate-400 hover:bg-white/5 hover:text-white ${
+                showViewerAlerts ? 'bg-white/10 text-white' : ''
+              }`}
+              title="Study notifications"
+              aria-label="Study notifications"
+              aria-expanded={showViewerAlerts}
+              aria-controls="viewer-study-alerts"
+            >
+              <Bell className="h-4 w-4" />
+              {(order.isCriticalFinding || order.status !== 'verified') && (
+                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-400 ring-2 ring-slate-950" />
+              )}
+            </button>
+            {showViewerAlerts && (
+              <div
+                id="viewer-study-alerts"
+                role="status"
+                className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-slate-700 bg-slate-900 p-3 text-left shadow-2xl"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-300">
+                    Study notifications
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowViewerAlerts(false)}
+                    className="rounded p-1 text-slate-500 hover:bg-white/5 hover:text-slate-200"
+                    aria-label="Close study notifications"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+                <div className="mt-2 space-y-2 text-[11px]">
+                  {order.isCriticalFinding && (
+                    <div className="flex items-start gap-2 text-rose-200">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>Critical finding flagged. Ensure the referring clinician has been notified.</span>
+                    </div>
+                  )}
+                  {order.status !== 'verified' && (
+                    <div className="flex items-start gap-2 text-amber-200">
+                      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Report is {order.status.replace('_', ' ')}. Verification is still required before release.
+                      </span>
+                    </div>
+                  )}
+                  {priorStudies.length > 0 && (
+                    <div className="flex items-start gap-2 text-slate-300">
+                      <History className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {priorStudies.length} prior stud{priorStudies.length === 1 ? 'y' : 'ies'} available for
+                        comparison.
+                      </span>
+                    </div>
+                  )}
+                  {!order.isCriticalFinding && order.status === 'verified' && priorStudies.length === 0 && (
+                    <div className="flex items-start gap-2 text-emerald-200">
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>No outstanding study notifications.</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
           <div className="hidden items-center gap-2 sm:flex">
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-700 text-[11px] font-bold text-slate-100">
               {initials(order.assignedRadiologist)}

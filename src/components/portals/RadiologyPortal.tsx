@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   Info,
   X,
-  FilePlus2,
   Menu,
   PanelLeftOpen,
   PanelLeftClose,
@@ -15,6 +14,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { RadiologyProvider, useRadiology, RADIOLOGY_ROLE_TABS } from '../../context/RadiologyContext';
 import { RadiologySidebar } from '../radiology/RadiologySidebar';
+import { getRadiologyMenuLabel } from '../../config/radiologyNavigation';
 import { RadiologyAdminViews } from '../radiology/views/RadiologyAdminViews';
 import { RadiologistViews } from '../radiology/views/RadiologistViews';
 import { RadiographerViews } from '../radiology/views/RadiographerViews';
@@ -31,18 +31,17 @@ const RadiologyWorkspace: React.FC = () => {
     currentTenant,
     authenticatedUser,
     currentUser,
-    patients,
     impersonatedBy,
-    stopImpersonation
+    stopImpersonation,
+    logout
   } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const {
     activeRole,
     activeMenu,
     setActiveMenu,
-    activeBranchId,
-    examCatalogue,
-    createIntegratedImagingRequest,
+    setActiveRole,
+    allowedRoles,
     toasts,
     dismissToast
   } = useRadiology();
@@ -50,7 +49,6 @@ const RadiologyWorkspace: React.FC = () => {
   const [globalSearch, setGlobalSearch] = useState('');
   const [impersonationBusy, setImpersonationBusy] = useState(false);
   const [impersonationError, setImpersonationError] = useState('');
-  const [showQuickRequestModal, setShowQuickRequestModal] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const isViewerMenu = activeMenu === 'rad_viewer' || activeMenu === 'ref_images' || activeMenu === 'pat_images';
   const [desktopSidebarHidden, setDesktopSidebarHidden] = useState(false);
@@ -62,53 +60,34 @@ const RadiologyWorkspace: React.FC = () => {
     setDesktopSidebarHidden(isViewerMenu && activeRole !== 'referring_clinician');
   }, [isViewerMenu, activeRole]);
 
-  // Quick Request Modal state
-  const tenantPatients = patients.filter((p) => p.tenantId === currentTenant.id);
-  const [qrPatientId, setQrPatientId] = useState(tenantPatients[0]?.id || '');
-  const [qrExamId, setQrExamId] = useState(examCatalogue[0]?.id || '');
-  const [qrPriority, setQrPriority] = useState<'routine' | 'urgent' | 'stat'>('routine');
-  const [qrDoctor, setQrDoctor] = useState(activeUser.name || '');
-  const [qrHistory, setQrHistory] = useState('');
-  const [qrDate, setQrDate] = useState(() => new Date(Date.now() + 3600000).toISOString().slice(0, 16));
-  const [qrInsurance, setQrInsurance] = useState('');
-
-  useEffect(() => {
-    if (!tenantPatients.some((p) => p.id === qrPatientId)) {
-      setQrPatientId(tenantPatients[0]?.id || '');
-    }
-  }, [tenantPatients, qrPatientId]);
-
-  useEffect(() => {
-    if (!examCatalogue.some((ex) => ex.id === qrExamId)) {
-      setQrExamId(examCatalogue[0]?.id || '');
-    }
-  }, [examCatalogue, qrExamId]);
-
-  useEffect(() => {
-    setQrDoctor(activeUser.name || '');
-  }, [activeUser.name]);
-
   const activeRoleLabel = RADIOLOGY_ROLE_TABS.find((r) => r.id === activeRole)?.label || 'Radiologist';
 
-  const handleQuickCreateSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!qrPatientId || !qrExamId) return;
-    const created = createIntegratedImagingRequest({
-      patientId: qrPatientId,
-      examId: qrExamId,
-      referringDoctor: qrDoctor || activeUser.name,
-      clinicalHistory: qrHistory || 'Diagnostic imaging requested via quick launcher.',
-      priority: qrPriority,
-      scheduledDate: new Date(qrDate).toISOString(),
-      branchId: activeBranchId,
-      insuranceProvider: qrInsurance.trim() || undefined
-    });
-    if (created) {
-      setQrHistory('');
-      setQrInsurance('');
-      setShowQuickRequestModal(false);
-    }
-  };
+  if (allowedRoles.length === 0) {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center px-4">
+        <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-200 bg-amber-50 text-amber-700">
+            <AlertTriangle className="h-6 w-6" />
+          </div>
+          <h2 className="mt-4 text-lg font-bold text-slate-900">Radiology workspace not enabled</h2>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            Your account role ({activeUser.designation || activeUser.role}) does not have access to the radiology
+            information system. Ask your Facility Administrator to grant the appropriate role, or sign out and use an
+            authorised account.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              void logout();
+            }}
+            className="mt-5 inline-flex items-center justify-center rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-teal-600"
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -152,7 +131,7 @@ const RadiologyWorkspace: React.FC = () => {
       <div className="tc-portal bg-white dark:bg-[#131924] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-x-clip flex flex-col lg:flex-row min-h-[calc(100vh-110px)]">
       {!desktopSidebarHidden && (
         <RadiologySidebar
-          onQuickRequestClick={() => setShowQuickRequestModal(true)}
+
           searchQuery={globalSearch}
           onSearchChange={setGlobalSearch}
           mobileOpen={mobileSidebarOpen}
@@ -164,7 +143,7 @@ const RadiologyWorkspace: React.FC = () => {
       {desktopSidebarHidden && mobileSidebarOpen && (
         <div className="lg:hidden">
           <RadiologySidebar
-            onQuickRequestClick={() => setShowQuickRequestModal(true)}
+
             searchQuery={globalSearch}
             onSearchChange={setGlobalSearch}
             mobileOpen={mobileSidebarOpen}
@@ -194,23 +173,42 @@ const RadiologyWorkspace: React.FC = () => {
               >
                 {desktopSidebarHidden ? (
                   <>
-                    <PanelLeftOpen className="w-3.5 h-3.5 text-[#2589FF]" /> Show RIS Sidebar
+                    <PanelLeftOpen className="w-3.5 h-3.5 text-[#2589FF]" /> Show Sidebar
                   </>
                 ) : (
                   <>
-                    <PanelLeftClose className="w-3.5 h-3.5 text-slate-500" /> Expand DICOM Workspace
+                    <PanelLeftClose className="w-3.5 h-3.5 text-slate-500" />
+                    {isViewerMenu ? 'Expand DICOM Workspace' : 'Hide Sidebar'}
                   </>
                 )}
               </button>
             )}
-            <div className="text-xs text-slate-500 truncate">
+            <div className="min-w-0 truncate text-xs text-slate-500">
               <span className="font-semibold text-slate-900">{activeRoleLabel}</span>
+              <span className="mx-1.5" aria-hidden="true">·</span>
+              <span className="font-semibold text-slate-700">
+                {getRadiologyMenuLabel(activeRole, activeMenu)}
+              </span>
               <span className="mx-1.5" aria-hidden="true">·</span>
               <span className="font-mono">{currentTenant.code}</span>
             </div>
+            {allowedRoles.length > 1 && (
+              <select
+                value={activeRole}
+                onChange={(event) => setActiveRole(event.target.value as typeof activeRole)}
+                aria-label="Switch radiology workspace"
+                className="max-w-[190px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-700 focus:border-[#2589FF] focus:outline-none"
+              >
+                {allowedRoles.map((role) => (
+                  <option key={role} value={role}>
+                    {RADIOLOGY_ROLE_TABS.find((tab) => tab.id === role)?.label || role}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-            Role-based workspace
+            Secure workspace
           </span>
         </div>
 
@@ -238,138 +236,13 @@ const RadiologyWorkspace: React.FC = () => {
         </div>
       </div>
 
-      {/* Quick "+ New Request" Modal from Sidebar */}
-      {showQuickRequestModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 space-y-5 my-8">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Integrated Imaging Request &amp; Worklist Dispatch</h3>
-                <p className="text-[11px] text-slate-500">
-                  Single entry creates the RIS booking, billing invoice, SMS notification, and DICOM MWL entry.
-                </p>
-              </div>
-              <button type="button" onClick={() => setShowQuickRequestModal(false)}>
-                <X className="w-4 h-4 text-slate-400" />
-              </button>
-            </div>
-
-            {tenantPatients.length === 0 ? (
-              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
-                <div className="font-bold">No registered patients in {currentTenant.name} yet</div>
-                <p>Register a patient in Reception &amp; Scheduling before creating an imaging request.</p>
-              </div>
-            ) : (
-              <form onSubmit={handleQuickCreateSubmit} className="space-y-3 text-xs border-t border-slate-100 pt-4">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Patient</label>
-                  <select
-                    value={qrPatientId}
-                    onChange={(e) => setQrPatientId(e.target.value)}
-                    className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 font-semibold text-slate-900"
-                  >
-                    {tenantPatients.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.firstName} {p.lastName} · {p.mrn} ({p.age}y/{p.gender})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Examination &amp; Modality</label>
-                  <select
-                    value={qrExamId}
-                    onChange={(e) => setQrExamId(e.target.value)}
-                    className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 font-semibold text-slate-900"
-                  >
-                    {examCatalogue.map((ex) => (
-                      <option key={ex.id} value={ex.id}>
-                        [{ex.modality}] {ex.code} — {ex.name} ({currentTenant.currency} {ex.price.toFixed(2)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Priority</label>
-                    <select
-                      value={qrPriority}
-                      onChange={(e) => setQrPriority(e.target.value as 'routine' | 'urgent' | 'stat')}
-                      className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 font-semibold text-slate-900"
-                    >
-                      <option value="routine">Routine</option>
-                      <option value="urgent">Urgent</option>
-                      <option value="stat">STAT Emergency</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Appointment Date/Time</label>
-                    <input
-                      type="datetime-local"
-                      value={qrDate}
-                      onChange={(e) => setQrDate(e.target.value)}
-                      className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 font-mono text-slate-900"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Referring Clinician</label>
-                    <input
-                      value={qrDoctor}
-                      onChange={(e) => setQrDoctor(e.target.value)}
-                      className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 text-slate-900"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Insurance / HMO (Optional)</label>
-                    <input
-                      value={qrInsurance}
-                      onChange={(e) => setQrInsurance(e.target.value)}
-                      placeholder="e.g. NHIS / Acacia Health"
-                      className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 text-slate-900"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Clinical Indication</label>
-                  <textarea
-                    rows={2}
-                    value={qrHistory}
-                    onChange={(e) => setQrHistory(e.target.value)}
-                    placeholder="Clinical suspicion, symptoms, or anatomical focus..."
-                    className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 text-slate-900"
-                  />
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickRequestModal(false)}
-                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl font-bold flex items-center gap-1.5"
-                  >
-                    <FilePlus2 className="w-3.5 h-3.5" /> Create Request &amp; Push MWL
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* Inline Toast Notifications */}
       {toasts.length > 0 && (
-        <div className="fixed bottom-4 right-4 left-4 sm:left-auto z-50 space-y-2 sm:w-full sm:max-w-sm no-print">
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print fixed bottom-4 left-4 right-4 z-50 space-y-2 sm:left-auto sm:w-full sm:max-w-sm"
+        >
           {toasts.map((t) => (
             <div
               key={t.id}
@@ -393,7 +266,12 @@ const RadiologyWorkspace: React.FC = () => {
                 )}
                 <span>{t.text}</span>
               </span>
-              <button type="button" onClick={() => dismissToast(t.id)} className="opacity-70 hover:opacity-100">
+              <button
+                type="button"
+                onClick={() => dismissToast(t.id)}
+                className="opacity-70 hover:opacity-100"
+                aria-label="Dismiss notification"
+              >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>

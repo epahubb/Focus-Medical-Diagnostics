@@ -10,7 +10,8 @@ import {
   Wrench,
   Radio,
   ShieldCheck,
-  Save
+  Save,
+  Receipt
 } from 'lucide-react';
 import { RadiologyNavMenu } from '../../../types/radiology';
 import { RadiologyModality } from '../../../types';
@@ -47,8 +48,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
     settings,
     updateSettings,
     examCatalogue,
-    addExamItem,
-    updateExamPrice
+    setActiveMenu
   } = useRadiology();
 
   // Department Modal State
@@ -58,6 +58,10 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   const [deptHead, setDeptHead] = useState('');
   const [deptHours, setDeptHours] = useState('08:00 – 18:00 Daily');
   const [deptTat, setDeptTat] = useState(4);
+  const [deptBranchId, setDeptBranchId] = useState(
+    currentTenant.activeBranchId || currentTenant.branches[0]?.id || 'main-branch'
+  );
+  const [deptModalities, setDeptModalities] = useState<RadiologyModality[]>(['DX', 'US']);
 
   // Modality Device Modal State
   const [showDeviceForm, setShowDeviceForm] = useState(false);
@@ -69,15 +73,6 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   const [devAeTitle, setDevAeTitle] = useState('TEAP_MOD_01');
   const [devIp, setDevIp] = useState('10.42.10.75');
   const [devPort, setDevPort] = useState(104);
-
-  // Catalogue Add State
-  const [showExamForm, setShowExamForm] = useState(false);
-  const [examCode, setExamCode] = useState('');
-  const [examName, setExamName] = useState('');
-  const [examModality, setExamModality] = useState<RadiologyModality>('CT');
-  const [examBodyPart, setExamBodyPart] = useState('');
-  const [examPrice, setExamPrice] = useState(350);
-  const [examPrep, setExamPrep] = useState('');
 
   // Local settings draft
   const [settingsDraft, setSettingsDraft] = useState(settings);
@@ -120,8 +115,8 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                 name: deptName,
                 code: deptCode || `RAD-${departments.length + 1}`,
                 headOfDepartment: deptHead || currentTenant.adminName || activeUser.name || 'Head of Radiology',
-                branchId: currentTenant.branches[0]?.id || currentTenant.activeBranchId || 'main-branch',
-                modalitiesSupported: ['DX', 'US'],
+                branchId: deptBranchId,
+                modalitiesSupported: deptModalities.length > 0 ? deptModalities : ['DX'],
                 operatingHours: deptHours,
                 tatSlaHours: deptTat,
                 status: 'active'
@@ -158,6 +153,40 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
               onChange={(e) => setDeptHours(e.target.value)}
               className="border border-slate-200 rounded-xl px-3 py-2"
             />
+            <select
+              value={deptBranchId}
+              onChange={(event) => setDeptBranchId(event.target.value)}
+              className="rounded-xl border border-slate-200 px-3 py-2"
+              aria-label="Department branch"
+            >
+              {currentTenant.branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name}
+                </option>
+              ))}
+            </select>
+            <div className="sm:col-span-5 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                Modalities supported
+              </span>
+              {(['DX', 'DR', 'CT', 'MR', 'US', 'MG', 'RF', 'DXA'] as RadiologyModality[]).map((modality) => (
+                <label key={modality} className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={deptModalities.includes(modality)}
+                    onChange={(event) =>
+                      setDeptModalities((previous) =>
+                        event.target.checked
+                          ? [...previous, modality]
+                          : previous.filter((item) => item !== modality)
+                      )
+                    }
+                    className="accent-[#2589FF]"
+                  />
+                  {modality}
+                </label>
+              ))}
+            </div>
             <div className="flex gap-2">
               <input
                 type="number"
@@ -303,6 +332,21 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
               onChange={(e) => setDevIp(e.target.value)}
               className="border border-slate-200 rounded-xl px-3 py-2 font-mono"
             />
+            <input
+              type="number"
+              min={1}
+              max={65535}
+              placeholder="DICOM Port"
+              value={devPort}
+              onChange={(e) => setDevPort(Number(e.target.value))}
+              className="border border-slate-200 rounded-xl px-3 py-2 font-mono"
+            />
+            <input
+              placeholder="Room / location"
+              value={devRoom}
+              onChange={(e) => setDevRoom(e.target.value)}
+              className="border border-slate-200 rounded-xl px-3 py-2"
+            />
             <button type="submit" className="bg-[#2589FF] text-white rounded-xl font-bold px-3 py-2">
               Save Node
             </button>
@@ -380,7 +424,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                         onClick={() => runDicomEcho(m.id)}
                         className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] inline-flex items-center gap-1"
                       >
-                        <Radio className="w-3 h-3 text-[#2589FF]" /> C-ECHO
+                        <Radio className="w-3 h-3 text-[#2589FF]" /> Test PACS
                       </button>
                       <button
                         onClick={() => recordEquipmentQa(m.id, 'passed')}
@@ -597,115 +641,22 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
         </div>
       </div>
 
-      {/* Imaging Examination Catalogue & Pricing */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Imaging Examination Catalogue &amp; Pricing</h3>
-            <p className="text-[11px] text-slate-500">All 8 modalities with standard protocols, duration, preparation instructions, and tariff pricing.</p>
-          </div>
-          <button
-            onClick={() => setShowExamForm(!showExamForm)}
-            className="px-3.5 py-1.5 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add Exam
-          </button>
+      {/* Catalogue editing lives in the dedicated Procedures & Pricing workspace. */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">Imaging Examination Catalogue &amp; Pricing</h3>
+          <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+            {examCatalogue.length} examination{examCatalogue.length === 1 ? '' : 's'} configured. Edit codes, preparation
+            instructions, insurance tariffs and NHIS cover in the dedicated Procedures &amp; Pricing workspace.
+          </p>
         </div>
-
-        {showExamForm && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!examName.trim()) return;
-              addExamItem({
-                code: examCode || `${examModality}-${Math.floor(100 + Math.random() * 899)}`,
-                name: examName,
-                modality: examModality,
-                bodyPart: examBodyPart || 'General',
-                durationMins: 25,
-                price: examPrice,
-                preparationNotes: examPrep || 'Standard modality screening checklist.'
-              });
-              setExamName('');
-              setExamCode('');
-              setShowExamForm(false);
-            }}
-            className="p-4 bg-slate-50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-6 gap-2.5 text-xs"
-          >
-            <input
-              placeholder="Code (e.g. CT-CHEST)"
-              value={examCode}
-              onChange={(e) => setExamCode(e.target.value)}
-              className="border border-slate-200 bg-white rounded-xl px-3 py-2 font-mono"
-            />
-            <input
-              required
-              placeholder="Examination Title"
-              value={examName}
-              onChange={(e) => setExamName(e.target.value)}
-              className="border border-slate-200 bg-white rounded-xl px-3 py-2 sm:col-span-2"
-            />
-            <select
-              value={examModality}
-              onChange={(e) => setExamModality(e.target.value as RadiologyModality)}
-              className="border border-slate-200 bg-white rounded-xl px-3 py-2"
-            >
-              <option value="CT">CT Scan</option>
-              <option value="MR">MRI</option>
-              <option value="US">Ultrasound</option>
-              <option value="DX">X-Ray (DX)</option>
-              <option value="DR">Digital Radiography (DR)</option>
-              <option value="MG">Mammography</option>
-              <option value="RF">Fluoroscopy</option>
-              <option value="DXA">DEXA</option>
-            </select>
-            <input
-              type="number"
-              min={10}
-              value={examPrice}
-              onChange={(e) => setExamPrice(Number(e.target.value))}
-              className="border border-slate-200 bg-white rounded-xl px-3 py-2 font-mono"
-            />
-            <button type="submit" className="bg-[#2589FF] text-white rounded-xl font-bold px-3 py-2">
-              Add Exam
-            </button>
-          </form>
-        )}
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
-              <tr>
-                <th className="py-2.5 px-4 font-semibold">Code &amp; Modality</th>
-                <th className="py-2.5 px-4 font-semibold">Examination</th>
-                <th className="py-2.5 px-4 font-semibold">Preparation Instructions</th>
-                <th className="py-2.5 px-4 font-semibold text-right">Tariff ({currentTenant.currency})</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {examCatalogue.map((ex) => (
-                <tr key={ex.id} className="hover:bg-slate-50/60">
-                  <td className="py-2.5 px-4 font-mono">
-                    <span className="font-bold text-[#2589FF]">{ex.modality}</span> · {ex.code}
-                  </td>
-                  <td className="py-2.5 px-4">
-                    <div className="font-semibold text-slate-900">{ex.name}</div>
-                    <div className="text-[11px] text-slate-400">{ex.bodyPart} · {ex.durationMins} mins</div>
-                  </td>
-                  <td className="py-2.5 px-4 text-slate-600 max-w-md">{ex.preparationNotes}</td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums">
-                    <input
-                      type="number"
-                      value={ex.price}
-                      onChange={(e) => updateExamPrice(ex.id, Number(e.target.value))}
-                      className="w-24 text-right border border-slate-200 rounded-lg px-2 py-1 font-semibold text-slate-900"
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <button
+          type="button"
+          onClick={() => setActiveMenu('admin_procedures')}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
+        >
+          <Receipt className="h-3.5 w-3.5" /> Manage Procedures &amp; Pricing
+        </button>
       </div>
     </div>
   );

@@ -10,6 +10,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
+import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
 
 interface Props {
@@ -19,7 +20,7 @@ interface Props {
 export const RadiographerViews: React.FC<Props> = ({ menu }) => {
   const { currentTenant, authenticatedUser, currentUser, patients, radiologyOrders } = useApp();
   const activeUser = authenticatedUser || currentUser;
-  const { acquireAndPushToPacs, openStudyInDicomViewer, setActiveMenu, settings } = useRadiology();
+  const { acquireAndPushToPacs, setActiveMenu, settings } = useRadiology();
 
   const nonUsOrders = radiologyOrders.filter(
     (o) => o.tenantId === currentTenant.id && o.modality !== 'US'
@@ -37,6 +38,7 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
   const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string>('');
   const [uploadedFileName, setUploadedFileName] = useState<string>('');
   const [techNotes, setTechNotes] = useState('');
+  const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selectedOrderId || !nonUsOrders.some((o) => o.id === selectedOrderId)) {
@@ -49,6 +51,7 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
   }, [settings.defaultCompressionLabel]);
 
   const selectedOrder = nonUsOrders.find((o) => o.id === selectedOrderId) || pendingOrders[0] || nonUsOrders[0];
+  const previewOrder = nonUsOrders.find((order) => order.id === previewOrderId) || null;
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -73,7 +76,7 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
     return (
       <RadiologyOverviewDashboard
         title="Radiographer Acquisition Console"
-        subtitle="DICOM Modality Worklist (CT, MRI, X-Ray, DR, Mammography, Fluoroscopy, DEXA), patient positioning, and PACS study uploads."
+        subtitle="DICOM Modality Worklist (CT, MRI, X-Ray, DR, Mammography, Fluoroscopy, DEXA), patient positioning, and study assignment."
       />
     );
   }
@@ -88,7 +91,7 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
               {menu === 'tech_uploads' ? 'DICOM Study & Scan Upload Station' : 'Image Acquisition & Modality Push'}
             </h2>
             <p className="text-xs text-slate-500">
-              Acquire series from modality worklist or upload diagnostic images with automatic lossless compression into Orthanc PACS.
+              Acquire series from the modality worklist, attach diagnostic images and assign the study to the reading radiologist.
             </p>
           </div>
           <select
@@ -170,8 +173,10 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
 
             <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4 text-xs">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <span className="font-bold text-slate-900 text-sm">Series Acquisition &amp; PACS C-STORE Upload</span>
-                <span className="font-mono text-[11px] text-slate-500">Target AE: ORTHANC_MAIN_PACS</span>
+                <span className="font-bold text-slate-900 text-sm">Series Acquisition &amp; Study Assignment</span>
+                <span className="font-mono text-[11px] text-slate-500">
+                  {settings.orthancEndpoint ? 'PACS archive configured' : 'PACS archive not configured'}
+                </span>
               </div>
 
               <div>
@@ -219,7 +224,7 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
-                  onClick={() => openStudyInDicomViewer(selectedOrder.id, true)}
+                  onClick={() => setPreviewOrderId(selectedOrder.id)}
                   className="px-4 py-2 border border-slate-200 hover:bg-slate-50 rounded-xl font-bold text-slate-700 flex items-center gap-1.5"
                 >
                   <MonitorPlay className="w-3.5 h-3.5" /> Preview in Viewer
@@ -240,7 +245,7 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
                   }}
                   className="px-5 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl font-bold flex items-center gap-1.5"
                 >
-                  <UploadCloud className="w-4 h-4" /> Complete Acquisition &amp; Push to PACS
+                  <UploadCloud className="w-4 h-4" /> Complete Acquisition &amp; Assign Radiologist
                 </button>
               </div>
             </div>
@@ -254,12 +259,12 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
         {/* Recent Uploaded / Acquired Studies */}
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-100 font-bold text-sm text-slate-900">
-            Acquired Studies Sent to Orthanc PACS ({uploadedOrders.length})
+            Acquired Studies ({uploadedOrders.length})
           </div>
           <div className="divide-y divide-slate-100 text-xs">
             {uploadedOrders.length === 0 ? (
               <div className="px-5 py-8 text-center text-slate-400">
-                No acquired studies pushed to PACS yet.
+                No acquired studies yet.
               </div>
             ) : (
               uploadedOrders.map((o) => {
@@ -272,12 +277,13 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
                         {o.examName}
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        {p ? `${p.firstName} ${p.lastName}` : 'Patient'} · {o.compressionSyntax || 'JPEG-LS Lossless'} ·{' '}
-                        {o.compressedSizeMb || 24} MB
+                        {p ? `${p.firstName} ${p.lastName}` : 'Patient'} ·{' '}
+                        {o.pacsArchived ? 'PACS archived' : 'Archive pending'} ·{' '}
+                        {o.rawSizeMb ? `${o.rawSizeMb} MB` : 'Size not recorded'}
                       </div>
                     </div>
                     <button
-                      onClick={() => openStudyInDicomViewer(o.id, true)}
+                      onClick={() => setPreviewOrderId(o.id)}
                       className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold text-[11px] flex items-center gap-1"
                     >
                       <MonitorPlay className="w-3 h-3" /> Open DICOM
@@ -288,8 +294,16 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
             )}
           </div>
         </div>
-      </div>
-    );
+      {previewOrder && (
+        <DiagnosticImageReportModal
+          order={previewOrder}
+          patient={patients.find((patient) => patient.id === previewOrder.patientId)}
+          tenant={currentTenant}
+          onClose={() => setPreviewOrderId(null)}
+        />
+      )}
+    </div>
+  );
   }
 
   // tech_worklist & tech_scheduled
@@ -301,7 +315,7 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
           {menu === 'tech_scheduled' ? 'Scheduled Modality Examinations' : 'Radiographer Modality Worklist (MWL)'}
         </h2>
         <p className="text-xs text-slate-500">
-          Select an examination to verify patient preparation, acquire images, and transmit lossless DICOM studies to PACS.
+          Select an examination to verify patient preparation, acquire images and assign the study to a radiologist.
         </p>
       </div>
 

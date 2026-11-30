@@ -62,9 +62,9 @@ export const RADIOLOGY_ROLE_TABS: Array<{
 ];
 
 /**
- * The portal is determined by the signed-in account. There is no portal
- * switcher: an administrator who needs another role's workspace must use the
- * audited impersonation flow (Users → Impersonate).
+ * The primary portal is determined by the signed-in account. Facility leaders
+ * can also open the PACS operations, management and radiologist workspaces
+ * from the secure in-app workspace switcher.
  */
 export function getPrimaryRadiologyRole(userRole?: UserRole): RadiologyPortalRole {
   switch (userRole) {
@@ -101,6 +101,23 @@ export function getPrimaryRadiologyRole(userRole?: UserRole): RadiologyPortalRol
 }
 
 export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRole[] {
+  if (userRole === 'super_admin' || userRole === 'org_admin' || userRole === 'branch_admin') {
+    // Facility leaders can inspect the PACS operations and management
+    // analytics workspaces without creating a second account. Clinical
+    // reporting remains protected by the server-side RBAC matrix.
+    return ['rad_admin', 'pacs_admin', 'rad_management', 'radiologist'];
+  }
+  if (userRole === 'platform_support') return ['rad_management'];
+  if (
+    !userRole ||
+    userRole === 'lab_scientist' ||
+    userRole === 'lab_manager' ||
+    userRole === 'lab_quality_officer' ||
+    userRole === 'pharmacist' ||
+    userRole === 'pharmacy_manager'
+  ) {
+    return [];
+  }
   return [getPrimaryRadiologyRole(userRole)];
 }
 
@@ -263,10 +280,10 @@ function saveRad<T>(_tenantId: string, _key: string, _value: T): void {
   // PHI and RIS/PACS state remain in memory and server PostgreSQL
 }
 
-async function putRadModuleServer<T>(tenantId: string, key: string, val: T): Promise<void> {
+async function putRadModuleServer<T>(tenantId: string, key: string, val: T): Promise<boolean> {
   try {
     const token = getAuthToken();
-    await fetch(`/api/module-state/${encodeURIComponent(`rad_${key}`)}`, {
+    const response = await fetch(`/api/module-state/${encodeURIComponent(`rad_${key}`)}`, {
       method: 'PUT',
       credentials: 'include',
       headers: {
@@ -277,8 +294,9 @@ async function putRadModuleServer<T>(tenantId: string, key: string, val: T): Pro
       },
       body: JSON.stringify({ payload: val, tenantId })
     });
+    return response.ok;
   } catch {
-    // non-fatal background sync
+    return false;
   }
 }
 
@@ -385,9 +403,15 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const allowedRoles = getAllowedRadiologyRoles(activeUser.role);
 
   const [activeRole, setActiveRoleState] = useState<RadiologyPortalRole>(() => allowedRoles[0] || 'radiologist');
-  const [activeMenu, setActiveMenu] = useState<RadiologyNavMenu>(
+  const [activeMenu, setActiveMenuState] = useState<RadiologyNavMenu>(
     () => RADIOLOGY_DEFAULT_MENU[allowedRoles[0] || 'radiologist']
   );
+  const setActiveMenu = (menu: RadiologyNavMenu) => {
+    setActiveMenuState(menu);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
   const [activeBranchId, setActiveBranchId] = useState<string>(
     currentTenant.activeBranchId || currentTenant.branches[0]?.id || ''
   );
@@ -422,6 +446,9 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (!allowedRoles.includes(role)) return;
     setActiveRoleState(role);
     setActiveMenu(RADIOLOGY_DEFAULT_MENU[role]);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const openStudyInDicomViewer = (orderId: string, switchRoleToRadiologist = false) => {
@@ -518,6 +545,7 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const hydratedTenantRef = useRef<string | null>(null);
   const lastRadJsonRef = useRef<Record<string, string>>({});
+  const lastRadSyncErrorRef = useRef(0);
 
   const persistRad = <T,>(key: string, val: T) => {
     const serialized = JSON.stringify(val);
@@ -531,7 +559,16 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (key === 'catalogue') {
       syncModuleStateLocal('rad_catalogue', val);
     }
-    void putRadModuleServer(activeTenantId, key, val);
+    void putRadModuleServer(activeTenantId, key, val).then((saved) => {
+      if (saved) return;
+      const now = Date.now();
+      if (now - lastRadSyncErrorRef.current < 10000) return;
+      lastRadSyncErrorRef.current = now;
+      pushToast(
+        'error',
+        'The radiology change could not be saved to the server. Check your connection and retry before closing this page.'
+      );
+    });
   };
 
   useEffect(() => {
@@ -714,27 +751,57 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     pushToast('info', `Equipment status updated to ${status}`);
   };
 
-  const runDicomEcho = (deviceId: string) => {
+  const runDicomEcho = async (deviceId: string) => {
     const dev = modalities.find((m) => m.id === deviceId);
     if (!dev) return;
-    const isOk = dev.status !== 'offline' && dev.status !== 'maintenance';
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const token = getAuthToken();
+    let ok = false;
+    let detail = 'The PACS node did not respond.';
+    try {
+      const response = await fetch('/api/pacs/hybrid-node', {
+        credentials: 'include',
+        headers: {
+          'X-Requested-With': 'TeapCare-SPA',
+          'X-Tenant-Id': activeTenantId,
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        }
+      });
+      const payload = await response.json().catch(() => ({}));
+      ok = response.ok && Boolean(payload?.connectivity?.ok);
+      if (ok) {
+        detail = `PACS node ${payload?.connectivity?.server || 'Orthanc'}${
+          payload?.connectivity?.version ? ` v${payload.connectivity.version}` : ''
+        } responded.`;
+      } else {
+        detail = payload?.connectivity?.error || payload?.error || detail;
+      }
+    } catch {
+      ok = false;
+    }
+    const latency = Math.round(
+      (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt
+    );
     setModalities((prev) =>
       prev.map((m) =>
         m.id === deviceId
-          ? { ...m, lastEchoStatus: isOk ? 'ok' : 'timeout', lastEchoAt: new Date().toISOString() }
+          ? { ...m, lastEchoStatus: ok ? 'ok' : 'timeout', lastEchoAt: new Date().toISOString() }
           : m
       )
     );
     appendPacsLog({
-      sourceAe: 'ORTHANC_MAIN_PACS',
-      targetAe: dev.aeTitle,
-      protocol: 'DICOM C-FIND',
-      status: isOk ? 'success' : 'warning',
-      message: isOk
-        ? `C-ECHO verification succeeded to ${dev.aeTitle} (${dev.ipAddress}:${dev.port}) in 14ms.`
-        : `C-ECHO timeout: ${dev.aeTitle} is currently in ${dev.status} mode.`
+      sourceAe: 'RIS_WORKSTATION',
+      targetAe: 'ORTHANC_PACS',
+      protocol: 'DICOM C-ECHO',
+      status: ok ? 'success' : 'warning',
+      message: ok
+        ? `${detail} ${dev.aeTitle} remains a separate device endpoint that must be verified at the modality.`
+        : `PACS node verification failed: ${detail}`
     });
-    pushToast(isOk ? 'success' : 'warning', isOk ? `C-ECHO OK · ${dev.aeTitle} responded in 14ms` : `C-ECHO timeout · ${dev.aeTitle} is ${dev.status}`);
+    pushToast(
+      ok ? 'success' : 'warning',
+      ok ? `PACS node reachable in ${latency} ms` : `PACS node unreachable: ${detail}`
+    );
   };
 
   const recordEquipmentQa = (deviceId: string, qaStatus: ModalityDevice['qaStatus']) => {
@@ -987,7 +1054,6 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const order = radiologyOrders.find((o) => o.id === orderId);
     if (!order) return;
 
-    const syntax = payload.compressionSyntax || settings.defaultCompressionLabel;
     const matchedWorkflow = workflows.find(
       (w) => w.enabled && (w.modality === order.modality || w.modality === 'ALL') && (w.priorityTrigger === order.priority || w.priorityTrigger === 'all')
     );
@@ -1029,8 +1095,13 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ]
       : existingSeries;
 
-    const rawMb = order.rawSizeMb || 48.0;
-    const compMb = Number((rawMb * (syntax === 'JPEG 2000 Lossless' ? 0.37 : 0.41)).toFixed(1));
+    // The browser completes the local acquisition. A DICOM object is only
+    // marked archived after the server confirms an Orthanc ingest, so this
+    // step must never claim a PACS transfer that did not happen.
+    const uploadedBytes = payload.uploadedImageDataUrl
+      ? Math.round(payload.uploadedImageDataUrl.length * 0.75)
+      : 0;
+    const rawMb = uploadedBytes > 0 ? Number((uploadedBytes / (1024 * 1024)).toFixed(2)) : order.rawSizeMb;
 
     updateRadiologyOrder({
       ...order,
@@ -1040,10 +1111,10 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       sonographerName: order.modality === 'US' ? payload.operatorName : order.sonographerName,
       assignedRadiologist: assignedRad,
       assignedRadiologistId: assignedRadId,
-      pacsArchived: true,
-      compressionSyntax: syntax,
+      pacsArchived: false,
+      compressionSyntax: order.compressionSyntax,
       rawSizeMb: rawMb,
-      compressedSizeMb: compMb,
+      compressedSizeMb: undefined,
       ultrasoundMeasurements: payload.ultrasoundMeasurements || order.ultrasoundMeasurements,
       preliminaryNotes: payload.preliminaryNotes ?? order.preliminaryNotes,
       dicomSeries: newSeries
@@ -1051,13 +1122,16 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     appendPacsLog({
       sourceAe: `TEAP_${order.modality}_MOD`,
-      targetAe: 'ORTHANC_MAIN_PACS',
-      protocol: 'DICOM C-STORE',
-      status: 'success',
-      message: `Acquired ${order.accessionNumber} (${syntax} ${rawMb}MB→${compMb}MB). Assigned to ${assignedRad}.`,
+      targetAe: 'MODALITY WORKLIST',
+      protocol: 'LOCAL WORKFLOW',
+      status: 'warning',
+      message: `Acquisition saved for ${order.accessionNumber}. DICOM archive transfer is pending a confirmed PACS ingest.`,
       studyUid: order.studyInstanceUid
     });
-    pushToast('success', `Study ${order.accessionNumber} pushed to PACS & routed to ${assignedRad}`);
+    pushToast(
+      'success',
+      `Acquisition saved for ${order.accessionNumber} and assigned to ${assignedRad}. Archive the DICOM object to mark it PACS-verified.`
+    );
   };
 
   const assignStudyToRadiologist = (orderId: string, radiologistName: string, radiologistUserId?: string) => {

@@ -313,6 +313,9 @@ export const RadManagementViews: React.FC<Props> = ({ menu }) => {
   // mgmt_equipment
   const totalUsedGb = storagePools.reduce((s, p) => s + p.usedGb, 0);
   const totalAllocGb = storagePools.reduce((s, p) => s + p.allocatedGb, 0);
+  const onlineDevices = modalities.filter((m) => m.status === 'online' || m.status === 'busy').length;
+  const deviceAvailability =
+    modalities.length > 0 ? Math.round((onlineDevices / modalities.length) * 100) : null;
 
   return (
     <div className="space-y-6">
@@ -411,9 +414,23 @@ export const RadManagementViews: React.FC<Props> = ({ menu }) => {
               );
             })}
           </div>
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span className="flex items-center gap-1"><Activity className="w-3.5 h-3.5 text-emerald-600" /> Orthanc Engine</span>
-            <span className="font-mono font-bold text-emerald-700">99.98% Uptime</span>
+          <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-xs text-slate-500">
+            <span className="flex items-center gap-1">
+              <Activity className="h-3.5 w-3.5 text-emerald-600" /> Device availability
+            </span>
+            <span
+              className={`font-mono font-bold ${
+                deviceAvailability === null
+                  ? 'text-slate-500'
+                  : deviceAvailability >= 90
+                    ? 'text-emerald-700'
+                    : 'text-amber-700'
+              }`}
+            >
+              {deviceAvailability === null
+                ? 'No devices registered'
+                : `${onlineDevices}/${modalities.length} online (${deviceAvailability}%)`}
+            </span>
           </div>
         </div>
       </div>

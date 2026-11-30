@@ -171,6 +171,19 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   const archivePoolName =
     storagePools.find((p) => p.tier.toLowerCase().includes('s3') || p.tier.toLowerCase().includes('archive'))?.name ||
     `${currentTenant.code} S3 Archive Vault`;
+  const estimatedArchiveGb = Number(
+    (
+      tenantOrders.reduce((sum, order) => sum + (order.compressedSizeMb || order.rawSizeMb || 0), 0) /
+      1024
+    ).toFixed(2)
+  );
+  const restorePreviewGb = Number(
+    (
+      tenantOrders
+        .slice(0, 4)
+        .reduce((sum, order) => sum + (order.compressedSizeMb || order.rawSizeMb || 0), 0) / 1024
+    ).toFixed(2)
+  );
   const filteredStudies = tenantOrders.filter((o) => {
     const p = patients.find((pt) => pt.id === o.patientId);
     const pName = p ? `${p.firstName} ${p.lastName}`.toLowerCase() : '';
@@ -255,7 +268,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                   filteredStudies.map((o) => {
                   const p = patients.find((pt) => pt.id === o.patientId);
                   const br = currentTenant.branches.find((b) => b.id === o.branchId);
-                  const totalInstances = o.dicomSeries.reduce((s, ser) => s + ser.slicesCount, 0);
+                  const totalInstances = (o.dicomSeries || []).reduce((s, ser) => s + ser.slicesCount, 0);
                   return (
                     <tr key={o.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4 font-mono">
@@ -392,7 +405,13 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                     />
                     <button
                       onClick={() =>
-                        triggerArchiveJob('Automated Backup', pool.name, archivePoolName, tenantOrders.length, 4.6)
+                        triggerArchiveJob(
+                  'Automated Backup',
+                  pool.name,
+                  archivePoolName,
+                  tenantOrders.length,
+                  estimatedArchiveGb
+                )
                       }
                       className="px-3 py-1.5 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl font-bold"
                     >
@@ -657,7 +676,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
               <Minimize className="w-4 h-4 text-emerald-600" />
             </div>
             <div className="text-xl font-extrabold font-mono text-emerald-600 tabular-nums">
-              {hybridMetrics ? `${hybridMetrics.savingsPct}% (${hybridMetrics.spaceSavedMb} MB)` : '58% Saved'}
+              {hybridMetrics ? `${hybridMetrics.savingsPct}% (${hybridMetrics.spaceSavedMb} MB)` : 'No compression data'}
             </div>
             <div className="text-[11px] font-mono text-slate-600">
               Policy: {hybridNode?.compressionPolicy || 'JPEG-LS Lossless'}
@@ -988,7 +1007,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                   hotPoolName,
                   archivePoolName,
                   tenantOrders.length,
-                  12.8
+                  estimatedArchiveGb
                 )
               }
               className="px-4 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
@@ -1002,7 +1021,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                   archivePoolName,
                   hotPoolName,
                   Math.min(4, tenantOrders.length),
-                  1.9
+                  restorePreviewGb
                 )
               }
               className="px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-1.5"
@@ -1059,9 +1078,9 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   }
 
   if (menu === 'pacs_compression') {
-    const totalRaw = tenantOrders.reduce((s, o) => s + (o.rawSizeMb || 48), 0);
-    const totalComp = tenantOrders.reduce((s, o) => s + (o.compressedSizeMb || 20), 0);
-    const savingsPct = totalRaw > 0 ? Math.round(((totalRaw - totalComp) / totalRaw) * 100) : 58;
+    const totalRaw = tenantOrders.reduce((s, o) => s + (o.rawSizeMb || 0), 0);
+    const totalComp = tenantOrders.reduce((s, o) => s + (o.compressedSizeMb || 0), 0);
+    const savingsPct = totalRaw > 0 && totalComp > 0 ? Math.round(((totalRaw - totalComp) / totalRaw) * 100) : null;
 
     return (
       <div className="space-y-5">
@@ -1096,7 +1115,9 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
           </div>
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
             <div className="text-xs text-slate-500">Bit-Exact Space Saved</div>
-            <div className="text-2xl font-extrabold font-mono text-emerald-600 mt-1 tabular-nums">{savingsPct}% Saved</div>
+            <div className="text-2xl font-extrabold font-mono text-emerald-600 mt-1 tabular-nums">
+              {savingsPct === null ? 'No data' : `${savingsPct}% Saved`}
+            </div>
           </div>
         </div>
 
@@ -1495,7 +1516,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                     onClick={() => runDicomEcho(m.id)}
                     className="px-3 py-1.5 rounded-xl bg-[#2589FF] hover:bg-blue-600 text-white font-bold flex items-center gap-1.5"
                   >
-                    <Radio className="w-3.5 h-3.5" /> Ping C-ECHO
+                    <Radio className="w-3.5 h-3.5" /> Verify PACS
                   </button>
                   <label className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold flex items-center gap-1.5 cursor-pointer">
                     <Upload className="w-3.5 h-3.5 text-[#2589FF]" />

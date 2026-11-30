@@ -127,6 +127,8 @@ interface AppContextType {
   availableUsers: User[];
   authenticatedUser: User | null;
   authLoading: boolean;
+  startupError: string;
+  retryStartup: () => void;
   intendedPortal: PortalType | null;
   setIntendedPortal: (portal: PortalType | null) => void;
   login: (
@@ -450,13 +452,6 @@ interface AppContextType {
   patients: Patient[];
   addPatient: (data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>) => Patient;
   updatePatient: (patient: Patient) => void;
-  checkDuplicatePatient: (
-    firstName: string,
-    lastName: string,
-    phone: string,
-    nationalId: string,
-    dateOfBirth?: string
-  ) => Patient | null;
   selectedPatientId: string | null;
   setSelectedPatientId: (id: string | null) => void;
 
@@ -706,6 +701,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [availableUsers, setAvailableUsers] = useState<User[]>([]);
   const [authenticatedUser, setAuthenticatedUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [startupError, setStartupError] = useState<string>('');
+  const [startupAttempt, setStartupAttempt] = useState(0);
   const [currentUser, setCurrentUser] = useState<User>(() => GUEST_USER_FALLBACK);
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
 
@@ -954,9 +951,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     applyBootstrapPayload(data);
   };
 
+  const retryStartup = () => {
+    setStartupError('');
+    setStartupAttempt((attempt) => attempt + 1);
+  };
+
   // Hydrate initial state and authenticated session from PostgreSQL backend
   useEffect(() => {
     let active = true;
+    setStartupError('');
+    setAuthLoading(true);
     (async () => {
       try {
         const urlFacility =
@@ -971,6 +975,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           apiRequest<{ authenticated?: boolean; user?: User | null; impersonatedBy?: ImpersonatedByInfo | null }>('/api/auth/session', 'GET')
         ]);
         if (!active) return;
+        if (!bootData || !sessionData) {
+          setStartupError(
+            'The secure facility data service could not be reached. Check the network connection and try again.'
+          );
+          return;
+        }
         applyBootstrapPayload(bootData);
         if (sessionData?.authenticated && sessionData.user) {
           const user = sessionData.user;
@@ -1002,7 +1012,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       active = false;
     };
-  }, []);
+  }, [startupAttempt]);
 
   // Resolve direct facility link parameters (?facility=<codeOrId>&portal=patient|physician)
   useEffect(() => {
@@ -2461,38 +2471,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void apiRequest('/api/notifications', 'POST', notif);
   };
 
-  const checkDuplicatePatient = (
-    firstName: string,
-    lastName: string,
-    phone: string,
-    nationalId: string,
-    dateOfBirth?: string
-  ): Patient | null => {
-    const norm = (s: string) => s.trim().toLowerCase();
-    const normPhone = (s: string) => s.replace(/[^0-9]/g, '');
-    return (
-      patients
-        .filter((p) => p.tenantId === currentTenant.id)
-        .find((p) => {
-          if (nationalId && p.nationalId && norm(p.nationalId) === norm(nationalId)) return true;
-          if (phone && p.phone && normPhone(p.phone) === normPhone(phone)) return true;
-          if (
-            dateOfBirth &&
-            p.dateOfBirth &&
-            norm(p.firstName) === norm(firstName) &&
-            norm(p.lastName) === norm(lastName) &&
-            p.dateOfBirth === dateOfBirth
-          ) {
-            return true;
-          }
-          return false;
-        }) || null
-    );
-  };
-
   const addPatient = (data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>): Patient => {
-    const count = patients.length + 1;
-    const mrn = `TPC-${new Date().getFullYear()}-${count.toString().padStart(4, '0')}`;
+    const year = new Date().getFullYear();
+    const existingMrns = new Set(patients.map((patient) => patient.mrn));
+    let sequence = patients.length + 1;
+    let mrn = `TPC-${year}-${sequence.toString().padStart(4, '0')}`;
+    while (existingMrns.has(mrn)) {
+      sequence += 1;
+      mrn = `TPC-${year}-${sequence.toString().padStart(4, '0')}`;
+    }
     const newPatient: Patient = {
       ...data,
       id: `pat-${Date.now()}`,
@@ -3683,6 +3670,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         availableUsers,
         authenticatedUser,
         authLoading,
+        startupError,
+        retryStartup,
         intendedPortal,
         setIntendedPortal,
         login,
@@ -3755,7 +3744,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         patients,
         addPatient,
         updatePatient,
-        checkDuplicatePatient,
         selectedPatientId,
         setSelectedPatientId,
         labOrders,

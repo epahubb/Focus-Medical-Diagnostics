@@ -653,3 +653,190 @@ html.dark .dicom-workstation aside {
 .dicom-workstation aside button.text-white * {
   color: #ffffff !important;
 }
+
+/* ------------------------------------------------------------------ */
+/* Final production polish                                            */
+/* ------------------------------------------------------------------ */
+
+:root {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+.tc-skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  transform: translateY(-160%);
+  border-radius: 0.75rem;
+  background: var(--tc-brand);
+  color: var(--tc-brand-contrast);
+  padding: 0.65rem 0.9rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  box-shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.5);
+  transition: transform 150ms ease;
+}
+
+.tc-skip-link:focus {
+  transform: translateY(0);
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.tc-portal :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--tc-brand);
+  outline-offset: 2px;
+}
+
+.tc-portal .dicom-workstation :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline-color: #2dd4bf;
+}
+
+.tc-portal button:not(:disabled),
+.tc-portal [role='button']:not([aria-disabled='true']) {
+  touch-action: manipulation;
+}
+
+.tc-portal .tc-stage input:not([type='checkbox']):not([type='radio']):not([type='range']),
+.tc-portal .tc-stage select,
+.tc-portal .tc-stage textarea {
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    background-color 150ms ease;
+}
+
+.tc-portal .tc-stage input:focus,
+.tc-portal .tc-stage select:focus,
+.tc-portal .tc-stage textarea:focus {
+  box-shadow: 0 0 0 3px rgba(37, 137, 255, 0.12);
+}
+
+/* Every menu change remounts the stage content; keep the transition subtle. */
+.tc-portal .tc-stage > div {
+  animation: tc-page-enter 180ms ease-out;
+}
+
+@keyframes tc-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+/* Brand-cohesion pass: every primary surface, focus ring and hover state
+   follows the configured facility accent instead of a hard-coded blue. */
+.tc-portal .bg-\[\#2589FF\]:not(.dicom-workstation *),
+.tc-portal .bg-\[\#2589ff\]:not(.dicom-workstation *) {
+  background-color: var(--tc-brand) !important;
+}
+
+.tc-portal .hover\:bg-blue-600:hover:not(.dicom-workstation *),
+.tc-portal button.bg-\[\#2589FF\]:hover:not(.dicom-workstation *) {
+  background-color: color-mix(in srgb, var(--tc-brand) 88%, #000000) !important;
+}
+
+.tc-portal .border-\[\#2589FF\]:not(.dicom-workstation *),
+.tc-portal .focus\:border-\[\#2589FF\]:focus:not(.dicom-workstation *) {
+  border-color: var(--tc-brand) !important;
+}
+
+.tc-portal .ring-\[\#2589FF\]:not(.dicom-workstation *),
+.tc-portal .focus\:ring-\[\#2589FF\]:focus:not(.dicom-workstation *) {
+  --tw-ring-color: var(--tc-brand) !important;
+}
+button:not(:disabled),
+[role='button']:not([aria-disabled='true']) {
+  cursor: pointer;
+}
+
+button:disabled,
+[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+/* Light sidebar contrast corrections for clinical status chips and captions. */
+.tc-portal aside .text-slate-500 {
+  color: #475569 !important;
+}
+
+.tc-portal aside .text-amber-700,
+.tc-portal aside .text-amber-800,
+.tc-portal aside .text-amber-900 {
+  color: #92400e !important;
+}
+
+.tc-portal aside .text-emerald-700,
+.tc-portal aside .text-emerald-800 {
+  color: #047857 !important;
+}
+
+.tc-portal aside .text-rose-700,
+.tc-portal aside .text-rose-800 {
+  color: #be123c !important;
+}
+
+html.dark .tc-portal aside .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+html.dark .tc-portal aside .text-amber-700,
+html.dark .tc-portal aside .text-amber-800,
+html.dark .tc-portal aside .text-amber-900 {
+  color: #fcd34d !important;
+}
+
+html.dark .tc-portal aside .text-emerald-700,
+html.dark .tc-portal aside .text-emerald-800 {
+  color: #6ee7b7 !important;
+}
+/* Muted metadata text must remain readable on white clinical cards. */
+.tc-portal .tc-stage .text-slate-400:not(.dicom-workstation *) {
+  color: #64748b !important;
+}
+
+html.dark .tc-portal .tc-stage .text-slate-400 {
+  color: #94a3b8 !important;
+}
+/* The portal stage sits inside a dark application shell, so never inherit the
+   shell's light text colour on light clinical forms. */
+.tc-portal .tc-stage {
+  color: #0f172a;
+}
+
+.tc-portal .tc-stage input:not([type='checkbox']):not([type='radio']):not([type='range']),
+.tc-portal .tc-stage select,
+.tc-portal .tc-stage textarea {
+  color: #0f172a;
+}
+
+html.dark .tc-portal .tc-stage {
+  color: #e2e8f0;
+}
+
+html.dark .tc-portal .tc-stage input:not([type='checkbox']):not([type='radio']):not([type='range']),
+html.dark .tc-portal .tc-stage select,
+html.dark .tc-portal .tc-stage textarea {
+  color: #f1f5f9;
+}
