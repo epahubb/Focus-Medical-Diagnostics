@@ -651,6 +651,21 @@ test('17 self-service profile and secure registration invitations', async () => 
 
   const afterDelete = await new Client().get(`/api/public/invitation/${encodeURIComponent(token)}`);
   assert.equal(afterDelete.status, 404, JSON.stringify(afterDelete.body));
+
+  // Front desk can register a referring physician without staff-management rights.
+  const receptionist = await login('reception@teapcare.test');
+  const frontDeskInvite = await receptionist.post('/api/facility-invitations', {
+    role: 'physician',
+    inviteeName: 'Front Desk Invited Physician',
+    inviteeEmail: `frontdesk.${Date.now()}@example.com`,
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(frontDeskInvite.status, 201, JSON.stringify(frontDeskInvite.body));
+  const frontDeskRevoke = await receptionist.request(
+    'DELETE',
+    `/api/facility-invitations/${encodeURIComponent(frontDeskInvite.body.invitation.id)}`
+  );
+  assert.equal(frontDeskRevoke.status, 200, JSON.stringify(frontDeskRevoke.body));
 });
 
 test('18 superadmin is permanent and referring physicians can be deleted', async () => {

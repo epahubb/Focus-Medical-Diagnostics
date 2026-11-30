@@ -11170,8 +11170,8 @@ apiRouter.get('/facility-invitations', async (req: Request, res: Response) => {
       res.status(401).json({ error: 'Authentication required.' });
       return;
     }
-    if (!['super_admin', 'org_admin', 'receptionist'].includes(authUser.role)) {
-      res.status(403).json({ error: 'Only Facility Admins or Front Desk Staff may manage facility invitations.' });
+    if (!(await hasTenantPermission(authUser.role, authUser.tenantId, 'facility.invitation.create'))) {
+      res.status(403).json({ error: 'You do not have permission to manage facility invitations.' });
       return;
     }
 
@@ -11203,8 +11203,8 @@ apiRouter.post('/facility-invitations', async (req: Request, res: Response) => {
       res.status(401).json({ error: 'Authentication required.' });
       return;
     }
-    if (!['super_admin', 'org_admin', 'receptionist'].includes(authUser.role)) {
-      res.status(403).json({ error: 'Only Facility Admins or Front Desk Staff may send facility invitations.' });
+    if (!(await hasTenantPermission(authUser.role, authUser.tenantId, 'facility.invitation.create'))) {
+      res.status(403).json({ error: 'You do not have permission to send facility invitations.' });
       return;
     }
 
@@ -11298,8 +11298,8 @@ apiRouter.delete('/facility-invitations/:id', async (req: Request, res: Response
   try {
     await ensureDbReady();
     const authUser = await getAuthenticatedUserFromRequest(req);
-    if (!authUser || !['super_admin', 'org_admin', 'receptionist'].includes(authUser.role)) {
-      res.status(403).json({ error: 'Insufficient permissions to revoke facility invitations.' });
+    if (!authUser || !(await hasTenantPermission(authUser.role, authUser.tenantId, 'facility.invitation.create'))) {
+      res.status(403).json({ error: 'You do not have permission to revoke facility invitations.' });
       return;
     }
 

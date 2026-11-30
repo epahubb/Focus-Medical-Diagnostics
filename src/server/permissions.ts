@@ -20,6 +20,7 @@ export type Permission =
   | 'platform.support.view'
   | 'platform.destructive.reset'
   | 'facility.user.manage'
+  | 'facility.invitation.create'
   | 'facility.settings.manage'
   | 'facility.branding.manage'
   | 'facility.payments.manage'
@@ -76,7 +77,7 @@ export type Permission =
 
 const ALL: Permission[] = [
   'platform.facility.manage','platform.plan.manage','platform.branding.manage','platform.billing.manage',
-  'platform.support.view','platform.destructive.reset','facility.user.manage','facility.settings.manage',
+  'platform.support.view','platform.destructive.reset','facility.user.manage','facility.invitation.create','facility.settings.manage',
   'facility.branding.manage','facility.branch.manage','facility.integration.manage','facility.audit.view','patient.view',
   'patient.view.clinical','patient.create','patient.edit','patient.export','patient.delete','patient.link',
   'patient.consent.manage','lab.order.create','lab.order.cancel','lab.result.enter','lab.result.verify',
@@ -108,7 +109,8 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
   receptionist: [
     'patient.view','patient.create','patient.edit','patient.link','appointment.manage','message.send',
     'lab.order.create','radiology.order.create','finance.invoice.create','finance.payment.record',
-    'finance.payment.pending.view','finance.receipt.view','finance.receipt.print','referral.create','own.payment.make'
+    'finance.payment.pending.view','finance.receipt.view','finance.receipt.print','referral.create',
+    'facility.invitation.create','own.payment.make'
   ],
   lab_scientist: [
     'patient.view','patient.view.clinical','lab.order.create','lab.result.enter','lab.qc.manage',
@@ -395,8 +397,8 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'POST', test: /^\/pacs\//, permission: 'radiology.pacs.manage' },
   { method: 'POST', test: /^\/integrations\//, permission: 'facility.integration.manage' },
   { method: 'POST', test: /^\/reset-demo$/, permission: 'platform.destructive.reset' },
-  { method: 'POST', test: /^\/facility-invitations$/, permission: 'facility.user.manage' },
-  { method: 'DELETE', test: /^\/facility-invitations\/[^/]+$/, permission: 'facility.user.manage' }
+  { method: 'POST', test: /^\/facility-invitations$/, permission: 'facility.invitation.create' },
+  { method: 'DELETE', test: /^\/facility-invitations\/[^/]+$/, permission: 'facility.invitation.create' }
 ];
 
 export function permissionGuardMiddleware() {

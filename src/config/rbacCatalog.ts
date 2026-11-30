@@ -90,6 +90,7 @@ export const PERMISSION_GROUPS: Array<{
     label: 'Facility Administration',
     permissions: [
       { key: 'facility.user.manage', label: 'Manage staff accounts' },
+      { key: 'facility.invitation.create', label: 'Invite physicians and patients' },
       { key: 'facility.settings.manage', label: 'Change facility settings' },
       { key: 'facility.branch.manage', label: 'Manage branches' },
       { key: 'facility.integration.manage', label: 'Manage integrations' },
@@ -151,6 +152,7 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.receipt.view',
     'finance.receipt.print',
     'referral.create',
+    'facility.invitation.create',
     'own.payment.make'
   ],
   lab_scientist: [

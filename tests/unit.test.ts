@@ -55,6 +55,13 @@ test('permissions are granular per role', async () => {
   assert.equal(hasPermission('branch_admin', 'facility.branding.manage'), true);
   assert.equal(hasPermission('radiologist', 'facility.branding.manage'), false);
   assert.equal(hasPermission('receptionist', 'facility.branding.manage'), false);
+  // Front desk can invite referring physicians without staff-management rights.
+  assert.equal(hasPermission('receptionist', 'facility.invitation.create'), true);
+  assert.equal(hasPermission('radiographer', 'facility.invitation.create'), false);
+  const invitationGuard = ROUTE_GUARDS.find(
+    (guard) => guard.method === 'POST' && guard.test.test('/facility-invitations')
+  );
+  assert.equal(invitationGuard?.permission, 'facility.invitation.create');
   const brandingGuard = ROUTE_GUARDS.find(
     (guard) => guard.method === 'PUT' && guard.test.test('/system-branding')
   );

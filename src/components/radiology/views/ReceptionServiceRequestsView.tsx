@@ -6,13 +6,17 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Copy,
   Eye,
   FilePlus2,
   FilterX,
+  Link2,
+  Loader2,
   Search,
   ShieldAlert,
   ShieldCheck,
   UserCheck,
+  UserPlus,
   X,
   XCircle
 } from 'lucide-react';
@@ -33,6 +37,13 @@ import type {
 
 interface Props {
   initialSearch?: string;
+}
+
+interface ReferringPhysicianOption {
+  value: string;
+  name: string;
+  meta: string;
+  source: 'registered' | 'affiliated' | 'invited';
 }
 
 type OrderStatusFilter = 'all' | RadiologyOrder['status'];
@@ -131,7 +142,11 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     authenticatedUser,
     patients,
     invoices,
-    radiologyOrders
+    radiologyOrders,
+    availableUsers,
+    physicianAffiliations,
+    facilityInvitations,
+    createFacilityInvitation
   } = useApp();
   const {
     examCatalogue,
@@ -163,6 +178,84 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     [examCatalogue]
   );
 
+  const canRegisterPhysician = roleHasPermission(
+    activeUser.role,
+    'facility.invitation.create',
+    currentTenant.rolePermissions
+  );
+
+  const referringPhysicianOptions = useMemo<ReferringPhysicianOption[]>(() => {
+    const options: ReferringPhysicianOption[] = [];
+    const seen = new Set<string>();
+    const addOption = (option: ReferringPhysicianOption, email?: string) => {
+      const key = (email?.trim() || option.name.trim()).toLowerCase();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      options.push(option);
+    };
+
+    availableUsers
+      .filter(
+        (user) =>
+          user.role === 'physician' &&
+          user.status !== 'suspended' &&
+          user.status !== 'deleted' &&
+          user.tenantId === currentTenant.id
+      )
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .forEach((user) =>
+        addOption(
+          {
+            value: `usr:${user.id}`,
+            name: user.name,
+            meta: user.designation || user.email,
+            source: 'registered'
+          },
+          user.email
+        )
+      );
+
+    physicianAffiliations
+      .filter(
+        (affiliation) =>
+          affiliation.tenantId === currentTenant.id && affiliation.status === 'approved'
+      )
+      .forEach((affiliation) =>
+        addOption(
+          {
+            value: `aff:${affiliation.id}`,
+            name: affiliation.physicianName,
+            meta: affiliation.specialty || 'Affiliated physician',
+            source: 'affiliated'
+          },
+          affiliation.physicianEmail
+        )
+      );
+
+    const now = Date.now();
+    facilityInvitations
+      .filter(
+        (invitation) =>
+          invitation.tenantId === currentTenant.id &&
+          invitation.role === 'physician' &&
+          invitation.status === 'pending' &&
+          new Date(invitation.expiresAt).getTime() > now
+      )
+      .forEach((invitation) =>
+        addOption(
+          {
+            value: `inv:${invitation.id}`,
+            name: invitation.inviteeName,
+            meta: 'Invitation pending',
+            source: 'invited'
+          },
+          invitation.inviteeEmail
+        )
+      );
+
+    return options;
+  }, [availableUsers, physicianAffiliations, facilityInvitations, currentTenant.id]);
+
   const [showForm, setShowForm] = useState(false);
   const [success, setSuccess] = useState('');
   const [formError, setFormError] = useState('');
@@ -170,7 +263,16 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [patientQuery, setPatientQuery] = useState('');
   const [patientId, setPatientId] = useState('');
   const [examId, setExamId] = useState('');
-  const [doctor, setDoctor] = useState(activeUser.name || '');
+  const [referringPhysicianValue, setReferringPhysicianValue] = useState('');
+  const [showPhysicianRegistration, setShowPhysicianRegistration] = useState(false);
+  const [physicianName, setPhysicianName] = useState('');
+  const [physicianEmail, setPhysicianEmail] = useState('');
+  const [physicianPhone, setPhysicianPhone] = useState('');
+  const [physicianBusy, setPhysicianBusy] = useState(false);
+  const [physicianError, setPhysicianError] = useState('');
+  const [physicianSuccess, setPhysicianSuccess] = useState('');
+  const [physicianInviteUrl, setPhysicianInviteUrl] = useState('');
+  const [physicianInviteCopied, setPhysicianInviteCopied] = useState(false);
   const [priority, setPriority] = useState<RadiologyOrder['priority']>('routine');
   const [scheduledDate, setScheduledDate] = useState(defaultSlot);
   const [clinicalHistory, setClinicalHistory] = useState('');
@@ -221,11 +323,16 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   }, [activeExams, examId]);
 
   useEffect(() => {
-    if (activeUser.name) setDoctor(activeUser.name);
-  }, [activeUser.name]);
+    if (referringPhysicianValue) return;
+    if (activeUser.role !== 'physician') return;
+    const self = referringPhysicianOptions.find((option) => option.value === `usr:${activeUser.id}`);
+    if (self) setReferringPhysicianValue(self.value);
+  }, [activeUser.id, activeUser.role, referringPhysicianOptions, referringPhysicianValue]);
 
   const selectedPatient = tenantPatients.find((patient) => patient.id === patientId) || null;
   const selectedExam = examCatalogue.find((exam) => exam.id === examId) || null;
+  const selectedReferrer =
+    referringPhysicianOptions.find((option) => option.value === referringPhysicianValue) || null;
 
   const visiblePatients = useMemo(() => {
     const term = patientQuery.trim().toLowerCase();
@@ -282,6 +389,15 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const resetForm = () => {
     setPatientId('');
     setPatientQuery('');
+    setReferringPhysicianValue('');
+    setShowPhysicianRegistration(false);
+    setPhysicianName('');
+    setPhysicianEmail('');
+    setPhysicianPhone('');
+    setPhysicianError('');
+    setPhysicianSuccess('');
+    setPhysicianInviteUrl('');
+    setPhysicianInviteCopied(false);
     setClinicalHistory('');
     setInsuranceProvider('');
     setInsurancePolicyNo('');
@@ -309,6 +425,69 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const closeForm = () => {
     setShowForm(false);
     resetForm();
+  };
+
+  const registerReferringPhysician = async () => {
+    setPhysicianError('');
+    setPhysicianSuccess('');
+    setPhysicianInviteUrl('');
+    setPhysicianInviteCopied(false);
+
+    const name = physicianName.trim();
+    const email = physicianEmail.trim().toLowerCase();
+    const phone = physicianPhone.trim();
+
+    if (name.length < 2) {
+      setPhysicianError("Enter the referring physician's full name.");
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setPhysicianError('Enter a valid email address, or leave the email field blank.');
+      return;
+    }
+    if (!email && !phone) {
+      setPhysicianError('Add an email address or phone number so the physician can receive the registration link.');
+      return;
+    }
+
+    setPhysicianBusy(true);
+    const result = await createFacilityInvitation({
+      role: 'physician',
+      inviteeName: name,
+      inviteeEmail: email || undefined,
+      inviteePhone: phone || undefined,
+      tenantId: currentTenant.id,
+      branchId: activeBranchId
+    });
+    setPhysicianBusy(false);
+
+    if (!result.ok) {
+      setPhysicianError(result.error || 'The physician registration link could not be generated.');
+      return;
+    }
+
+    const url =
+      result.inviteUrl ||
+      (result.invitation?.token ? `${window.location.origin}/?invite=${result.invitation.token}` : '');
+    setPhysicianInviteUrl(url);
+    setPhysicianSuccess(
+      `${name} was invited to register as a referring physician. The secure link is valid for 7 days.`
+    );
+    setPhysicianName('');
+    setPhysicianEmail('');
+    setPhysicianPhone('');
+    if (result.invitation) setReferringPhysicianValue(`inv:${result.invitation.id}`);
+  };
+
+  const copyPhysicianInvite = async () => {
+    if (!physicianInviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(physicianInviteUrl);
+      setPhysicianInviteCopied(true);
+      window.setTimeout(() => setPhysicianInviteCopied(false), 2000);
+    } catch {
+      setPhysicianError('Copy failed. Select the registration link and copy it manually.');
+    }
   };
 
   const selectExam = (id: string) => {
@@ -341,6 +520,10 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     }
     if (!selectedExam) {
       setFormError('Select an imaging examination.');
+      return;
+    }
+    if (!selectedReferrer) {
+      setFormError('Select a registered referring physician, or register the physician first.');
       return;
     }
     if (!eligibility) {
@@ -377,7 +560,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     const created = createIntegratedImagingRequest({
       patientId: selectedPatient.id,
       examId: selectedExam.id,
-      referringDoctor: doctor.trim() || activeUser.name,
+      referringDoctor: selectedReferrer.name,
       clinicalHistory: clinicalHistory.trim(),
       priority,
       scheduledDate: new Date(scheduledDate).toISOString(),
@@ -662,15 +845,153 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                 )}
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Referring clinician *</label>
-                <input
+              <div className="md:col-span-2">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="referring-physician" className="block text-xs font-semibold text-slate-700">
+                    Referring physician *
+                  </label>
+                  {canRegisterPhysician && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPhysicianRegistration((prev) => !prev);
+                        setPhysicianError('');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#2589FF]/30 bg-blue-50 px-2.5 py-1 text-[10px] font-bold text-[#1b6fd6] hover:bg-blue-100"
+                    >
+                      <UserPlus className="h-3 w-3" />
+                      {showPhysicianRegistration ? 'Cancel registration' : 'Register new physician'}
+                    </button>
+                  )}
+                </div>
+                <select
+                  id="referring-physician"
                   required
-                  value={doctor}
-                  onChange={(event) => setDoctor(event.target.value)}
-                  placeholder="Referring clinician name"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
-                />
+                  value={referringPhysicianValue}
+                  onChange={(event) => setReferringPhysicianValue(event.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                >
+                  <option value="">
+                    {referringPhysicianOptions.length === 0
+                      ? 'No registered physicians yet…'
+                      : 'Select a registered referring physician…'}
+                  </option>
+                  {referringPhysicianOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.name} · {option.meta}
+                    </option>
+                  ))}
+                </select>
+                {selectedReferrer ? (
+                  <div className="mt-1 text-[11px] font-medium text-slate-500">
+                    {selectedReferrer.source === 'registered'
+                      ? 'Registered physician in this facility.'
+                      : selectedReferrer.source === 'affiliated'
+                        ? 'Approved physician network affiliation.'
+                        : 'Invitation pending — this request records the physician, who can access referrals after onboarding.'}
+                  </div>
+                ) : (
+                  <div className="mt-1 text-[11px] text-slate-400">
+                    {referringPhysicianOptions.length === 0
+                      ? canRegisterPhysician
+                        ? 'Register the referring physician, then select them here.'
+                        : 'Ask a facility administrator or front desk officer to register this physician.'
+                      : 'Select the treating physician, or register them if they are not listed.'}
+                  </div>
+                )}
+
+                {showPhysicianRegistration && canRegisterPhysician && (
+                  <div className="mt-3 space-y-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800">
+                        <UserPlus className="h-3.5 w-3.5 text-[#2589FF]" /> Register an unlisted referring physician
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        A secure registration link is generated and sent to the physician. No date of birth or practising
+                        licence is required.
+                      </p>
+                    </div>
+
+                    {physicianError && (
+                      <div className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-[11px] font-semibold text-rose-800">
+                        {physicianError}
+                      </div>
+                    )}
+                    {physicianSuccess && (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-[11px] font-semibold text-emerald-800">
+                        {physicianSuccess}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <input
+                        value={physicianName}
+                        onChange={(event) => setPhysicianName(event.target.value)}
+                        placeholder="Physician full name *"
+                        aria-label="Referring physician full name"
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
+                      />
+                      <input
+                        type="email"
+                        value={physicianEmail}
+                        onChange={(event) => setPhysicianEmail(event.target.value)}
+                        placeholder="Email address"
+                        aria-label="Referring physician email address"
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
+                      />
+                      <input
+                        type="tel"
+                        value={physicianPhone}
+                        onChange={(event) => setPhysicianPhone(event.target.value)}
+                        placeholder="Phone number"
+                        aria-label="Referring physician phone number"
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void registerReferringPhysician()}
+                        disabled={physicianBusy}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white hover:bg-blue-600 disabled:opacity-60"
+                      >
+                        {physicianBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Link2 className="h-3.5 w-3.5" />
+                        )}
+                        Generate registration link
+                      </button>
+                      <span className="text-[10px] text-slate-500">
+                        Provide an email or phone number to deliver the link.
+                      </span>
+                    </div>
+
+                    {physicianInviteUrl && (
+                      <div className="flex flex-col gap-2 rounded-lg border border-emerald-200 bg-white p-2 sm:flex-row sm:items-center">
+                        <input
+                          readOnly
+                          value={physicianInviteUrl}
+                          aria-label="Physician registration link"
+                          className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[10px] text-slate-700"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void copyPhysicianInvite()}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-emerald-800"
+                        >
+                          {physicianInviteCopied ? (
+                            <CheckCircle2 className="h-3 w-3" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          {physicianInviteCopied ? 'Copied' : 'Copy link'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div>
