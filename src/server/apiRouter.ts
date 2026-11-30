@@ -6717,6 +6717,12 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
         insuranceProvider: o.insuranceProvider,
         insurancePolicyNo: o.insurancePolicyNo,
         invoiceId: o.invoiceId,
+        eligibilityStatus: o.eligibilityStatus,
+        eligibilitySummary: o.eligibilitySummary,
+        eligibilityChecks: Array.isArray(o.eligibilityChecks) ? o.eligibilityChecks.slice(0, 30) : undefined,
+        laterality: o.laterality,
+        pregnancyStatus: o.pregnancyStatus,
+        contrastReadiness: o.contrastReadiness,
         createdAt: o.createdAt || new Date().toISOString()
       })
       .onConflictDoUpdate({
@@ -6758,7 +6764,15 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
           rawSizeMb: o.rawSizeMb,
           compressedSizeMb: o.compressedSizeMb,
           interBranchAuthorized: o.interBranchAuthorized,
-          invoiceId: o.invoiceId
+          invoiceId: o.invoiceId,
+          eligibilityStatus: o.eligibilityStatus ?? existing[0]?.eligibilityStatus,
+          eligibilitySummary: o.eligibilitySummary ?? existing[0]?.eligibilitySummary,
+          eligibilityChecks:
+            (Array.isArray(o.eligibilityChecks) ? o.eligibilityChecks.slice(0, 30) : undefined) ??
+            existing[0]?.eligibilityChecks,
+          laterality: o.laterality ?? existing[0]?.laterality,
+          pregnancyStatus: o.pregnancyStatus ?? existing[0]?.pregnancyStatus,
+          contrastReadiness: o.contrastReadiness ?? existing[0]?.contrastReadiness
         }
       });
 
@@ -6953,7 +6967,15 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
         rawSizeMb: o.rawSizeMb,
         compressedSizeMb: o.compressedSizeMb,
         interBranchAuthorized: o.interBranchAuthorized,
-        invoiceId: o.invoiceId
+        invoiceId: o.invoiceId,
+        eligibilityStatus: o.eligibilityStatus ?? existing[0].eligibilityStatus,
+        eligibilitySummary: o.eligibilitySummary ?? existing[0].eligibilitySummary,
+        eligibilityChecks:
+          (Array.isArray(o.eligibilityChecks) ? o.eligibilityChecks.slice(0, 30) : undefined) ??
+          existing[0].eligibilityChecks,
+        laterality: o.laterality ?? existing[0].laterality,
+        pregnancyStatus: o.pregnancyStatus ?? existing[0].pregnancyStatus,
+        contrastReadiness: o.contrastReadiness ?? existing[0].contrastReadiness
       })
       .where(and(eq(radiologyOrders.id, id), eq(radiologyOrders.tenantId, existing[0].tenantId)));
 

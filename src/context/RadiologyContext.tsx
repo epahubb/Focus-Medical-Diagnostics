@@ -24,6 +24,11 @@ import {
   DicomPresentationState,
   DicomKeyImageRecord,
   RadiologyVoiceNote,
+  RadiologyContrastReadiness,
+  RadiologyEligibilityCheck,
+  RadiologyEligibilityStatus,
+  RadiologyLaterality,
+  RadiologyPregnancyStatus,
   PaymentMethod
 } from '../types';
 import { useApp } from './AppContext';
@@ -176,6 +181,12 @@ interface RadiologyContextType {
     branchId?: string;
     insuranceProvider?: string;
     insurancePolicyNo?: string;
+    eligibilityStatus?: RadiologyEligibilityStatus;
+    eligibilitySummary?: string;
+    eligibilityChecks?: RadiologyEligibilityCheck[];
+    laterality?: RadiologyLaterality;
+    pregnancyStatus?: RadiologyPregnancyStatus;
+    contrastReadiness?: RadiologyContrastReadiness;
   }) => RadiologyOrder | null;
   checkInRadiologyPatient: (orderId: string) => void;
   acquireAndPushToPacs: (
@@ -869,6 +880,12 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     branchId?: string;
     insuranceProvider?: string;
     insurancePolicyNo?: string;
+    eligibilityStatus?: RadiologyEligibilityStatus;
+    eligibilitySummary?: string;
+    eligibilityChecks?: RadiologyEligibilityCheck[];
+    laterality?: RadiologyLaterality;
+    pregnancyStatus?: RadiologyPregnancyStatus;
+    contrastReadiness?: RadiologyContrastReadiness;
   }): RadiologyOrder | null => {
     const exam = examCatalogue.find((e) => e.id === data.examId);
     if (!exam) return null;
@@ -904,7 +921,13 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       branchId: data.branchId || activeBranchId,
       insuranceProvider: data.insuranceProvider,
       insurancePolicyNo: data.insurancePolicyNo,
-      invoiceId: inv.id
+      invoiceId: inv.id,
+      eligibilityStatus: data.eligibilityStatus,
+      eligibilitySummary: data.eligibilitySummary,
+      eligibilityChecks: data.eligibilityChecks,
+      laterality: data.laterality,
+      pregnancyStatus: data.pregnancyStatus,
+      contrastReadiness: data.contrastReadiness
     });
 
     const pat = patients.find((p) => p.id === data.patientId);

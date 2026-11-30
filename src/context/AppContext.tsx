@@ -20,6 +20,11 @@ import {
   MarketplaceFulfilmentMode,
   MarketplaceOrderItem,
   RadiologyExamItem,
+  RadiologyContrastReadiness,
+  RadiologyEligibilityCheck,
+  RadiologyEligibilityStatus,
+  RadiologyLaterality,
+  RadiologyPregnancyStatus,
   SystemBranding,
   PhysicianAffiliation,
   PhysicianReferral,
@@ -477,6 +482,12 @@ interface AppContextType {
     insuranceProvider?: string;
     insurancePolicyNo?: string;
     invoiceId?: string;
+    eligibilityStatus?: RadiologyEligibilityStatus;
+    eligibilitySummary?: string;
+    eligibilityChecks?: RadiologyEligibilityCheck[];
+    laterality?: RadiologyLaterality;
+    pregnancyStatus?: RadiologyPregnancyStatus;
+    contrastReadiness?: RadiologyContrastReadiness;
   }) => RadiologyOrder;
   updateRadiologyOrder: (order: RadiologyOrder) => void;
   verifyRadiologyOrder: (
@@ -2613,6 +2624,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     insuranceProvider?: string;
     insurancePolicyNo?: string;
     invoiceId?: string;
+    eligibilityStatus?: RadiologyEligibilityStatus;
+    eligibilitySummary?: string;
+    eligibilityChecks?: RadiologyEligibilityCheck[];
+    laterality?: RadiologyLaterality;
+    pregnancyStatus?: RadiologyPregnancyStatus;
+    contrastReadiness?: RadiologyContrastReadiness;
   }): RadiologyOrder => {
     const accNumber = `ACC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const studyUid = `1.2.826.0.1.3680043.8.498.${Date.now()}`;
@@ -2661,6 +2678,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       insuranceProvider: data.insuranceProvider,
       insurancePolicyNo: data.insurancePolicyNo,
       invoiceId: data.invoiceId,
+      eligibilityStatus: data.eligibilityStatus,
+      eligibilitySummary: data.eligibilitySummary,
+      eligibilityChecks: data.eligibilityChecks,
+      laterality: data.laterality,
+      pregnancyStatus: data.pregnancyStatus,
+      contrastReadiness: data.contrastReadiness,
       dicomSeries: [
         {
           seriesUid: `${studyUid}.1`,

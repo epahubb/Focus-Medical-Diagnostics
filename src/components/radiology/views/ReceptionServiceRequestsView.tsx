@@ -1,0 +1,1297 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Eye,
+  FilePlus2,
+  FilterX,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  UserCheck,
+  X,
+  XCircle
+} from 'lucide-react';
+import { useApp } from '../../../context/AppContext';
+import { useRadiology } from '../../../context/RadiologyContext';
+import { roleHasPermission } from '../../../config/rbacCatalog';
+import { assessRadiologyEligibility } from '../../../utils/radiologyEligibility';
+import type {
+  Patient,
+  RadiologyContrastReadiness,
+  RadiologyEligibilityCheck,
+  RadiologyEligibilityStatus,
+  RadiologyLaterality,
+  RadiologyOrder,
+  RadiologyPregnancyStatus
+} from '../../../types';
+
+interface Props {
+  initialSearch?: string;
+}
+
+type OrderStatusFilter = 'all' | RadiologyOrder['status'];
+type InsuranceFilter = 'all' | 'insured' | 'self_pay';
+type EligibilityFilter = 'all' | 'eligible' | 'needs_review';
+
+const PAGE_SIZE = 10;
+
+const STATUS_LABELS: Record<RadiologyOrder['status'], string> = {
+  scheduled: 'Scheduled',
+  checked_in: 'Checked in',
+  acquired: 'Acquired',
+  reported: 'Reported',
+  verified: 'Verified'
+};
+
+const STATUS_STYLES: Record<RadiologyOrder['status'], string> = {
+  scheduled: 'bg-amber-50 text-amber-700',
+  checked_in: 'bg-emerald-50 text-emerald-700',
+  acquired: 'bg-sky-50 text-sky-700',
+  reported: 'bg-indigo-50 text-indigo-700',
+  verified: 'bg-teal-50 text-teal-700'
+};
+
+const PRIORITY_STYLES: Record<RadiologyOrder['priority'], string> = {
+  routine: 'bg-slate-100 text-slate-600',
+  urgent: 'bg-amber-50 text-amber-700',
+  stat: 'bg-rose-50 text-rose-700'
+};
+
+const PREGNANCY_LABELS: Record<RadiologyPregnancyStatus, string> = {
+  not_applicable: 'Not applicable',
+  not_pregnant: 'Not pregnant',
+  pregnant: 'Pregnant',
+  unknown: 'Unknown — needs review'
+};
+
+const CONTRAST_LABELS: Record<RadiologyContrastReadiness, string> = {
+  not_required: 'Not required',
+  confirmed: 'Confirmed',
+  pending: 'Pending'
+};
+
+const LATERALITY_LABELS: Record<RadiologyLaterality, string> = {
+  left: 'Left',
+  right: 'Right',
+  bilateral: 'Bilateral'
+};
+
+const formatLocalInput = (date: Date) => {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+};
+
+const defaultSlot = () => formatLocalInput(new Date(Date.now() + 60 * 60 * 1000));
+
+const fullName = (patient?: Patient | null) =>
+  patient
+    ? [patient.firstName, patient.middleName, patient.lastName].filter(Boolean).join(' ')
+    : 'Unknown patient';
+
+type DisplayEligibility = RadiologyEligibilityStatus | 'self_pay' | 'not_assessed';
+
+const resolveEligibility = (order: RadiologyOrder): DisplayEligibility => {
+  if (order.eligibilityStatus) return order.eligibilityStatus;
+  return order.insuranceProvider ? 'not_assessed' : 'self_pay';
+};
+
+const eligibilityStyle = (status: DisplayEligibility) => {
+  if (status === 'eligible') return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+  if (status === 'review') return 'border-amber-200 bg-amber-50 text-amber-700';
+  if (status === 'not_eligible') return 'border-rose-200 bg-rose-50 text-rose-700';
+  return 'border-slate-200 bg-slate-50 text-slate-600';
+};
+
+const eligibilityLabel = (status: DisplayEligibility) => {
+  if (status === 'eligible') return 'Eligible';
+  if (status === 'review') return 'Review';
+  if (status === 'not_eligible') return 'Not eligible';
+  if (status === 'not_assessed') return 'Not assessed';
+  return 'Self-pay';
+};
+
+const checkIcon = (status: RadiologyEligibilityCheck['status']) => {
+  if (status === 'fail') return <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />;
+  if (status === 'warning') return <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />;
+  return <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />;
+};
+
+export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = '' }) => {
+  const {
+    currentTenant,
+    currentUser,
+    authenticatedUser,
+    patients,
+    invoices,
+    radiologyOrders
+  } = useApp();
+  const {
+    examCatalogue,
+    activeBranchId,
+    createIntegratedImagingRequest,
+    checkInRadiologyPatient
+  } = useRadiology();
+
+  const activeUser = authenticatedUser || currentUser;
+  const canCreate = roleHasPermission(
+    activeUser.role,
+    'radiology.order.create',
+    currentTenant.rolePermissions
+  );
+
+  const tenantPatients = useMemo(
+    () =>
+      patients
+        .filter((patient) => patient.tenantId === currentTenant.id)
+        .sort((a, b) => fullName(a).localeCompare(fullName(b))),
+    [patients, currentTenant.id]
+  );
+  const tenantOrders = useMemo(
+    () => radiologyOrders.filter((order) => order.tenantId === currentTenant.id),
+    [radiologyOrders, currentTenant.id]
+  );
+  const activeExams = useMemo(
+    () => examCatalogue.filter((exam) => exam.status !== 'inactive'),
+    [examCatalogue]
+  );
+
+  const [showForm, setShowForm] = useState(false);
+  const [success, setSuccess] = useState('');
+  const [formError, setFormError] = useState('');
+
+  const [patientQuery, setPatientQuery] = useState('');
+  const [patientId, setPatientId] = useState('');
+  const [examId, setExamId] = useState('');
+  const [doctor, setDoctor] = useState(activeUser.name || '');
+  const [priority, setPriority] = useState<RadiologyOrder['priority']>('routine');
+  const [scheduledDate, setScheduledDate] = useState(defaultSlot);
+  const [clinicalHistory, setClinicalHistory] = useState('');
+  const [insuranceProvider, setInsuranceProvider] = useState('');
+  const [insurancePolicyNo, setInsurancePolicyNo] = useState('');
+  const [laterality, setLaterality] = useState<RadiologyLaterality | ''>('');
+  const [pregnancyStatus, setPregnancyStatus] = useState<RadiologyPregnancyStatus | ''>('');
+  const [contrastReadiness, setContrastReadiness] = useState<RadiologyContrastReadiness | ''>('');
+  const [duplicateAcknowledged, setDuplicateAcknowledged] = useState(false);
+
+  const [search, setSearch] = useState(initialSearch);
+  const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>('all');
+  const [modalityFilter, setModalityFilter] = useState('all');
+  const [priorityFilter, setPriorityFilter] = useState<'all' | RadiologyOrder['priority']>('all');
+  const [insuranceFilter, setInsuranceFilter] = useState<InsuranceFilter>('all');
+  const [eligibilityFilter, setEligibilityFilter] = useState<EligibilityFilter>('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [page, setPage] = useState(1);
+  const [viewing, setViewing] = useState<RadiologyOrder | null>(null);
+
+  useEffect(() => {
+    setSearch(initialSearch);
+  }, [initialSearch]);
+
+  useEffect(() => {
+    if (!activeExams.some((exam) => exam.id === examId)) {
+      setExamId(activeExams[0]?.id || '');
+    }
+  }, [activeExams, examId]);
+
+  useEffect(() => {
+    if (activeUser.name) setDoctor(activeUser.name);
+  }, [activeUser.name]);
+
+  const selectedPatient = tenantPatients.find((patient) => patient.id === patientId) || null;
+  const selectedExam = examCatalogue.find((exam) => exam.id === examId) || null;
+
+  const visiblePatients = useMemo(() => {
+    const term = patientQuery.trim().toLowerCase();
+    if (!term) return tenantPatients;
+    return tenantPatients.filter((patient) => {
+      const name = fullName(patient).toLowerCase();
+      return (
+        name.includes(term) ||
+        patient.mrn.toLowerCase().includes(term) ||
+        patient.phone.toLowerCase().includes(term) ||
+        (patient.nationalId || '').toLowerCase().includes(term)
+      );
+    });
+  }, [tenantPatients, patientQuery]);
+
+  const patientOptions =
+    selectedPatient && !visiblePatients.some((patient) => patient.id === selectedPatient.id)
+      ? [selectedPatient, ...visiblePatients]
+      : visiblePatients;
+
+  const eligibility = useMemo(() => {
+    if (!selectedPatient || !selectedExam) return null;
+    return assessRadiologyEligibility({
+      patient: selectedPatient,
+      exam: selectedExam,
+      insuranceProvider,
+      insurancePolicyNo,
+      clinicalHistory,
+      scheduledDate: scheduledDate ? new Date(scheduledDate).toISOString() : '',
+      laterality,
+      pregnancyStatus,
+      contrastReadiness,
+      existingOrders: tenantOrders,
+      currency: currentTenant.currency
+    });
+  }, [
+    selectedPatient,
+    selectedExam,
+    insuranceProvider,
+    insurancePolicyNo,
+    clinicalHistory,
+    scheduledDate,
+    laterality,
+    pregnancyStatus,
+    contrastReadiness,
+    tenantOrders,
+    currentTenant.currency
+  ]);
+
+  const lateralityRequired = Boolean(selectedExam?.laterality && selectedExam.laterality !== 'not_applicable');
+  const pregnancyRequired = Boolean(eligibility?.pregnancyRequired);
+  const contrastRequired = Boolean(selectedExam?.contrastRequired);
+
+  const resetForm = () => {
+    setPatientId('');
+    setPatientQuery('');
+    setClinicalHistory('');
+    setInsuranceProvider('');
+    setInsurancePolicyNo('');
+    setPriority('routine');
+    setScheduledDate(defaultSlot());
+    setLaterality(
+      selectedExam?.laterality === 'left' ||
+        selectedExam?.laterality === 'right' ||
+        selectedExam?.laterality === 'bilateral'
+        ? selectedExam.laterality
+        : ''
+    );
+    setPregnancyStatus('');
+    setContrastReadiness(selectedExam?.contrastRequired ? '' : 'not_required');
+    setDuplicateAcknowledged(false);
+    setFormError('');
+  };
+
+  const openForm = () => {
+    setSuccess('');
+    setFormError('');
+    setShowForm(true);
+  };
+
+  const closeForm = () => {
+    setShowForm(false);
+    resetForm();
+  };
+
+  const selectExam = (id: string) => {
+    const exam = examCatalogue.find((item) => item.id === id);
+    setExamId(id);
+    setLaterality(
+      exam?.laterality === 'left' || exam?.laterality === 'right' || exam?.laterality === 'bilateral'
+        ? exam.laterality
+        : ''
+    );
+    setPregnancyStatus('');
+    setContrastReadiness(exam?.contrastRequired ? '' : 'not_required');
+    setDuplicateAcknowledged(false);
+  };
+
+  const selectPatient = (id: string) => {
+    setPatientId(id);
+    setPregnancyStatus('');
+    setDuplicateAcknowledged(false);
+  };
+
+  const submitRequest = (event: React.FormEvent) => {
+    event.preventDefault();
+    setFormError('');
+    setSuccess('');
+
+    if (!selectedPatient) {
+      setFormError('Select a patient before creating the service request.');
+      return;
+    }
+    if (!selectedExam) {
+      setFormError('Select an imaging examination.');
+      return;
+    }
+    if (!eligibility) {
+      setFormError('Complete the request details so eligibility can be assessed.');
+      return;
+    }
+    if (eligibility.status === 'not_eligible') {
+      setFormError('Resolve all blocking eligibility issues before creating this request.');
+      return;
+    }
+    if (lateralityRequired && !laterality) {
+      setFormError('Select the examination side (left, right or bilateral).');
+      return;
+    }
+    if (pregnancyRequired && !pregnancyStatus) {
+      setFormError('Record the patient’s pregnancy status before continuing.');
+      return;
+    }
+    if (contrastRequired && !contrastReadiness) {
+      setFormError('Record contrast readiness before continuing.');
+      return;
+    }
+    if (!scheduledDate || new Date(scheduledDate).getTime() < Date.now() - 5 * 60 * 1000) {
+      setFormError('Choose a future appointment date and time.');
+      return;
+    }
+    if (eligibility.requiresDuplicateAcknowledgement && !duplicateAcknowledged) {
+      setFormError(
+        `Acknowledge the existing open request${eligibility.duplicateOrder ? ` (${eligibility.duplicateOrder.accessionNumber})` : ''} before creating another.`
+      );
+      return;
+    }
+
+    const created = createIntegratedImagingRequest({
+      patientId: selectedPatient.id,
+      examId: selectedExam.id,
+      referringDoctor: doctor.trim() || activeUser.name,
+      clinicalHistory: clinicalHistory.trim(),
+      priority,
+      scheduledDate: new Date(scheduledDate).toISOString(),
+      branchId: activeBranchId,
+      insuranceProvider: insuranceProvider.trim() || undefined,
+      insurancePolicyNo: insurancePolicyNo.trim() || undefined,
+      eligibilityStatus: eligibility.status,
+      eligibilitySummary: eligibility.summary,
+      eligibilityChecks: eligibility.checks,
+      laterality: laterality || undefined,
+      pregnancyStatus: pregnancyStatus || undefined,
+      contrastReadiness: contrastReadiness || (contrastRequired ? undefined : 'not_required')
+    });
+
+    if (!created) {
+      setFormError('The service request could not be created. Confirm the examination catalogue is active.');
+      return;
+    }
+
+    setSuccess(
+      `Service request ${created.accessionNumber} created, invoiced and added to the ${created.modality} worklist.`
+    );
+    setShowForm(false);
+    resetForm();
+    setPage(1);
+  };
+
+  const filteredOrders = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const from = fromDate ? new Date(`${fromDate}T00:00:00`).getTime() : null;
+    const to = toDate ? new Date(`${toDate}T23:59:59`).getTime() : null;
+
+    return tenantOrders
+      .filter((order) => {
+        const patient = tenantPatients.find((item) => item.id === order.patientId);
+        if (term) {
+          const haystack = [
+            order.accessionNumber,
+            order.examName,
+            order.modality,
+            order.referringDoctor,
+            order.insuranceProvider || '',
+            order.insurancePolicyNo || '',
+            patient ? fullName(patient) : '',
+            patient?.mrn || '',
+            patient?.phone || ''
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!haystack.includes(term)) return false;
+        }
+        if (statusFilter !== 'all' && order.status !== statusFilter) return false;
+        if (modalityFilter !== 'all' && order.modality !== modalityFilter) return false;
+        if (priorityFilter !== 'all' && order.priority !== priorityFilter) return false;
+        if (insuranceFilter === 'insured' && !order.insuranceProvider) return false;
+        if (insuranceFilter === 'self_pay' && order.insuranceProvider) return false;
+
+        const eligibilityStatus = resolveEligibility(order);
+        if (eligibilityFilter === 'eligible' && eligibilityStatus !== 'eligible') return false;
+        if (
+          eligibilityFilter === 'needs_review' &&
+          eligibilityStatus !== 'review' &&
+          eligibilityStatus !== 'not_eligible'
+        ) {
+          return false;
+        }
+
+        const slot = new Date(order.scheduledDate).getTime();
+        if (from !== null && slot < from) return false;
+        if (to !== null && slot > to) return false;
+        return true;
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [
+    tenantOrders,
+    tenantPatients,
+    search,
+    statusFilter,
+    modalityFilter,
+    priorityFilter,
+    insuranceFilter,
+    eligibilityFilter,
+    fromDate,
+    toDate
+  ]);
+
+  const pageCount = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
+  const pagedOrders = filteredOrders.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter, modalityFilter, priorityFilter, insuranceFilter, eligibilityFilter, fromDate, toDate]);
+
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
+
+  const modalityOptions = useMemo(
+    () => Array.from(new Set(examCatalogue.map((exam) => exam.modality))).sort(),
+    [examCatalogue]
+  );
+
+  const stats = useMemo(() => {
+    const scheduled = tenantOrders.filter((order) => order.status === 'scheduled').length;
+    const checkedIn = tenantOrders.filter((order) => order.status === 'checked_in').length;
+    const needsReview = tenantOrders.filter((order) => {
+      const status = resolveEligibility(order);
+      return status === 'review' || status === 'not_eligible';
+    }).length;
+    return { total: tenantOrders.length, scheduled, checkedIn, needsReview };
+  }, [tenantOrders]);
+
+  const activeFilterCount = [
+    search,
+    statusFilter !== 'all' ? statusFilter : '',
+    modalityFilter !== 'all' ? modalityFilter : '',
+    priorityFilter !== 'all' ? priorityFilter : '',
+    insuranceFilter !== 'all' ? insuranceFilter : '',
+    eligibilityFilter !== 'all' ? eligibilityFilter : '',
+    fromDate,
+    toDate
+  ].filter(Boolean).length;
+
+  const clearFilters = () => {
+    setSearch('');
+    setStatusFilter('all');
+    setModalityFilter('all');
+    setPriorityFilter('all');
+    setInsuranceFilter('all');
+    setEligibilityFilter('all');
+    setFromDate('');
+    setToDate('');
+  };
+
+  const viewingInvoice = viewing ? invoices.find((invoice) => invoice.id === viewing.invoiceId) : null;
+
+  const eligibilitySummaryBits: Array<{ label: string; value: number; tone: string }> = [
+    { label: 'Total requests', value: stats.total, tone: 'border-slate-200 bg-white text-slate-900' },
+    { label: 'Scheduled', value: stats.scheduled, tone: 'border-amber-200 bg-amber-50 text-amber-800' },
+    { label: 'Checked in', value: stats.checkedIn, tone: 'border-emerald-200 bg-emerald-50 text-emerald-800' },
+    { label: 'Needs eligibility review', value: stats.needsReview, tone: 'border-rose-200 bg-rose-50 text-rose-800' }
+  ];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">Service Requested</h2>
+          <p className="text-xs text-slate-500">
+            Raise imaging service requests, verify patient and insurance eligibility, and track every request through
+            check-in.
+          </p>
+        </div>
+        {canCreate && (
+          <button
+            type="button"
+            onClick={openForm}
+            className="inline-flex items-center gap-1.5 self-start rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
+          >
+            <FilePlus2 className="h-3.5 w-3.5" /> New Service Request
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {eligibilitySummaryBits.map((item) => (
+          <div key={item.label} className={`rounded-2xl border p-4 ${item.tone}`}>
+            <div className="text-2xl font-bold">{item.value}</div>
+            <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide opacity-80">{item.label}</div>
+          </div>
+        ))}
+      </div>
+
+      {success && (
+        <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-semibold text-emerald-800">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{success}</span>
+        </div>
+      )}
+
+      {showForm && (
+        <form
+          onSubmit={submitRequest}
+          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"
+        >
+          <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">New imaging service request</h3>
+              <p className="text-[11px] text-slate-500">
+                One request creates the appointment slot, invoice and DICOM modality worklist entry.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={closeForm}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              aria-label="Close service request form"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {formError && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          <section className="space-y-3">
+            <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Patient &amp; examination</h4>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Patient *</label>
+                <input
+                  value={patientQuery}
+                  onChange={(event) => setPatientQuery(event.target.value)}
+                  placeholder="Search name, MRN, phone or Ghana Card…"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
+                />
+                <select
+                  value={patientId}
+                  onChange={(event) => selectPatient(event.target.value)}
+                  className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                >
+                  <option value="">Select patient…</option>
+                  {patientOptions.map((patient) => (
+                    <option key={patient.id} value={patient.id}>
+                      {fullName(patient)} · {patient.mrn} · {patient.phone}
+                    </option>
+                  ))}
+                </select>
+                {selectedPatient ? (
+                  <div className="mt-1 text-[11px] font-medium text-slate-500">
+                    {selectedPatient.age} yrs · {selectedPatient.gender} · {selectedPatient.mrn} ·{' '}
+                    {selectedPatient.identityVerificationStatus === 'verified' ? 'Identity verified' : 'Identity unverified'}
+                  </div>
+                ) : (
+                  <div className="mt-1 text-[11px] text-slate-400">
+                    {tenantPatients.length === 0
+                      ? 'No patients registered yet. Register the patient first.'
+                      : `${visiblePatients.length} matching patient(s).`}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Imaging examination *</label>
+                <select
+                  value={examId}
+                  onChange={(event) => selectExam(event.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                >
+                  {activeExams.length === 0 && <option value="">No active examinations configured</option>}
+                  {Object.entries(
+                    activeExams.reduce<Record<string, typeof activeExams>>((groups, exam) => {
+                      (groups[exam.modality] ||= []).push(exam);
+                      return groups;
+                    }, {})
+                  ).map(([modality, exams]) => (
+                    <optgroup key={modality} label={modality}>
+                      {exams.map((exam) => (
+                        <option key={exam.id} value={exam.id}>
+                          {exam.name} · {currentTenant.currency} {exam.price.toFixed(2)}
+                          {exam.nhisCovered ? ' · NHIS covered' : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                {selectedExam && (
+                  <div className="mt-1 space-y-1 text-[11px] text-slate-500">
+                    <div className="font-mono text-[#2589FF]">
+                      {selectedExam.modality} · {selectedExam.bodyPart} · {selectedExam.durationMins} mins
+                      {selectedExam.nhisCode ? ` · ${selectedExam.nhisCode}` : ''}
+                    </div>
+                    <div>
+                      <span className="font-semibold text-slate-700">Preparation:</span>{' '}
+                      {selectedExam.preparationNotes || 'Standard protocol'}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Referring clinician *</label>
+                <input
+                  required
+                  value={doctor}
+                  onChange={(event) => setDoctor(event.target.value)}
+                  placeholder="Referring clinician name"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Priority</label>
+                <select
+                  value={priority}
+                  onChange={(event) => setPriority(event.target.value as RadiologyOrder['priority'])}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                >
+                  <option value="routine">Routine</option>
+                  <option value="urgent">Urgent</option>
+                  <option value="stat">STAT (emergency)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Appointment date &amp; time</label>
+                <input
+                  type="datetime-local"
+                  value={scheduledDate}
+                  onChange={(event) => setScheduledDate(event.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                />
+              </div>
+
+              {lateralityRequired && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Examination side *</label>
+                  <select
+                    value={laterality}
+                    onChange={(event) => setLaterality(event.target.value as RadiologyLaterality | '')}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                  >
+                    <option value="">Select side…</option>
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                    <option value="bilateral">Bilateral</option>
+                  </select>
+                </div>
+              )}
+
+              {pregnancyRequired && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Pregnancy status *</label>
+                  <select
+                    value={pregnancyStatus}
+                    onChange={(event) =>
+                      setPregnancyStatus(event.target.value as RadiologyPregnancyStatus | '')
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                  >
+                    <option value="">Select status…</option>
+                    <option value="not_pregnant">Not pregnant</option>
+                    <option value="pregnant">Pregnant</option>
+                    <option value="unknown">Unknown — needs review</option>
+                    <option value="not_applicable">Not applicable</option>
+                  </select>
+                </div>
+              )}
+
+              {contrastRequired && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Contrast readiness *</label>
+                  <select
+                    value={contrastReadiness}
+                    onChange={(event) =>
+                      setContrastReadiness(event.target.value as RadiologyContrastReadiness | '')
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                  >
+                    <option value="">Select readiness…</option>
+                    <option value="confirmed">Confirmed — renal function, consent and access</option>
+                    <option value="pending">Pending — not ready</option>
+                    <option value="not_required">Not required</option>
+                  </select>
+                </div>
+              )}
+
+              <div className="md:col-span-2">
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Clinical history &amp; diagnostic question *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={clinicalHistory}
+                  onChange={(event) => setClinicalHistory(event.target.value)}
+                  placeholder="Symptoms, suspected pathology, contrast allergy status, relevant prior imaging…"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
+                />
+              </div>
+            </div>
+          </section>
+
+          <section className="space-y-3 border-t border-slate-100 pt-4">
+            <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Insurance &amp; billing</h4>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Insurance / HMO provider (optional)
+                </label>
+                <input
+                  value={insuranceProvider}
+                  onChange={(event) => setInsuranceProvider(event.target.value)}
+                  placeholder="e.g. NHIS, Acacia Health, Premier Health"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Policy / member number</label>
+                <input
+                  value={insurancePolicyNo}
+                  onChange={(event) => setInsurancePolicyNo(event.target.value)}
+                  disabled={!insuranceProvider.trim()}
+                  placeholder={insuranceProvider.trim() ? 'e.g. NHIS-8829104' : 'Select an insurance provider first'}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
+                />
+              </div>
+            </div>
+          </section>
+
+          <section className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#2589FF]" /> Eligibility check
+              </h4>
+              {eligibility && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase ${eligibilityStyle(
+                    eligibility.status
+                  )}`}
+                >
+                  {eligibility.status === 'eligible' ? (
+                    <ShieldCheck className="h-3 w-3" />
+                  ) : eligibility.status === 'review' ? (
+                    <ShieldAlert className="h-3 w-3" />
+                  ) : (
+                    <XCircle className="h-3 w-3" />
+                  )}
+                  {eligibilityLabel(eligibility.status)}
+                </span>
+              )}
+            </div>
+
+            {!eligibility ? (
+              <p className="text-xs text-slate-500">
+                Select a patient and examination to run patient, insurance and clinical eligibility checks.
+              </p>
+            ) : (
+              <>
+                <p className="text-xs font-semibold text-slate-700">{eligibility.summary}</p>
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">List price</div>
+                    <div className="mt-1 font-mono text-sm font-bold text-slate-900">
+                      {currentTenant.currency} {eligibility.billing.listPrice.toFixed(2)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Billing route</div>
+                    <div className="mt-1 text-sm font-bold text-slate-900">
+                      {eligibility.billing.route === 'insurance'
+                        ? insuranceProvider.trim()
+                        : 'Self-pay'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Invoice amount</div>
+                    <div className="mt-1 font-mono text-sm font-bold text-slate-900">
+                      {currentTenant.currency} {eligibility.billing.billedAmount.toFixed(2)}
+                    </div>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  {eligibility.checks.map((check) => (
+                    <div
+                      key={check.id}
+                      className="flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-3"
+                    >
+                      {checkIcon(check.status)}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold text-slate-900">{check.label}</span>
+                          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500">
+                            {check.category}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">{check.detail}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {eligibility.requiresDuplicateAcknowledgement && (
+                  <label className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[11px] font-semibold text-amber-900">
+                    <input
+                      type="checkbox"
+                      checked={duplicateAcknowledged}
+                      onChange={(event) => setDuplicateAcknowledged(event.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-amber-400"
+                    />
+                    <span>
+                      I have reviewed the existing open request
+                      {eligibility.duplicateOrder ? ` (${eligibility.duplicateOrder.accessionNumber})` : ''} and
+                      confirm that this new request is clinically necessary.
+                    </span>
+                  </label>
+                )}
+              </>
+            )}
+          </section>
+
+          <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={closeForm}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!selectedPatient || !selectedExam || eligibility?.status === 'not_eligible'}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+            >
+              <FilePlus2 className="h-3.5 w-3.5" /> Create Request, Schedule &amp; Invoice
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search accession, patient, MRN, phone, examination, clinician or insurer…"
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold text-slate-500">
+                {filteredOrders.length} request(s)
+              </span>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]"
+                >
+                  <FilterX className="h-3 w-3" /> Clear {activeFilterCount} filter(s)
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+            <select
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value as OrderStatusFilter)}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-700 focus:border-[#2589FF] focus:outline-none"
+              aria-label="Filter by request status"
+            >
+              <option value="all">All statuses</option>
+              {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={modalityFilter}
+              onChange={(event) => setModalityFilter(event.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-700 focus:border-[#2589FF] focus:outline-none"
+              aria-label="Filter by modality"
+            >
+              <option value="all">All modalities</option>
+              {modalityOptions.map((modality) => (
+                <option key={modality} value={modality}>
+                  {modality}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={priorityFilter}
+              onChange={(event) =>
+                setPriorityFilter(event.target.value as 'all' | RadiologyOrder['priority'])
+              }
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-700 focus:border-[#2589FF] focus:outline-none"
+              aria-label="Filter by priority"
+            >
+              <option value="all">All priorities</option>
+              <option value="routine">Routine</option>
+              <option value="urgent">Urgent</option>
+              <option value="stat">STAT</option>
+            </select>
+
+            <select
+              value={insuranceFilter}
+              onChange={(event) => setInsuranceFilter(event.target.value as InsuranceFilter)}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-700 focus:border-[#2589FF] focus:outline-none"
+              aria-label="Filter by payment route"
+            >
+              <option value="all">All payment routes</option>
+              <option value="insured">Insured</option>
+              <option value="self_pay">Self-pay</option>
+            </select>
+
+            <select
+              value={eligibilityFilter}
+              onChange={(event) => setEligibilityFilter(event.target.value as EligibilityFilter)}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-700 focus:border-[#2589FF] focus:outline-none"
+              aria-label="Filter by eligibility"
+            >
+              <option value="all">All eligibility</option>
+              <option value="eligible">Eligible</option>
+              <option value="needs_review">Needs review</option>
+            </select>
+
+            <div className="col-span-2 flex items-center gap-1.5 md:col-span-1">
+              <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(event) => setFromDate(event.target.value)}
+                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-[11px] font-medium text-slate-700 focus:border-[#2589FF] focus:outline-none"
+                aria-label="Scheduled from date"
+              />
+              <span className="text-[10px] text-slate-400">to</span>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(event) => setToDate(event.target.value)}
+                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-[11px] font-medium text-slate-700 focus:border-[#2589FF] focus:outline-none"
+                aria-label="Scheduled to date"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1120px] text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Accession</th>
+                <th className="px-4 py-3 font-semibold">Patient</th>
+                <th className="px-4 py-3 font-semibold">Examination</th>
+                <th className="px-4 py-3 font-semibold">Priority</th>
+                <th className="px-4 py-3 font-semibold">Eligibility</th>
+                <th className="px-4 py-3 font-semibold">Payment route</th>
+                <th className="px-4 py-3 font-semibold">Scheduled slot</th>
+                <th className="px-4 py-3 font-semibold">Status</th>
+                <th className="px-4 py-3 text-right font-semibold">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {pagedOrders.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
+                    {tenantOrders.length === 0
+                      ? 'No service requests yet. Create the first imaging request to see it here.'
+                      : 'No requests match the current search or filters.'}
+                  </td>
+                </tr>
+              ) : (
+                pagedOrders.map((order) => {
+                  const patient = tenantPatients.find((item) => item.id === order.patientId);
+                  const displayEligibility = resolveEligibility(order);
+                  return (
+                    <tr key={order.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3">
+                        <div className="font-mono font-bold text-slate-900">{order.accessionNumber}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {new Date(order.createdAt).toLocaleDateString()}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-bold text-slate-900">{fullName(patient)}</div>
+                        <div className="font-mono text-[10px] text-slate-400">
+                          {patient?.mrn || 'Unknown MRN'} · {patient?.phone || 'No phone'}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-800">
+                          <span className="mr-1 font-mono text-[#2589FF]">{order.modality}</span> · {order.examName}
+                        </div>
+                        <div className="text-[10px] text-slate-400">{order.referringDoctor}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${PRIORITY_STYLES[order.priority]}`}
+                        >
+                          {order.priority}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${eligibilityStyle(
+                            displayEligibility
+                          )}`}
+                          title={order.eligibilitySummary || 'Eligibility recorded when the request was raised.'}
+                        >
+                          {displayEligibility === 'eligible' ? (
+                            <ShieldCheck className="h-3 w-3" />
+                          ) : displayEligibility === 'not_eligible' ? (
+                            <XCircle className="h-3 w-3" />
+                          ) : (
+                            <ShieldAlert className="h-3 w-3" />
+                          )}
+                          {eligibilityLabel(displayEligibility)}
+                        </span>
+                        {order.eligibilitySummary && (
+                          <div className="mt-1 max-w-[190px] truncate text-[10px] text-slate-400">
+                            {order.eligibilitySummary}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {order.insuranceProvider ? (
+                          <>
+                            <div className="font-semibold text-slate-800">{order.insuranceProvider}</div>
+                            <div className="font-mono text-[10px] text-slate-400">
+                              {order.insurancePolicyNo || 'Policy pending'}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-slate-500">Self-pay</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-[11px] text-slate-600">
+                        {new Date(order.scheduledDate).toLocaleString()}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${STATUS_STYLES[order.status]}`}
+                        >
+                          {STATUS_LABELS[order.status]}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setViewing(order)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]"
+                          >
+                            <Eye className="h-3 w-3" /> View
+                          </button>
+                          {order.status === 'scheduled' && (
+                            <button
+                              type="button"
+                              onClick={() => checkInRadiologyPatient(order.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#2589FF] px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-600"
+                            >
+                              <UserCheck className="h-3 w-3" /> Check in
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex flex-col gap-2 border-t border-slate-100 px-4 py-3 text-[11px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+          <span>
+            Page {page} of {pageCount} · {filteredOrders.length} request(s)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((previous) => Math.max(1, previous - 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold text-slate-600 disabled:opacity-40"
+            >
+              <ChevronLeft className="h-3 w-3" /> Previous
+            </button>
+            <button
+              type="button"
+              disabled={page >= pageCount}
+              onClick={() => setPage((previous) => Math.min(pageCount, previous + 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold text-slate-600 disabled:opacity-40"
+            >
+              Next <ChevronRight className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {viewing && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
+          <div className="my-8 w-full max-w-3xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                  <ClipboardList className="h-4 w-4 text-[#2589FF]" /> {viewing.examName}
+                </h3>
+                <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                  {viewing.accessionNumber} · {viewing.modality} · Created{' '}
+                  {new Date(viewing.createdAt).toLocaleString()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewing(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Close service request details"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase ${eligibilityStyle(
+                    resolveEligibility(viewing)
+                  )}`}
+                >
+                  {eligibilityLabel(resolveEligibility(viewing))}
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${STATUS_STYLES[viewing.status]}`}
+                >
+                  {STATUS_LABELS[viewing.status]}
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${PRIORITY_STYLES[viewing.priority]}`}
+                >
+                  {viewing.priority}
+                </span>
+                {viewing.eligibilitySummary && (
+                  <span className="text-[11px] font-semibold text-slate-600">{viewing.eligibilitySummary}</span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {[
+                  [
+                    'Patient',
+                    (() => {
+                      const patient = tenantPatients.find((item) => item.id === viewing.patientId);
+                      return patient ? `${fullName(patient)} · ${patient.mrn}` : 'Unknown patient';
+                    })()
+                  ],
+                  [
+                    'Age / gender',
+                    (() => {
+                      const patient = tenantPatients.find((item) => item.id === viewing.patientId);
+                      return patient ? `${patient.age} yrs · ${patient.gender}` : 'Not recorded';
+                    })()
+                  ],
+                  ['Referring clinician', viewing.referringDoctor],
+                  ['Scheduled slot', new Date(viewing.scheduledDate).toLocaleString()],
+                  ['Examination', `${viewing.modality} · ${viewing.examName}`],
+                  ['Laterality', viewing.laterality ? LATERALITY_LABELS[viewing.laterality] : 'Not recorded'],
+                  ['Insurance provider', viewing.insuranceProvider || 'Self-pay'],
+                  ['Policy / member number', viewing.insurancePolicyNo || 'Not recorded'],
+                  [
+                    'Pregnancy status',
+                    viewing.pregnancyStatus ? PREGNANCY_LABELS[viewing.pregnancyStatus] : 'Not assessed'
+                  ],
+                  [
+                    'Contrast readiness',
+                    viewing.contrastReadiness ? CONTRAST_LABELS[viewing.contrastReadiness] : 'Not assessed'
+                  ],
+                  [
+                    'Invoice',
+                    viewingInvoice
+                      ? `${viewingInvoice.invoiceNumber} · ${viewingInvoice.status} · balance ${currentTenant.currency} ${viewingInvoice.balance.toFixed(2)}`
+                      : viewing.invoiceId || 'Not linked'
+                  ],
+                  ['Checked in', viewing.checkedInAt ? new Date(viewing.checkedInAt).toLocaleString() : 'Not yet']
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-xl bg-slate-50 p-3">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">{label}</div>
+                    <div className="mt-1 text-xs font-semibold text-slate-800">{value}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <div className="text-[10px] font-bold uppercase text-slate-400">
+                  Clinical history &amp; diagnostic question
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-slate-700">{viewing.clinicalHistory}</p>
+              </div>
+
+              {viewing.eligibilityChecks && viewing.eligibilityChecks.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Eligibility assessment</div>
+                  {viewing.eligibilityChecks.map((check) => (
+                    <div
+                      key={`${viewing.id}-${check.id}`}
+                      className="flex items-start gap-2 rounded-xl border border-slate-200 p-3"
+                    >
+                      {checkIcon(check.status)}
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">{check.label}</div>
+                        <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">{check.detail}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 p-4">
+              <button
+                type="button"
+                onClick={() => setViewing(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Close
+              </button>
+              {viewing.status === 'scheduled' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    checkInRadiologyPatient(viewing.id);
+                    setViewing(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
+                >
+                  <UserCheck className="h-3.5 w-3.5" /> Check in patient
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

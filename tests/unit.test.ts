@@ -1,5 +1,6 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { Patient, RadiologyExamItem, RadiologyOrder } from '../src/types/index.ts';
 
 // Set a dedicated key before any server module loads its configuration.
 process.env.REPORT_SIGNING_KEY =
@@ -334,5 +335,192 @@ test('uniform and per-procedure facility commissions calculate correctly', async
     ]
   );
   assert.equal(scaled.commissionAmount, 55, 'percentage lines scale with the quotation; fixed lines stay flat');
+});
+
+const eligibilityPatient = (overrides: Partial<Patient> = {}): Patient => ({
+  id: 'pat-eligibility',
+  tenantId: 'tenant-eligibility',
+  mrn: 'TPC-2026-9001',
+  firstName: 'Ama',
+  lastName: 'Mensah',
+  dateOfBirth: '1995-06-10',
+  age: 31,
+  gender: 'Female',
+  phone: '+233 24 000 0000',
+  email: 'ama@example.test',
+  nationalId: 'GHA-000000001-1',
+  address: 'Accra',
+  bloodGroup: 'Unknown',
+  genotype: 'Not Recorded',
+  identityVerificationStatus: 'verified',
+  allergies: [],
+  emergencyContact: { name: 'Kofi Mensah', relationship: 'Spouse', phone: '+233 24 000 0001' },
+  createdAt: '2026-01-01T08:00:00.000Z',
+  ...overrides
+});
+
+const eligibilityExam = (overrides: Partial<RadiologyExamItem> = {}): RadiologyExamItem => ({
+  id: 'exam-chest',
+  code: 'DX-CHEST',
+  name: 'Chest X-ray',
+  modality: 'DX',
+  bodyPart: 'Chest',
+  durationMins: 10,
+  price: 120,
+  preparationNotes: 'No preparation required.',
+  status: 'active',
+  ...overrides
+});
+
+const futureSlot = () => new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+test('radiology eligibility passes a complete self-pay request', async () => {
+  const { assessRadiologyEligibility } = await import('../src/utils/radiologyEligibility.ts');
+  const result = assessRadiologyEligibility({
+    patient: eligibilityPatient(),
+    exam: eligibilityExam(),
+    clinicalHistory: 'Persistent cough and pleuritic chest pain for two weeks.',
+    scheduledDate: futureSlot(),
+    currency: 'GHS'
+  });
+
+  assert.equal(result.status, 'eligible');
+  assert.equal(result.failures, 0);
+  assert.equal(result.warnings, 0);
+  assert.equal(result.billing.route, 'self_pay');
+  assert.equal(result.billing.billedAmount, 120);
+  assert.equal(result.checks.find((check) => check.id === 'billing-route')?.status, 'pass');
+});
+
+test('radiology eligibility verifies NHIS cover and policy number', async () => {
+  const { assessRadiologyEligibility } = await import('../src/utils/radiologyEligibility.ts');
+  const exam = eligibilityExam({ nhisCovered: true, insurancePrice: 60, nhisCode: 'NHIS-DX-CHEST' });
+  const result = assessRadiologyEligibility({
+    patient: eligibilityPatient(),
+    exam,
+    insuranceProvider: 'NHIS',
+    insurancePolicyNo: 'NHIS-8829104',
+    clinicalHistory: 'Persistent cough and pleuritic chest pain for two weeks.',
+    scheduledDate: futureSlot(),
+    currency: 'GHS'
+  });
+
+  assert.equal(result.status, 'eligible');
+  assert.equal(result.billing.route, 'insurance');
+  assert.equal(result.billing.billedAmount, 60);
+  assert.equal(result.billing.nhisCode, 'NHIS-DX-CHEST');
+
+  const missingPolicy = assessRadiologyEligibility({
+    patient: eligibilityPatient(),
+    exam,
+    insuranceProvider: 'NHIS',
+    clinicalHistory: 'Persistent cough and pleuritic chest pain for two weeks.',
+    scheduledDate: futureSlot(),
+    currency: 'GHS'
+  });
+  assert.equal(missingPolicy.status, 'not_eligible');
+  assert.equal(missingPolicy.checks.find((check) => check.id === 'insurance-policy')?.status, 'fail');
+});
+
+test('radiology eligibility blocks unsafe pregnancy and contrast combinations', async () => {
+  const { assessRadiologyEligibility } = await import('../src/utils/radiologyEligibility.ts');
+  const ctAbdomen = eligibilityExam({
+    id: 'exam-ct-abdomen',
+    code: 'CT-ABD',
+    name: 'CT Abdomen',
+    modality: 'CT',
+    bodyPart: 'Abdomen',
+    price: 500,
+    contrastRequired: true
+  });
+  const base = {
+    patient: eligibilityPatient(),
+    exam: ctAbdomen,
+    clinicalHistory: 'Severe right upper quadrant pain and fever for three days.',
+    scheduledDate: futureSlot(),
+    currency: 'GHS'
+  };
+
+  const unreviewed = assessRadiologyEligibility(base);
+  assert.equal(unreviewed.status, 'review');
+  assert.equal(unreviewed.checks.find((check) => check.id === 'pregnancy')?.status, 'warning');
+
+  const pregnant = assessRadiologyEligibility({ ...base, pregnancyStatus: 'pregnant' });
+  assert.equal(pregnant.status, 'not_eligible');
+  assert.equal(pregnant.checks.find((check) => check.id === 'pregnancy')?.status, 'fail');
+
+  const pendingContrast = assessRadiologyEligibility({
+    ...base,
+    pregnancyStatus: 'not_pregnant',
+    contrastReadiness: 'pending'
+  });
+  assert.equal(pendingContrast.status, 'not_eligible');
+  assert.equal(pendingContrast.checks.find((check) => check.id === 'contrast-readiness')?.status, 'fail');
+
+  const ready = assessRadiologyEligibility({
+    ...base,
+    pregnancyStatus: 'not_pregnant',
+    contrastReadiness: 'confirmed'
+  });
+  assert.equal(ready.status, 'eligible');
+});
+
+test('radiology eligibility flags duplicate open requests for acknowledgement', async () => {
+  const { assessRadiologyEligibility } = await import('../src/utils/radiologyEligibility.ts');
+  const duplicate = {
+    id: 'ro-existing',
+    accessionNumber: 'ACC-2026-1001',
+    patientId: 'pat-eligibility',
+    examId: 'exam-chest',
+    status: 'scheduled'
+  } as unknown as RadiologyOrder;
+
+  const result = assessRadiologyEligibility({
+    patient: eligibilityPatient(),
+    exam: eligibilityExam(),
+    clinicalHistory: 'Persistent cough and pleuritic chest pain for two weeks.',
+    scheduledDate: futureSlot(),
+    existingOrders: [duplicate],
+    currency: 'GHS'
+  });
+
+  assert.equal(result.status, 'review');
+  assert.equal(result.requiresDuplicateAcknowledgement, true);
+  assert.equal(result.duplicateOrder?.accessionNumber, 'ACC-2026-1001');
+});
+
+test('radiology eligibility enforces laterality and active catalogue status', async () => {
+  const { assessRadiologyEligibility } = await import('../src/utils/radiologyEligibility.ts');
+  const mammogram = eligibilityExam({
+    id: 'exam-mg',
+    code: 'MG-BILAT',
+    name: 'Mammography',
+    modality: 'MG',
+    bodyPart: 'Breast',
+    price: 350,
+    laterality: 'bilateral'
+  });
+  const base = {
+    patient: eligibilityPatient({ age: 45 }),
+    exam: mammogram,
+    clinicalHistory: 'Screening mammography requested by referring clinician.',
+    scheduledDate: futureSlot(),
+    currency: 'GHS'
+  };
+
+  const missingSide = assessRadiologyEligibility(base);
+  assert.equal(missingSide.status, 'not_eligible');
+  assert.equal(missingSide.checks.find((check) => check.id === 'laterality')?.status, 'fail');
+
+  const complete = assessRadiologyEligibility({ ...base, laterality: 'bilateral' });
+  assert.equal(complete.status, 'eligible');
+
+  const inactive = assessRadiologyEligibility({
+    ...base,
+    laterality: 'bilateral',
+    exam: eligibilityExam({ ...mammogram, status: 'inactive' })
+  });
+  assert.equal(inactive.status, 'not_eligible');
+  assert.equal(inactive.checks.find((check) => check.id === 'exam-active')?.status, 'fail');
 });
 

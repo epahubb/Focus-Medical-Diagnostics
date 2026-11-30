@@ -25,6 +25,7 @@ import type {
   PrescriptionDispenseEvent,
   PrescriptionItem,
   ProcedureCommissionRule,
+  RadiologyEligibilityCheck,
   RadiologyReportVersion,
   RadiologyVoiceNote,
   SubscribedModule,
@@ -278,6 +279,12 @@ export const radiologyOrders = pgTable(
     insuranceProvider: text('insurance_provider'),
     insurancePolicyNo: text('insurance_policy_no'),
     invoiceId: text('invoice_id'),
+    eligibilityStatus: text('eligibility_status'),
+    eligibilitySummary: text('eligibility_summary'),
+    eligibilityChecks: jsonb('eligibility_checks').$type<RadiologyEligibilityCheck[]>(),
+    laterality: text('laterality'),
+    pregnancyStatus: text('pregnancy_status'),
+    contrastReadiness: text('contrast_readiness'),
     createdAt: text('created_at').notNull()
   },
   (table) => [

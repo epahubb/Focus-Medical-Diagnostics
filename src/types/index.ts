@@ -338,6 +338,19 @@ export interface LabOrder {
 
 export type RadiologyModality = 'DX' | 'DR' | 'CR' | 'CT' | 'US' | 'MR' | 'MG' | 'RF' | 'DXA';
 export type RadiologyOrderStatus = 'scheduled' | 'checked_in' | 'acquired' | 'reported' | 'verified';
+export type RadiologyEligibilityStatus = 'eligible' | 'review' | 'not_eligible';
+export type RadiologyEligibilityCheckStatus = 'pass' | 'warning' | 'fail';
+export type RadiologyLaterality = 'left' | 'right' | 'bilateral';
+export type RadiologyPregnancyStatus = 'not_applicable' | 'not_pregnant' | 'pregnant' | 'unknown';
+export type RadiologyContrastReadiness = 'not_required' | 'confirmed' | 'pending';
+
+export interface RadiologyEligibilityCheck {
+  id: string;
+  category: 'patient' | 'insurance' | 'clinical' | 'billing';
+  label: string;
+  status: RadiologyEligibilityCheckStatus;
+  detail: string;
+}
 
 export interface DicomSlice {
   sliceIndex: number;
@@ -586,6 +599,13 @@ export interface RadiologyOrder {
   insuranceProvider?: string;
   insurancePolicyNo?: string;
   invoiceId?: string;
+  /** Eligibility snapshot captured when the request was raised. */
+  eligibilityStatus?: RadiologyEligibilityStatus;
+  eligibilitySummary?: string;
+  eligibilityChecks?: RadiologyEligibilityCheck[];
+  laterality?: RadiologyLaterality;
+  pregnancyStatus?: RadiologyPregnancyStatus;
+  contrastReadiness?: RadiologyContrastReadiness;
   createdAt: string;
 }
 
