@@ -417,7 +417,7 @@ export const FacilityUserManagementView: React.FC = () => {
             onClick={openCreate}
             className="inline-flex items-center gap-1.5 self-start rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
           >
-            <Plus className="h-3.5 w-3.5" /> Create Facility Admin
+            <Plus className="h-3.5 w-3.5" /> Create admin
           </button>
         )}
       </div>
@@ -506,7 +506,7 @@ export const FacilityUserManagementView: React.FC = () => {
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full min-w-[960px] text-left text-xs">
             <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
               <tr>
                 <th className="px-4 py-3 font-semibold">User</th>
@@ -514,7 +514,7 @@ export const FacilityUserManagementView: React.FC = () => {
                 <th className="px-4 py-3 font-semibold">Facility</th>
                 <th className="px-4 py-3 text-center font-semibold">MFA</th>
                 <th className="px-4 py-3 text-right font-semibold">Status</th>
-                <th className="px-4 py-3 text-right font-semibold">Actions</th>
+                <th className="sticky right-0 bg-slate-50 px-4 py-3 text-right font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -595,7 +595,7 @@ export const FacilityUserManagementView: React.FC = () => {
                           {user.status === 'suspended' ? 'Suspended' : 'Active'}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="sticky right-0 bg-white px-4 py-3 text-right">
                         {rowCanManage ? (
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
                             {canImpersonate && (
