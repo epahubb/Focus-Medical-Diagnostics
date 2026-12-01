@@ -8,6 +8,7 @@ import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { ReceptionPatientRegistryView } from './ReceptionPatientRegistryView';
 import { ReceptionServiceRequestsView } from './ReceptionServiceRequestsView';
+import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
@@ -278,6 +279,16 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
 
   if (menu === 'rec_requests') {
     return <ReceptionServiceRequestsView initialSearch={searchQuery} />;
+  }
+
+  if (
+    menu === 'cash_pending' ||
+    menu === 'cash_received' ||
+    menu === 'cash_history' ||
+    menu === 'cash_receipts' ||
+    menu === 'cash_drawer'
+  ) {
+    return <FinanceOperationsViews menu={menu} />;
   }
 
   return (

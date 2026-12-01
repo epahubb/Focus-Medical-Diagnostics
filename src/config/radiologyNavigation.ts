@@ -121,6 +121,9 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'rec_appointments', label: 'Appointments', icon: CalendarClock },
     { id: 'rec_requests', label: 'Service Requested', icon: FilePlus2 },
     { id: 'rec_checkins', label: 'Patient Check-in', icon: UserCheck },
+    { id: 'cash_pending', label: 'Pending Payments', icon: Clock, permission: 'finance.payment.pending.view' },
+    { id: 'cash_received', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view' },
+    { id: 'cash_drawer', label: 'Cash Drawer', icon: Banknote },
     { id: 'rec_notifications', label: 'Notifications', icon: Bell },
     { id: 'rec_profile', label: 'My Profile', icon: Users }
   ],
