@@ -1,76 +1,844 @@
-import React, { useState } from 'react';
-import { FlaskConical, Receipt, ScanLine } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FlaskConical,
+  Pencil,
+  Plus,
+  Receipt,
+  Save,
+  ScanLine,
+  Trash2,
+  X
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 import { useRadiology } from '../../context/RadiologyContext';
-import { useLaboratory } from '../../context/LaboratoryContext';
-import { ProceduresPricingView } from '../radiology/views/ProceduresPricingView';
-import { LaboratoryCatalogueView } from '../laboratory/views/LaboratoryCatalogueView';
+import { useLaboratory, LAB_DEPARTMENTS } from '../../context/LaboratoryContext';
+import { TableSummaryCards } from '../common/TableSummaryCards';
+import { TableToolbar } from '../common/TableToolbar';
+import { RowAction } from '../common/RowAction';
+import type { RadiologyExamItem, RadiologyModality } from '../../types';
+import type {
+  LabDepartmentName,
+  LisTestDefinition,
+  LisTestParameter
+} from '../../types/laboratory';
 
-type CatalogueTab = 'imaging' | 'laboratory';
+type ServiceType = 'imaging' | 'laboratory';
 
-/**
- * One commercial catalogue for every diagnostic procedure.
- *
- * Imaging and laboratory keep their discipline-specific fields, but reception,
- * administration and billing see a single Procedures & Pricing workspace.
- */
+interface ParameterForm {
+  id: string;
+  name: string;
+  code: string;
+  inputType: LisTestParameter['inputType'];
+  unit: string;
+  normalMin: string;
+  normalMax: string;
+  criticalLow: string;
+  criticalHigh: string;
+  normalText: string;
+  dropdownOptions: string;
+}
+
+interface ProcedureForm {
+  type: ServiceType;
+  id?: string;
+  code: string;
+  name: string;
+  category: string;
+  description: string;
+  price: string;
+  active: boolean;
+  // Imaging
+  modality: RadiologyModality;
+  bodyPart: string;
+  durationMins: string;
+  insurancePrice: string;
+  nhisCovered: boolean;
+  nhisCode: string;
+  preparationNotes: string;
+  patientInstructions: string;
+  protocolSummary: string;
+  contrastRequired: boolean;
+  reportRequired: boolean;
+  requiresAppointment: boolean;
+  laterality: 'not_applicable' | 'left' | 'right' | 'bilateral';
+  room: string;
+  equipment: string;
+  // Laboratory
+  abbreviation: string;
+  department: LabDepartmentName;
+  clinicalInfo: string;
+  specimenType: string;
+  containerType: string;
+  tubeCapColor: LisTestDefinition['tubeCapColor'];
+  sampleVolumeMl: string;
+  collectionRequirements: string;
+  methodology: string;
+  tatHours: string;
+  approvalWorkflow: LisTestDefinition['approvalWorkflow'];
+  fastingRequired: boolean;
+  patientPreparation: string;
+  parameters: ParameterForm[];
+}
+
+const emptyParameter = (index: number): ParameterForm => ({
+  id: `param-${Date.now()}-${index}`,
+  name: '',
+  code: '',
+  inputType: 'numeric',
+  unit: '',
+  normalMin: '',
+  normalMax: '',
+  criticalLow: '',
+  criticalHigh: '',
+  normalText: '',
+  dropdownOptions: ''
+});
+
+const emptyForm = (type: ServiceType = 'laboratory'): ProcedureForm => ({
+  type,
+  code: '',
+  name: '',
+  category: type === 'imaging' ? 'Diagnostic' : 'Routine',
+  description: '',
+  price: '',
+  active: true,
+  modality: 'US',
+  bodyPart: '',
+  durationMins: '20',
+  insurancePrice: '',
+  nhisCovered: false,
+  nhisCode: '',
+  preparationNotes: '',
+  patientInstructions: '',
+  protocolSummary: '',
+  contrastRequired: false,
+  reportRequired: true,
+  requiresAppointment: true,
+  laterality: 'not_applicable',
+  room: '',
+  equipment: '',
+  abbreviation: '',
+  department: 'Haematology',
+  clinicalInfo: '',
+  specimenType: 'Whole Blood (EDTA)',
+  containerType: 'EDTA tube',
+  tubeCapColor: 'lavender',
+  sampleVolumeMl: '3',
+  collectionRequirements: '',
+  methodology: '',
+  tatHours: '4',
+  approvalWorkflow: 'technical_plus_pathologist',
+  fastingRequired: false,
+  patientPreparation: '',
+  parameters: type === 'laboratory' ? [emptyParameter(0)] : []
+});
+
+const formFromExam = (exam: RadiologyExamItem): ProcedureForm => ({
+  ...emptyForm('imaging'),
+  id: exam.id,
+  code: exam.code,
+  name: exam.name,
+  category: exam.category || 'Diagnostic',
+  description: exam.description || '',
+  price: String(exam.price),
+  active: (exam.status || 'active') === 'active',
+  modality: exam.modality,
+  bodyPart: exam.bodyPart,
+  durationMins: String(exam.durationMins),
+  insurancePrice: String(exam.insurancePrice || ''),
+  nhisCovered: Boolean(exam.nhisCovered),
+  nhisCode: exam.nhisCode || '',
+  preparationNotes: exam.preparationNotes || '',
+  patientInstructions: exam.patientInstructions || '',
+  protocolSummary: exam.protocolSummary || '',
+  contrastRequired: Boolean(exam.contrastRequired),
+  reportRequired: exam.reportRequired !== false,
+  requiresAppointment: exam.requiresAppointment !== false,
+  laterality: exam.laterality || 'not_applicable',
+  room: exam.room || '',
+  equipment: exam.equipment || ''
+});
+
+const formFromTest = (test: LisTestDefinition): ProcedureForm => ({
+  ...emptyForm('laboratory'),
+  id: test.id,
+  code: test.code,
+  name: test.name,
+  category: test.category,
+  description: test.description,
+  price: String(test.price),
+  active: test.enabled,
+  abbreviation: test.abbreviation,
+  department: test.department,
+  clinicalInfo: test.clinicalInfo,
+  specimenType: test.specimenType,
+  containerType: test.containerType,
+  tubeCapColor: test.tubeCapColor,
+  sampleVolumeMl: String(test.sampleVolumeMl),
+  collectionRequirements: test.collectionRequirements,
+  methodology: test.methodology,
+  tatHours: String(test.tatHours),
+  approvalWorkflow: test.approvalWorkflow,
+  fastingRequired: Boolean(test.fastingRequired),
+  patientPreparation: test.patientPreparation || '',
+  parameters: test.parameters.map((parameter) => ({
+    id: parameter.id,
+    name: parameter.name,
+    code: parameter.code,
+    inputType: parameter.inputType,
+    unit: parameter.unit,
+    normalMin: String(parameter.normalMin),
+    normalMax: String(parameter.normalMax),
+    criticalLow: parameter.criticalLow === undefined ? '' : String(parameter.criticalLow),
+    criticalHigh: parameter.criticalHigh === undefined ? '' : String(parameter.criticalHigh),
+    normalText: parameter.normalText || '',
+    dropdownOptions: parameter.dropdownOptions?.join(', ') || ''
+  }))
+});
+
+const numberOrUndefined = (value: string): number | undefined => {
+  if (value.trim() === '') return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+};
+
 export const UnifiedProceduresPricingView: React.FC = () => {
-  const { examCatalogue } = useRadiology();
-  const { testCatalogue } = useLaboratory();
-  const [tab, setTab] = useState<CatalogueTab>('imaging');
+  const { currentTenant, saveRadExamCatalog } = useApp();
+  const {
+    examCatalogue,
+    addExamItem,
+    updateExamItem,
+    updateExamPrice,
+    pushToast
+  } = useRadiology();
+  const { testCatalogue, addOrUpdateTest, toggleTestEnabled } = useLaboratory();
 
-  const activeImaging = examCatalogue.filter((exam) => (exam.status || 'active') === 'active').length;
-  const activeLab = testCatalogue.filter((test) => test.enabled).length;
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | ServiceType>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [form, setForm] = useState<ProcedureForm | null>(null);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (!dirty) return;
+    let active = true;
+    void saveRadExamCatalog(examCatalogue).then((ok) => {
+      if (!active) return;
+      if (!ok) {
+        setError('Imaging procedure changes could not be saved. Check your connection.');
+      } else {
+        setDirty(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [dirty, examCatalogue, saveRadExamCatalog]);
+
+  const rows = useMemo(() => {
+    const imaging = examCatalogue.map((exam) => ({
+      key: `imaging:${exam.id}`,
+      type: 'imaging' as const,
+      id: exam.id,
+      code: exam.code,
+      name: exam.name,
+      category: exam.category || exam.modality,
+      detail: `${exam.modality} · ${exam.bodyPart}`,
+      turnaround: `${exam.durationMins} min`,
+      price: exam.price,
+      active: (exam.status || 'active') === 'active',
+      source: exam
+    }));
+    const laboratory = testCatalogue.map((test) => ({
+      key: `laboratory:${test.id}`,
+      type: 'laboratory' as const,
+      id: test.id,
+      code: test.code,
+      name: test.name,
+      category: test.department,
+      detail: `${test.specimenType} · ${test.abbreviation}`,
+      turnaround: `${test.tatHours} h`,
+      price: test.price,
+      active: test.enabled,
+      source: test
+    }));
+    const term = search.trim().toLowerCase();
+    return [...imaging, ...laboratory]
+      .filter((row) => {
+        if (typeFilter !== 'all' && row.type !== typeFilter) return false;
+        if (statusFilter === 'active' && !row.active) return false;
+        if (statusFilter === 'inactive' && row.active) return false;
+        if (!term) return true;
+        return [row.code, row.name, row.category, row.detail, row.type]
+          .join(' ')
+          .toLowerCase()
+          .includes(term);
+      })
+      .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
+  }, [examCatalogue, testCatalogue, search, typeFilter, statusFilter]);
+
+  const imagingCount = examCatalogue.length;
+  const labCount = testCatalogue.length;
+  const activeCount =
+    examCatalogue.filter((exam) => (exam.status || 'active') === 'active').length +
+    testCatalogue.filter((test) => test.enabled).length;
+
+  const updateForm = (patch: Partial<ProcedureForm>) =>
+    setForm((current) => (current ? { ...current, ...patch } : current));
+
+  const updateParameter = (index: number, patch: Partial<ParameterForm>) =>
+    setForm((current) =>
+      current
+        ? {
+            ...current,
+            parameters: current.parameters.map((parameter, parameterIndex) =>
+              parameterIndex === index ? { ...parameter, ...patch } : parameter
+            )
+          }
+        : current
+    );
+
+  const openCreate = (type: ServiceType) => {
+    setError('');
+    setSuccess('');
+    setForm(emptyForm(type));
+  };
+
+  const openEdit = (row: (typeof rows)[number]) => {
+    setError('');
+    setSuccess('');
+    setForm(
+      row.type === 'imaging'
+        ? formFromExam(row.source as RadiologyExamItem)
+        : formFromTest(row.source as LisTestDefinition)
+    );
+  };
+
+  const save = () => {
+    if (!form) return;
+    setError('');
+    setSuccess('');
+    if (!form.name.trim() || !form.code.trim()) {
+      setError('Procedure name and code are required.');
+      return;
+    }
+    const price = Number(form.price);
+    if (!Number.isFinite(price) || price < 0) {
+      setError('Enter a valid non-negative price.');
+      return;
+    }
+
+    if (form.type === 'imaging') {
+      const payload = {
+        code: form.code.trim().toUpperCase(),
+        name: form.name.trim(),
+        modality: form.modality,
+        bodyPart: form.bodyPart.trim() || 'General',
+        durationMins: Math.max(1, Math.round(Number(form.durationMins) || 1)),
+        price,
+        insurancePrice: Math.max(0, Number(form.insurancePrice) || 0),
+        nhisCovered: form.nhisCovered,
+        nhisCode: form.nhisCode.trim().toUpperCase(),
+        referralCommissionEnabled: false,
+        referralCommissionType: 'percentage' as const,
+        referralCommissionValue: 0,
+        preparationNotes: form.preparationNotes.trim(),
+        patientInstructions: form.patientInstructions.trim(),
+        protocolSummary: form.protocolSummary.trim(),
+        description: form.description.trim(),
+        category: form.category.trim() || 'Diagnostic',
+        contrastRequired: form.contrastRequired,
+        reportRequired: form.reportRequired,
+        reportTemplate: '',
+        laterality: form.laterality,
+        room: form.room.trim(),
+        equipment: form.equipment.trim(),
+        requiresAppointment: form.requiresAppointment,
+        status: form.active ? ('active' as const) : ('inactive' as const)
+      };
+      if (form.id) {
+        updateExamItem(form.id, payload);
+      } else {
+        addExamItem(payload);
+      }
+      setDirty(true);
+      setSuccess(form.id ? 'Imaging procedure updated.' : 'Imaging procedure added.');
+      pushToast('success', form.id ? 'Imaging procedure updated' : 'Imaging procedure added');
+      setForm(null);
+      return;
+    }
+
+    const parameters = form.parameters
+      .filter((parameter) => parameter.name.trim())
+      .map<LisTestParameter>((parameter, index) => {
+        const existing = testCatalogue
+          .find((test) => test.id === form.id)
+          ?.parameters.find((item) => item.id === parameter.id);
+        return {
+          ...existing,
+          id: parameter.id || `param-${Date.now()}-${index}`,
+          name: parameter.name.trim(),
+          code: parameter.code.trim() || parameter.name.trim().toUpperCase().replace(/\s+/g, '_'),
+          inputType: parameter.inputType,
+          unit: parameter.unit.trim(),
+          normalMin: Number(parameter.normalMin) || 0,
+          normalMax: Number(parameter.normalMax) || 0,
+          criticalLow: numberOrUndefined(parameter.criticalLow),
+          criticalHigh: numberOrUndefined(parameter.criticalHigh),
+          normalText: parameter.normalText.trim() || undefined,
+          dropdownOptions:
+            parameter.inputType === 'dropdown'
+              ? parameter.dropdownOptions
+                  .split(',')
+                  .map((option) => option.trim())
+                  .filter(Boolean)
+              : undefined
+        };
+      });
+    if (parameters.length === 0) {
+      setError('Add at least one reportable laboratory parameter.');
+      return;
+    }
+
+    const test: LisTestDefinition = {
+      id: form.id || `lab-${form.code.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
+      code: form.code.trim().toUpperCase(),
+      abbreviation: form.abbreviation.trim() || form.code.trim().toUpperCase(),
+      name: form.name.trim(),
+      department: form.department,
+      category: form.category.trim() || 'Routine',
+      description: form.description.trim(),
+      clinicalInfo: form.clinicalInfo.trim(),
+      specimenType: form.specimenType.trim() || 'Whole Blood (EDTA)',
+      containerType: form.containerType.trim() || 'EDTA tube',
+      tubeCapColor: form.tubeCapColor,
+      sampleVolumeMl: Number(form.sampleVolumeMl) || 1,
+      collectionRequirements: form.collectionRequirements.trim(),
+      methodology: form.methodology.trim(),
+      tatHours: Number(form.tatHours) || 4,
+      price,
+      isPanel: parameters.length > 1,
+      approvalWorkflow: form.approvalWorkflow,
+      enabled: form.active,
+      parameters,
+      fastingRequired: form.fastingRequired,
+      fastingDurationHours: form.fastingRequired ? 8 : undefined,
+      patientPreparation: form.patientPreparation.trim() || undefined,
+      turnaroundUnit: 'hours'
+    };
+    addOrUpdateTest(test);
+    setSuccess(form.id ? 'Laboratory procedure updated.' : 'Laboratory procedure added.');
+    setForm(null);
+  };
+
+  const toggleRow = (row: (typeof rows)[number]) => {
+    if (row.type === 'imaging') {
+      updateExamItem(row.id, {
+        status: row.active ? 'inactive' : 'active'
+      });
+      setDirty(true);
+    } else {
+      toggleTestEnabled(row.id);
+    }
+  };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-            <Receipt className="h-4.5 w-4.5 text-[#2589FF]" /> Procedures &amp; Pricing
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <Receipt className="h-5 w-5 text-[#2589FF]" /> Procedures &amp; Pricing
           </h2>
-          <p className="text-[11px] text-slate-500">
-            One catalogue for imaging examinations and laboratory tests, with one price list for the facility.
+          <p className="text-xs text-slate-500">
+            One catalogue for every diagnostic procedure — imaging and laboratory — with one facility price list.
           </p>
         </div>
-        <div className="flex items-center gap-1.5 rounded-xl bg-slate-100 p-1">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setTab('imaging')}
-            aria-pressed={tab === 'imaging'}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
-              tab === 'imaging'
-                ? 'bg-[#2589FF] text-white shadow-sm'
-                : 'text-slate-600 hover:bg-white'
-            }`}
+            onClick={() => openCreate('laboratory')}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800"
           >
-            <ScanLine className="h-3.5 w-3.5" /> Imaging
-            <span className={`rounded-full px-1.5 py-0.5 text-[9px] ${tab === 'imaging' ? 'bg-white/20' : 'bg-white text-slate-500'}`}>
-              {activeImaging}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('laboratory')}
-            aria-pressed={tab === 'laboratory'}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
-              tab === 'laboratory'
-                ? 'bg-teal-700 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-white'
-            }`}
-          >
-            <FlaskConical className="h-3.5 w-3.5" /> Laboratory
-            <span className={`rounded-full px-1.5 py-0.5 text-[9px] ${tab === 'laboratory' ? 'bg-white/20' : 'bg-white text-slate-500'}`}>
-              {activeLab}
-            </span>
+            <Plus className="h-3.5 w-3.5" /> New Procedure
           </button>
         </div>
       </div>
 
-      {tab === 'imaging' ? (
-        <ProceduresPricingView />
-      ) : (
-        <LaboratoryCatalogueView embedded />
+      <TableSummaryCards
+        cards={[
+          { label: 'Total procedures', value: imagingCount + labCount, hint: 'One facility catalogue', tone: 'brand' },
+          { label: 'Imaging', value: imagingCount, hint: 'Radiology examinations', tone: 'info' },
+          { label: 'Laboratory', value: labCount, hint: 'Tests and panels', tone: 'success' },
+          { label: 'Active', value: activeCount, hint: 'Available for ordering', tone: 'warning' }
+        ]}
+      />
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {error}
+        </div>
       )}
+      {success && (
+        <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> {success}
+        </div>
+      )}
+
+      <TableToolbar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search code, procedure, department, modality or specimen…"
+        resultCount={rows.length}
+        resultLabel="procedure"
+        onClear={() => {
+          setSearch('');
+          setTypeFilter('all');
+          setStatusFilter('all');
+        }}
+        filters={[
+          {
+            key: 'type',
+            label: 'Filter by service type',
+            value: typeFilter,
+            onChange: (value) => setTypeFilter(value as 'all' | ServiceType),
+            options: [
+              { value: 'all', label: 'All service types' },
+              { value: 'imaging', label: 'Imaging' },
+              { value: 'laboratory', label: 'Laboratory' }
+            ]
+          },
+          {
+            key: 'status',
+            label: 'Filter by status',
+            value: statusFilter,
+            onChange: (value) => setStatusFilter(value as typeof statusFilter),
+            options: [
+              { value: 'all', label: 'All statuses' },
+              { value: 'active', label: 'Active' },
+              { value: 'inactive', label: 'Inactive' }
+            ]
+          }
+        ]}
+      />
+
+      {form && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                {form.id ? 'Edit diagnostic procedure' : 'New diagnostic procedure'}
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Select the service type once. The same form handles pricing, clinical requirements and the
+                worklist configuration.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setForm(null)}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              aria-label="Close procedure form"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+              Service type
+              <select
+                value={form.type}
+                onChange={(event) => updateForm({ type: event.target.value as ServiceType })}
+                disabled={Boolean(form.id)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold disabled:bg-slate-50"
+              >
+                <option value="laboratory">Laboratory</option>
+                <option value="imaging">Imaging</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+              Procedure name *
+              <input value={form.name} onChange={(event) => updateForm({ name: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+            </label>
+            <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+              Code *
+              <input value={form.code} onChange={(event) => updateForm({ code: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold" />
+            </label>
+            <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+              Category / department
+              {form.type === 'laboratory' ? (
+                <select value={form.department} onChange={(event) => updateForm({ department: event.target.value as LabDepartmentName })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold">
+                  {LAB_DEPARTMENTS.map((department) => (
+                    <option key={department} value={department}>{department}</option>
+                  ))}
+                </select>
+              ) : (
+                <input value={form.category} onChange={(event) => updateForm({ category: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              )}
+            </label>
+            <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+              Price ({currentTenant.currency}) *
+              <input type="number" min={0} value={form.price} onChange={(event) => updateForm({ price: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+            </label>
+            <label className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-600">
+              <input type="checkbox" checked={form.active} onChange={(event) => updateForm({ active: event.target.checked })} />
+              Active for ordering
+            </label>
+            <label className="space-y-1 text-[11px] font-semibold text-slate-600 md:col-span-3">
+              Description
+              <input value={form.description} onChange={(event) => updateForm({ description: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+            </label>
+          </div>
+
+          {form.type === 'imaging' ? (
+            <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-blue-800">Imaging details</div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Modality
+                  <select value={form.modality} onChange={(event) => updateForm({ modality: event.target.value as RadiologyModality })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold">
+                    {['DX', 'DR', 'CR', 'CT', 'US', 'MR', 'MG', 'RF', 'DXA'].map((modality) => (
+                      <option key={modality} value={modality}>{modality}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Body part
+                  <input value={form.bodyPart} onChange={(event) => updateForm({ bodyPart: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Duration (minutes)
+                  <input type="number" min={1} value={form.durationMins} onChange={(event) => updateForm({ durationMins: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Insurance price
+                  <input type="number" min={0} value={form.insurancePrice} onChange={(event) => updateForm({ insurancePrice: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  NHIS code
+                  <input value={form.nhisCode} onChange={(event) => updateForm({ nhisCode: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Room / equipment
+                  <input value={form.room} onChange={(event) => updateForm({ room: event.target.value })} placeholder="Room" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600 md:col-span-2">
+                  Preparation notes
+                  <input value={form.preparationNotes} onChange={(event) => updateForm({ preparationNotes: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Laterality
+                  <select value={form.laterality} onChange={(event) => updateForm({ laterality: event.target.value as ProcedureForm['laterality'] })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold">
+                    <option value="not_applicable">Not applicable</option>
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                    <option value="bilateral">Bilateral</option>
+                  </select>
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600 md:col-span-3">
+                  Patient instructions
+                  <input value={form.patientInstructions} onChange={(event) => updateForm({ patientInstructions: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-3 text-[11px] font-semibold text-slate-600">
+                <label className="flex items-center gap-1.5"><input type="checkbox" checked={form.nhisCovered} onChange={(event) => updateForm({ nhisCovered: event.target.checked })} /> NHIS covered</label>
+                <label className="flex items-center gap-1.5"><input type="checkbox" checked={form.contrastRequired} onChange={(event) => updateForm({ contrastRequired: event.target.checked })} /> Contrast required</label>
+                <label className="flex items-center gap-1.5"><input type="checkbox" checked={form.reportRequired} onChange={(event) => updateForm({ reportRequired: event.target.checked })} /> Report required</label>
+                <label className="flex items-center gap-1.5"><input type="checkbox" checked={form.requiresAppointment} onChange={(event) => updateForm({ requiresAppointment: event.target.checked })} /> Appointment required</label>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/40 p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-teal-800">Laboratory details</div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Abbreviation
+                  <input value={form.abbreviation} onChange={(event) => updateForm({ abbreviation: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Specimen type
+                  <input value={form.specimenType} onChange={(event) => updateForm({ specimenType: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Container
+                  <input value={form.containerType} onChange={(event) => updateForm({ containerType: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Tube cap
+                  <select value={form.tubeCapColor} onChange={(event) => updateForm({ tubeCapColor: event.target.value as ProcedureForm['tubeCapColor'] })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold">
+                    {['lavender', 'gold', 'grey', 'yellow', 'red', 'blue', 'green'].map((colour) => (
+                      <option key={colour} value={colour}>{colour}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Sample volume (mL)
+                  <input type="number" min={0.1} step={0.1} value={form.sampleVolumeMl} onChange={(event) => updateForm({ sampleVolumeMl: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  TAT target (hours)
+                  <input type="number" min={0.5} step={0.5} value={form.tatHours} onChange={(event) => updateForm({ tatHours: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Approval workflow
+                  <select value={form.approvalWorkflow} onChange={(event) => updateForm({ approvalWorkflow: event.target.value as ProcedureForm['approvalWorkflow'] })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold">
+                    <option value="single_scientist">Single scientist</option>
+                    <option value="technical_plus_pathologist">Technical + pathologist</option>
+                    <option value="pathologist_mandatory">Pathologist mandatory</option>
+                  </select>
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600 md:col-span-2">
+                  Clinical information
+                  <input value={form.clinicalInfo} onChange={(event) => updateForm({ clinicalInfo: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600 md:col-span-2">
+                  Collection requirements
+                  <input value={form.collectionRequirements} onChange={(event) => updateForm({ collectionRequirements: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Methodology
+                  <input value={form.methodology} onChange={(event) => updateForm({ methodology: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600 md:col-span-3">
+                  Patient preparation
+                  <input value={form.patientPreparation} onChange={(event) => updateForm({ patientPreparation: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                </label>
+              </div>
+              <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
+                <input type="checkbox" checked={form.fastingRequired} onChange={(event) => updateForm({ fastingRequired: event.target.checked })} />
+                Fasting required
+              </label>
+
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">Reportable parameters</span>
+                  <button
+                    type="button"
+                    onClick={() => updateForm({ parameters: [...form.parameters, emptyParameter(form.parameters.length)] })}
+                    className="inline-flex items-center gap-1 rounded-lg border border-teal-200 px-2.5 py-1 text-[10px] font-bold text-teal-700 hover:bg-teal-50"
+                  >
+                    <Plus className="h-3 w-3" /> Add parameter
+                  </button>
+                </div>
+                {form.parameters.map((parameter, index) => (
+                  <div key={parameter.id} className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 p-2 md:grid-cols-12">
+                    <input value={parameter.name} onChange={(event) => updateParameter(index, { name: event.target.value })} placeholder="Parameter name" className="md:col-span-3 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                    <input value={parameter.code} onChange={(event) => updateParameter(index, { code: event.target.value })} placeholder="Code" className="md:col-span-2 rounded-lg border border-slate-200 px-2 py-1.5 font-mono text-[11px] font-semibold" />
+                    <select value={parameter.inputType} onChange={(event) => updateParameter(index, { inputType: event.target.value as ParameterForm['inputType'] })} className="md:col-span-2 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold">
+                      <option value="numeric">Numeric</option>
+                      <option value="qualitative">Qualitative</option>
+                      <option value="dropdown">Dropdown</option>
+                      <option value="text">Text</option>
+                    </select>
+                    <input value={parameter.unit} onChange={(event) => updateParameter(index, { unit: event.target.value })} placeholder="Unit" className="md:col-span-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                    {parameter.inputType === 'numeric' ? (
+                      <>
+                        <input type="number" value={parameter.normalMin} onChange={(event) => updateParameter(index, { normalMin: event.target.value })} placeholder="Min" className="md:col-span-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                        <input type="number" value={parameter.normalMax} onChange={(event) => updateParameter(index, { normalMax: event.target.value })} placeholder="Max" className="md:col-span-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                        <input type="number" value={parameter.criticalLow} onChange={(event) => updateParameter(index, { criticalLow: event.target.value })} placeholder="Crit low" className="md:col-span-1 rounded-lg border border-rose-200 px-2 py-1.5 text-[11px] font-semibold" />
+                        <input type="number" value={parameter.criticalHigh} onChange={(event) => updateParameter(index, { criticalHigh: event.target.value })} placeholder="Crit high" className="md:col-span-1 rounded-lg border border-rose-200 px-2 py-1.5 text-[11px] font-semibold" />
+                      </>
+                    ) : parameter.inputType === 'dropdown' ? (
+                      <input value={parameter.dropdownOptions} onChange={(event) => updateParameter(index, { dropdownOptions: event.target.value })} placeholder="Options, comma separated" className="md:col-span-4 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                    ) : (
+                      <input value={parameter.normalText} onChange={(event) => updateParameter(index, { normalText: event.target.value })} placeholder="Expected / normal text" className="md:col-span-4 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => updateForm({ parameters: form.parameters.filter((_, itemIndex) => itemIndex !== index) })}
+                      className="md:col-span-1 inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-rose-700 hover:bg-rose-100"
+                      aria-label="Remove parameter"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={save} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800">
+              <Save className="h-3.5 w-3.5" /> Save procedure
+            </button>
+            <button type="button" onClick={() => setForm(null)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1050px] text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Procedure</th>
+                <th className="px-4 py-3">Type</th>
+                <th className="px-4 py-3">Category / department</th>
+                <th className="px-4 py-3">Detail</th>
+                <th className="px-4 py-3">TAT / duration</th>
+                <th className="px-4 py-3">Price</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((row) => (
+                <tr key={row.key} className="hover:bg-slate-50/60">
+                  <td className="px-4 py-3">
+                    <div className="font-bold text-slate-800">{row.name}</div>
+                    <div className="font-mono text-[10px] text-slate-400">{row.code}</div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-bold ${row.type === 'imaging' ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-teal-200 bg-teal-50 text-teal-700'}`}>
+                      {row.type === 'imaging' ? <ScanLine className="h-3 w-3" /> : <FlaskConical className="h-3 w-3" />}
+                      {row.type === 'imaging' ? 'Imaging' : 'Laboratory'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-slate-600">{row.category}</td>
+                  <td className="px-4 py-3 text-slate-600">{row.detail}</td>
+                  <td className="px-4 py-3 font-mono text-slate-600">{row.turnaround}</td>
+                  <td className="px-4 py-3 font-mono font-semibold text-slate-800">
+                    {currentTenant.currency} {row.price.toFixed(2)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${row.active ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-500'}`}>
+                      {row.active ? 'Active' : 'Inactive'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex justify-end gap-1.5">
+                      <RowAction variant="secondary" icon={<Pencil className="h-3 w-3" />} onClick={() => openEdit(row)}>
+                        Edit
+                      </RowAction>
+                      <RowAction variant={row.active ? 'warning' : 'success'} onClick={() => toggleRow(row)}>
+                        {row.active ? 'Disable' : 'Enable'}
+                      </RowAction>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-12 text-center text-xs text-slate-400">
+                    No procedures match the current filters. Add an imaging or laboratory procedure to begin.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-3 text-[11px] text-slate-500">
+        One catalogue, one price list. Every change creates an auditable price-history entry and is used by
+        Service Requested, billing and the diagnostic worklists.
+      </div>
     </div>
   );
 };
