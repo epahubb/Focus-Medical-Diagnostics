@@ -145,6 +145,7 @@ import type {
   FacilityInvitation,
   FacilityMessage,
   Invoice,
+  InvoiceItem,
   LabOrder,
   LocalPacsNode,
   MarketplaceFulfilmentMode,
@@ -5621,8 +5622,8 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'Select at least one Laboratory test or Radiology examination to refer.' });
       return;
     }
-    if (clinicalIndication.length < 3) {
-      res.status(400).json({ error: 'Please provide clinical indication or provisional diagnosis.' });
+    if (clinicalIndication.length > 0 && clinicalIndication.length < 3) {
+      res.status(400).json({ error: 'Clinical indication is too short. Leave it blank or add a brief note.' });
       return;
     }
 
@@ -5972,6 +5973,174 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
     res.status(201).json({ ok: true, ...result });
   } catch (err) {
     handleRouteError(res, 'create physician referral', err);
+  }
+});
+
+apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'referral.create');
+    if (!authz) return;
+    const authUser = authz.user;
+    const physicianUserId = asTrimmedString(req.body?.physicianUserId, 120);
+    const patientId = asTrimmedString(req.body?.patientId, 120);
+    const invoiceId = asTrimmedString(req.body?.invoiceId, 120);
+    if (!assertValidId(physicianUserId) || !assertValidId(patientId) || !invoiceId) {
+      sendError(res, 400, 'Physician, patient and invoice are required.', 'invalid_request');
+      return;
+    }
+
+    const [physicianRows, patientRows, invoiceRows] = await Promise.all([
+      db
+        .select()
+        .from(users)
+        .where(and(eq(users.id, physicianUserId), eq(users.tenantId, authUser.tenantId)))
+        .limit(1),
+      db
+        .select()
+        .from(patients)
+        .where(and(eq(patients.id, patientId), eq(patients.tenantId, authUser.tenantId)))
+        .limit(1),
+      db
+        .select()
+        .from(invoices)
+        .where(and(eq(invoices.id, invoiceId), eq(invoices.tenantId, authUser.tenantId)))
+        .limit(1)
+    ]);
+    const physician = physicianRows[0];
+    const patient = patientRows[0];
+    if (!physician || physician.role !== 'physician') {
+      sendError(res, 404, 'Registered referring physician not found in this facility.', 'physician_not_found');
+      return;
+    }
+    if (!patient) {
+      sendError(res, 404, 'Patient not found in this facility.', 'patient_not_found');
+      return;
+    }
+
+    const existing = await db
+      .select({ id: physicianReferrals.id })
+      .from(physicianReferrals)
+      .where(
+        and(
+          eq(physicianReferrals.tenantId, authUser.tenantId),
+          eq(physicianReferrals.physicianUserId, physician.id),
+          eq(physicianReferrals.invoiceId, invoiceId)
+        )
+      )
+      .limit(1);
+    if (existing[0]) {
+      sendError(res, 409, 'A referral commission already exists for this physician and invoice.', 'referral_exists');
+      return;
+    }
+
+    const providedItems = Array.isArray(req.body?.items)
+      ? req.body.items
+          .slice(0, 100)
+          .map((item: { module?: unknown; serviceCode?: unknown; description?: unknown; total?: unknown }) => ({
+            module: item.module === 'lab' ? ('lab' as const) : ('radiology' as const),
+            serviceCode: asTrimmedString(item.serviceCode, 60).toUpperCase(),
+            description: asTrimmedString(item.description, 200),
+            total: Math.max(0, Number(item.total) || 0)
+          }))
+          .filter((item: { serviceCode: string; total: number }) => item.serviceCode && item.total > 0)
+      : [];
+    const invoiceRecord = invoiceRows[0];
+    const invoiceItems = invoiceRecord
+      ? (invoiceRecord.items as InvoiceItem[]).map((item) => ({
+          module: item.module === 'lab' ? ('lab' as const) : ('radiology' as const),
+          serviceCode: item.serviceCode,
+          description: item.description,
+          total: item.total
+        }))
+      : providedItems;
+    const totalCost = invoiceRecord
+      ? Number(invoiceRecord.total || 0)
+      : Number(
+          (req.body?.totalCost !== undefined
+            ? Number(req.body.totalCost) || 0
+            : invoiceItems.reduce((sum: number, item: { total: number }) => sum + item.total, 0)
+          ).toFixed(2)
+        );
+    if (invoiceItems.length === 0 || totalCost <= 0) {
+      sendError(res, 400, 'The invoice has no billable diagnostic services.', 'empty_invoice');
+      return;
+    }
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, authUser.tenantId)).limit(1);
+    const targetTenant = tenantRows[0];
+    if (!targetTenant) {
+      sendError(res, 404, 'Facility not found.', 'not_found');
+      return;
+    }
+
+    const commission = computeReferralCommission(
+      targetTenant,
+      totalCost,
+      invoiceItems.map((item: { module: 'lab' | 'radiology'; serviceCode: string; description: string; total: number }) => ({
+        module: item.module,
+        serviceCode: item.serviceCode,
+        serviceName: item.description,
+        total: item.total
+      }))
+    );
+    const serviceSummary =
+      asTrimmedString(req.body?.serviceSummary, 300) ||
+      invoiceItems.map((item: { description: string }) => item.description).filter(Boolean).join(', ');
+    const radiologyOrderIds = Array.isArray(req.body?.radiologyOrderIds)
+      ? req.body.radiologyOrderIds
+          .map((value: unknown) => asTrimmedString(value, 120))
+          .filter(Boolean)
+      : [];
+    const nowIso = new Date().toISOString();
+    const referral: PhysicianReferral = {
+      id: `ref-${crypto.randomUUID()}`,
+      referralNumber: `REF-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
+      physicianUserId: physician.id,
+      physicianName: physician.name,
+      physicianEmail: physician.email,
+      licenseNumber: physician.licenseNumber || 'Not provided',
+      tenantId: targetTenant.id,
+      tenantName: targetTenant.name,
+      branchId: targetTenant.activeBranchId,
+      patientId: patient.id,
+      patientName: `${patient.firstName} ${patient.lastName}`,
+      patientPhone: patient.phone,
+      clinicalIndication: asTrimmedString(req.body?.clinicalIndication, 1000),
+      priority:
+        req.body?.priority === 'urgent' || req.body?.priority === 'stat'
+          ? req.body.priority
+          : 'routine',
+      labOrderId: asTrimmedString(req.body?.labOrderId, 120) || undefined,
+      radiologyOrderId: radiologyOrderIds[0] || undefined,
+      invoiceId,
+      serviceSummary,
+      totalCost,
+      quotationStatus: 'quoted',
+      quotedAmount: totalCost,
+      quotationNotes: 'Facility service request linked to the referring physician.',
+      commissionType: commission.commissionType,
+      commissionRate: commission.commissionRate,
+      commissionAmount: commission.commissionAmount,
+      commissionBreakdown: commission.commissionBreakdown,
+      commissionStatus: 'earned',
+      appointmentDate: asTrimmedString(req.body?.appointmentDate, 60) || undefined,
+      createdAt: nowIso
+    };
+    await db.insert(physicianReferrals).values(referral);
+    await db.insert(auditLogs).values({
+      id: `log-staff-ref-${crypto.randomUUID()}`,
+      tenantId: targetTenant.id,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Referral Commissions',
+      action: 'Service Request Referral Recorded',
+      details: `${referral.referralNumber}: ${physician.name} referred ${referral.patientName} for ${serviceSummary}; commission ${formatCurrency(commission.commissionAmount, targetTenant.currency)} earned on invoice ${invoiceId}.`,
+      timestamp: nowIso
+    });
+    res.status(201).json({ ok: true, referral });
+  } catch (err) {
+    handleRouteError(res, 'record service request referral', err);
   }
 });
 

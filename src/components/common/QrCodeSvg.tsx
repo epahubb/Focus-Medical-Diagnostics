@@ -9,7 +9,7 @@ interface QrCodeSvgProps {
 
 export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({ value, size = 72, className = '' }) => {
   const qrPathData = useMemo(() => {
-    const safeVal = (value || 'TEAPCARE').trim() || 'TEAPCARE';
+    const safeVal = (value || 'FOCUS MEDICAL').trim() || 'FOCUS MEDICAL';
     try {
       const qr = QRCode.create(safeVal, { errorCorrectionLevel: 'M' });
       const count = qr.modules.size;

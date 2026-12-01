@@ -111,7 +111,7 @@ export const ReportVerificationModal: React.FC<ReportVerificationModalProps> = (
       className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-label="TeapCare Clinical Document Verification Tool"
+      aria-label="Focus Medical Diagnostics Clinical Document Verification Tool"
     >
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden my-auto">
         <div className="bg-[#022759] text-white px-5 py-4 flex items-center justify-between gap-3">

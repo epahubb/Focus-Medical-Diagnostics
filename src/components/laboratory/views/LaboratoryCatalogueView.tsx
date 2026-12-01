@@ -14,6 +14,7 @@ import { useLaboratory, LAB_DEPARTMENTS } from '../../../context/LaboratoryConte
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
 import type {
   LabDepartmentName,
@@ -179,6 +180,8 @@ export const LaboratoryCatalogueView: React.FC<Props> = ({ searchQuery = '', emb
       })
       .sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
   }, [testCatalogue, search, departmentFilter, statusFilter]);
+
+  const testPagination = useTablePagination(filteredTests, 10);
 
   const activeCount = testCatalogue.filter((test) => test.enabled).length;
   const departmentCount = new Set(testCatalogue.map((test) => test.department)).size;
@@ -566,7 +569,7 @@ export const LaboratoryCatalogueView: React.FC<Props> = ({ searchQuery = '', emb
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredTests.map((test) => (
+              {testPagination.paged.map((test) => (
                 <tr key={test.id} className="hover:bg-slate-50/60">
                   <td className="px-4 py-3">
                     <div className="font-bold text-slate-800">{test.name}</div>
@@ -618,6 +621,13 @@ export const LaboratoryCatalogueView: React.FC<Props> = ({ searchQuery = '', emb
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={testPagination.page}
+          pageSize={testPagination.pageSize}
+          total={filteredTests.length}
+          onPageChange={testPagination.setPage}
+          onPageSizeChange={testPagination.setPageSize}
+        />
       </div>
 
       {canManage && (

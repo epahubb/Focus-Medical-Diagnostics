@@ -21,6 +21,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import type { Tenant, User, UserRole } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 
@@ -222,6 +223,8 @@ export const FacilityUserManagementView: React.FC = () => {
         .some((value) => String(value).toLowerCase().includes(term));
     });
   }, [staffUsers, roleFilter, statusFilter, search, tenantById]);
+
+  const staffPagination = useTablePagination(filteredStaff, 10);
 
   const openCreate = () => {
     setError('');
@@ -525,7 +528,7 @@ export const FacilityUserManagementView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredStaff.map((user) => {
+                staffPagination.paged.map((user) => {
                   const tenant = tenantById.get(user.tenantId);
                   const isSelf = user.id === activeUser.id;
                   const platformAccount = ['super_admin', 'platform_support'].includes(user.role);
@@ -654,6 +657,13 @@ export const FacilityUserManagementView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={staffPagination.page}
+          pageSize={staffPagination.pageSize}
+          total={filteredStaff.length}
+          onPageChange={staffPagination.setPage}
+          onPageSizeChange={staffPagination.setPageSize}
+        />
       </div>
 
       {canManage && (

@@ -52,7 +52,7 @@ async function readStored(): Promise<StoredSmtpSettings | null> {
     port: Number(payload.port) || 587,
     secure: Boolean(payload.secure),
     username: typeof payload.username === 'string' ? payload.username : '',
-    fromName: typeof payload.fromName === 'string' ? payload.fromName : 'TeapCare',
+    fromName: typeof payload.fromName === 'string' ? payload.fromName : 'Focus Medical Diagnostics',
     fromEmail: typeof payload.fromEmail === 'string' ? payload.fromEmail : '',
     replyTo: typeof payload.replyTo === 'string' ? payload.replyTo : '',
     passwordEncrypted: typeof payload.passwordEncrypted === 'string' ? payload.passwordEncrypted : undefined
@@ -67,7 +67,7 @@ export async function getSmtpSettings(): Promise<SmtpSettings & { hasPassword: b
     port: stored?.port ?? 587,
     secure: stored?.secure ?? false,
     username: stored?.username ?? '',
-    fromName: stored?.fromName ?? 'TeapCare',
+    fromName: stored?.fromName ?? 'Focus Medical Diagnostics',
     fromEmail: stored?.fromEmail ?? '',
     replyTo: stored?.replyTo ?? '',
     hasPassword: Boolean(stored?.passwordEncrypted)
@@ -90,7 +90,7 @@ export async function saveSmtpSettings(input: SmtpSettingsInput): Promise<SmtpSe
     port: input.port,
     secure: Boolean(input.secure),
     username: input.username.trim(),
-    fromName: input.fromName.trim() || 'TeapCare',
+    fromName: input.fromName.trim() || 'Focus Medical Diagnostics',
     fromEmail: input.fromEmail.trim(),
     replyTo: input.replyTo.trim(),
     passwordEncrypted

@@ -118,8 +118,8 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
       setError('Enter the patient name and a valid phone number, or select a previously referred patient.');
       return;
     }
-    if (indication.trim().length < 3) {
-      setError('Provide the clinical indication for the referral.');
+    if (indication.trim().length > 0 && indication.trim().length < 3) {
+      setError('Clinical indication is too short. Leave it blank or add a brief note.');
       return;
     }
     setBusy(true);

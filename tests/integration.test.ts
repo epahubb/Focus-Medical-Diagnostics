@@ -1138,6 +1138,76 @@ test('24 patients can be registered with age only', async () => {
   assert.equal(stored.dateOfBirth, 'Not Recorded');
 });
 
+test('25 walk-in service requests record a referral commission', async () => {
+  const receptionist = await login('reception@teapcare.test');
+  const invoiceId = `inv-ref-staff-${Date.now()}`;
+  const invoice = await receptionist.post('/api/invoices', {
+    id: invoiceId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    invoiceNumber: `INV-REF-${Date.now()}`,
+    patientId: 'pat-test-link',
+    patientName: 'Yaa Asantewaa',
+    items: [
+      {
+        id: 'item-1',
+        module: 'lab',
+        serviceCode: 'HEM-FBC',
+        description: 'Full Blood Count',
+        quantity: 1,
+        unitPrice: 120,
+        total: 120,
+        referenceId: 'ref-test'
+      }
+    ],
+    subtotal: 120,
+    discount: 0,
+    tax: 0,
+    total: 120,
+    amountPaid: 0,
+    balance: 120,
+    status: 'unpaid',
+    createdAt: new Date().toISOString(),
+    payments: []
+  });
+  assert.equal(invoice.status, 201, JSON.stringify(invoice.body));
+
+  const referral = await receptionist.post('/api/staff/referrals', {
+    physicianUserId: 'usr-test-physician',
+    patientId: 'pat-test-link',
+    invoiceId,
+    serviceSummary: 'Full Blood Count',
+    clinicalIndication: '',
+    priority: 'routine',
+    totalCost: 120,
+    items: [
+      { module: 'lab', serviceCode: 'HEM-FBC', description: 'Full Blood Count', total: 120 }
+    ]
+  });
+  assert.equal(referral.status, 201, JSON.stringify(referral.body));
+  assert.equal(referral.body.referral.commissionStatus, 'earned');
+  assert.ok(referral.body.referral.commissionAmount >= 0);
+
+  const duplicate = await receptionist.post('/api/staff/referrals', {
+    physicianUserId: 'usr-test-physician',
+    patientId: 'pat-test-link',
+    invoiceId,
+    serviceSummary: 'Full Blood Count',
+    totalCost: 120,
+    items: [
+      { module: 'lab', serviceCode: 'HEM-FBC', description: 'Full Blood Count', total: 120 }
+    ]
+  });
+  assert.equal(duplicate.status, 409, 'the same invoice cannot create duplicate commissions');
+
+  const bootstrap = await receptionist.get('/api/bootstrap');
+  const stored = bootstrap.body.physicianReferrals.find(
+    (item: any) => item.id === referral.body.referral.id
+  );
+  assert.ok(stored, 'commission must be visible in the referral commission table');
+  assert.equal(stored.invoiceId, invoiceId);
+});
+
 test('14 impersonation responses never expose bearer tokens', async () => {
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const bootstrap = await admin.get('/api/bootstrap');

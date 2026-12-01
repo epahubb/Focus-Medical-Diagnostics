@@ -1,4 +1,4 @@
-# TeapCare Diagnostics — Integrated LIMS, RIS & PACS
+# Focus Medical Diagnostics - Integrated LIMS, RIS & PACS
 
 This is the integrated diagnostic application for **one diagnostic facility**. It combines a laboratory information management system (LIMS) with radiology information, PACS and reporting workflows on a shared patient, billing, audit and access-control spine.
 

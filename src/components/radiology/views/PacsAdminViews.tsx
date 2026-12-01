@@ -1094,7 +1094,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                   <tr>
                     <td colSpan={6} className="py-8 text-center text-slate-500">
                       {queuedItems.length === 0
-                        ? 'All local studies, metadata, and verified reports are synchronised with TeapCare Cloud. Toggle Simulate Offline Mode above and ingest a study to verify offline buffering and auto-resume.'
+                        ? 'All local studies, metadata, and verified reports are synchronised with Focus Medical Diagnostics Cloud. Toggle Simulate Offline Mode above and ingest a study to verify offline buffering and auto-resume.'
                         : 'No queued studies match the current search or filter.'}
                     </td>
                   </tr>

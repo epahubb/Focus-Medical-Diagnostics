@@ -250,8 +250,8 @@ export function assessRadiologyEligibility(input: RadiologyEligibilityInput): Ra
       'clinical-history',
       'clinical',
       'Clinical justification',
-      'fail',
-      'A clinical history or diagnostic question is required for radiology vetting.'
+      'pass',
+      'No clinical history recorded. This is optional and can be added by the reviewing clinician.'
     );
   } else if (historyLength < 15) {
     pushCheck(

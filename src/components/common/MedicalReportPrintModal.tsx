@@ -190,7 +190,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
         timestamp: prescription?.dispenseHistory?.[0]?.dispensedAt || prescription?.createdAt
       };
     }
-    const cashierHint = receiptData?.cashierName || 'TeapCare Finance Desk';
+    const cashierHint = receiptData?.cashierName || 'Focus Medical Diagnostics Finance Desk';
     const prof = resolveStaffProfile(cashierHint, staffPool, tenant.id, ['cashier', 'org_admin']);
     return {
       roleLabel: 'Issued By (Revenue Officer)',
@@ -702,7 +702,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               <div className="relative z-10 space-y-5 mb-8 text-xs">
                 <div className="border-b border-slate-300 pb-2 flex items-center justify-between">
                   <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900">
-                    Official Payment Receipt &amp; Settlement Statement
+                    Payment Receipt
                   </h2>
                   <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
                     SETTLED
@@ -723,21 +723,70 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                     <span className="font-mono text-slate-800">{receiptData.transactionRef}</span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block text-[11px]">Amount Settled</span>
+                    <span className="text-slate-500 block text-[11px]">Amount Paid</span>
                     <span className="font-mono font-extrabold text-emerald-700 text-sm">
                       {tenant.currency || 'GHS'} {Number(receiptData.amount || 0).toFixed(2)}
                     </span>
                   </div>
                 </div>
+
+                {Array.isArray(receiptData.invoice?.items) && receiptData.invoice.items.length > 0 && (
+                  <div className="overflow-hidden rounded-lg border border-slate-200">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-slate-50 text-slate-500">
+                        <tr>
+                          <th className="px-3 py-2 font-semibold">Procedure / service</th>
+                          <th className="px-3 py-2 text-center font-semibold">Qty</th>
+                          <th className="px-3 py-2 text-right font-semibold">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {receiptData.invoice.items.map((item: { id?: string; description?: string; quantity?: number; total?: number }, index: number) => (
+                          <tr key={item.id || index}>
+                            <td className="px-3 py-2 font-medium text-slate-800">
+                              {item.description || 'Diagnostic service'}
+                            </td>
+                            <td className="px-3 py-2 text-center font-mono text-slate-600">
+                              {Number(item.quantity || 1)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-semibold text-slate-900">
+                              {tenant.currency || 'GHS'} {Number(item.total || 0).toFixed(2)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px]">
+                  <span className="text-slate-500">
+                    Invoice total{' '}
+                    <strong className="font-mono text-slate-900">
+                      {tenant.currency || 'GHS'} {Number(receiptData.invoice?.total ?? receiptData.amount ?? 0).toFixed(2)}
+                    </strong>
+                  </span>
+                  <span className="text-slate-500">
+                    Balance{' '}
+                    <strong className="font-mono text-slate-900">
+                      {tenant.currency || 'GHS'} {Number(receiptData.invoice?.balance ?? 0).toFixed(2)}
+                    </strong>
+                  </span>
+                  <span className="rounded bg-emerald-50 px-2 py-1 font-bold uppercase text-emerald-700">
+                    {receiptData.method?.replace(/_/g, ' ') || 'payment'}
+                  </span>
+                </div>
               </div>
             )}
 
-            {/* Dual Clinician Digital Signatures + Cryptographic Verification Strip */}
+            {/* Clinician Digital Signatures (not shown on financial receipts) */}
             <div className="relative z-10 border-t-2 border-slate-900 pt-5 mt-6 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <SignatureDisplay {...performer} />
-                <SignatureDisplay {...verifier} />
-              </div>
+              {type !== 'receipt' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <SignatureDisplay {...performer} />
+                  <SignatureDisplay {...verifier} />
+                </div>
+              )}
 
               <div className="rounded-xl border border-slate-200 bg-slate-900 text-white p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[11px]">
                 <div className="space-y-1 min-w-0">

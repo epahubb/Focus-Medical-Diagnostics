@@ -55,7 +55,7 @@ export function applyPageSeo(config: PageSeoConfig): void {
   const canonicalUrl = config.canonicalPath
     ? `${origin}${config.canonicalPath.startsWith('/') ? config.canonicalPath : `/${config.canonicalPath}`}`
     : `${origin}${window.location.pathname}`;
-  const ogImageUrl = `${origin}/og-teapcare.svg`;
+  const ogImageUrl = `${origin}/og-focus-medical.svg`;
 
   upsertMetaTag('name', 'description', config.description);
   upsertMetaTag(

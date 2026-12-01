@@ -158,7 +158,8 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     physicianAffiliations,
     facilityInvitations,
     createFacilityInvitation,
-    createCombinedInvoice
+    createCombinedInvoice,
+    recordStaffReferral
   } = useApp();
   const {
     examCatalogue,
@@ -284,7 +285,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
 
   const [patientQuery, setPatientQuery] = useState('');
   const [patientId, setPatientId] = useState('');
-  const [examId, setExamId] = useState('');
+  const [selectedExamIds, setSelectedExamIds] = useState<string[]>([]);
   const [selectedLabTestIds, setSelectedLabTestIds] = useState<string[]>([]);
   const [labTestSearch, setLabTestSearch] = useState('');
   const [labFastingStatus, setLabFastingStatus] = useState<'Fasting (8-12h)' | 'Random / Non-Fasting' | 'Post-Prandial' | 'Timed Collection'>('Random / Non-Fasting');
@@ -363,10 +364,9 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   }, []);
 
   useEffect(() => {
-    if (examId && !activeExams.some((exam) => exam.id === examId)) {
-      setExamId('');
-    }
-  }, [activeExams, examId]);
+    const activeIds = new Set(activeExams.map((exam) => exam.id));
+    setSelectedExamIds((current) => current.filter((id) => activeIds.has(id)));
+  }, [activeExams]);
 
   useEffect(() => {
     if (referringPhysicianValue) return;
@@ -376,7 +376,15 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   }, [activeUser.id, activeUser.role, referringPhysicianOptions, referringPhysicianValue]);
 
   const selectedPatient = tenantPatients.find((patient) => patient.id === patientId) || null;
-  const selectedExam = examCatalogue.find((exam) => exam.id === examId) || null;
+  const selectedExams = examCatalogue.filter((exam) => selectedExamIds.includes(exam.id));
+  const selectedExamTotal = selectedExams.reduce(
+    (sum, exam) =>
+      sum +
+      (insuranceProvider.trim() && exam.insurancePrice && exam.insurancePrice > 0
+        ? exam.insurancePrice
+        : exam.price),
+    0
+  );
   const selectedReferrer =
     referringPhysicianOptions.find((option) => option.value === referringPhysicianValue) || null;
 
@@ -399,24 +407,31 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       ? [selectedPatient, ...visiblePatients]
       : visiblePatients;
 
-  const eligibility = useMemo(() => {
-    if (!selectedPatient || !selectedExam) return null;
-    return assessRadiologyEligibility({
-      patient: selectedPatient,
-      exam: selectedExam,
-      insuranceProvider,
-      insurancePolicyNo,
-      clinicalHistory,
-      scheduledDate: scheduledDate ? new Date(scheduledDate).toISOString() : '',
-      laterality,
-      pregnancyStatus,
-      contrastReadiness,
-      existingOrders: tenantOrders,
-      currency: currentTenant.currency
-    });
+  const eligibilityResults = useMemo(() => {
+    if (!selectedPatient || selectedExamIds.length === 0) return [];
+    return selectedExamIds
+      .map((id) => examCatalogue.find((exam) => exam.id === id))
+      .filter((exam): exam is NonNullable<typeof exam> => Boolean(exam))
+      .map((exam) => ({
+        exam,
+        result: assessRadiologyEligibility({
+          patient: selectedPatient,
+          exam,
+          insuranceProvider,
+          insurancePolicyNo,
+          clinicalHistory,
+          scheduledDate: scheduledDate ? new Date(scheduledDate).toISOString() : '',
+          laterality,
+          pregnancyStatus,
+          contrastReadiness,
+          existingOrders: tenantOrders,
+          currency: currentTenant.currency
+        })
+      }));
   }, [
     selectedPatient,
-    selectedExam,
+    selectedExamIds,
+    examCatalogue,
     insuranceProvider,
     insurancePolicyNo,
     clinicalHistory,
@@ -428,14 +443,48 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     currentTenant.currency
   ]);
 
-  const lateralityRequired = Boolean(selectedExam?.laterality && selectedExam.laterality !== 'not_applicable');
+  const eligibility = useMemo(() => {
+    if (eligibilityResults.length === 0) return null;
+    const checks = eligibilityResults.flatMap((entry) => entry.result.checks);
+    const failures = eligibilityResults.reduce((sum, entry) => sum + entry.result.failures, 0);
+    const warnings = eligibilityResults.reduce((sum, entry) => sum + entry.result.warnings, 0);
+    const status: RadiologyEligibilityStatus =
+      failures > 0 ? 'not_eligible' : warnings > 0 ? 'review' : 'eligible';
+    const firstBilling = eligibilityResults[0].result.billing;
+    return {
+      status,
+      summary: `${eligibilityResults.length} examination(s) checked · ${failures} blocking issue(s) · ${warnings} warning(s).`,
+      checks,
+      failures,
+      warnings,
+      requiresDuplicateAcknowledgement: eligibilityResults.some(
+        (entry) => entry.result.requiresDuplicateAcknowledgement
+      ),
+      duplicateOrder:
+        eligibilityResults.find((entry) => entry.result.duplicateOrder)?.result.duplicateOrder || null,
+      lateralityRequired: eligibilityResults.some((entry) => entry.result.lateralityRequired),
+      pregnancyRequired: eligibilityResults.some((entry) => entry.result.pregnancyRequired),
+      contrastRequired: eligibilityResults.some((entry) => entry.result.contrastRequired),
+      billing: {
+        route: firstBilling.route,
+        listPrice: eligibilityResults.reduce((sum, entry) => sum + entry.result.billing.listPrice, 0),
+        billedAmount: eligibilityResults.reduce((sum, entry) => sum + entry.result.billing.billedAmount, 0),
+        insuranceTariff: firstBilling.insuranceTariff,
+        nhisCode: firstBilling.nhisCode
+      }
+    };
+  }, [eligibilityResults]);
+
+  const lateralityRequired = Boolean(
+    selectedExams.some((exam) => exam.laterality && exam.laterality !== 'not_applicable')
+  );
   const pregnancyRequired = Boolean(eligibility?.pregnancyRequired);
-  const contrastRequired = Boolean(selectedExam?.contrastRequired);
+  const contrastRequired = Boolean(eligibility?.contrastRequired);
 
   const resetForm = () => {
     setPatientId('');
     setPatientQuery('');
-    setExamId('');
+    setSelectedExamIds([]);
     setSelectedLabTestIds([]);
     setLabTestSearch('');
     setLabFastingStatus('Random / Non-Fasting');
@@ -454,14 +503,14 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     setPriority('routine');
     setScheduledDate(defaultSlot());
     setLaterality(
-      selectedExam?.laterality === 'left' ||
-        selectedExam?.laterality === 'right' ||
-        selectedExam?.laterality === 'bilateral'
-        ? selectedExam.laterality
+      selectedExams[0]?.laterality === 'left' ||
+        selectedExams[0]?.laterality === 'right' ||
+        selectedExams[0]?.laterality === 'bilateral'
+        ? selectedExams[0].laterality
         : ''
     );
     setPregnancyStatus('');
-    setContrastReadiness(selectedExam?.contrastRequired ? '' : 'not_required');
+    setContrastReadiness(selectedExams.some((exam) => exam.contrastRequired) ? '' : 'not_required');
     setDuplicateAcknowledged(false);
     setFormError('');
   };
@@ -541,15 +590,24 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   };
 
   const selectExam = (id: string) => {
-    const exam = examCatalogue.find((item) => item.id === id);
-    setExamId(id);
-    setLaterality(
-      exam?.laterality === 'left' || exam?.laterality === 'right' || exam?.laterality === 'bilateral'
-        ? exam.laterality
-        : ''
+    const nextIds = selectedExamIds.includes(id)
+      ? selectedExamIds.filter((examIdValue) => examIdValue !== id)
+      : [...selectedExamIds, id];
+    setSelectedExamIds(nextIds);
+    const chosen = examCatalogue.filter((exam) => nextIds.includes(exam.id));
+    const lateral = chosen.find(
+      (exam) =>
+        exam.laterality === 'left' ||
+        exam.laterality === 'right' ||
+        exam.laterality === 'bilateral'
     );
+    const lateralValue: RadiologyLaterality | '' =
+      lateral && lateral.laterality && lateral.laterality !== 'not_applicable'
+        ? lateral.laterality
+        : '';
+    setLaterality(lateralValue);
     setPregnancyStatus('');
-    setContrastReadiness(exam?.contrastRequired ? '' : 'not_required');
+    setContrastReadiness(chosen.some((exam) => exam.contrastRequired) ? '' : 'not_required');
     setDuplicateAcknowledged(false);
   };
 
@@ -559,7 +617,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     setDuplicateAcknowledged(false);
   };
 
-  const submitRequest = (event: React.FormEvent) => {
+  const submitRequest = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError('');
     setSuccess('');
@@ -568,11 +626,11 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       setFormError('Select a patient before creating the service request.');
       return;
     }
-    if (!selectedExam && selectedLabTests.length === 0) {
+    if (selectedExams.length === 0 && selectedLabTests.length === 0) {
       setFormError('Select at least one imaging examination or laboratory test.');
       return;
     }
-    if (selectedExam && !canCreateImaging) {
+    if (selectedExams.length > 0 && !canCreateImaging) {
       setFormError('Your role cannot create imaging requests. Remove the imaging examination or contact an administrator.');
       return;
     }
@@ -584,7 +642,14 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       setFormError('Select a registered referring physician, or register the physician first.');
       return;
     }
-    if (selectedExam) {
+    const affiliatedPhysician =
+      selectedReferrer.value.startsWith('aff:')
+        ? physicianAffiliations.find((affiliation) => `aff:${affiliation.id}` === selectedReferrer.value)
+        : null;
+    const referralPhysicianUserId = selectedReferrer.value.startsWith('usr:')
+      ? selectedReferrer.value.slice(4)
+      : affiliatedPhysician?.physicianUserId || '';
+    if (selectedExams.length > 0) {
       if (!eligibility) {
         setFormError('Complete the request details so imaging eligibility can be assessed.');
         return;
@@ -627,20 +692,20 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       referenceId: string;
     }> = [];
 
-    if (selectedExam) {
+    selectedExams.forEach((exam) => {
       const chargeablePrice =
-        insuranceProvider.trim() && selectedExam.insurancePrice && selectedExam.insurancePrice > 0
-          ? selectedExam.insurancePrice
-          : selectedExam.price;
+        insuranceProvider.trim() && exam.insurancePrice && exam.insurancePrice > 0
+          ? exam.insurancePrice
+          : exam.price;
       invoiceItems.push({
         module: 'radiology',
-        serviceCode: selectedExam.code,
-        description: `${selectedExam.name} (${selectedExam.modality})`,
+        serviceCode: exam.code,
+        description: `${exam.name} (${exam.modality})`,
         quantity: 1,
         unitPrice: chargeablePrice,
         referenceId
       });
-    }
+    });
 
     selectedLabTests.forEach((test) => {
       invoiceItems.push({
@@ -655,10 +720,11 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
 
     const invoice = createCombinedInvoice(selectedPatient.id, invoiceItems);
 
-    const createdImaging = selectedExam
-      ? createIntegratedImagingRequest({
+    const createdImaging = selectedExams
+      .map((exam) =>
+        createIntegratedImagingRequest({
           patientId: selectedPatient.id,
-          examId: selectedExam.id,
+          examId: exam.id,
           referringDoctor: selectedReferrer.name,
           clinicalHistory: clinicalHistory.trim(),
           priority,
@@ -671,11 +737,13 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
           eligibilityChecks: eligibility?.checks,
           laterality: laterality || undefined,
           pregnancyStatus: pregnancyStatus || undefined,
-          contrastReadiness: contrastReadiness || (contrastRequired ? undefined : 'not_required'),
+          contrastReadiness:
+            contrastReadiness || (exam.contrastRequired ? undefined : 'not_required'),
           invoiceId: invoice.id,
           invoiceNumber: invoice.invoiceNumber
         })
-      : null;
+      )
+      .filter((order): order is NonNullable<typeof order> => Boolean(order));
 
     const createdLab =
       selectedLabTests.length > 0
@@ -693,18 +761,50 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
           })
         : null;
 
-    if ((selectedExam && !createdImaging) || (selectedLabTests.length > 0 && !createdLab)) {
+    if ((selectedExams.length > 0 && createdImaging.length !== selectedExams.length) || (selectedLabTests.length > 0 && !createdLab)) {
       setFormError('The request could not be completed. Confirm the procedure catalogue is active and try again.');
       return;
     }
 
+    let commissionNote = '';
+    if (referralPhysicianUserId) {
+      const referralResult = await recordStaffReferral({
+        physicianUserId: referralPhysicianUserId,
+        patientId: selectedPatient.id,
+        invoiceId: invoice.id,
+        labOrderId: createdLab?.id,
+        radiologyOrderIds: createdImaging.map((order) => order.id),
+        serviceSummary: invoice.items.map((item) => item.description).join(', '),
+        clinicalIndication: clinicalHistory.trim(),
+        priority,
+        totalCost: invoice.total,
+        items: invoice.items.map((item) => ({
+          module: item.module === 'lab' ? 'lab' : 'radiology',
+          serviceCode: item.serviceCode,
+          description: item.description,
+          total: item.total
+        }))
+      });
+      commissionNote = referralResult.ok
+        ? ' Referral commission recorded.'
+        : ` Referral commission could not be recorded: ${referralResult.error || 'unknown error'}.`;
+    }
+
     const parts: string[] = [];
-    if (createdImaging) parts.push(`imaging request ${createdImaging.accessionNumber}`);
+    if (createdImaging.length > 0) {
+      parts.push(
+        createdImaging.length === 1
+          ? `imaging request ${createdImaging[0].accessionNumber}`
+          : `${createdImaging.length} imaging requests`
+      );
+    }
     if (createdLab) parts.push(`laboratory request ${createdLab.orderNumber}`);
     setSuccess(
       `${parts.join(' and ')} created, billed on ${invoice.invoiceNumber}${
-        createdImaging ? ` and added to the ${createdImaging.modality} worklist` : ''
-      }${createdLab ? ' with specimen barcode ' + createdLab.sampleBarcode : ''}.`
+        createdImaging.length > 0
+          ? ` and added to the ${Array.from(new Set(createdImaging.map((order) => order.modality))).join(' / ')} worklist`
+          : ''
+      }${createdLab ? ' with specimen barcode ' + createdLab.sampleBarcode : ''}.${commissionNote}`
     );
     setShowForm(false);
     resetForm();
@@ -988,47 +1088,74 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Imaging examination <span className="font-normal text-slate-400">(optional)</span>
-                </label>
-                <select
-                  value={examId}
-                  onChange={(event) => selectExam(event.target.value)}
-                  disabled={!canCreateImaging}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
-                >
-                  <option value="">
-                    {canCreateImaging
-                      ? 'No imaging examination — laboratory-only request'
-                      : 'Imaging ordering is not available for your role'}
-                  </option>
-                  {activeExams.length === 0 && <option value="" disabled>No active examinations configured</option>}
-                  {Object.entries(
-                    activeExams.reduce<Record<string, typeof activeExams>>((groups, exam) => {
-                      (groups[exam.modality] ||= []).push(exam);
-                      return groups;
-                    }, {})
-                  ).map(([modality, exams]) => (
-                    <optgroup key={modality} label={modality}>
-                      {exams.map((exam) => (
-                        <option key={exam.id} value={exam.id}>
-                          {exam.name} · {currentTenant.currency} {exam.price.toFixed(2)}
-                          {exam.nhisCovered ? ' · NHIS covered' : ''}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-                {selectedExam && (
-                  <div className="mt-1 space-y-1 text-[11px] text-slate-500">
-                    <div className="font-mono text-[#2589FF]">
-                      {selectedExam.modality} · {selectedExam.bodyPart} · {selectedExam.durationMins} mins
-                      {selectedExam.nhisCode ? ` · ${selectedExam.nhisCode}` : ''}
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Imaging examinations <span className="font-normal text-slate-400">(multi-select)</span>
+                  </label>
+                  <span className="font-mono text-[10px] font-bold text-slate-700">
+                    {selectedExams.length} selected · {currentTenant.currency} {selectedExamTotal.toFixed(2)}
+                  </span>
+                </div>
+                <div className="max-h-44 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2">
+                  {!canCreateImaging ? (
+                    <div className="p-3 text-[11px] text-slate-400">
+                      Imaging ordering is not available for your role.
                     </div>
-                    <div>
-                      <span className="font-semibold text-slate-700">Preparation:</span>{' '}
-                      {selectedExam.preparationNotes || 'Standard protocol'}
+                  ) : activeExams.length === 0 ? (
+                    <div className="p-3 text-[11px] text-slate-400">
+                      No active examinations configured.
                     </div>
+                  ) : (
+                    Object.entries(
+                      activeExams.reduce<Record<string, typeof activeExams>>((groups, exam) => {
+                        (groups[exam.modality] ||= []).push(exam);
+                        return groups;
+                      }, {})
+                    ).map(([modality, exams]) => (
+                      <div key={modality} className="mb-2">
+                        <div className="px-1 py-1 text-[9px] font-bold uppercase tracking-wide text-slate-500">
+                          {modality}
+                        </div>
+                        <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                          {exams.map((exam) => {
+                            const selected = selectedExamIds.includes(exam.id);
+                            return (
+                              <label
+                                key={exam.id}
+                                className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] ${
+                                  selected
+                                    ? 'border-[#2589FF] bg-blue-50 text-blue-900'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  onChange={() => selectExam(exam.id)}
+                                  className="mt-0.5"
+                                />
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate font-bold">{exam.name}</span>
+                                  <span className="block truncate text-[9px] text-slate-500">
+                                    {exam.code} · {exam.bodyPart} · {currentTenant.currency}{' '}
+                                    {exam.price.toFixed(2)}
+                                  </span>
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                {selectedExams.length > 0 && (
+                  <div className="mt-1 space-y-0.5 text-[10px] text-slate-500">
+                    {selectedExams.map((exam) => (
+                      <div key={exam.id} className="font-mono">
+                        {exam.modality} · {exam.name} · {exam.durationMins} mins
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -1345,7 +1472,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
 
               <div className="md:col-span-2">
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Clinical history &amp; diagnostic question *
+                  Clinical history &amp; diagnostic question
                 </label>
                 <textarea
                   rows={3}
@@ -1411,8 +1538,8 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
 
             {!eligibility ? (
               <p className="text-xs text-slate-500">
-                {selectedExam
-                  ? 'Select a patient and examination to run patient, insurance and clinical eligibility checks.'
+                {selectedExams.length > 0
+                  ? 'Select a patient and at least one examination to run patient, insurance and clinical eligibility checks.'
                   : 'Imaging eligibility is not required for a laboratory-only request. Select an imaging examination to run safety checks.'}
               </p>
             ) : (
@@ -1488,7 +1615,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
             </button>
             <button
               type="submit"
-              disabled={!selectedPatient || (!selectedExam && selectedLabTests.length === 0) || eligibility?.status === 'not_eligible'}
+              disabled={!selectedPatient || (selectedExams.length === 0 && selectedLabTests.length === 0) || eligibility?.status === 'not_eligible'}
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
             >
               <TestTubes className="h-3.5 w-3.5" /> Create Request, Invoice &amp; Worklist

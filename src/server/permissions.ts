@@ -410,6 +410,7 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'POST', test: /^\/integrations\//, permission: 'facility.integration.manage' },
   { method: 'POST', test: /^\/reset-demo$/, permission: 'platform.destructive.reset' },
   { method: 'PUT', test: /^\/system\/operating-mode$/, permission: 'platform.maintenance.manage' },
+  { method: 'POST', test: /^\/staff\/referrals$/, permission: 'referral.create' },
   { method: 'POST', test: /^\/facility-invitations$/, permission: 'facility.invitation.create' },
   { method: 'DELETE', test: /^\/facility-invitations\/[^/]+$/, permission: 'facility.invitation.create' }
 ];

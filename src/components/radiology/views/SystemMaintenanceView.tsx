@@ -125,7 +125,7 @@ export const SystemMaintenanceView: React.FC = () => {
                 </div>
                 <div className="mt-1 text-[11px] leading-relaxed">
                   {isMaintenance
-                    ? 'All non-administrator operations are paused. Platform super administrators can still sign in and restore service.'
+                    ? 'All non-administrator operations are paused.'
                     : 'All facilities and users can work normally.'}
                 </div>
                 {status.updatedAt && (

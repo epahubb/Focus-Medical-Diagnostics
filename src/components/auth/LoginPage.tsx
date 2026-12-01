@@ -114,7 +114,7 @@ export const LoginPage: React.FC = () => {
   // First-Run Super Admin Setup State
   const [needsAdminSetup, setNeedsAdminSetup] = useState(false);
   const [setupName, setSetupName] = useState('Platform Super Admin');
-  const [setupEmail, setSetupEmail] = useState('superadmin@teapcare.com');
+  const [setupEmail, setSetupEmail] = useState('superadmin@focusmedicaldiagnostics.com');
   const [setupPassword, setSetupPassword] = useState('');
   const [setupDob, setSetupDob] = useState('');
   const [setupSubmitting, setSetupSubmitting] = useState(false);
@@ -500,9 +500,6 @@ export const LoginPage: React.FC = () => {
                 <div className="mt-1 font-medium leading-relaxed">
                   {maintenance.message ||
                     'All operations are paused while maintenance is completed. Please try again shortly.'}
-                </div>
-                <div className="mt-1 text-[10px] font-medium opacity-80">
-                  Platform super administrators can still sign in to restore service.
                 </div>
               </div>
             </div>

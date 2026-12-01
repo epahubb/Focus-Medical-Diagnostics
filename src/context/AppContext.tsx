@@ -306,6 +306,19 @@ interface AppContextType {
     radExamIds: string[];
   }) => Promise<{ ok: boolean; error?: string; referral?: PhysicianReferral }>;
 
+  recordStaffReferral: (payload: {
+    physicianUserId: string;
+    patientId: string;
+    invoiceId: string;
+    labOrderId?: string;
+    radiologyOrderIds?: string[];
+    serviceSummary: string;
+    clinicalIndication?: string;
+    priority?: 'routine' | 'urgent' | 'stat';
+    totalCost: number;
+    items: Array<{ module: 'lab' | 'radiology'; serviceCode: string; description: string; total: number }>;
+  }) => Promise<{ ok: boolean; error?: string; referral?: PhysicianReferral }>;
+
   // Patient Appointments, Facility Messaging, Paystack & mNotify Gateways
   patientAppointments: PatientAppointment[];
   facilityMessages: FacilityMessage[];
@@ -741,7 +754,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [moduleState, setModuleState] = useState<Record<string, unknown>>({});
   const [lisStateMap, setLisStateMap] = useState<Record<string, unknown>>({});
   const [systemBranding, setSystemBranding] = useState<SystemBranding>({
-    systemName: 'TeapCare',
+    systemName: 'Focus Medical Diagnostics',
     systemTagline: 'Integrated Diagnostic Management Platform',
     brandColor: '#0F766E',
     brandColorContrast: '#FFFFFF',
@@ -1282,7 +1295,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await refreshBootstrap(user.tenantId);
       return { ok: true, user, mfaSetupRequired: Boolean(data.mfaSetupRequired) };
     } catch {
-      return { ok: false, error: 'Unable to reach TeapCare authentication server.' };
+      return { ok: false, error: 'Unable to reach Focus Medical Diagnostics authentication server.' };
     }
   };
 
@@ -1320,7 +1333,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await refreshBootstrap(user.tenantId);
       return { ok: true, user };
     } catch {
-      return { ok: false, error: 'Unable to reach TeapCare authentication server.' };
+      return { ok: false, error: 'Unable to reach Focus Medical Diagnostics authentication server.' };
     }
   };
 
@@ -1359,7 +1372,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await refreshBootstrap(user.tenantId);
       return { ok: true, user };
     } catch {
-      return { ok: false, error: 'Unable to reach TeapCare registration server.' };
+      return { ok: false, error: 'Unable to reach Focus Medical Diagnostics registration server.' };
     }
   };
 
@@ -1793,7 +1806,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await refreshBootstrap(user.tenantId);
       return { ok: true, user, affiliations: affs };
     } catch {
-      return { ok: false, error: 'Unable to reach TeapCare physician onboarding service.' };
+      return { ok: false, error: 'Unable to reach Focus Medical Diagnostics physician onboarding service.' };
     }
   };
 
@@ -1845,6 +1858,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPatientAppointments((prev) => [d.appointment!, ...prev]);
     }
     return { ok: true, referral: d.referral };
+  };
+
+  const recordStaffReferral: AppContextType['recordStaffReferral'] = async (payload) => {
+    const result = await apiRequestWithResult<{ ok: boolean; referral: PhysicianReferral }>(
+      '/api/staff/referrals',
+      'POST',
+      payload
+    );
+    if (!result.ok || !result.data?.referral) {
+      return { ok: false, error: result.error || 'Unable to record the referral commission.' };
+    }
+    setPhysicianReferrals((prev) => [result.data!.referral, ...prev]);
+    logAudit(
+      'Record Referral Commission',
+      'Referral Commissions',
+      `${result.data.referral.referralNumber} for ${result.data.referral.physicianName}`
+    );
+    return { ok: true, referral: result.data.referral };
   };
 
   const updatePatientSelfProfile: AppContextType['updatePatientSelfProfile'] = async (payload) => {
@@ -2467,7 +2498,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await refreshBootstrap(createdTenant.id);
       return { ok: true, tenant: createdTenant, adminUser: createdAdmin };
     } catch {
-      return { ok: false, error: 'Unable to reach TeapCare onboarding service.' };
+      return { ok: false, error: 'Unable to reach Focus Medical Diagnostics onboarding service.' };
     }
   };
 
@@ -3779,6 +3810,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addPhysicianAffiliation,
         updatePhysicianAffiliationStatus,
         submitPhysicianReferral,
+        recordStaffReferral,
         patientAppointments,
         facilityMessages,
         updatePatientSelfProfile,

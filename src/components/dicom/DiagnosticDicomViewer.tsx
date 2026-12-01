@@ -2223,7 +2223,7 @@ export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = ({
             <ScanLine className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-extrabold tracking-tight">TeapCare Radiology</div>
+            <div className="truncate text-sm font-extrabold tracking-tight">Focus Medical Diagnostics Radiology</div>
             <div className="truncate text-[10px] uppercase tracking-[0.18em] text-slate-500">
               Diagnostic Workstation
             </div>

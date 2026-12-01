@@ -21,6 +21,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
@@ -87,6 +88,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
     settleReferralCommission,
     moduleState,
     saveModuleState,
+    refreshBootstrap,
     authenticatedUser,
     currentUser
   } = useApp();
@@ -162,6 +164,22 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
 
   const [referralSearch, setReferralSearch] = useState('');
   const [referralStatusFilter, setReferralStatusFilter] = useState('all');
+  const [referralDateFilter, setReferralDateFilter] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    if (menu === 'fin_referral_commissions') {
+      void refreshBootstrap();
+    }
+    // Refresh once when the commission ledger is opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menu]);
+
+  const refreshCommissions = async () => {
+    setRefreshing(true);
+    await refreshBootstrap();
+    setRefreshing(false);
+  };
   const [pendingSearch, setPendingSearch] = useState('');
   const [pendingDateFilter, setPendingDateFilter] = useState('all');
   const [receiptSearch, setReceiptSearch] = useState('');
@@ -207,13 +225,14 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   const referralSearchText = referralSearch.trim().toLowerCase();
   const filteredReferrals = referralCommissions.filter((referral) => {
     const status = referral.commissionStatus || 'pending';
+    if (referralDateFilter && referral.createdAt.slice(0, 10) !== referralDateFilter) return false;
     const haystack = [
       referral.referralNumber,
       referral.patientName,
       referral.physicianName,
       referral.serviceSummary,
       status,
-      referral.totalCost.toFixed(2),
+      (referral.totalCost || 0).toFixed(2),
       (referral.commissionAmount || 0).toFixed(2)
     ]
       .join(' ')
@@ -224,6 +243,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
     );
   });
 
+  const referralPagination = useTablePagination(filteredReferrals, 10);
   const pendingSearchText = pendingSearch.trim().toLowerCase();
   const filteredPendingInvoices = pendingInvoices.filter((invoice) => {
     const haystack = [
@@ -581,11 +601,22 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
     ).length;
     return (
       <div className="space-y-5">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-            <Users className="h-5 w-5 text-[#2589FF]" /> Referral Commissions
-          </h2>
-          <p className="text-xs text-slate-500">Commission earned by referring clinicians, linked to each procedure.</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+              <Users className="h-5 w-5 text-[#2589FF]" /> Referral Commissions
+            </h2>
+            <p className="text-xs text-slate-500">Commission earned by referring clinicians, linked to each procedure.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshCommissions()}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF] disabled:opacity-60"
+          >
+            {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <History className="h-3.5 w-3.5" />}
+            Refresh
+          </button>
         </div>
         <TableSummaryCards
           cards={[
@@ -618,8 +649,27 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
           onClear={() => {
             setReferralSearch('');
             setReferralStatusFilter('all');
+            setReferralDateFilter('');
           }}
         />
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
+          <span>Referral date</span>
+          <input
+            type="date"
+            value={referralDateFilter}
+            onChange={(event) => setReferralDateFilter(event.target.value)}
+            className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+          />
+          {referralDateFilter && (
+            <button
+              type="button"
+              onClick={() => setReferralDateFilter('')}
+              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+            >
+              Clear date
+            </button>
+          )}
+        </div>
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -638,14 +688,14 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                 {filteredReferrals.length === 0 ? (
                   <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-400">{referralCommissions.length === 0 ? 'No referral commissions.' : 'No referral commissions match the current search or filters.'}</td></tr>
                 ) : (
-                  filteredReferrals.map((referral) => {
+                  referralPagination.paged.map((referral) => {
                     const status = referral.commissionStatus || 'pending';
                     return (
                       <tr key={referral.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3"><div className="font-mono font-bold text-slate-900">{referral.referralNumber}</div><div className="text-[10px] text-slate-400">{referral.patientName}</div></td>
                         <td className="px-4 py-3 font-semibold text-slate-700">{referral.physicianName}</td>
                         <td className="px-4 py-3 text-slate-600">{referral.serviceSummary}</td>
-                        <td className="px-4 py-3 text-right font-mono text-slate-700">{currency} {referral.totalCost.toFixed(2)}</td>
+                        <td className="px-4 py-3 text-right font-mono text-slate-700">{currency} {(referral.totalCost || 0).toFixed(2)}</td>
                         <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">{currency} {(referral.commissionAmount || 0).toFixed(2)}</td>
                         <td className="px-4 py-3 text-center">
                           <span className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase ${status === 'paid' ? 'bg-emerald-50 text-emerald-700' : status === 'earned' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>{status}</span>
@@ -662,7 +712,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                           ) : status === 'paid' ? (
                             <span className="text-[10px] text-slate-400">Settled</span>
                           ) : (
-                            <span className="text-[10px] font-semibold text-amber-700">Awaiting completion/payment</span>
+                            <span className="text-[10px] font-semibold text-amber-700">Awaiting invoice</span>
                           )}
                         </td>
                       </tr>
@@ -672,6 +722,13 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={referralPagination.page}
+            pageSize={referralPagination.pageSize}
+            total={filteredReferrals.length}
+            onPageChange={referralPagination.setPage}
+            onPageSizeChange={referralPagination.setPageSize}
+          />
         </div>
 
         {settleReferral && (

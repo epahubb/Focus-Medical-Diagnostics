@@ -16,6 +16,7 @@ import { useRadiology } from '../../context/RadiologyContext';
 import { useLaboratory, LAB_DEPARTMENTS } from '../../context/LaboratoryContext';
 import { TableSummaryCards } from '../common/TableSummaryCards';
 import { TableToolbar } from '../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../common/TablePagination';
 import { RowAction } from '../common/RowAction';
 import type { ProcedureCommissionRule, RadiologyExamItem, RadiologyModality } from '../../types';
 import type {
@@ -361,6 +362,8 @@ export const UnifiedProceduresPricingView: React.FC = () => {
       })
       .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
   }, [examCatalogue, testCatalogue, search, typeFilter, statusFilter]);
+
+  const procedurePagination = useTablePagination(rows, 15);
 
   const imagingCount = examCatalogue.length;
   const labCount = testCatalogue.length;
@@ -1021,7 +1024,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.map((row) => (
+              {procedurePagination.paged.map((row) => (
                 <tr key={row.key} className="hover:bg-slate-50/60">
                   <td className="px-4 py-3">
                     <div className="font-bold text-slate-800">{row.name}</div>
@@ -1073,6 +1076,13 @@ export const UnifiedProceduresPricingView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={procedurePagination.page}
+          pageSize={procedurePagination.pageSize}
+          total={rows.length}
+          onPageChange={procedurePagination.setPage}
+          onPageSizeChange={procedurePagination.setPageSize}
+        />
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-3 text-[11px] text-slate-500">

@@ -19,6 +19,7 @@ import { useStaffCompensation } from '../../context/StaffCompensationContext';
 import { roleHasPermission } from '../../config/rbacCatalog';
 import { TableSummaryCards } from '../common/TableSummaryCards';
 import { TableToolbar } from '../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../common/TablePagination';
 import { RowAction } from '../common/RowAction';
 import type { User } from '../../types';
 import type {
@@ -198,6 +199,10 @@ export const StaffCompensationView: React.FC = () => {
         .includes(term)
     );
   }, [profiles, search, availableUsers]);
+
+  const profilePagination = useTablePagination(visibleProfiles, 10);
+  const ratePagination = useTablePagination(rates, 10);
+  const assignmentPagination = useTablePagination(assignments, 10);
 
   const permanentCount = profiles.filter(
     (profile) => profile.employmentType === 'permanent' && profile.active
@@ -568,7 +573,7 @@ export const StaffCompensationView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {visibleProfiles.map((profile) => (
+              {profilePagination.paged.map((profile) => (
                 <tr key={profile.id} className="hover:bg-slate-50/60">
                   <td className="px-4 py-3 font-semibold text-slate-800">{userName(profile.userId)}</td>
                   <td className="px-4 py-3 capitalize text-slate-600">{profile.employmentType}</td>
@@ -607,6 +612,13 @@ export const StaffCompensationView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={profilePagination.page}
+          pageSize={profilePagination.pageSize}
+          total={visibleProfiles.length}
+          onPageChange={profilePagination.setPage}
+          onPageSizeChange={profilePagination.setPageSize}
+        />
       </section>
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -630,7 +642,7 @@ export const StaffCompensationView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rates.map((rate) => (
+              {ratePagination.paged.map((rate) => (
                 <tr key={rate.id} className="hover:bg-slate-50/60">
                   <td className="px-4 py-3 font-semibold text-slate-800">
                     {rate.userId ? userName(rate.userId) : `Role: ${rate.role || '—'}`}
@@ -664,6 +676,13 @@ export const StaffCompensationView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={ratePagination.page}
+          pageSize={ratePagination.pageSize}
+          total={rates.length}
+          onPageChange={ratePagination.setPage}
+          onPageSizeChange={ratePagination.setPageSize}
+        />
       </section>
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -688,7 +707,7 @@ export const StaffCompensationView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {assignments.map((assignment) => {
+              {assignmentPagination.paged.map((assignment) => {
                 const earning = earnings.find((item) => item.assignmentId === assignment.id);
                 return (
                   <tr key={assignment.id} className="hover:bg-slate-50/60">
@@ -749,6 +768,13 @@ export const StaffCompensationView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={assignmentPagination.page}
+          pageSize={assignmentPagination.pageSize}
+          total={assignments.length}
+          onPageChange={assignmentPagination.setPage}
+          onPageSizeChange={assignmentPagination.setPageSize}
+        />
       </section>
 
       {profileForm && (

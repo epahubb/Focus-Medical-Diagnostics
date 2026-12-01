@@ -24,14 +24,14 @@ const CODE128_PATTERNS: string[] = [
 ];
 
 function encodeCode128B(rawInput: string): { bars: Array<{ x: number; w: number }>; totalModules: number; cleanText: string } {
-  const sanitized = (rawInput || 'TEAPCARE')
+  const sanitized = (rawInput || 'FOCUS MEDICAL')
     .split('')
     .map((ch) => {
       const code = ch.charCodeAt(0);
       return code >= 32 && code <= 126 ? ch : '-';
     })
     .join('')
-    .trim() || 'TEAPCARE';
+    .trim() || 'FOCUS MEDICAL';
 
   // Code 128 Set B Start symbol = 104
   const symbols: number[] = [104];

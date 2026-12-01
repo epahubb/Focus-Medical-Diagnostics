@@ -16,6 +16,7 @@ import { useLaboratory } from '../../../context/LaboratoryContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import type { LabOrder, LabOrderStatus } from '../../../types';
@@ -138,6 +139,8 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [tenantOrders, search, statusFilter, priorityFilter, patients]);
 
+  const orderPagination = useTablePagination(filteredOrders, 10);
+
   const stats = useMemo(() => {
     const active = tenantOrders.filter((order) => order.status !== 'cancelled');
     return {
@@ -221,10 +224,6 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
     }
     if (selectedTests.length === 0) {
       setFormError('Select at least one laboratory test.');
-      return;
-    }
-    if (!form.clinicalIndication.trim()) {
-      setFormError('Enter the clinical indication for the request.');
       return;
     }
     if ((form.billingMode === 'insurance' || form.billingMode === 'corporate') && !form.insuranceAccount.trim()) {
@@ -505,7 +504,7 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
           </div>
 
           <label className="block space-y-1 text-[11px] font-semibold text-slate-600">
-            Clinical indication *
+            Clinical indication
             <textarea
               rows={3}
               value={form.clinicalIndication}
@@ -592,7 +591,7 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredOrders.map((order) => {
+              {orderPagination.paged.map((order) => {
                 const patient = patients.find((item) => item.id === order.patientId);
                 const specimen = specimens.find((item) => item.orderId === order.id);
                 const invoice = invoices.find((item) => item.id === order.invoiceId);
@@ -677,6 +676,13 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={orderPagination.page}
+          pageSize={orderPagination.pageSize}
+          total={filteredOrders.length}
+          onPageChange={orderPagination.setPage}
+          onPageSizeChange={orderPagination.setPageSize}
+        />
       </div>
 
       {selectedOrder && (

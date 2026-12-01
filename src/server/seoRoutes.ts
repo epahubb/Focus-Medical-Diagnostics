@@ -32,21 +32,21 @@ export interface PublicPage {
 const ORG = {
   '@type': 'Organization',
   name: 'Epahubb Consult',
-  url: 'https://teapcare.com',
+  url: 'https://focusmedicaldiagnostics.com',
   description:
-    'Epahubb Consult builds TeapCare, healthcare and diagnostic facility management software for laboratories, imaging centres and pharmacies.'
+    'Epahubb Consult builds Focus Medical Diagnostics, healthcare and diagnostic facility management software for laboratories, imaging centres and pharmacies.'
 };
 
 export const PUBLIC_PAGES: PublicPage[] = [
   {
     path: '/',
     page: 'home',
-    title: 'TeapCare | Healthcare & Diagnostic Facility Management Software',
+    title: 'Focus Medical Diagnostics | Healthcare & Diagnostic Facility Management Software',
     description:
-      'TeapCare is multi-tenant software for diagnostic centres in Ghana: laboratory information management, radiology workflow, PACS integration, pharmacy POS, billing and patient portals.',
+      'Focus Medical Diagnostics is multi-tenant software for diagnostic centres in Ghana: laboratory information management, radiology workflow, PACS integration, pharmacy POS, billing and patient portals.',
     h1: 'Healthcare and diagnostic facility management software',
     intro:
-      'TeapCare brings laboratory, radiology, pharmacy, billing and patient administration into one facility-scoped platform. It is built by Epahubb Consult for diagnostic centres, laboratories, imaging facilities and pharmacies, with the workflows and payment methods used in Ghana.',
+      'Focus Medical Diagnostics brings laboratory, radiology, pharmacy, billing and patient administration into one facility-scoped platform. It is built by Epahubb Consult for diagnostic centres, laboratories, imaging facilities and pharmacies, with the workflows and payment methods used in Ghana.',
     sections: [
       {
         heading: 'One platform for the diagnostic workflow',
@@ -84,18 +84,18 @@ export const PUBLIC_PAGES: PublicPage[] = [
   {
     path: '/about',
     page: 'about',
-    title: 'About TeapCare | Built by Epahubb Consult in Ghana',
+    title: 'About Focus Medical Diagnostics | Built by Epahubb Consult in Ghana',
     description:
-      'Learn about TeapCare, the diagnostic facility management platform from Epahubb Consult, and the design principles behind its laboratory, imaging, pharmacy and billing workflows.',
-    h1: 'About TeapCare',
+      'Learn about Focus Medical Diagnostics, the diagnostic facility management platform from Epahubb Consult, and the design principles behind its laboratory, imaging, pharmacy and billing workflows.',
+    h1: 'About Focus Medical Diagnostics',
     intro:
-      'TeapCare is developed by Epahubb Consult to help Ghanaian healthcare facilities run diagnostic operations with clearer records, controlled access and auditable workflows.',
+      'Focus Medical Diagnostics is developed by Epahubb Consult to help Ghanaian healthcare facilities run diagnostic operations with clearer records, controlled access and auditable workflows.',
     sections: [
       {
         heading: 'Why we built it',
         body: [
           'Diagnostic facilities often run laboratory, imaging, pharmacy and finance work in separate systems or paper processes. That makes it difficult to trace who verified a result, whether an invoice was settled, or which facility owns a patient record.',
-          'TeapCare consolidates those workflows while keeping each facility\'s data isolated and every sensitive action attributable to a named user.'
+          'Focus Medical Diagnostics consolidates those workflows while keeping each facility\'s data isolated and every sensitive action attributable to a named user.'
         ]
       },
       {
@@ -107,19 +107,19 @@ export const PUBLIC_PAGES: PublicPage[] = [
       }
     ],
     cta: { label: 'Contact Epahubb Consult', href: '/contact' },
-    keywords: ['Epahubb Consult', 'TeapCare', 'Ghana health technology company'],
+    keywords: ['Epahubb Consult', 'Focus Medical Diagnostics', 'Ghana health technology company'],
     changeFrequency: 'monthly',
     priority: '0.7'
   },
   {
     path: '/features',
     page: 'home',
-    title: 'TeapCare Features | LIS, RIS, PACS Integration, Pharmacy and Billing',
+    title: 'Focus Medical Diagnostics Features | LIS, RIS, PACS Integration, Pharmacy and Billing',
     description:
-      'Explore TeapCare features: laboratory order and result workflow, radiology reporting, PACS integration, pharmacy dispensing and stock control, invoicing, payments, portals and audit trails.',
+      'Explore Focus Medical Diagnostics features: laboratory order and result workflow, radiology reporting, PACS integration, pharmacy dispensing and stock control, invoicing, payments, portals and audit trails.',
     h1: 'Platform features',
     intro:
-      'TeapCare is organised into operational modules that share one patient and billing record. Facilities enable the modules they need and grant staff only the permissions required for their role.',
+      'Focus Medical Diagnostics is organised into operational modules that share one patient and billing record. Facilities enable the modules they need and grant staff only the permissions required for their role.',
     sections: [
       {
         heading: 'Patient administration',
@@ -143,19 +143,19 @@ export const PUBLIC_PAGES: PublicPage[] = [
       }
     ],
     cta: { label: 'See module details', href: '/laboratory-information-system' },
-    keywords: ['TeapCare features', 'diagnostic software features', 'healthcare SaaS Ghana'],
+    keywords: ['Focus Medical Diagnostics features', 'diagnostic software features', 'healthcare SaaS Ghana'],
     changeFrequency: 'monthly',
     priority: '0.9'
   },
   {
     path: '/laboratory-information-system',
     page: 'laboratory',
-    title: 'Laboratory Information System in Ghana | TeapCare LIS',
+    title: 'Laboratory Information System in Ghana | Focus Medical Diagnostics LIS',
     description:
-      'TeapCare LIS manages laboratory orders, specimen collection, result entry, quality control, verification and verified report delivery for diagnostic laboratories in Ghana.',
+      'Focus Medical Diagnostics LIS manages laboratory orders, specimen collection, result entry, quality control, verification and verified report delivery for diagnostic laboratories in Ghana.',
     h1: 'Laboratory information system for diagnostic laboratories',
     intro:
-      'TeapCare\'s laboratory module follows the specimen from request to verified report. It is designed for hospital laboratories, standalone diagnostic laboratories and multi-branch laboratory networks.',
+      'Focus Medical Diagnostics\'s laboratory module follows the specimen from request to verified report. It is designed for hospital laboratories, standalone diagnostic laboratories and multi-branch laboratory networks.',
     sections: [
       {
         heading: 'From request to verified result',
@@ -168,7 +168,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
         heading: 'Quality and audit controls',
         body: [
           'Quality-control records, reagent and inventory tracking, and audit logs help laboratories investigate discrepancies. Report integrity hashes allow a report to be checked against the signed record held by the issuing facility.',
-          'TeapCare does not claim automatic regulatory accreditation. Laboratories remain responsible for method validation, external quality assessment and applicable Ghanaian licensing requirements.'
+          'Focus Medical Diagnostics does not claim automatic regulatory accreditation. Laboratories remain responsible for method validation, external quality assessment and applicable Ghanaian licensing requirements.'
         ]
       },
       {
@@ -191,12 +191,12 @@ export const PUBLIC_PAGES: PublicPage[] = [
   {
     path: '/radiology-information-system',
     page: 'radiology',
-    title: 'Radiology Information System and Imaging Workflow | TeapCare RIS',
+    title: 'Radiology Information System and Imaging Workflow | Focus Medical Diagnostics RIS',
     description:
-      'TeapCare RIS supports imaging orders, modality worklists, study assignment, structured reporting, verification and PACS integration for diagnostic imaging centres.',
+      'Focus Medical Diagnostics RIS supports imaging orders, modality worklists, study assignment, structured reporting, verification and PACS integration for diagnostic imaging centres.',
     h1: 'Radiology information system for imaging centres',
     intro:
-      'TeapCare coordinates imaging requests, scheduling, study assignment and reporting. It integrates with a DICOM PACS node rather than pretending to provide imaging storage without one.',
+      'Focus Medical Diagnostics coordinates imaging requests, scheduling, study assignment and reporting. It integrates with a DICOM PACS node rather than pretending to provide imaging storage without one.',
     sections: [
       {
         heading: 'Imaging workflow',
@@ -208,7 +208,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
       {
         heading: 'PACS integration',
         body: [
-          'When a facility connects an Orthanc PACS node, TeapCare can query studies, upload DICOM instances, retrieve study archives and monitor node connectivity. Without a configured node, PACS operations are reported as unconfigured instead of being simulated.',
+          'When a facility connects an Orthanc PACS node, Focus Medical Diagnostics can query studies, upload DICOM instances, retrieve study archives and monitor node connectivity. Without a configured node, PACS operations are reported as unconfigured instead of being simulated.',
           'Original diagnostic images are retained separately from any preview render. Lossy previews are never substituted for the diagnostic original.'
         ]
       },
@@ -232,12 +232,12 @@ export const PUBLIC_PAGES: PublicPage[] = [
   {
     path: '/pacs-dicom-viewer',
     page: 'radiology',
-    title: 'PACS and DICOM Viewer Integration | TeapCare',
+    title: 'PACS and DICOM Viewer Integration | Focus Medical Diagnostics',
     description:
-      'TeapCare connects to Orthanc-based PACS infrastructure for DICOM study storage, retrieval and web access, with clear separation between diagnostic originals and previews.',
+      'Focus Medical Diagnostics connects to Orthanc-based PACS infrastructure for DICOM study storage, retrieval and web access, with clear separation between diagnostic originals and previews.',
     h1: 'PACS and DICOM viewer integration',
     intro:
-      'TeapCare is designed to sit alongside a standards-based PACS rather than replace mature DICOM networking with a custom implementation. Integration is performed through Orthanc and DICOMweb interfaces.',
+      'Focus Medical Diagnostics is designed to sit alongside a standards-based PACS rather than replace mature DICOM networking with a custom implementation. Integration is performed through Orthanc and DICOMweb interfaces.',
     sections: [
       {
         heading: 'What the integration covers',
@@ -256,7 +256,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
       {
         heading: 'Viewer capabilities',
         body: [
-          'Web viewing depends on the deployed PACS and viewer components. TeapCare does not label any rendering mode as diagnostic until the facility has validated it with representative studies and qualified reviewers.'
+          'Web viewing depends on the deployed PACS and viewer components. Focus Medical Diagnostics does not label any rendering mode as diagnostic until the facility has validated it with representative studies and qualified reviewers.'
         ]
       }
     ],
@@ -268,12 +268,12 @@ export const PUBLIC_PAGES: PublicPage[] = [
   {
     path: '/pharmacy-management-software',
     page: 'pharmacy',
-    title: 'Pharmacy Management Software in Ghana | TeapCare',
+    title: 'Pharmacy Management Software in Ghana | Focus Medical Diagnostics',
     description:
-      'Manage prescriptions, dispensing, batch and expiry tracking, stock adjustments, procurement and pharmacy reporting with TeapCare pharmacy management software.',
+      'Manage prescriptions, dispensing, batch and expiry tracking, stock adjustments, procurement and pharmacy reporting with Focus Medical Diagnostics pharmacy management software.',
     h1: 'Pharmacy management software',
     intro:
-      'TeapCare helps hospital and community pharmacies control dispensing, stock and pricing while keeping a complete audit trail of who changed what.',
+      'Focus Medical Diagnostics helps hospital and community pharmacies control dispensing, stock and pricing while keeping a complete audit trail of who changed what.',
     sections: [
       {
         heading: 'Dispensing and prescriptions',
@@ -309,12 +309,12 @@ export const PUBLIC_PAGES: PublicPage[] = [
   {
     path: '/pharmacy-pos',
     page: 'pharmacy',
-    title: 'Pharmacy POS Software with Stock and Prescription Control | TeapCare',
+    title: 'Pharmacy POS Software with Stock and Prescription Control | Focus Medical Diagnostics',
     description:
-      'TeapCare pharmacy point of sale supports counter sales, prescription dispensing, multiple payment methods, receipts and stock synchronisation.',
+      'Focus Medical Diagnostics pharmacy point of sale supports counter sales, prescription dispensing, multiple payment methods, receipts and stock synchronisation.',
     h1: 'Pharmacy point of sale',
     intro:
-      'The TeapCare POS handles over-the-counter and prescription sales, records payment method and receipt details, and updates stock in the same transaction.',
+      'The Focus Medical Diagnostics POS handles over-the-counter and prescription sales, records payment method and receipt details, and updates stock in the same transaction.',
     sections: [
       {
         heading: 'Counter workflow',
@@ -339,12 +339,12 @@ export const PUBLIC_PAGES: PublicPage[] = [
   {
     path: '/facility-management',
     page: 'home',
-    title: 'Multi-Branch Healthcare Facility Management | TeapCare',
+    title: 'Multi-Branch Healthcare Facility Management | Focus Medical Diagnostics',
     description:
       'Manage multiple branches, staff roles, permissions, subscriptions and facility settings from a single healthcare facility management platform.',
     h1: 'Healthcare facility management',
     intro:
-      'TeapCare supports single-site clinics as well as multi-branch diagnostic networks. Each branch operates with its own staff, services and reporting scope.',
+      'Focus Medical Diagnostics supports single-site clinics as well as multi-branch diagnostic networks. Each branch operates with its own staff, services and reporting scope.',
     sections: [
       {
         heading: 'Tenant and branch isolation',
@@ -374,12 +374,12 @@ export const PUBLIC_PAGES: PublicPage[] = [
   {
     path: '/pricing',
     page: 'register',
-    title: 'TeapCare Pricing and Subscription Plans',
+    title: 'Focus Medical Diagnostics Pricing and Subscription Plans',
     description:
-      'Review TeapCare subscription plans for laboratories, imaging centres and pharmacies. Plan prices and included modules are confirmed during onboarding.',
+      'Review Focus Medical Diagnostics subscription plans for laboratories, imaging centres and pharmacies. Plan prices and included modules are confirmed during onboarding.',
     h1: 'Subscription plans',
     intro:
-      'TeapCare is licensed per facility with module-based subscriptions. Plans differ by user seats, storage, branch allowance and support level.',
+      'Focus Medical Diagnostics is licensed per facility with module-based subscriptions. Plans differ by user seats, storage, branch allowance and support level.',
     sections: [
       {
         heading: 'How pricing works',
@@ -396,17 +396,17 @@ export const PUBLIC_PAGES: PublicPage[] = [
       }
     ],
     cta: { label: 'Request a quotation', href: '/contact' },
-    keywords: ['TeapCare pricing', 'laboratory software price Ghana', 'clinic software subscription'],
+    keywords: ['Focus Medical Diagnostics pricing', 'laboratory software price Ghana', 'clinic software subscription'],
     changeFrequency: 'weekly',
     priority: '0.7'
   },
   {
     path: '/contact',
     page: 'contact',
-    title: 'Contact TeapCare | Epahubb Consult Ghana',
+    title: 'Contact Focus Medical Diagnostics | Epahubb Consult Ghana',
     description:
-      'Contact Epahubb Consult to discuss TeapCare implementation, laboratory and imaging workflows, PACS integration, pharmacy software or security questions.',
-    h1: 'Contact TeapCare',
+      'Contact Epahubb Consult to discuss Focus Medical Diagnostics implementation, laboratory and imaging workflows, PACS integration, pharmacy software or security questions.',
+    h1: 'Contact Focus Medical Diagnostics',
     intro:
       'Tell us about your facility, the modules you need and your current systems. We will respond with implementation options and a quotation.',
     sections: [
@@ -423,21 +423,21 @@ export const PUBLIC_PAGES: PublicPage[] = [
         ]
       }
     ],
-    keywords: ['contact TeapCare', 'Epahubb Consult contact', 'healthcare software Ghana'],
+    keywords: ['contact Focus Medical Diagnostics', 'Epahubb Consult contact', 'healthcare software Ghana'],
     changeFrequency: 'monthly',
     priority: '0.7'
   },
   {
     path: '/faq',
     page: 'resources',
-    title: 'TeapCare Frequently Asked Questions',
+    title: 'Focus Medical Diagnostics Frequently Asked Questions',
     description:
-      'Answers about TeapCare deployment, laboratory and radiology modules, PACS integration, data ownership, security, pricing and support.',
+      'Answers about Focus Medical Diagnostics deployment, laboratory and radiology modules, PACS integration, data ownership, security, pricing and support.',
     h1: 'Frequently asked questions',
-    intro: 'Common questions from facilities evaluating TeapCare.',
+    intro: 'Common questions from facilities evaluating Focus Medical Diagnostics.',
     sections: [
       {
-        heading: 'Is TeapCare clinically certified?',
+        heading: 'Is Focus Medical Diagnostics clinically certified?',
         body: [
           'No certification or regulatory approval is claimed by this website. Clinical use depends on facility validation, local regulatory requirements and professional review. We support facilities through configuration and acceptance testing but do not substitute for their clinical governance.'
         ]
@@ -449,9 +449,9 @@ export const PUBLIC_PAGES: PublicPage[] = [
         ]
       },
       {
-        heading: 'Does TeapCare replace our PACS?',
+        heading: 'Does Focus Medical Diagnostics replace our PACS?',
         body: [
-          'TeapCare integrates with an Orthanc-based PACS. It does not claim to replace a validated diagnostic viewer without facility acceptance testing.'
+          'Focus Medical Diagnostics integrates with an Orthanc-based PACS. It does not claim to replace a validated diagnostic viewer without facility acceptance testing.'
         ]
       },
       {
@@ -461,19 +461,19 @@ export const PUBLIC_PAGES: PublicPage[] = [
         ]
       }
     ],
-    keywords: ['TeapCare FAQ', 'healthcare software questions Ghana'],
+    keywords: ['Focus Medical Diagnostics FAQ', 'healthcare software questions Ghana'],
     changeFrequency: 'monthly',
     priority: '0.6'
   },
   {
     path: '/security',
     page: 'security',
-    title: 'TeapCare Security and Data Protection',
+    title: 'Focus Medical Diagnostics Security and Data Protection',
     description:
-      'How TeapCare approaches authentication, multi-factor authentication, role permissions, facility isolation, audit logging, encryption and report integrity.',
+      'How Focus Medical Diagnostics approaches authentication, multi-factor authentication, role permissions, facility isolation, audit logging, encryption and report integrity.',
     h1: 'Security and data protection',
     intro:
-      'TeapCare is designed around least privilege, facility isolation and traceability. This page describes implemented controls and the responsibilities that remain with each facility.',
+      'Focus Medical Diagnostics is designed around least privilege, facility isolation and traceability. This page describes implemented controls and the responsibilities that remain with each facility.',
     sections: [
       {
         heading: 'Access control',
@@ -491,7 +491,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
       {
         heading: 'What facilities must still do',
         body: [
-          'Facilities remain responsible for staff training, device security, network controls, clinical validation, retention decisions and any regulatory registration. TeapCare does not claim legal compliance on a facility\'s behalf. Arrangements should be reviewed with qualified Ghanaian legal and data-protection advisers.'
+          'Facilities remain responsible for staff training, device security, network controls, clinical validation, retention decisions and any regulatory registration. Focus Medical Diagnostics does not claim legal compliance on a facility\'s behalf. Arrangements should be reviewed with qualified Ghanaian legal and data-protection advisers.'
         ]
       }
     ],
@@ -503,12 +503,12 @@ export const PUBLIC_PAGES: PublicPage[] = [
   {
     path: '/resources',
     page: 'resources',
-    title: 'TeapCare Resources and Implementation Guides',
+    title: 'Focus Medical Diagnostics Resources and Implementation Guides',
     description:
       'Practical guidance for implementing laboratory, radiology, pharmacy and billing workflows, including data migration, staff training and validation checklists.',
     h1: 'Resources',
     intro:
-      'Implementation notes for facilities preparing to adopt TeapCare.',
+      'Implementation notes for facilities preparing to adopt Focus Medical Diagnostics.',
     sections: [
       {
         heading: 'Before go-live',
@@ -524,24 +524,24 @@ export const PUBLIC_PAGES: PublicPage[] = [
         ]
       }
     ],
-    keywords: ['TeapCare implementation guide', 'LIS deployment checklist', 'PACS validation checklist'],
+    keywords: ['Focus Medical Diagnostics implementation guide', 'LIS deployment checklist', 'PACS validation checklist'],
     changeFrequency: 'monthly',
     priority: '0.6'
   },
   {
     path: '/privacy',
     page: 'legal',
-    title: 'Privacy Notice | TeapCare',
+    title: 'Privacy Notice | Focus Medical Diagnostics',
     description:
-      'How TeapCare processes personal and health data, the lawful bases relied on, retention, data-subject requests and cross-border transfer considerations under Ghana\'s Data Protection Act.',
+      'How Focus Medical Diagnostics processes personal and health data, the lawful bases relied on, retention, data-subject requests and cross-border transfer considerations under Ghana\'s Data Protection Act.',
     h1: 'Privacy notice',
     intro:
-      'This notice explains how TeapCare handles personal and health information. It is a technical summary, not legal advice. Facilities must review their own notices and processing agreements with qualified advisers.',
+      'This notice explains how Focus Medical Diagnostics handles personal and health information. It is a technical summary, not legal advice. Facilities must review their own notices and processing agreements with qualified advisers.',
     sections: [
       {
         heading: 'Roles and lawful basis',
         body: [
-          'A facility using TeapCare is generally the data controller for its patient records; Epahubb Consult acts as a processor providing the platform. Processing relies on the facility\'s lawful basis, which may include consent, provision of healthcare, legal obligation or contract.',
+          'A facility using Focus Medical Diagnostics is generally the data controller for its patient records; Epahubb Consult acts as a processor providing the platform. Processing relies on the facility\'s lawful basis, which may include consent, provision of healthcare, legal obligation or contract.',
           'Consent records and withdrawals are stored against the patient record where the facility uses consent as its basis.'
         ]
       },
@@ -571,16 +571,16 @@ export const PUBLIC_PAGES: PublicPage[] = [
         ]
       }
     ],
-    keywords: ['TeapCare privacy', 'Ghana Data Protection Act 843', 'health data privacy Ghana'],
+    keywords: ['Focus Medical Diagnostics privacy', 'Ghana Data Protection Act 843', 'health data privacy Ghana'],
     changeFrequency: 'yearly',
     priority: '0.4'
   },
   {
     path: '/terms',
     page: 'legal',
-    title: 'Terms of Service | TeapCare',
+    title: 'Terms of Service | Focus Medical Diagnostics',
     description:
-      'Terms governing use of the TeapCare platform, including account responsibilities, acceptable use, availability, data ownership and limitation of liability.',
+      'Terms governing use of the Focus Medical Diagnostics platform, including account responsibilities, acceptable use, availability, data ownership and limitation of liability.',
     h1: 'Terms of service',
     intro:
       'These terms describe platform use. A signed service agreement takes precedence where it differs.',
@@ -594,7 +594,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
       {
         heading: 'Clinical responsibility',
         body: [
-          'TeapCare is a workflow and record-keeping platform. Clinical decisions, result interpretation, imaging interpretation and regulatory compliance remain the responsibility of the licensed facility and its professionals.'
+          'Focus Medical Diagnostics is a workflow and record-keeping platform. Clinical decisions, result interpretation, imaging interpretation and regulatory compliance remain the responsibility of the licensed facility and its professionals.'
         ]
       },
       {
@@ -604,7 +604,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
         ]
       }
     ],
-    keywords: ['TeapCare terms', 'healthcare SaaS terms Ghana'],
+    keywords: ['Focus Medical Diagnostics terms', 'healthcare SaaS terms Ghana'],
     changeFrequency: 'yearly',
     priority: '0.4'
   }
@@ -650,7 +650,7 @@ export function isPrivatePath(pathname: string): boolean {
 export function resolveOrigin(req: Request): string {
   if (process.env.APP_URL?.trim()) return process.env.APP_URL.trim().replace(/\/+$/, '');
   const proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() || req.protocol || 'https';
-  const host = req.get('host') || 'teapcare.com';
+  const host = req.get('host') || 'focusmedicaldiagnostics.com';
   return `${proto}://${host}`;
 }
 
@@ -668,7 +668,7 @@ export function buildJsonLd(page: PublicPage, origin: string): Record<string, un
     {
       '@type': 'WebSite',
       '@id': `${origin}/#website`,
-      name: 'TeapCare',
+      name: 'Focus Medical Diagnostics',
       url: `${origin}/`,
       publisher: { '@id': `${origin}/#organization` }
     },
@@ -692,7 +692,7 @@ export function buildJsonLd(page: PublicPage, origin: string): Record<string, un
   if (page.path === '/') {
     graph.push({
       '@type': 'SoftwareApplication',
-      name: 'TeapCare',
+      name: 'Focus Medical Diagnostics',
       applicationCategory: 'BusinessApplication',
       applicationSubCategory: 'Healthcare facility management',
       operatingSystem: 'Web',
@@ -728,7 +728,7 @@ export function buildJsonLd(page: PublicPage, origin: string): Record<string, un
 
 export function renderHeadTags(page: PublicPage, origin: string): string {
   const canonical = `${origin}${page.path === '/' ? '/' : page.path}`;
-  const image = `${origin}/og-teapcare.svg`;
+  const image = `${origin}/og-focus-medical.svg`;
   const jsonLd = JSON.stringify({ '@context': 'https://schema.org', '@graph': buildJsonLd(page, origin) });
   return [
     `<title>${escapeHtml(page.title)}</title>`,
@@ -737,13 +737,13 @@ export function renderHeadTags(page: PublicPage, origin: string): string {
     `<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />`,
     `<link rel="canonical" href="${escapeHtml(canonical)}" />`,
     `<meta property="og:type" content="website" />`,
-    `<meta property="og:site_name" content="TeapCare" />`,
+    `<meta property="og:site_name" content="Focus Medical Diagnostics" />`,
     `<meta property="og:locale" content="en_GH" />`,
     `<meta property="og:title" content="${escapeHtml(page.title)}" />`,
     `<meta property="og:description" content="${escapeHtml(page.description)}" />`,
     `<meta property="og:url" content="${escapeHtml(canonical)}" />`,
     `<meta property="og:image" content="${escapeHtml(image)}" />`,
-    `<meta property="og:image:alt" content="TeapCare diagnostic facility management platform" />`,
+    `<meta property="og:image:alt" content="Focus Medical Diagnostics diagnostic facility management platform" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${escapeHtml(page.title)}" />`,
     `<meta name="twitter:description" content="${escapeHtml(page.description)}" />`,

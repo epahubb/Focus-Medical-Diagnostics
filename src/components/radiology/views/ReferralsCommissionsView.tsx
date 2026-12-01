@@ -16,6 +16,7 @@ import { useLaboratory } from '../../../context/LaboratoryContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import type { ProcedureCommissionRule, ReferralCommissionMode } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
 
 type CommissionType = 'percentage' | 'fixed';
@@ -27,7 +28,8 @@ export const ReferralsCommissionsView: React.FC = () => {
     currentUser,
     physicianReferrals,
     saveFacilityProfile,
-    updateReferralQuotation
+    updateReferralQuotation,
+    refreshBootstrap
   } = useApp();
   const { examCatalogue, pushToast } = useRadiology();
   const { testCatalogue } = useLaboratory();
@@ -53,6 +55,8 @@ export const ReferralsCommissionsView: React.FC = () => {
   const [ruleValue, setRuleValue] = useState(0);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'earned' | 'paid'>('all');
+  const [dateFilter, setDateFilter] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyReferral, setBusyReferral] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -64,6 +68,19 @@ export const ReferralsCommissionsView: React.FC = () => {
     setValue(currentTenant.referralCommissionValue || 0);
     setRules(currentTenant.procedureCommissions || []);
   }, [currentTenant]);
+
+  const refreshCommissions = async () => {
+    setRefreshing(true);
+    await refreshBootstrap();
+    setRefreshing(false);
+  };
+
+  useEffect(() => {
+    void refreshBootstrap();
+    // Refresh once when the commission workspace opens so referrals created in
+    // another session appear without a full sign-out.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const ruleOptions = useMemo(
     () => [
@@ -93,6 +110,7 @@ export const ReferralsCommissionsView: React.FC = () => {
       .filter((referral) => referral.tenantId === currentTenant.id)
       .filter((referral) => {
         if (statusFilter !== 'all' && (referral.commissionStatus || 'pending') !== statusFilter) return false;
+        if (dateFilter && referral.createdAt.slice(0, 10) !== dateFilter) return false;
         if (!term) return true;
         return [
           referral.referralNumber,
@@ -106,7 +124,9 @@ export const ReferralsCommissionsView: React.FC = () => {
           .some((value) => String(value).toLowerCase().includes(term));
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [physicianReferrals, currentTenant.id, statusFilter, search]);
+  }, [physicianReferrals, currentTenant.id, statusFilter, search, dateFilter]);
+
+  const referralPagination = useTablePagination(filteredReferrals, 10);
 
   const outstanding = physicianReferrals
     .filter((referral) => referral.tenantId === currentTenant.id)
@@ -205,6 +225,15 @@ export const ReferralsCommissionsView: React.FC = () => {
             Configure referring-clinician commissions and track quoted, earned and paid referral value.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => void refreshCommissions()}
+          disabled={refreshing}
+          className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF] disabled:opacity-60"
+        >
+          {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <TrendingUp className="h-3.5 w-3.5" />}
+          Refresh commissions
+        </button>
         <button
           type="button"
           onClick={() => void save()}
@@ -435,8 +464,28 @@ export const ReferralsCommissionsView: React.FC = () => {
         onClear={() => {
           setSearch('');
           setStatusFilter('all');
+          setDateFilter('');
         }}
       />
+
+      <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
+        <span>Referral date</span>
+        <input
+          type="date"
+          value={dateFilter}
+          onChange={(event) => setDateFilter(event.target.value)}
+          className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+        />
+        {dateFilter && (
+          <button
+            type="button"
+            onClick={() => setDateFilter('')}
+            className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+          >
+            Clear date
+          </button>
+        )}
+      </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
@@ -460,7 +509,7 @@ export const ReferralsCommissionsView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredReferrals.map((referral) => {
+                referralPagination.paged.map((referral) => {
                   const status = referral.commissionStatus || 'pending';
                   return (
                     <tr key={referral.id} className="hover:bg-slate-50/70">
@@ -532,6 +581,13 @@ export const ReferralsCommissionsView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={referralPagination.page}
+          pageSize={referralPagination.pageSize}
+          total={filteredReferrals.length}
+          onPageChange={referralPagination.setPage}
+          onPageSizeChange={referralPagination.setPageSize}
+        />
       </div>
     </div>
   );
