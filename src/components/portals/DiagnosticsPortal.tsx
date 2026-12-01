@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { getAllowedLabRoles, LaboratoryProvider } from '../../context/LaboratoryContext';
 import { RadiologyProvider } from '../../context/RadiologyContext';
+import { StaffCompensationProvider } from '../../context/StaffCompensationContext';
 import { RadiologyPortalContent } from './RadiologyPortal';
 import { LaboratoryPortalContent } from './LaboratoryPortal';
 
@@ -93,6 +94,8 @@ export const DiagnosticsPortal: React.FC = () => {
 
 const DiagnosticsProviders: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <RadiologyProvider>
-    <LaboratoryProvider>{children}</LaboratoryProvider>
+    <LaboratoryProvider>
+      <StaffCompensationProvider>{children}</StaffCompensationProvider>
+    </LaboratoryProvider>
   </RadiologyProvider>
 );

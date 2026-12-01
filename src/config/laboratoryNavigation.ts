@@ -8,6 +8,7 @@ import {
   Clock3,
   FilePlus2,
   FileText,
+  HandCoins,
   LayoutDashboard,
   Microscope,
   Receipt,
@@ -37,6 +38,7 @@ export const LABORATORY_NAVIGATION: Record<LabPortalRole, LaboratoryMenuItem[]> 
     { id: 'validation_queue', label: 'Validation Queue', icon: BadgeCheck, permission: 'lab.result.verify' },
     { id: 'critical_results', label: 'Critical Results', icon: AlertTriangle, permission: 'lab.qc.manage' },
     { id: 'billing_finance', label: 'Laboratory Billing', icon: Receipt, permission: 'finance.report.view' },
+    { id: 'staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view' },
     { id: 'analytics_reports', label: 'TAT & Analytics', icon: BarChart3, permission: 'finance.report.view' }
   ],
   lab_scientist: [

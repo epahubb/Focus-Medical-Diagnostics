@@ -35,6 +35,7 @@ export type LabNavMenu =
   | 'patient_history'
   | 'staff_admin'
   | 'analytics_reports'
+  | 'staff_compensation'
   | 'external_integrations'
   // Patient & Clinician specific menus
   | 'pat_requests'

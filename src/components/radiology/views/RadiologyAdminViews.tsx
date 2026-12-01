@@ -22,6 +22,7 @@ import { BrandingSettingsView } from './BrandingSettingsView';
 import { FacilityUserManagementView } from './FacilityUserManagementView';
 import { RbacSettingsView } from './RbacSettingsView';
 import { UnifiedProceduresPricingView } from '../../diagnostics/UnifiedProceduresPricingView';
+import { StaffCompensationView } from '../../compensation/StaffCompensationView';
 import { ReferralsCommissionsView } from './ReferralsCommissionsView';
 import { GatewayMessagesView } from './GatewayMessagesView';
 import { FacilitySettingsView } from './FacilitySettingsView';
@@ -612,6 +613,9 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
 
   if (menu === 'admin_procedures') {
     return <UnifiedProceduresPricingView />;
+  }
+  if (menu === 'admin_staff_compensation') {
+    return <StaffCompensationView />;
   }
 
   if (menu === 'admin_referrals') {

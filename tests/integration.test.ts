@@ -834,6 +834,155 @@ test('20 laboratory requisitions and release are role-gated and auditable', asyn
   assert.equal(physicianSpecimen.status, 403, JSON.stringify(physicianSpecimen.body));
 });
 
+test('21 staff compensation profiles gate assignment and procedure earnings', async () => {
+  const admin = await login('orgadmin@teapcare.test');
+  const receptionist = await login('reception@teapcare.test');
+  const orderId = `lo-comp-it-${Date.now()}`;
+
+  const deniedProfile = await receptionist.put('/api/staff-compensation/profiles/usr-test-lab-scientist', {
+    employmentType: 'contract',
+    payBasis: 'per_procedure',
+    defaultProcedureFee: 0,
+    active: true
+  });
+  assert.equal(deniedProfile.status, 403, 'only administrators configure compensation');
+
+  const profile = await admin.put('/api/staff-compensation/profiles/usr-test-lab-scientist', {
+    employmentType: 'contract',
+    payBasis: 'per_procedure',
+    baseSalary: 0,
+    salaryFrequency: 'monthly',
+    defaultProcedureFee: 0,
+    active: true,
+    contractStart: '2026-01-01',
+    contractEnd: '2026-12-31'
+  });
+  assert.equal(profile.status, 200, JSON.stringify(profile.body));
+  assert.equal(profile.body.profile.employmentType, 'contract');
+
+  const assignmentPayload = {
+    module: 'lab',
+    orderId,
+    serviceCode: 'HEM-FBC',
+    serviceName: 'Full Blood Count',
+    patientId: 'pat-test-link',
+    assignedUserId: 'usr-test-lab-scientist',
+    assignmentRole: 'Laboratory Scientist'
+  };
+
+  const noRate = await admin.post('/api/staff-compensation/assignments', assignmentPayload);
+  assert.equal(noRate.status, 400, JSON.stringify(noRate.body));
+  assert.equal(noRate.body.code, 'rate_required');
+
+  const rate = await admin.post('/api/staff-compensation/rates', {
+    userId: 'usr-test-lab-scientist',
+    module: 'lab',
+    serviceCode: 'HEM-FBC',
+    serviceName: 'Full Blood Count',
+    feeAmount: 12,
+    effectiveFrom: '2026-01-01'
+  });
+  assert.equal(rate.status, 201, JSON.stringify(rate.body));
+
+  const assignment = await admin.post('/api/staff-compensation/assignments', assignmentPayload);
+  assert.equal(assignment.status, 201, JSON.stringify(assignment.body));
+  const assignmentId = assignment.body.assignment.id;
+  assert.equal(assignment.body.assignment.feeAmount, 12);
+
+  const duplicate = await admin.post('/api/staff-compensation/assignments', assignmentPayload);
+  assert.equal(duplicate.status, 409, 'the same procedure cannot be assigned twice');
+
+  const scientist = await login('labscientist@teapcare.test');
+  const own = await scientist.get('/api/staff-compensation');
+  assert.equal(own.status, 200);
+  assert.ok(
+    own.body.assignments.some((item: any) => item.id === assignmentId),
+    'staff must see their own assignments'
+  );
+  assert.equal(
+    own.body.assignments.every((item: any) => item.assignedUserId === 'usr-test-lab-scientist'),
+    true,
+    'staff only see their own work'
+  );
+
+  const scientistRate = await scientist.post('/api/staff-compensation/rates', {
+    module: 'lab',
+    serviceCode: 'HEM-FBC',
+    serviceName: 'Full Blood Count',
+    feeAmount: 500
+  });
+  assert.equal(scientistRate.status, 403, 'a lab scientist cannot set their own fee');
+
+  const completed = await admin.request(
+    'PATCH',
+    `/api/staff-compensation/assignments/${assignmentId}/status`,
+    { status: 'completed' }
+  );
+  assert.equal(completed.status, 200, JSON.stringify(completed.body));
+
+  const after = await admin.get('/api/staff-compensation');
+  const earning = after.body.earnings.find((item: any) => item.assignmentId === assignmentId);
+  assert.ok(earning, 'completing an assignment creates an earning');
+  assert.equal(earning.status, 'earned');
+  assert.equal(earning.amount, 12);
+
+  const finance = await login('finance@teapcare.test');
+  const payout = await finance.post(`/api/staff-compensation/earnings/${earning.id}/payout`, {
+    reference: 'IT-COMP-PAY-1'
+  });
+  assert.equal(payout.status, 200, JSON.stringify(payout.body));
+  assert.equal(payout.body.earning.status, 'paid');
+  assert.equal(payout.body.earning.payoutReference, 'IT-COMP-PAY-1');
+
+  const secondPayout = await finance.post(`/api/staff-compensation/earnings/${earning.id}/payout`, {});
+  assert.equal(secondPayout.status, 409, 'an earning can only be paid once');
+
+  // A verified clinical order completes any open assignment automatically.
+  const autoOrderId = `lo-comp-auto-${Date.now()}`;
+  const autoOrder = {
+    id: autoOrderId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    orderNumber: `LIS-COMP-${Date.now()}`,
+    patientId: 'pat-test-link',
+    testIds: ['lab-fbc'],
+    testNames: ['Full Blood Count'],
+    doctorName: 'Integration Clinician',
+    clinicalIndication: 'Routine screen',
+    priority: 'routine',
+    status: 'ordered',
+    sampleBarcode: `SMP-COMP-${Date.now()}`,
+    specimenType: 'Whole Blood (EDTA)',
+    results: {},
+    createdAt: new Date().toISOString()
+  };
+  const autoCreated = await receptionist.post('/api/lab-orders', autoOrder);
+  assert.equal(autoCreated.status, 201, JSON.stringify(autoCreated.body));
+
+  const autoAssignment = await admin.post('/api/staff-compensation/assignments', {
+    ...assignmentPayload,
+    orderId: autoOrderId
+  });
+  assert.equal(autoAssignment.status, 201, JSON.stringify(autoAssignment.body));
+
+  const labManager = await login('labmanager@teapcare.test');
+  const verified = await labManager.put(`/api/lab-orders/${autoOrderId}`, {
+    ...autoOrder,
+    status: 'verified'
+  });
+  assert.equal(verified.status, 200, JSON.stringify(verified.body));
+
+  const autoAfter = await admin.get('/api/staff-compensation');
+  const autoRow = autoAfter.body.assignments.find(
+    (item: any) => item.id === autoAssignment.body.assignment.id
+  );
+  assert.equal(autoRow.status, 'completed', 'verification completes the assignment');
+  const autoEarning = autoAfter.body.earnings.find(
+    (item: any) => item.assignmentId === autoAssignment.body.assignment.id
+  );
+  assert.equal(autoEarning.status, 'earned', 'verification earns the contract fee');
+});
+
 test('14 impersonation responses never expose bearer tokens', async () => {
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const bootstrap = await admin.get('/api/bootstrap');

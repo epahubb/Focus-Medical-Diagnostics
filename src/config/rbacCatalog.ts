@@ -95,6 +95,10 @@ export const PERMISSION_GROUPS: Array<{
       { key: 'facility.branch.manage', label: 'Manage branches' },
       { key: 'facility.integration.manage', label: 'Manage integrations' },
       { key: 'facility.audit.view', label: 'View audit logs' },
+      { key: 'staff.compensation.manage', label: 'Manage staff compensation profiles and rates' },
+      { key: 'staff.assignment.manage', label: 'Assign staff to procedures' },
+      { key: 'staff.earnings.view', label: 'View staff earnings and payroll' },
+      { key: 'staff.earnings.payout', label: 'Approve staff commission payouts' },
       { key: 'report.verify', label: 'Verify clinical reports' }
     ]
   }
@@ -135,7 +139,11 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.report.view',
     'pharmacy.stock.view',
     'report.verify',
-    'referral.manage'
+    'referral.manage',
+    'staff.compensation.manage',
+    'staff.assignment.manage',
+    'staff.earnings.view',
+    'staff.earnings.payout'
   ],
   receptionist: [
     'patient.view',
@@ -179,7 +187,9 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.invoice.create',
     'facility.audit.view',
     'report.verify',
-    'message.send'
+    'message.send',
+    'staff.assignment.manage',
+    'staff.earnings.view'
   ],
   lab_quality_officer: [
     'patient.view',
@@ -214,7 +224,9 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'radiology.export',
     'radiology.pacs.manage',
     'report.verify',
-    'message.send'
+    'message.send',
+    'staff.assignment.manage',
+    'staff.earnings.view'
   ],
   pharmacist: [
     'patient.view',
@@ -257,7 +269,9 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.report.view',
     'finance.receipt.view',
     'finance.receipt.print',
-    'facility.audit.view'
+    'facility.audit.view',
+    'staff.earnings.view',
+    'staff.earnings.payout'
   ],
   cashier: [
     'patient.view',
@@ -266,7 +280,9 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.payment.pending.view',
     'finance.receipt.view',
     'finance.receipt.print',
-    'finance.report.view'
+    'finance.report.view',
+    'staff.earnings.view',
+    'staff.earnings.payout'
   ],
   physician: [
     'patient.view',

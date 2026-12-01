@@ -1,0 +1,867 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  BadgeCheck,
+  CheckCircle2,
+  HandCoins,
+  Loader2,
+  Pencil,
+  Plus,
+  Receipt,
+  Trash2,
+  UserCog,
+  Users
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { useRadiology } from '../../context/RadiologyContext';
+import { useLaboratory } from '../../context/LaboratoryContext';
+import { useStaffCompensation } from '../../context/StaffCompensationContext';
+import { roleHasPermission } from '../../config/rbacCatalog';
+import { TableSummaryCards } from '../common/TableSummaryCards';
+import { TableToolbar } from '../common/TableToolbar';
+import { RowAction } from '../common/RowAction';
+import type { User } from '../../types';
+import type {
+  CompensationModule,
+  PayBasis,
+  ProcedureAssignment,
+  StaffCompensationProfile
+} from '../../types/staffCompensation';
+
+interface ProfileForm {
+  userId: string;
+  employmentType: 'permanent' | 'contract';
+  payBasis: PayBasis;
+  baseSalary: string;
+  salaryFrequency: 'monthly' | 'biweekly';
+  defaultProcedureFee: string;
+  contractStart: string;
+  contractEnd: string;
+  active: boolean;
+  notes: string;
+}
+
+const emptyProfile = (userId = ''): ProfileForm => ({
+  userId,
+  employmentType: 'permanent',
+  payBasis: 'salary',
+  baseSalary: '0',
+  salaryFrequency: 'monthly',
+  defaultProcedureFee: '0',
+  contractStart: '',
+  contractEnd: '',
+  active: true,
+  notes: ''
+});
+
+const profileToForm = (profile: StaffCompensationProfile): ProfileForm => ({
+  userId: profile.userId,
+  employmentType: profile.employmentType,
+  payBasis: profile.payBasis,
+  baseSalary: String(profile.baseSalary),
+  salaryFrequency: profile.salaryFrequency,
+  defaultProcedureFee: String(profile.defaultProcedureFee),
+  contractStart: profile.contractStart || '',
+  contractEnd: profile.contractEnd || '',
+  active: profile.active,
+  notes: profile.notes || ''
+});
+
+export const StaffCompensationView: React.FC = () => {
+  const {
+    currentTenant,
+    currentUser,
+    authenticatedUser,
+    availableUsers,
+    labOrders,
+    radiologyOrders,
+    patients
+  } = useApp();
+  const { examCatalogue } = useRadiology();
+  const { testCatalogue } = useLaboratory();
+  const {
+    profiles,
+    rates,
+    assignments,
+    earnings,
+    loading,
+    error,
+    saveProfile,
+    saveRate,
+    deleteRate,
+    createAssignment,
+    updateAssignmentStatus,
+    payoutEarning
+  } = useStaffCompensation();
+
+  const activeUser = authenticatedUser || currentUser;
+  const canManageProfiles = roleHasPermission(
+    activeUser.role,
+    'staff.compensation.manage',
+    currentTenant.rolePermissions
+  );
+  const canAssign = roleHasPermission(
+    activeUser.role,
+    'staff.assignment.manage',
+    currentTenant.rolePermissions
+  ) || canManageProfiles;
+  const canPayout = roleHasPermission(
+    activeUser.role,
+    'staff.earnings.payout',
+    currentTenant.rolePermissions
+  ) || canManageProfiles;
+  const canViewAll = roleHasPermission(
+    activeUser.role,
+    'staff.earnings.view',
+    currentTenant.rolePermissions
+  ) || canManageProfiles;
+
+  const staffUsers = useMemo(
+    () =>
+      availableUsers
+        .filter((user) => user.status === 'active' && user.tenantId === currentTenant.id && user.role !== 'patient')
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [availableUsers, currentTenant.id]
+  );
+
+  const [search, setSearch] = useState('');
+  const [profileForm, setProfileForm] = useState<ProfileForm | null>(null);
+  const [rateForm, setRateForm] = useState<{
+    userId: string;
+    role: string;
+    module: CompensationModule;
+    serviceCode: string;
+    serviceName: string;
+    feeAmount: string;
+    effectiveFrom: string;
+    effectiveTo: string;
+  } | null>(null);
+  const [assignmentForm, setAssignmentForm] = useState<{
+    module: CompensationModule;
+    orderId: string;
+    serviceCode: string;
+    serviceName: string;
+    patientId: string;
+    assignedUserId: string;
+    assignmentRole: string;
+    notes: string;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [formError, setFormError] = useState('');
+  const [payoutTarget, setPayoutTarget] = useState<string | null>(null);
+  const [payoutReference, setPayoutReference] = useState('');
+
+  const userName = (id?: string) => availableUsers.find((user) => user.id === id)?.name || id || '—';
+
+  const visibleProfiles = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return profiles;
+    return profiles.filter((profile) =>
+      [userName(profile.userId), profile.employmentType, profile.payBasis]
+        .join(' ')
+        .toLowerCase()
+        .includes(term)
+    );
+  }, [profiles, search, availableUsers]);
+
+  const permanentCount = profiles.filter(
+    (profile) => profile.employmentType === 'permanent' && profile.active
+  ).length;
+  const contractCount = profiles.filter(
+    (profile) => profile.employmentType === 'contract' && profile.active
+  ).length;
+  const earnedOutstanding = earnings
+    .filter((earning) => earning.status === 'earned')
+    .reduce((sum, earning) => sum + earning.amount, 0);
+  const paidTotal = earnings
+    .filter((earning) => earning.status === 'paid')
+    .reduce((sum, earning) => sum + earning.amount, 0);
+
+  const openProfile = (profile?: StaffCompensationProfile) => {
+    setFormError('');
+    setMessage('');
+    setProfileForm(profile ? profileToForm(profile) : emptyProfile(staffUsers[0]?.id || ''));
+  };
+
+  const saveProfileForm = async () => {
+    if (!profileForm) return;
+    if (!profileForm.userId) {
+      setFormError('Select a staff member.');
+      return;
+    }
+    setBusy(true);
+    const result = await saveProfile(profileForm.userId, {
+      employmentType: profileForm.employmentType,
+      payBasis: profileForm.payBasis,
+      baseSalary: Number(profileForm.baseSalary) || 0,
+      salaryFrequency: profileForm.salaryFrequency,
+      defaultProcedureFee: Number(profileForm.defaultProcedureFee) || 0,
+      contractStart: profileForm.contractStart || null,
+      contractEnd: profileForm.contractEnd || null,
+      active: profileForm.active,
+      notes: profileForm.notes
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Profile could not be saved.');
+      return;
+    }
+    setProfileForm(null);
+    setMessage('Staff compensation profile saved.');
+  };
+
+  const openRate = () => {
+    setFormError('');
+    setMessage('');
+    setRateForm({
+      userId: staffUsers[0]?.id || '',
+      role: '',
+      module: 'radiology',
+      serviceCode: '',
+      serviceName: '',
+      feeAmount: '0',
+      effectiveFrom: new Date().toISOString().slice(0, 10),
+      effectiveTo: ''
+    });
+  };
+
+  const rateProcedures = useMemo(() => {
+    if (!rateForm) return [];
+    return rateForm.module === 'radiology'
+      ? examCatalogue
+          .filter((exam) => (exam.status || 'active') === 'active')
+          .map((exam) => ({ code: exam.code, name: exam.name }))
+      : testCatalogue
+          .filter((test) => test.enabled)
+          .map((test) => ({ code: test.code, name: test.name }));
+  }, [rateForm, examCatalogue, testCatalogue]);
+
+  const saveRateForm = async () => {
+    if (!rateForm) return;
+    if (!rateForm.userId && !rateForm.role) {
+      setFormError('Select a staff member or role.');
+      return;
+    }
+    if (!rateForm.serviceCode) {
+      setFormError('Select a procedure.');
+      return;
+    }
+    setBusy(true);
+    const result = await saveRate({
+      userId: rateForm.userId || null,
+      role: rateForm.role || null,
+      module: rateForm.module,
+      serviceCode: rateForm.serviceCode,
+      serviceName: rateForm.serviceName,
+      feeAmount: Number(rateForm.feeAmount) || 0,
+      effectiveFrom: rateForm.effectiveFrom || null,
+      effectiveTo: rateForm.effectiveTo || null,
+      active: true
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Rate could not be saved.');
+      return;
+    }
+    setRateForm(null);
+    setMessage('Procedure rate saved.');
+  };
+
+  const moduleOrders = useMemo(() => {
+    if (!assignmentForm) return [];
+    return assignmentForm.module === 'radiology'
+      ? radiologyOrders.filter((order) => order.tenantId === currentTenant.id)
+      : labOrders.filter((order) => order.tenantId === currentTenant.id);
+  }, [assignmentForm, radiologyOrders, labOrders, currentTenant.id]);
+
+  const selectedOrder = assignmentForm
+    ? moduleOrders.find((order) => order.id === assignmentForm.orderId)
+    : undefined;
+
+  const assignmentServices = useMemo(() => {
+    if (!assignmentForm || !selectedOrder) return [];
+    if (assignmentForm.module === 'radiology') {
+      const exam = examCatalogue.find((item) => item.id === (selectedOrder as any).examId);
+      return [{
+        code: exam?.code || (selectedOrder as any).examId,
+        name: exam?.name || (selectedOrder as any).examName
+      }];
+    }
+    const labOrder = selectedOrder as any;
+    return (labOrder.testIds as string[]).map((testId: string, index: number) => {
+      const test = testCatalogue.find((item) => item.id === testId);
+      return {
+        code: test?.code || testId,
+        name: test?.name || (labOrder.testNames as string[])[index] || testId
+      };
+    });
+  }, [assignmentForm, selectedOrder, examCatalogue, testCatalogue]);
+
+  const openAssignment = () => {
+    setFormError('');
+    setMessage('');
+    setAssignmentForm({
+      module: 'radiology',
+      orderId: '',
+      serviceCode: '',
+      serviceName: '',
+      patientId: '',
+      assignedUserId: staffUsers[0]?.id || '',
+      assignmentRole: 'Performer',
+      notes: ''
+    });
+  };
+
+  const saveAssignmentForm = async () => {
+    if (!assignmentForm) return;
+    if (!assignmentForm.orderId || !assignmentForm.serviceCode || !assignmentForm.assignedUserId) {
+      setFormError('Select an order, procedure and staff member.');
+      return;
+    }
+    setBusy(true);
+    const result = await createAssignment({
+      tenantId: currentTenant.id,
+      branchId: currentTenant.activeBranchId,
+      module: assignmentForm.module,
+      orderId: assignmentForm.orderId,
+      serviceCode: assignmentForm.serviceCode,
+      serviceName: assignmentForm.serviceName,
+      patientId: assignmentForm.patientId || null,
+      assignedUserId: assignmentForm.assignedUserId,
+      assignmentRole: assignmentForm.assignmentRole,
+      notes: assignmentForm.notes
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Procedure could not be assigned.');
+      return;
+    }
+    setAssignmentForm(null);
+    setMessage(`Procedure assigned at ${currentTenant.currency} ${result.data?.feeAmount.toFixed(2) || '0.00'}.`);
+  };
+
+  const markStatus = async (assignment: ProcedureAssignment, status: ProcedureAssignment['status']) => {
+    setBusy(true);
+    setFormError('');
+    const result = await updateAssignmentStatus(assignment.id, status);
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Assignment could not be updated.');
+      return;
+    }
+    setMessage(`Assignment ${status}.`);
+  };
+
+  const confirmPayout = async () => {
+    if (!payoutTarget) return;
+    setBusy(true);
+    const result = await payoutEarning(payoutTarget, payoutReference.trim() || undefined);
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Payout could not be recorded.');
+      return;
+    }
+    setPayoutTarget(null);
+    setPayoutReference('');
+    setMessage('Staff earning marked paid.');
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <HandCoins className="h-5 w-5 text-[#2589FF]" /> Staff Compensation
+          </h2>
+          <p className="text-xs text-slate-500">
+            Permanent salaries, contract procedure fees, assignments, earnings and payouts in one controlled ledger.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {canManageProfiles && (
+            <button
+              type="button"
+              onClick={() => openProfile()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-600"
+            >
+              <UserCog className="h-3.5 w-3.5" /> Compensation Profile
+            </button>
+          )}
+          {canManageProfiles && (
+            <button
+              type="button"
+              onClick={openRate}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF]"
+            >
+              <Receipt className="h-3.5 w-3.5" /> Procedure Rate
+            </button>
+          )}
+          {canAssign && (
+            <button
+              type="button"
+              onClick={openAssignment}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-800"
+            >
+              <Plus className="h-3.5 w-3.5" /> Assign Procedure
+            </button>
+          )}
+        </div>
+      </div>
+
+      <TableSummaryCards
+        cards={[
+          { label: 'Permanent staff', value: permanentCount, hint: 'Salary-based profiles', tone: 'brand' },
+          { label: 'Contract staff', value: contractCount, hint: 'Procedure-based profiles', tone: 'info' },
+          { label: 'Outstanding commission', value: `${currentTenant.currency} ${earnedOutstanding.toFixed(2)}`, hint: 'Earned, not yet paid', tone: 'warning' },
+          { label: 'Paid to date', value: `${currentTenant.currency} ${paidTotal.toFixed(2)}`, hint: 'Procedure earnings', tone: 'success' }
+        ]}
+      />
+
+      {loading && (
+        <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 text-xs font-semibold text-slate-500">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading compensation records…
+        </div>
+      )}
+      {(error || formError) && (
+        <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {formError || error}
+        </div>
+      )}
+      {message && (
+        <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> {message}
+        </div>
+      )}
+
+      <TableToolbar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search staff member, employment type or pay basis…"
+        resultCount={visibleProfiles.length}
+        resultLabel="profile"
+        onClear={() => setSearch('')}
+      />
+
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="flex items-center justify-between border-b border-slate-100 p-4">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Users className="h-4 w-4 text-[#2589FF]" /> Staff compensation profiles
+          </h3>
+          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{profiles.length} profile(s)</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[980px] text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Staff</th>
+                <th className="px-4 py-3">Employment</th>
+                <th className="px-4 py-3">Pay basis</th>
+                <th className="px-4 py-3">Base salary</th>
+                <th className="px-4 py-3">Default procedure fee</th>
+                <th className="px-4 py-3">Contract</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visibleProfiles.map((profile) => (
+                <tr key={profile.id} className="hover:bg-slate-50/60">
+                  <td className="px-4 py-3 font-semibold text-slate-800">{userName(profile.userId)}</td>
+                  <td className="px-4 py-3 capitalize text-slate-600">{profile.employmentType}</td>
+                  <td className="px-4 py-3 text-slate-600">{profile.payBasis.replace(/_/g, ' ')}</td>
+                  <td className="px-4 py-3 font-mono text-slate-700">
+                    {currentTenant.currency} {profile.baseSalary.toFixed(2)}
+                    <span className="ml-1 text-[9px] text-slate-400">/{profile.salaryFrequency}</span>
+                  </td>
+                  <td className="px-4 py-3 font-mono text-slate-700">
+                    {currentTenant.currency} {profile.defaultProcedureFee.toFixed(2)}
+                  </td>
+                  <td className="px-4 py-3 text-[10px] text-slate-500">
+                    {profile.contractStart || '—'} → {profile.contractEnd || '—'}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${profile.active ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-500'}`}>
+                      {profile.active ? 'Active' : 'Inactive'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {canManageProfiles && (
+                      <RowAction variant="secondary" icon={<Pencil className="h-3 w-3" />} onClick={() => openProfile(profile)}>
+                        Edit
+                      </RowAction>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {visibleProfiles.length === 0 && (
+                <tr><td colSpan={8} className="px-4 py-10 text-center text-xs text-slate-400">No compensation profiles match.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="flex items-center justify-between border-b border-slate-100 p-4">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Receipt className="h-4 w-4 text-teal-700" /> Procedure rate card
+          </h3>
+          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{rates.length} rate(s)</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[900px] text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Applies to</th>
+                <th className="px-4 py-3">Module</th>
+                <th className="px-4 py-3">Procedure</th>
+                <th className="px-4 py-3">Fee</th>
+                <th className="px-4 py-3">Effective</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rates.map((rate) => (
+                <tr key={rate.id} className="hover:bg-slate-50/60">
+                  <td className="px-4 py-3 font-semibold text-slate-800">
+                    {rate.userId ? userName(rate.userId) : `Role: ${rate.role || '—'}`}
+                  </td>
+                  <td className="px-4 py-3 capitalize text-slate-600">{rate.module}</td>
+                  <td className="px-4 py-3 text-slate-700">{rate.serviceName}<div className="font-mono text-[9px] text-slate-400">{rate.serviceCode}</div></td>
+                  <td className="px-4 py-3 font-mono font-semibold text-slate-800">{currentTenant.currency} {rate.feeAmount.toFixed(2)}</td>
+                  <td className="px-4 py-3 text-[10px] text-slate-500">{rate.effectiveFrom || '—'} → {rate.effectiveTo || 'open'}</td>
+                  <td className="px-4 py-3">
+                    <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${rate.active ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-500'}`}>
+                      {rate.active ? 'Active' : 'Inactive'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {canManageProfiles && (
+                      <RowAction variant="danger" icon={<Trash2 className="h-3 w-3" />} onClick={() => void deleteRate(rate.id)}>
+                        Delete
+                      </RowAction>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {rates.length === 0 && (
+                <tr><td colSpan={7} className="px-4 py-10 text-center text-xs text-slate-400">No procedure rates configured.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="flex items-center justify-between border-b border-slate-100 p-4">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <BadgeCheck className="h-4 w-4 text-indigo-600" /> Procedure assignments &amp; earnings
+          </h3>
+          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{assignments.length} assignment(s)</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1100px] text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Procedure</th>
+                <th className="px-4 py-3">Staff</th>
+                <th className="px-4 py-3">Role</th>
+                <th className="px-4 py-3">Fee</th>
+                <th className="px-4 py-3">Assignment</th>
+                <th className="px-4 py-3">Earning</th>
+                <th className="px-4 py-3">Assigned</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {assignments.map((assignment) => {
+                const earning = earnings.find((item) => item.assignmentId === assignment.id);
+                return (
+                  <tr key={assignment.id} className="hover:bg-slate-50/60">
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-slate-800">{assignment.serviceName}</div>
+                      <div className="font-mono text-[9px] text-slate-400">{assignment.serviceCode} · {assignment.orderId}</div>
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">{userName(assignment.assignedUserId)}</td>
+                    <td className="px-4 py-3 text-slate-600">{assignment.assignmentRole}</td>
+                    <td className="px-4 py-3 font-mono font-semibold text-slate-800">{currentTenant.currency} {assignment.feeAmount.toFixed(2)}</td>
+                    <td className="px-4 py-3">
+                      <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${assignment.status === 'completed' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : assignment.status === 'cancelled' ? 'border-slate-200 bg-slate-100 text-slate-500' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                        {assignment.status.replace(/_/g, ' ')}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${earning?.status === 'paid' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : earning?.status === 'earned' ? 'border-sky-200 bg-sky-50 text-sky-700' : earning?.status === 'void' ? 'border-slate-200 bg-slate-100 text-slate-500' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                        {earning?.status || 'not created'}
+                      </span>
+                      {earning?.payoutReference && <div className="mt-1 text-[9px] text-slate-400">{earning.payoutReference}</div>}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[10px] text-slate-500">{new Date(assignment.assignedAt).toLocaleString()}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        {canAssign && assignment.status !== 'completed' && assignment.status !== 'cancelled' && (
+                          <>
+                            <RowAction variant="success" onClick={() => void markStatus(assignment, 'completed')}>Complete</RowAction>
+                            <RowAction variant="danger" onClick={() => void markStatus(assignment, 'cancelled')}>Cancel</RowAction>
+                          </>
+                        )}
+                        {canPayout && earning?.status === 'earned' && (
+                          <RowAction variant="primary" onClick={() => { setPayoutTarget(earning.id); setPayoutReference(''); }}>
+                            Pay
+                          </RowAction>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {assignments.length === 0 && (
+                <tr><td colSpan={8} className="px-4 py-10 text-center text-xs text-slate-400">No procedures assigned yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {profileForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-slate-900">Staff compensation profile</h3>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Staff member
+                <select
+                  value={profileForm.userId}
+                  disabled={Boolean(profiles.find((profile) => profile.userId === profileForm.userId))}
+                  onChange={(event) => setProfileForm({ ...profileForm, userId: event.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold disabled:bg-slate-50"
+                >
+                  <option value="">Select staff…</option>
+                  {staffUsers.map((user) => (
+                    <option key={user.id} value={user.id}>{user.name} · {user.role}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Employment type
+                <select value={profileForm.employmentType} onChange={(event) => setProfileForm({ ...profileForm, employmentType: event.target.value as 'permanent' | 'contract' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="permanent">Permanent</option>
+                  <option value="contract">Contract</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Pay basis
+                <select value={profileForm.payBasis} onChange={(event) => setProfileForm({ ...profileForm, payBasis: event.target.value as PayBasis })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="salary">Salary only</option>
+                  <option value="per_procedure">Per procedure only</option>
+                  <option value="salary_plus_per_procedure">Salary + procedure fees</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Base salary
+                <input type="number" min={0} value={profileForm.baseSalary} onChange={(event) => setProfileForm({ ...profileForm, baseSalary: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Salary frequency
+                <select value={profileForm.salaryFrequency} onChange={(event) => setProfileForm({ ...profileForm, salaryFrequency: event.target.value as 'monthly' | 'biweekly' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="monthly">Monthly</option>
+                  <option value="biweekly">Bi-weekly</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Default procedure fee
+                <input type="number" min={0} value={profileForm.defaultProcedureFee} onChange={(event) => setProfileForm({ ...profileForm, defaultProcedureFee: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Contract start
+                <input type="date" value={profileForm.contractStart} onChange={(event) => setProfileForm({ ...profileForm, contractStart: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Contract end
+                <input type="date" value={profileForm.contractEnd} onChange={(event) => setProfileForm({ ...profileForm, contractEnd: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              </label>
+              <label className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-600 sm:col-span-2">
+                <input type="checkbox" checked={profileForm.active} onChange={(event) => setProfileForm({ ...profileForm, active: event.target.checked })} />
+                Active compensation profile
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600 sm:col-span-2">
+                Notes
+                <textarea rows={2} value={profileForm.notes} onChange={(event) => setProfileForm({ ...profileForm, notes: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+              </label>
+            </div>
+            {formError && <div className="mt-2 text-[11px] font-semibold text-rose-700">{formError}</div>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setProfileForm(null)} className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">Cancel</button>
+              <button type="button" onClick={() => void saveProfileForm()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60">
+                {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save profile
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {rateForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-slate-900">Procedure rate</h3>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Staff member
+                <select value={rateForm.userId} onChange={(event) => setRateForm({ ...rateForm, userId: event.target.value, role: '' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="">Use role instead</option>
+                  {staffUsers.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Or role
+                <select value={rateForm.role} onChange={(event) => setRateForm({ ...rateForm, role: event.target.value, userId: '' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="">Use staff member instead</option>
+                  {['lab_scientist','lab_manager','radiographer','sonographer','radiologist','receptionist'].map((role) => <option key={role} value={role}>{role.replace(/_/g, ' ')}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Module
+                <select value={rateForm.module} onChange={(event) => setRateForm({ ...rateForm, module: event.target.value as CompensationModule, serviceCode: '', serviceName: '' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="radiology">Radiology</option>
+                  <option value="lab">Laboratory</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Procedure
+                <select
+                  value={rateForm.serviceCode}
+                  onChange={(event) => {
+                    const procedure = rateProcedures.find((item) => item.code === event.target.value);
+                    setRateForm({ ...rateForm, serviceCode: event.target.value, serviceName: procedure?.name || event.target.value });
+                  }}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="">Select procedure…</option>
+                  {rateProcedures.map((procedure) => <option key={procedure.code} value={procedure.code}>{procedure.code} — {procedure.name}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Fee
+                <input type="number" min={0} value={rateForm.feeAmount} onChange={(event) => setRateForm({ ...rateForm, feeAmount: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Effective from
+                <input type="date" value={rateForm.effectiveFrom} onChange={(event) => setRateForm({ ...rateForm, effectiveFrom: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Effective to
+                <input type="date" value={rateForm.effectiveTo} onChange={(event) => setRateForm({ ...rateForm, effectiveTo: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              </label>
+            </div>
+            {formError && <div className="mt-2 text-[11px] font-semibold text-rose-700">{formError}</div>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setRateForm(null)} className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">Cancel</button>
+              <button type="button" onClick={() => void saveRateForm()} disabled={busy} className="rounded-xl bg-teal-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60">Save rate</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {assignmentForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-slate-900">Assign procedure to staff</h3>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Module
+                <select value={assignmentForm.module} onChange={(event) => setAssignmentForm({ ...assignmentForm, module: event.target.value as CompensationModule, orderId: '', serviceCode: '', serviceName: '' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="radiology">Radiology</option>
+                  <option value="lab">Laboratory</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Staff member
+                <select value={assignmentForm.assignedUserId} onChange={(event) => setAssignmentForm({ ...assignmentForm, assignedUserId: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="">Select staff…</option>
+                  {staffUsers.map((user) => <option key={user.id} value={user.id}>{user.name} · {user.role}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600 sm:col-span-2">
+                Order
+                <select
+                  value={assignmentForm.orderId}
+                  onChange={(event) => {
+                    const order = moduleOrders.find((item) => item.id === event.target.value);
+                    setAssignmentForm({
+                      ...assignmentForm,
+                      orderId: event.target.value,
+                      serviceCode: '',
+                      serviceName: '',
+                      patientId: order?.patientId || ''
+                    });
+                  }}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="">Select order…</option>
+                  {moduleOrders.map((order) => (
+                    <option key={order.id} value={order.id}>
+                      {assignmentForm.module === 'radiology'
+                        ? `${(order as any).accessionNumber} · ${(order as any).examName}`
+                        : `${(order as any).orderNumber} · ${(order as any).testNames.join(', ')}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Procedure
+                <select
+                  value={assignmentForm.serviceCode}
+                  onChange={(event) => {
+                    const service = assignmentServices.find((item) => item.code === event.target.value);
+                    setAssignmentForm({ ...assignmentForm, serviceCode: event.target.value, serviceName: service?.name || event.target.value });
+                  }}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="">Select procedure…</option>
+                  {assignmentServices.map((service) => <option key={service.code} value={service.code}>{service.code} — {service.name}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Assignment role
+                <select value={assignmentForm.assignmentRole} onChange={(event) => setAssignmentForm({ ...assignmentForm, assignmentRole: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="Performer">Performer</option>
+                  <option value="Radiographer">Radiographer</option>
+                  <option value="Sonographer">Sonographer</option>
+                  <option value="Radiologist">Radiologist</option>
+                  <option value="Laboratory Scientist">Laboratory Scientist</option>
+                  <option value="Pathologist">Pathologist</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600 sm:col-span-2">
+                Notes
+                <input value={assignmentForm.notes} onChange={(event) => setAssignmentForm({ ...assignmentForm, notes: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              </label>
+            </div>
+            {formError && <div className="mt-2 text-[11px] font-semibold text-rose-700">{formError}</div>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setAssignmentForm(null)} className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">Cancel</button>
+              <button type="button" onClick={() => void saveAssignmentForm()} disabled={busy} className="rounded-xl bg-teal-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60">Assign procedure</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {payoutTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-slate-900">Record staff payout</h3>
+            <p className="mt-1 text-xs text-slate-500">Confirm the earning has been paid and enter the payment reference.</p>
+            <input value={payoutReference} onChange={(event) => setPayoutReference(event.target.value)} placeholder="Bank, MoMo or payroll reference" className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+            {formError && <div className="mt-2 text-[11px] font-semibold text-rose-700">{formError}</div>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setPayoutTarget(null)} className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">Cancel</button>
+              <button type="button" onClick={() => void confirmPayout()} disabled={busy} className="rounded-xl bg-emerald-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60">Mark paid</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

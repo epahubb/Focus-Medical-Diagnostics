@@ -28,7 +28,11 @@ import {
   paymentEvents,
   reportVersions,
   dataConsents,
-  otpChallenges
+  otpChallenges,
+  staffCompensationProfiles,
+  staffProcedureRates,
+  procedureAssignments,
+  staffEarnings
 } from '../db/schema.ts';
 import {
   clearSessionCookie,
@@ -166,6 +170,7 @@ import {
   sanitizeProcedureCommissions,
   type ReferralCommissionItem
 } from './commissions.ts';
+import { resolveProcedureFee } from './staffCompensation.ts';
 import { parseAgeEvidence } from './age.ts';
 
 export const apiRouter = express.Router();
@@ -5259,6 +5264,87 @@ async function syncReferralCommissionForOrder(orderId: string): Promise<void> {
   }
 }
 
+/**
+ * When a clinical order reaches its completed state, every open procedure
+ * assignment on that order is completed and its earning becomes earned. This
+ * keeps contract pay tied to work actually performed and verified, while paid
+ * earnings are never reverted. Assignments are matched by module + order id so
+ * laboratory and imaging work cannot cross over.
+ */
+async function syncProcedureAssignmentsForOrder(params: {
+  tenantId: string;
+  module: 'lab' | 'radiology';
+  orderId: string;
+  actorName: string;
+}): Promise<void> {
+  const openAssignments = await db
+    .select()
+    .from(procedureAssignments)
+    .where(
+      and(
+        eq(procedureAssignments.tenantId, params.tenantId),
+        eq(procedureAssignments.module, params.module),
+        eq(procedureAssignments.orderId, params.orderId),
+        ne(procedureAssignments.status, 'completed'),
+        ne(procedureAssignments.status, 'cancelled')
+      )
+    );
+  if (openAssignments.length === 0) return;
+
+  const now = new Date().toISOString();
+  for (const assignment of openAssignments) {
+    await db
+      .update(procedureAssignments)
+      .set({ status: 'completed', completedAt: assignment.completedAt || now, updatedAt: now })
+      .where(eq(procedureAssignments.id, assignment.id));
+
+    const earnings = await db
+      .select()
+      .from(staffEarnings)
+      .where(
+        and(
+          eq(staffEarnings.assignmentId, assignment.id),
+          eq(staffEarnings.tenantId, params.tenantId)
+        )
+      );
+    if (earnings[0]) {
+      if (earnings[0].status !== 'paid' && earnings[0].status !== 'earned') {
+        await db
+          .update(staffEarnings)
+          .set({ status: 'earned', earnedAt: earnings[0].earnedAt || now })
+          .where(eq(staffEarnings.id, earnings[0].id));
+      }
+    } else {
+      await db.insert(staffEarnings).values({
+        id: `earn-${crypto.randomUUID()}`,
+        tenantId: params.tenantId,
+        assignmentId: assignment.id,
+        userId: assignment.assignedUserId,
+        amount: assignment.feeAmount,
+        earningType: 'procedure',
+        status: 'earned',
+        earnedAt: now,
+        paidAt: null,
+        payoutReference: null,
+        reversalOf: null,
+        notes: null,
+        createdAt: now
+      });
+    }
+  }
+
+  await db.insert(auditLogs).values({
+    id: `log-earn-${crypto.randomUUID()}`,
+    tenantId: params.tenantId,
+    userName: params.actorName,
+    role: 'System',
+    module: 'Staff Compensation',
+    action: 'Procedure Earnings Accrued',
+    details: `${params.module} order ${params.orderId} completed; ${openAssignments.length} procedure assignment(s) marked completed and earned.`,
+    timestamp: now
+  });
+}
+
 apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -6590,6 +6676,14 @@ apiRouter.put('/lab-orders/:id', async (req: Request, res: Response) => {
       })
       .where(and(eq(labOrders.id, id), eq(labOrders.tenantId, existing[0].tenantId)));
 
+    if (o.status === 'verified' || o.status === 'delivered') {
+      await syncProcedureAssignmentsForOrder({
+        tenantId: existing[0].tenantId,
+        module: 'lab',
+        orderId: id,
+        actorName: authUser.name
+      });
+    }
     res.json({ ok: true });
   } catch (err) {
     handleRouteError(res, 'update lab order', err);
@@ -7056,6 +7150,14 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       .where(and(eq(radiologyOrders.id, id), eq(radiologyOrders.tenantId, existing[0].tenantId)));
 
     await syncReferralCommissionForOrder(id);
+    if (o.status === 'acquired' || o.status === 'reported' || o.status === 'verified') {
+      await syncProcedureAssignmentsForOrder({
+        tenantId: existing[0].tenantId,
+        module: 'radiology',
+        orderId: id,
+        actorName: authUser.name
+      });
+    }
     res.json({ ok: true });
   } catch (err) {
     handleRouteError(res, 'update radiology order', err);
@@ -12277,6 +12379,564 @@ apiRouter.get('/system/config-status', async (req: Request, res: Response) => {
     });
   } catch (err) {
     handleRouteError(res, 'read configuration status', err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Staff compensation: employment profiles, procedure rate cards,      */
+/* assignments, earnings and payouts                                    */
+/* ------------------------------------------------------------------ */
+
+apiRouter.get('/staff-compensation', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const canViewAll =
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.earnings.view')) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.compensation.manage'));
+
+    const tenantId = authUser.tenantId;
+    const [profileRows, rateRows, assignmentRows, earningRows] = await Promise.all([
+      db.select().from(staffCompensationProfiles).where(eq(staffCompensationProfiles.tenantId, tenantId)),
+      db.select().from(staffProcedureRates).where(eq(staffProcedureRates.tenantId, tenantId)),
+      db
+        .select()
+        .from(procedureAssignments)
+        .where(eq(procedureAssignments.tenantId, tenantId))
+        .orderBy(desc(procedureAssignments.assignedAt)),
+      db
+        .select()
+        .from(staffEarnings)
+        .where(eq(staffEarnings.tenantId, tenantId))
+        .orderBy(desc(staffEarnings.createdAt))
+    ]);
+
+    if (canViewAll) {
+      res.json({ profiles: profileRows, rates: rateRows, assignments: assignmentRows, earnings: earningRows });
+      return;
+    }
+
+    res.json({
+      profiles: profileRows.filter((row) => row.userId === authUser.id),
+      rates: rateRows.filter((row) => row.userId === authUser.id || row.role === authUser.role),
+      assignments: assignmentRows.filter((row) => row.assignedUserId === authUser.id),
+      earnings: earningRows.filter((row) => row.userId === authUser.id)
+    });
+  } catch (err) {
+    handleRouteError(res, 'load staff compensation', err);
+  }
+});
+
+apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!(await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.compensation.manage'))) {
+      sendError(res, 403, 'Only a facility administrator may change staff compensation profiles.', 'permission_denied');
+      return;
+    }
+    const userId = req.params.userId;
+    if (!assertValidId(userId)) {
+      sendError(res, 400, 'Invalid staff identifier.', 'invalid_request');
+      return;
+    }
+    const targetRows = await db
+      .select()
+      .from(users)
+      .where(and(eq(users.id, userId), eq(users.tenantId, authUser.tenantId)))
+      .limit(1);
+    if (!targetRows[0]) {
+      sendError(res, 404, 'Staff account not found in this facility.', 'not_found');
+      return;
+    }
+    const employmentType = req.body?.employmentType === 'contract' ? 'contract' : 'permanent';
+    const payBasis =
+      req.body?.payBasis === 'per_procedure'
+        ? 'per_procedure'
+        : req.body?.payBasis === 'salary_plus_per_procedure'
+        ? 'salary_plus_per_procedure'
+        : 'salary';
+    const baseSalary = Math.max(0, Number(req.body?.baseSalary) || 0);
+    const defaultProcedureFee = Math.max(0, Number(req.body?.defaultProcedureFee) || 0);
+    const salaryFrequency = req.body?.salaryFrequency === 'biweekly' ? 'biweekly' : 'monthly';
+    const active = req.body?.active !== false;
+    const contractStart = asTrimmedString(req.body?.contractStart, 40) || null;
+    const contractEnd = asTrimmedString(req.body?.contractEnd, 40) || null;
+    const notes = asTrimmedString(req.body?.notes, 1000) || null;
+    const now = new Date().toISOString();
+
+    const existing = await db
+      .select()
+      .from(staffCompensationProfiles)
+      .where(
+        and(
+          eq(staffCompensationProfiles.tenantId, authUser.tenantId),
+          eq(staffCompensationProfiles.userId, userId)
+        )
+      )
+      .limit(1);
+    const record = {
+      id: existing[0]?.id || `comp-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userId,
+      employmentType,
+      payBasis,
+      baseSalary: Number(baseSalary.toFixed(2)),
+      salaryFrequency,
+      defaultProcedureFee: Number(defaultProcedureFee.toFixed(2)),
+      currency: asTrimmedString(req.body?.currency, 8) || 'GHS',
+      contractStart,
+      contractEnd,
+      active,
+      notes,
+      createdAt: existing[0]?.createdAt || now,
+      updatedAt: now
+    };
+    await db
+      .insert(staffCompensationProfiles)
+      .values(record)
+      .onConflictDoUpdate({
+        target: staffCompensationProfiles.id,
+        set: {
+          employmentType: record.employmentType,
+          payBasis: record.payBasis,
+          baseSalary: record.baseSalary,
+          salaryFrequency: record.salaryFrequency,
+          defaultProcedureFee: record.defaultProcedureFee,
+          currency: record.currency,
+          contractStart: record.contractStart,
+          contractEnd: record.contractEnd,
+          active: record.active,
+          notes: record.notes,
+          updatedAt: record.updatedAt
+        }
+      });
+    await db.insert(auditLogs).values({
+      id: `log-comp-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Staff Compensation',
+      action: 'Compensation Profile Saved',
+      details: `${targetRows[0].name}: ${employmentType} · ${payBasis} · salary ${baseSalary} · default procedure fee ${defaultProcedureFee}.`,
+      timestamp: now
+    });
+    res.json({ ok: true, profile: record });
+  } catch (err) {
+    handleRouteError(res, 'save staff compensation profile', err);
+  }
+});
+
+apiRouter.post('/staff-compensation/rates', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!(await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.compensation.manage'))) {
+      sendError(res, 403, 'Only a facility administrator may change procedure rates.', 'permission_denied');
+      return;
+    }
+    const module = req.body?.module === 'radiology' ? 'radiology' : 'lab';
+    const serviceCode = asTrimmedString(req.body?.serviceCode, 60).toUpperCase();
+    const serviceName = asTrimmedString(req.body?.serviceName, 160) || serviceCode;
+    const feeAmount = Math.max(0, Number(req.body?.feeAmount) || 0);
+    const userId = asTrimmedString(req.body?.userId, 120) || null;
+    const role = asTrimmedString(req.body?.role, 60) || null;
+    if (!serviceCode || (!userId && !role)) {
+      sendError(res, 400, 'Select a staff member or role and provide a procedure code.', 'invalid_request');
+      return;
+    }
+    if (userId) {
+      const staffRows = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.id, userId), eq(users.tenantId, authUser.tenantId)))
+        .limit(1);
+      if (!staffRows[0]) {
+        sendError(res, 404, 'Staff account not found in this facility.', 'not_found');
+        return;
+      }
+    }
+    const now = new Date().toISOString();
+    const rate = {
+      id: asTrimmedString(req.body?.id, 120) || `rate-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userId,
+      role,
+      module,
+      serviceCode,
+      serviceName,
+      feeAmount: Number(feeAmount.toFixed(2)),
+      effectiveFrom: asTrimmedString(req.body?.effectiveFrom, 40) || now.slice(0, 10),
+      effectiveTo: asTrimmedString(req.body?.effectiveTo, 40) || null,
+      active: req.body?.active !== false,
+      createdAt: now,
+      updatedAt: now
+    };
+    await db
+      .insert(staffProcedureRates)
+      .values(rate)
+      .onConflictDoUpdate({
+        target: staffProcedureRates.id,
+        set: {
+          userId: rate.userId,
+          role: rate.role,
+          module: rate.module,
+          serviceCode: rate.serviceCode,
+          serviceName: rate.serviceName,
+          feeAmount: rate.feeAmount,
+          effectiveFrom: rate.effectiveFrom,
+          effectiveTo: rate.effectiveTo,
+          active: rate.active,
+          updatedAt: rate.updatedAt
+        }
+      });
+    res.status(201).json({ ok: true, rate });
+  } catch (err) {
+    handleRouteError(res, 'save staff procedure rate', err);
+  }
+});
+
+apiRouter.delete('/staff-compensation/rates/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!(await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.compensation.manage'))) {
+      sendError(res, 403, 'Only a facility administrator may delete procedure rates.', 'permission_denied');
+      return;
+    }
+    await db
+      .delete(staffProcedureRates)
+      .where(
+        and(eq(staffProcedureRates.id, req.params.id), eq(staffProcedureRates.tenantId, authUser.tenantId))
+      );
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'delete staff procedure rate', err);
+  }
+});
+
+apiRouter.post('/staff-compensation/assignments', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const canAssign =
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.assignment.manage')) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.compensation.manage'));
+    if (!canAssign) {
+      sendError(res, 403, 'Your role cannot assign staff to procedures.', 'permission_denied');
+      return;
+    }
+    const module = req.body?.module === 'radiology' ? 'radiology' : 'lab';
+    const orderId = asTrimmedString(req.body?.orderId, 120);
+    const serviceCode = asTrimmedString(req.body?.serviceCode, 60).toUpperCase();
+    const serviceName = asTrimmedString(req.body?.serviceName, 160) || serviceCode;
+    const assignedUserId = asTrimmedString(req.body?.assignedUserId, 120);
+    const assignmentRole = asTrimmedString(req.body?.assignmentRole, 120) || 'Performer';
+    const patientId = asTrimmedString(req.body?.patientId, 120) || null;
+    const invoiceId = asTrimmedString(req.body?.invoiceId, 120) || null;
+    const notes = asTrimmedString(req.body?.notes, 1000) || null;
+    if (!orderId || !serviceCode || !assignedUserId) {
+      sendError(res, 400, 'Order, procedure code and assigned staff member are required.', 'invalid_request');
+      return;
+    }
+    const staffRows = await db
+      .select()
+      .from(users)
+      .where(and(eq(users.id, assignedUserId), eq(users.tenantId, authUser.tenantId)))
+      .limit(1);
+    const staff = staffRows[0];
+    if (!staff) {
+      sendError(res, 404, 'Assigned staff member not found in this facility.', 'not_found');
+      return;
+    }
+    const profileRows = await db
+      .select()
+      .from(staffCompensationProfiles)
+      .where(
+        and(
+          eq(staffCompensationProfiles.tenantId, authUser.tenantId),
+          eq(staffCompensationProfiles.userId, assignedUserId),
+          eq(staffCompensationProfiles.active, true)
+        )
+      )
+      .limit(1);
+    const profile = profileRows[0];
+    if (!profile) {
+      sendError(res, 400, 'Configure an active compensation profile for this staff member first.', 'profile_required');
+      return;
+    }
+    const rateRows = await db
+      .select()
+      .from(staffProcedureRates)
+      .where(
+        and(
+          eq(staffProcedureRates.tenantId, authUser.tenantId),
+          eq(staffProcedureRates.module, module),
+          eq(staffProcedureRates.serviceCode, serviceCode),
+          eq(staffProcedureRates.active, true)
+        )
+      );
+    const resolved = resolveProcedureFee({
+      module,
+      serviceCode,
+      userId: assignedUserId,
+      userRole: staff.role,
+      defaultProcedureFee: profile.defaultProcedureFee,
+      rates: rateRows
+    });
+    const feeAmount = resolved.feeAmount;
+    if (!Number.isFinite(feeAmount) || feeAmount <= 0) {
+      sendError(
+        res,
+        400,
+        'No procedure fee is configured for this staff member and procedure. Add a rate before assigning.',
+        'rate_required'
+      );
+      return;
+    }
+    const duplicate = await db
+      .select({ id: procedureAssignments.id })
+      .from(procedureAssignments)
+      .where(
+        and(
+          eq(procedureAssignments.tenantId, authUser.tenantId),
+          eq(procedureAssignments.orderId, orderId),
+          eq(procedureAssignments.serviceCode, serviceCode),
+          eq(procedureAssignments.assignedUserId, assignedUserId),
+          ne(procedureAssignments.status, 'cancelled')
+        )
+      )
+      .limit(1);
+    if (duplicate[0]) {
+      sendError(res, 409, 'This procedure is already assigned to that staff member.', 'assignment_exists');
+      return;
+    }
+    const now = new Date().toISOString();
+    const assignment = {
+      id: `asg-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      branchId: asTrimmedString(req.body?.branchId, 120) || authUser.branchId || 'br-main',
+      module,
+      orderId,
+      serviceCode,
+      serviceName,
+      patientId,
+      assignedUserId,
+      assignmentRole,
+      assignedByUserId: authUser.id,
+      assignedAt: now,
+      status: 'assigned',
+      completedAt: null,
+      feeAmount: Number(feeAmount.toFixed(2)),
+      rateId: resolved.rateId,
+      invoiceId,
+      notes,
+      createdAt: now,
+      updatedAt: now
+    };
+    await db.insert(procedureAssignments).values(assignment);
+    await db.insert(staffEarnings).values({
+      id: `earn-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      assignmentId: assignment.id,
+      userId: assignedUserId,
+      amount: assignment.feeAmount,
+      earningType: 'procedure',
+      status: 'accrued',
+      earnedAt: null,
+      paidAt: null,
+      payoutReference: null,
+      reversalOf: null,
+      notes: null,
+      createdAt: now
+    });
+    await db.insert(auditLogs).values({
+      id: `log-assign-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Staff Compensation',
+      action: 'Procedure Assigned',
+      details: `${serviceName} (${serviceCode}) assigned to ${staff.name} as ${assignmentRole}; fee ${assignment.feeAmount}.`,
+      timestamp: now
+    });
+    res.status(201).json({ ok: true, assignment });
+  } catch (err) {
+    handleRouteError(res, 'assign staff to procedure', err);
+  }
+});
+
+apiRouter.patch('/staff-compensation/assignments/:id/status', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const canAssign =
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.assignment.manage')) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.compensation.manage'));
+    if (!canAssign) {
+      sendError(res, 403, 'Your role cannot update procedure assignments.', 'permission_denied');
+      return;
+    }
+    const nextStatus =
+      req.body?.status === 'completed'
+        ? 'completed'
+        : req.body?.status === 'cancelled'
+        ? 'cancelled'
+        : req.body?.status === 'in_progress'
+        ? 'in_progress'
+        : 'assigned';
+    const rows = await db
+      .select()
+      .from(procedureAssignments)
+      .where(
+        and(
+          eq(procedureAssignments.id, req.params.id),
+          eq(procedureAssignments.tenantId, authUser.tenantId)
+        )
+      )
+      .limit(1);
+    const assignment = rows[0];
+    if (!assignment) {
+      sendError(res, 404, 'Procedure assignment not found.', 'not_found');
+      return;
+    }
+    const now = new Date().toISOString();
+    await db
+      .update(procedureAssignments)
+      .set({
+        status: nextStatus,
+        completedAt: nextStatus === 'completed' ? now : assignment.completedAt,
+        updatedAt: now
+      })
+      .where(eq(procedureAssignments.id, assignment.id));
+
+    const earnings = await db
+      .select()
+      .from(staffEarnings)
+      .where(
+        and(
+          eq(staffEarnings.assignmentId, assignment.id),
+          eq(staffEarnings.tenantId, authUser.tenantId)
+        )
+      );
+    if (nextStatus === 'completed') {
+      if (earnings[0]) {
+        if (earnings[0].status !== 'paid') {
+          await db
+            .update(staffEarnings)
+            .set({ status: 'earned', earnedAt: now })
+            .where(eq(staffEarnings.id, earnings[0].id));
+        }
+      } else {
+        await db.insert(staffEarnings).values({
+          id: `earn-${crypto.randomUUID()}`,
+          tenantId: authUser.tenantId,
+          assignmentId: assignment.id,
+          userId: assignment.assignedUserId,
+          amount: assignment.feeAmount,
+          earningType: 'procedure',
+          status: 'earned',
+          earnedAt: now,
+          paidAt: null,
+          payoutReference: null,
+          reversalOf: null,
+          notes: null,
+          createdAt: now
+        });
+      }
+    } else if (nextStatus === 'cancelled' && earnings[0] && earnings[0].status !== 'paid') {
+      await db
+        .update(staffEarnings)
+        .set({ status: 'void' })
+        .where(eq(staffEarnings.id, earnings[0].id));
+    }
+    await db.insert(auditLogs).values({
+      id: `log-assign-status-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Staff Compensation',
+      action: 'Procedure Assignment Updated',
+      details: `${assignment.serviceName} (${assignment.serviceCode}) → ${nextStatus}.`,
+      timestamp: now
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'update procedure assignment', err);
+  }
+});
+
+apiRouter.post('/staff-compensation/earnings/:id/payout', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!(await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.earnings.payout'))) {
+      sendError(res, 403, 'Your role cannot approve staff payouts.', 'permission_denied');
+      return;
+    }
+    const rows = await db
+      .select()
+      .from(staffEarnings)
+      .where(
+        and(eq(staffEarnings.id, req.params.id), eq(staffEarnings.tenantId, authUser.tenantId))
+      )
+      .limit(1);
+    const earning = rows[0];
+    if (!earning) {
+      sendError(res, 404, 'Earning record not found.', 'not_found');
+      return;
+    }
+    if (earning.status !== 'earned') {
+      sendError(res, 409, 'Only earned commission can be paid out.', 'invalid_status');
+      return;
+    }
+    const now = new Date().toISOString();
+    const payoutReference = asTrimmedString(req.body?.reference, 120) || `PAY-${now.slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
+    await db
+      .update(staffEarnings)
+      .set({ status: 'paid', paidAt: now, payoutReference })
+      .where(eq(staffEarnings.id, earning.id));
+    await db.insert(auditLogs).values({
+      id: `log-staff-payout-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Staff Compensation',
+      action: 'Staff Earning Paid',
+      details: `Earning ${earning.id} of ${earning.amount} paid; reference ${payoutReference}.`,
+      timestamp: now
+    });
+    res.json({ ok: true, earning: { ...earning, status: 'paid', paidAt: now, payoutReference } });
+  } catch (err) {
+    handleRouteError(res, 'pay staff earning', err);
   }
 });
 

@@ -821,3 +821,124 @@ export const facilityInvitations = pgTable(
     index('idx_fac_inv_token').on(table.token)
   ]
 );
+
+export const staffCompensationProfiles = pgTable(
+  'staff_compensation_profiles',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    employmentType: text('employment_type').notNull().default('permanent'),
+    payBasis: text('pay_basis').notNull().default('salary'),
+    baseSalary: doublePrecision('base_salary').notNull().default(0),
+    salaryFrequency: text('salary_frequency').notNull().default('monthly'),
+    defaultProcedureFee: doublePrecision('default_procedure_fee').notNull().default(0),
+    currency: text('currency').notNull().default('GHS'),
+    contractStart: text('contract_start'),
+    contractEnd: text('contract_end'),
+    active: boolean('active').notNull().default(true),
+    notes: text('notes'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (table) => [
+    index('idx_staff_comp_tenant').on(table.tenantId),
+    index('idx_staff_comp_user').on(table.userId)
+  ]
+);
+
+export const staffProcedureRates = pgTable(
+  'staff_procedure_rates',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role'),
+    module: text('module').notNull(),
+    serviceCode: text('service_code').notNull(),
+    serviceName: text('service_name').notNull(),
+    feeAmount: doublePrecision('fee_amount').notNull().default(0),
+    effectiveFrom: text('effective_from'),
+    effectiveTo: text('effective_to'),
+    active: boolean('active').notNull().default(true),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (table) => [
+    index('idx_staff_rate_tenant').on(table.tenantId),
+    index('idx_staff_rate_user').on(table.userId),
+    index('idx_staff_rate_code').on(table.serviceCode)
+  ]
+);
+
+export const procedureAssignments = pgTable(
+  'procedure_assignments',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    branchId: text('branch_id').notNull(),
+    module: text('module').notNull(),
+    orderId: text('order_id').notNull(),
+    serviceCode: text('service_code').notNull(),
+    serviceName: text('service_name').notNull(),
+    patientId: text('patient_id').references(() => patients.id, { onDelete: 'set null' }),
+    assignedUserId: text('assigned_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    assignmentRole: text('assignment_role').notNull(),
+    assignedByUserId: text('assigned_by_user_id').notNull(),
+    assignedAt: text('assigned_at').notNull(),
+    status: text('status').notNull().default('assigned'),
+    completedAt: text('completed_at'),
+    feeAmount: doublePrecision('fee_amount').notNull().default(0),
+    rateId: text('rate_id'),
+    invoiceId: text('invoice_id'),
+    notes: text('notes'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (table) => [
+    index('idx_proc_assign_tenant').on(table.tenantId),
+    index('idx_proc_assign_user').on(table.assignedUserId),
+    index('idx_proc_assign_order').on(table.orderId)
+  ]
+);
+
+export const staffEarnings = pgTable(
+  'staff_earnings',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    assignmentId: text('assignment_id')
+      .notNull()
+      .references(() => procedureAssignments.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    amount: doublePrecision('amount').notNull().default(0),
+    earningType: text('earning_type').notNull().default('procedure'),
+    status: text('status').notNull().default('accrued'),
+    earnedAt: text('earned_at'),
+    paidAt: text('paid_at'),
+    payoutReference: text('payout_reference'),
+    reversalOf: text('reversal_of'),
+    notes: text('notes'),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('idx_staff_earn_tenant').on(table.tenantId),
+    index('idx_staff_earn_user').on(table.userId),
+    index('idx_staff_earn_assignment').on(table.assignmentId)
+  ]
+);
+

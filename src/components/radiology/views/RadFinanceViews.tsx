@@ -14,6 +14,7 @@ import { Invoice, PaymentMethod, PaymentReceipt } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { StaffCompensationView } from '../../compensation/StaffCompensationView';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 import { RowAction } from '../../common/RowAction';
@@ -223,6 +224,9 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   ];
   if (financeOpsMenus.includes(menu)) {
     return <FinanceOperationsViews menu={menu} />;
+  }
+  if (menu === 'fin_staff_compensation') {
+    return <StaffCompensationView />;
   }
 
   if (menu === 'fin_dashboard') {

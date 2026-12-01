@@ -27,6 +27,10 @@ export type Permission =
   | 'facility.branch.manage'
   | 'facility.integration.manage'
   | 'facility.audit.view'
+  | 'staff.compensation.manage'
+  | 'staff.assignment.manage'
+  | 'staff.earnings.view'
+  | 'staff.earnings.payout'
   | 'patient.view'
   | 'patient.view.clinical'
   | 'patient.create'
@@ -78,7 +82,8 @@ export type Permission =
 const ALL: Permission[] = [
   'platform.facility.manage','platform.plan.manage','platform.branding.manage','platform.billing.manage',
   'platform.support.view','platform.destructive.reset','facility.user.manage','facility.invitation.create','facility.settings.manage',
-  'facility.branding.manage','facility.branch.manage','facility.integration.manage','facility.audit.view','patient.view',
+  'facility.branding.manage','facility.branch.manage','facility.integration.manage','facility.audit.view',
+  'staff.compensation.manage','staff.assignment.manage','staff.earnings.view','staff.earnings.payout','patient.view',
   'patient.view.clinical','patient.create','patient.edit','patient.export','patient.delete','patient.link',
   'patient.consent.manage','lab.order.create','lab.order.cancel','lab.result.enter','lab.result.verify',
   'lab.result.amend','lab.qc.manage','lab.catalog.manage','radiology.order.create','radiology.catalog.manage','radiology.study.assign',
@@ -104,7 +109,8 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
     'appointment.manage','message.send','lab.order.create','radiology.order.create',
     'finance.invoice.create','finance.invoice.edit','finance.payment.record',
     'finance.payment.pending.view','finance.receipt.view','finance.receipt.print',
-    'finance.report.view','pharmacy.stock.view','report.verify','referral.manage'
+    'finance.report.view','pharmacy.stock.view','report.verify','referral.manage',
+    'staff.compensation.manage','staff.assignment.manage','staff.earnings.view','staff.earnings.payout'
   ],
   receptionist: [
     'patient.view','patient.create','patient.edit','patient.link','appointment.manage','message.send',
@@ -119,7 +125,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
   lab_manager: [
     'patient.view','patient.view.clinical','lab.order.create','lab.order.cancel','lab.result.enter',
     'lab.result.verify','lab.result.amend','lab.qc.manage','lab.catalog.manage','finance.invoice.create',
-    'facility.audit.view','report.verify','message.send'
+    'facility.audit.view','report.verify','message.send','staff.assignment.manage','staff.earnings.view'
   ],
   lab_quality_officer: [
     'patient.view','patient.view.clinical','lab.result.verify','lab.qc.manage','facility.audit.view',
@@ -134,7 +140,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
   radiologist: [
     'patient.view','patient.view.clinical','radiology.study.assign','radiology.catalog.manage','radiology.report.draft',
     'radiology.report.verify','radiology.report.amend','radiology.export','radiology.pacs.manage',
-    'report.verify','message.send'
+    'report.verify','message.send','staff.assignment.manage','staff.earnings.view'
   ],
   pharmacist: [
     'patient.view','patient.view.clinical','pharmacy.dispense','pharmacy.prescription.verify',
@@ -151,11 +157,12 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
     'patient.view','finance.invoice.create','finance.invoice.edit','finance.invoice.void',
     'finance.payment.record','finance.payment.pending.view','finance.payment.refund',
     'finance.report.view','finance.receipt.view','finance.receipt.print',
-    'facility.audit.view'
+    'facility.audit.view','staff.earnings.view','staff.earnings.payout'
   ],
   cashier: [
     'patient.view','finance.invoice.create','finance.payment.record','finance.payment.pending.view',
-    'finance.receipt.view','finance.receipt.print','finance.report.view'
+    'finance.receipt.view','finance.receipt.print','finance.report.view',
+    'staff.earnings.view','staff.earnings.payout'
   ],
   physician: [
     'patient.view','patient.view.clinical','lab.order.create','finance.invoice.create','referral.create',
@@ -180,6 +187,8 @@ const STEP_UP_PERMISSIONS = new Set<Permission>([
   'facility.integration.manage',
   'radiology.pacs.manage',
   'finance.payment.refund',
+  'staff.compensation.manage',
+  'staff.earnings.payout',
   'patient.export',
   'patient.delete',
   'lab.result.amend',

@@ -397,6 +397,102 @@ test('uniform and per-procedure facility commissions calculate correctly', async
   assert.equal(scaled.commissionAmount, 55, 'percentage lines scale with the quotation; fixed lines stay flat');
 });
 
+test('contract staff fees resolve by staff, then role, then profile default', async () => {
+  const { resolveProcedureFee, nextEarningStatus } = await import(
+    '../src/server/staffCompensation.ts'
+  );
+
+  const rates = [
+    {
+      id: 'staff-rate',
+      userId: 'u-1',
+      role: null,
+      module: 'radiology',
+      serviceCode: 'us-abo',
+      feeAmount: 40,
+      active: true,
+      effectiveFrom: '2026-01-01',
+      effectiveTo: null
+    },
+    {
+      id: 'role-rate',
+      userId: null,
+      role: 'sonographer',
+      module: 'radiology',
+      serviceCode: 'US-ABO',
+      feeAmount: 25,
+      active: true,
+      effectiveFrom: '2026-01-01',
+      effectiveTo: null
+    },
+    {
+      id: 'lab-collision',
+      userId: 'u-1',
+      role: null,
+      module: 'lab',
+      serviceCode: 'US-ABO',
+      feeAmount: 999,
+      active: true,
+      effectiveFrom: '2026-01-01',
+      effectiveTo: null
+    }
+  ];
+
+  const exact = resolveProcedureFee({
+    module: 'radiology',
+    serviceCode: 'us-abo',
+    userId: 'u-1',
+    userRole: 'sonographer',
+    defaultProcedureFee: 10,
+    rates,
+    today: '2026-06-01'
+  });
+  assert.equal(exact.feeAmount, 40, 'a staff-specific rate wins and is case-insensitive');
+  assert.equal(exact.source, 'staff');
+  assert.equal(exact.rateId, 'staff-rate');
+
+  const byRole = resolveProcedureFee({
+    module: 'radiology',
+    serviceCode: 'US-ABO',
+    userId: 'u-2',
+    userRole: 'sonographer',
+    defaultProcedureFee: 10,
+    rates,
+    today: '2026-06-01'
+  });
+  assert.equal(byRole.feeAmount, 25, 'a role rate applies when no staff-specific rate exists');
+  assert.equal(byRole.source, 'role');
+
+  const fallback = resolveProcedureFee({
+    module: 'lab',
+    serviceCode: 'HEM-001',
+    userId: 'u-1',
+    userRole: 'lab_scientist',
+    defaultProcedureFee: 8,
+    rates,
+    today: '2026-06-01'
+  });
+  assert.equal(fallback.feeAmount, 8);
+  assert.equal(fallback.source, 'default');
+
+  const expired = resolveProcedureFee({
+    module: 'radiology',
+    serviceCode: 'US-ABO',
+    userId: 'u-1',
+    userRole: 'sonographer',
+    defaultProcedureFee: 0,
+    rates: rates.map((rate) => ({ ...rate, effectiveTo: '2026-05-31' })),
+    today: '2026-06-01'
+  });
+  assert.equal(expired.source, 'none', 'expired rates never pay out');
+  assert.equal(expired.feeAmount, 0);
+
+  assert.equal(nextEarningStatus('assigned', 'accrued'), 'accrued');
+  assert.equal(nextEarningStatus('completed', 'accrued'), 'earned');
+  assert.equal(nextEarningStatus('cancelled', 'earned'), 'void');
+  assert.equal(nextEarningStatus('cancelled', 'paid'), 'paid', 'paid earnings are never reversed automatically');
+});
+
 test('pending payments and receipt visibility are granular finance permissions', async () => {
   const { permissionsForRole } = await import('../src/server/permissions.ts');
   for (const role of ['org_admin', 'branch_admin', 'finance_officer', 'cashier']) {

@@ -20,6 +20,7 @@ import {
   GitBranch,
   HardDrive,
   History,
+  HandCoins,
   LayoutDashboard,
   MessageSquare,
   Minimize,
@@ -65,6 +66,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog },
     { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt },
     { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp },
+    { id: 'admin_staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view' },
     {
       id: 'cash_pending',
       label: 'Pending Payments',
@@ -148,6 +150,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'fin_invoices', label: 'Invoices', icon: Receipt },
     { id: 'fin_payments', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view' },
     { id: 'fin_referral_commissions', label: 'Referral Commissions', icon: Users },
+    { id: 'fin_staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view' },
     { id: 'fin_reconciliation', label: 'Reconciliation', icon: ShieldCheck },
     { id: 'fin_reports', label: 'Financial Reports', icon: BarChart3 },
     { id: 'fin_profile', label: 'My Profile', icon: Users }

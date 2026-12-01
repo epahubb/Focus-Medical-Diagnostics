@@ -1,0 +1,234 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useApp } from './AppContext';
+import { getAuthToken } from '../utils/authTokenStore';
+import type {
+  ProcedureAssignment,
+  StaffCompensationOverview,
+  StaffCompensationProfile,
+  StaffEarning,
+  StaffProcedureRate
+} from '../types/staffCompensation';
+
+interface ApiResult<T> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+  code?: string;
+}
+
+interface StaffCompensationContextType {
+  profiles: StaffCompensationProfile[];
+  rates: StaffProcedureRate[];
+  assignments: ProcedureAssignment[];
+  earnings: StaffEarning[];
+  loading: boolean;
+  error: string;
+  refresh: () => Promise<void>;
+  saveProfile: (
+    userId: string,
+    payload: Partial<StaffCompensationProfile>
+  ) => Promise<ApiResult<StaffCompensationProfile>>;
+  saveRate: (payload: Partial<StaffProcedureRate>) => Promise<ApiResult<StaffProcedureRate>>;
+  deleteRate: (id: string) => Promise<ApiResult<null>>;
+  createAssignment: (
+    payload: Partial<ProcedureAssignment>
+  ) => Promise<ApiResult<ProcedureAssignment>>;
+  updateAssignmentStatus: (
+    id: string,
+    status: ProcedureAssignment['status']
+  ) => Promise<ApiResult<null>>;
+  payoutEarning: (
+    id: string,
+    reference?: string
+  ) => Promise<ApiResult<StaffEarning>>;
+}
+
+const StaffCompensationContext = createContext<StaffCompensationContextType | undefined>(undefined);
+
+async function request<T>(
+  path: string,
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  body?: unknown
+): Promise<ApiResult<T>> {
+  try {
+    const token = getAuthToken();
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'TeapCare-SPA'
+    };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(path, {
+      method,
+      credentials: 'include',
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    const json = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: (json as { error?: string }).error || `Request failed (${response.status})`,
+        code: (json as { code?: string }).code
+      };
+    }
+    return { ok: true, data: json as T };
+  } catch {
+    return { ok: false, error: 'Unable to reach the staff compensation service.' };
+  }
+}
+
+export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { currentTenant, authenticatedUser } = useApp();
+  const [profiles, setProfiles] = useState<StaffCompensationProfile[]>([]);
+  const [rates, setRates] = useState<StaffProcedureRate[]>([]);
+  const [assignments, setAssignments] = useState<ProcedureAssignment[]>([]);
+  const [earnings, setEarnings] = useState<StaffEarning[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const apply = useCallback((data: StaffCompensationOverview | undefined) => {
+    setProfiles(data?.profiles || []);
+    setRates(data?.rates || []);
+    setAssignments(data?.assignments || []);
+    setEarnings(data?.earnings || []);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!authenticatedUser) {
+      apply(undefined);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    const result = await request<StaffCompensationOverview>('/api/staff-compensation', 'GET');
+    if (!result.ok || !result.data) {
+      setError(result.error || 'Could not load staff compensation.');
+      setLoading(false);
+      return;
+    }
+    apply(result.data);
+    setLoading(false);
+  }, [apply, authenticatedUser]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh, currentTenant.id]);
+
+  const saveProfile: StaffCompensationContextType['saveProfile'] = async (userId, payload) => {
+    const result = await request<{ ok: boolean; profile: StaffCompensationProfile }>(
+      `/api/staff-compensation/profiles/${encodeURIComponent(userId)}`,
+      'PUT',
+      payload
+    );
+    if (!result.ok || !result.data?.profile) {
+      return { ok: false, error: result.error || 'Compensation profile could not be saved.' };
+    }
+    const profile = result.data.profile;
+    setProfiles((prev) => {
+      const exists = prev.some((item) => item.id === profile.id);
+      return exists ? prev.map((item) => (item.id === profile.id ? profile : item)) : [profile, ...prev];
+    });
+    return { ok: true, data: profile };
+  };
+
+  const saveRate: StaffCompensationContextType['saveRate'] = async (payload) => {
+    const result = await request<{ ok: boolean; rate: StaffProcedureRate }>(
+      '/api/staff-compensation/rates',
+      'POST',
+      payload
+    );
+    if (!result.ok || !result.data?.rate) {
+      return { ok: false, error: result.error || 'Procedure rate could not be saved.' };
+    }
+    const rate = result.data.rate;
+    setRates((prev) => {
+      const exists = prev.some((item) => item.id === rate.id);
+      return exists ? prev.map((item) => (item.id === rate.id ? rate : item)) : [rate, ...prev];
+    });
+    return { ok: true, data: rate };
+  };
+
+  const deleteRate: StaffCompensationContextType['deleteRate'] = async (id) => {
+    const result = await request<null>(`/api/staff-compensation/rates/${encodeURIComponent(id)}`, 'DELETE');
+    if (!result.ok) return { ok: false, error: result.error || 'Procedure rate could not be deleted.' };
+    setRates((prev) => prev.filter((item) => item.id !== id));
+    return { ok: true };
+  };
+
+  const createAssignment: StaffCompensationContextType['createAssignment'] = async (payload) => {
+    const result = await request<{ ok: boolean; assignment: ProcedureAssignment }>(
+      '/api/staff-compensation/assignments',
+      'POST',
+      payload
+    );
+    if (!result.ok || !result.data?.assignment) {
+      return { ok: false, error: result.error || 'Procedure could not be assigned.', code: result.code };
+    }
+    const assignment = result.data.assignment;
+    setAssignments((prev) => [assignment, ...prev]);
+    await refresh();
+    return { ok: true, data: assignment };
+  };
+
+  const updateAssignmentStatus: StaffCompensationContextType['updateAssignmentStatus'] = async (
+    id,
+    status
+  ) => {
+    const result = await request<null>(
+      `/api/staff-compensation/assignments/${encodeURIComponent(id)}/status`,
+      'PATCH',
+      { status }
+    );
+    if (!result.ok) return { ok: false, error: result.error || 'Assignment status could not be updated.' };
+    setAssignments((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, status } : item))
+    );
+    await refresh();
+    return { ok: true };
+  };
+
+  const payoutEarning: StaffCompensationContextType['payoutEarning'] = async (id, reference) => {
+    const result = await request<{ ok: boolean; earning: StaffEarning }>(
+      `/api/staff-compensation/earnings/${encodeURIComponent(id)}/payout`,
+      'POST',
+      { reference }
+    );
+    if (!result.ok || !result.data?.earning) {
+      return { ok: false, error: result.error || 'Earning could not be paid out.' };
+    }
+    const earning = result.data.earning;
+    setEarnings((prev) => prev.map((item) => (item.id === earning.id ? earning : item)));
+    return { ok: true, data: earning };
+  };
+
+  return (
+    <StaffCompensationContext.Provider
+      value={{
+        profiles,
+        rates,
+        assignments,
+        earnings,
+        loading,
+        error,
+        refresh,
+        saveProfile,
+        saveRate,
+        deleteRate,
+        createAssignment,
+        updateAssignmentStatus,
+        payoutEarning
+      }}
+    >
+      {children}
+    </StaffCompensationContext.Provider>
+  );
+};
+
+export const useStaffCompensation = (): StaffCompensationContextType => {
+  const context = useContext(StaffCompensationContext);
+  if (!context) {
+    throw new Error('useStaffCompensation must be used inside StaffCompensationProvider');
+  }
+  return context;
+};
