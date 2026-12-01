@@ -116,6 +116,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
     'patient.view','patient.create','patient.edit','patient.link','appointment.manage','message.send',
     'lab.order.create','radiology.order.create','finance.invoice.create','finance.payment.record',
     'finance.payment.pending.view','finance.receipt.view','finance.receipt.print','referral.create',
+    'finance.report.view','staff.earnings.view','staff.earnings.payout',
     'facility.invitation.create','own.payment.make'
   ],
   lab_scientist: [

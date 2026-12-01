@@ -55,6 +55,15 @@ test('permissions are granular per role', async () => {
   assert.equal(hasPermission('branch_admin', 'facility.branding.manage'), true);
   assert.equal(hasPermission('radiologist', 'facility.branding.manage'), false);
   assert.equal(hasPermission('receptionist', 'facility.branding.manage'), false);
+  // Front desk can also cover the cashier desk.
+  assert.equal(hasPermission('receptionist', 'finance.report.view'), true);
+  assert.equal(hasPermission('receptionist', 'finance.payment.pending.view'), true);
+  assert.equal(hasPermission('receptionist', 'finance.receipt.view'), true);
+  assert.equal(hasPermission('receptionist', 'staff.earnings.view'), true);
+  assert.equal(hasPermission('receptionist', 'staff.earnings.payout'), true);
+  assert.equal(hasPermission('receptionist', 'finance.payment.refund'), false);
+  const { getAllowedRadiologyRoles } = await import('../src/context/RadiologyContext.tsx');
+  assert.deepEqual(getAllowedRadiologyRoles('receptionist'), ['rad_reception', 'rad_cashier']);
   // Front desk can invite referring physicians without staff-management rights.
   assert.equal(hasPermission('receptionist', 'facility.invitation.create'), true);
   assert.equal(hasPermission('radiographer', 'facility.invitation.create'), false);
@@ -513,7 +522,7 @@ test('radiology workspace routing grants leaders PACS and management access', as
     'rad_management',
     'radiologist'
   ]);
-  assert.deepEqual(getAllowedRadiologyRoles('receptionist'), ['rad_reception']);
+  assert.deepEqual(getAllowedRadiologyRoles('receptionist'), ['rad_reception', 'rad_cashier']);
   assert.deepEqual(getAllowedRadiologyRoles('lab_scientist'), []);
   assert.deepEqual(getAllowedRadiologyRoles('pharmacist'), []);
 });

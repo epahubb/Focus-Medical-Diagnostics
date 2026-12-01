@@ -108,6 +108,11 @@ export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRo
     return ['rad_admin', 'pacs_admin', 'rad_management', 'radiologist'];
   }
   if (userRole === 'platform_support') return ['rad_management'];
+  if (userRole === 'receptionist') {
+    // Front desk can also cover the cashier desk: payments, receipts and the
+    // cash drawer. Both workspaces are protected by server-side RBAC.
+    return ['rad_reception', 'rad_cashier'];
+  }
   if (
     !userRole ||
     userRole === 'lab_scientist' ||

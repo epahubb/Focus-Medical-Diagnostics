@@ -160,6 +160,9 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.receipt.view',
     'finance.receipt.print',
     'referral.create',
+    'finance.report.view',
+    'staff.earnings.view',
+    'staff.earnings.payout',
     'facility.invitation.create',
     'own.payment.make'
   ],

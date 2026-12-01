@@ -56,7 +56,8 @@ export const LABORATORY_NAVIGATION: Record<LabPortalRole, LaboratoryMenuItem[]> 
   ],
   lab_reception: [
     { id: 'dashboard', label: 'Laboratory Dashboard', icon: LayoutDashboard },
-    { id: 'service_requested', label: 'Service Requested', icon: ClipboardList }
+    { id: 'service_requested', label: 'Service Requested', icon: ClipboardList },
+    { id: 'billing_finance', label: 'Laboratory Billing', icon: Receipt, permission: 'finance.report.view' }
   ],
   lab_clinician: [
     { id: 'dashboard', label: 'Laboratory Dashboard', icon: LayoutDashboard },
