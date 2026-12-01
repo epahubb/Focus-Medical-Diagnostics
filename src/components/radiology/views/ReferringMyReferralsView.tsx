@@ -522,7 +522,11 @@ export const ReferringMyReferralsView: React.FC = () => {
                   </div>
                   <div className="text-[10px] text-slate-500">
                     {commissionLabel(selected.commissionStatus)} ·{' '}
-                    {selectedEligibility.eligible ? 'eligible' : 'not yet eligible'}
+                    {selected.commissionStatus === 'paid'
+                      ? 'settled'
+                      : selected.commissionStatus === 'earned'
+                      ? 'ready for finance payout'
+                      : 'awaiting invoice'}
                   </div>
                 </div>
               </div>
@@ -570,11 +574,11 @@ export const ReferringMyReferralsView: React.FC = () => {
                   <div>
                     <div className="text-[10px] font-bold uppercase text-slate-400">Commission eligibility</div>
                     <div className="mt-1 text-slate-700">
-                      {selectedEligibility.eligible
-                        ? 'Procedure completed and invoice paid'
-                        : selectedEligibility.completed
-                        ? 'Waiting for invoice settlement'
-                        : 'Waiting for procedure completion'}
+                      {selected.commissionStatus === 'paid'
+                        ? 'Commission paid'
+                        : selected.commissionStatus === 'earned'
+                        ? 'Earned when the invoice was created; awaiting finance payout'
+                        : 'Waiting for the referral invoice to be created'}
                     </div>
                   </div>
                 </div>

@@ -5191,9 +5191,10 @@ apiRouter.patch('/physician/affiliations/:id', async (req: Request, res: Respons
 });
 
 /**
- * Commission becomes earned only when the referred procedure is complete and
- * the invoice is settled. Every transition is written to the audit trail.
- * Once settled (paid), the status is never downgraded automatically.
+ * Referral commission is earned as soon as the referral invoice exists.
+ * Payment collection and procedure completion no longer gate the commission;
+ * they remain visible for reconciliation, while finance approval still gates
+ * the actual payout. Once paid, the status is never downgraded automatically.
  */
 async function syncReferralCommission(referral: typeof physicianReferrals.$inferSelect): Promise<void> {
   if (referral.commissionStatus === 'paid') return;
@@ -5213,13 +5214,8 @@ async function syncReferralCommission(referral: typeof physicianReferrals.$infer
   const radiologyOrder = orderRows[0];
   const labOrder = labRows[0];
   const invoice = invoiceRows[0];
-  const procedureCompleted = radiologyOrder
-    ? ['acquired', 'reported', 'verified'].includes(radiologyOrder.status)
-    : labOrder
-    ? ['verified', 'delivered'].includes(labOrder.status)
-    : false;
-  const paymentSettled = Boolean(invoice && (invoice.status === 'paid' || invoice.balance <= 0.01));
-  const nextStatus: 'pending' | 'earned' = procedureCompleted && paymentSettled ? 'earned' : 'pending';
+  const invoiceCreated = Boolean(invoice);
+  const nextStatus: 'pending' | 'earned' = invoiceCreated ? 'earned' : 'pending';
   if (nextStatus === referral.commissionStatus) return;
 
   await db
@@ -5234,9 +5230,11 @@ async function syncReferralCommission(referral: typeof physicianReferrals.$infer
     role: 'System',
     module: 'Referral Commissions',
     action: 'Referral Commission Eligibility Updated',
-    details: `${referral.referralNumber}: ${referral.commissionStatus} → ${nextStatus}; procedure ${
+    details: `${referral.referralNumber}: ${referral.commissionStatus} → ${nextStatus}; invoice ${
+      invoice?.invoiceNumber || 'not linked'
+    }; amount ${referral.commissionAmount || 0}; procedure ${
       radiologyOrder?.status || labOrder?.status || 'not started'
-    }; invoice ${invoice?.status || 'not linked'}; amount ${referral.commissionAmount || 0}.`,
+    }. Commission earned on invoice creation; payout remains subject to finance approval.`,
     timestamp: new Date().toISOString()
   });
 }
@@ -5619,7 +5617,7 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
         commissionRate: commission.commissionRate,
         commissionAmount: commission.commissionAmount,
         commissionBreakdown: commission.commissionBreakdown,
-        commissionStatus: 'pending',
+        commissionStatus: 'earned',
         appointmentDate: appointmentDate || undefined,
         createdAt: nowIso
       };

@@ -557,6 +557,7 @@ async function createTablesIfMissing(): Promise<void> {
     `ALTER TABLE physician_referrals ADD COLUMN IF NOT EXISTS commission_amount DOUBLE PRECISION NOT NULL DEFAULT 0;`,
     `ALTER TABLE physician_referrals ADD COLUMN IF NOT EXISTS commission_breakdown JSONB NOT NULL DEFAULT '[]'::jsonb;`,
     `ALTER TABLE physician_referrals ADD COLUMN IF NOT EXISTS commission_status TEXT NOT NULL DEFAULT 'pending';`,
+    `UPDATE physician_referrals SET commission_status = 'earned' WHERE invoice_id IS NOT NULL AND commission_status = 'pending';`,
     `ALTER TABLE physician_referrals ADD COLUMN IF NOT EXISTS appointment_date TEXT;`,
     `CREATE TABLE IF NOT EXISTS patient_appointments (
       id TEXT PRIMARY KEY,
