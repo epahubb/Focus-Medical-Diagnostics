@@ -77,7 +77,7 @@ export const LoginPage: React.FC = () => {
   const brandTagline =
     currentTenant?.tagline?.trim() ||
     systemBranding.systemTagline?.trim() ||
-    'Diagnostic Imaging, RIS & PACS';
+    'Integrated Laboratory, RIS & PACS';
   const loginBgSrc = systemBranding.loginBgUrl?.trim() || loginAtriumImg;
   const loginBgOpacity = Math.min(100, Math.max(0, systemBranding.loginBgOpacity ?? 55));
   const loginBgBlur = Math.min(24, Math.max(0, systemBranding.loginBgBlur ?? 0));
@@ -524,7 +524,7 @@ export const LoginPage: React.FC = () => {
             )}
 
             <div className="rounded-xl border border-slate-200/70 bg-[#F1F5F9] px-3 py-2.5 text-center text-xs font-semibold text-[#022759] dark:border-slate-700 dark:bg-slate-800 dark:text-white">
-              Secure radiology staff sign-in
+              Secure laboratory &amp; radiology staff sign-in
             </div>
 
             {errorMsg && (

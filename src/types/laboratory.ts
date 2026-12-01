@@ -10,6 +10,7 @@ export type LabPortalRole =
   | 'lab_admin'
   | 'lab_scientist'
   | 'lab_pathologist'
+  | 'lab_reception'
   | 'lab_patient'
   | 'lab_clinician';
 

@@ -68,6 +68,37 @@ test('permissions are granular per role', async () => {
   assert.equal(brandingGuard?.permission, 'facility.branding.manage');
 });
 
+test('laboratory starter catalogue and navigation are coherent', async () => {
+  const { STARTER_LAB_TESTS } = await import('../src/data/laboratoryStarterCatalogue.ts');
+  const { LABORATORY_NAVIGATION } = await import('../src/config/laboratoryNavigation.ts');
+  const { getAllowedLabRoles } = await import('../src/context/LaboratoryContext.tsx');
+
+  assert.ok(STARTER_LAB_TESTS.length >= 20);
+  const ids = new Set(STARTER_LAB_TESTS.map((test) => test.id));
+  const codes = new Set(STARTER_LAB_TESTS.map((test) => test.code));
+  assert.equal(ids.size, STARTER_LAB_TESTS.length);
+  assert.equal(codes.size, STARTER_LAB_TESTS.length);
+  for (const test of STARTER_LAB_TESTS) {
+    assert.ok(test.name.trim().length > 2, `${test.code} needs a name`);
+    assert.ok(test.parameters.length > 0, `${test.code} needs reportable parameters`);
+    assert.ok(test.price >= 0, `${test.code} has an invalid price`);
+    for (const parameter of test.parameters) {
+      assert.ok(parameter.name.trim().length > 0, `${test.code} has an unnamed parameter`);
+      if (parameter.inputType === 'numeric') {
+        assert.ok(parameter.normalMin <= parameter.normalMax, `${test.code}/${parameter.id} range is inverted`);
+      }
+    }
+  }
+
+  assert.ok(LABORATORY_NAVIGATION.lab_reception.some((item) => item.id === 'requests_orders'));
+  assert.ok(LABORATORY_NAVIGATION.lab_scientist.some((item) => item.id === 'result_entry'));
+  assert.ok(LABORATORY_NAVIGATION.lab_pathologist.some((item) => item.id === 'validation_queue'));
+  assert.ok(LABORATORY_NAVIGATION.lab_clinician.some((item) => item.id === 'clin_reports'));
+  assert.deepEqual(getAllowedLabRoles('receptionist'), ['lab_reception']);
+  assert.deepEqual(getAllowedLabRoles('physician'), ['lab_clinician']);
+  assert.ok(getAllowedLabRoles('lab_manager').includes('lab_pathologist'));
+});
+
 test('connection strings strip TLS overrides and decode credentials', async () => {
   const {
     stripSslQueryParams,

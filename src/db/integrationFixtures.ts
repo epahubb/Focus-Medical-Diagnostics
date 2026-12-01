@@ -62,7 +62,10 @@ export async function seedIntegrationFixtures(): Promise<void> {
     { id: 'usr-test-admin', email: 'orgadmin@teapcare.test', role: 'org_admin', designation: 'Facility Admin' },
     { id: 'usr-test-finance', email: 'finance@teapcare.test', role: 'cashier', designation: 'Finance Officer' },
     { id: 'usr-test-radiology', email: 'radiology@teapcare.test', role: 'radiologist', designation: 'Consultant Radiologist' },
-    { id: 'usr-test-reception', email: 'reception@teapcare.test', role: 'receptionist', designation: 'Front Desk Officer' }
+    { id: 'usr-test-reception', email: 'reception@teapcare.test', role: 'receptionist', designation: 'Front Desk Officer' },
+    { id: 'usr-test-lab-scientist', email: 'labscientist@teapcare.test', role: 'lab_scientist', designation: 'Laboratory Scientist' },
+    { id: 'usr-test-lab-manager', email: 'labmanager@teapcare.test', role: 'lab_manager', designation: 'Laboratory Manager' },
+    { id: 'usr-test-physician', email: 'physician@teapcare.test', role: 'physician', designation: 'Referring Physician' }
   ];
 
   for (const person of staff) {

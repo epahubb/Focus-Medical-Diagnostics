@@ -1,8 +1,23 @@
-# TeapCare Radiology — Single-Facility RIS & PACS
+# TeapCare Diagnostics — Integrated LIMS, RIS & PACS
 
-This is the standalone radiology application for **one diagnostic imaging facility**. It is not a SaaS product and does not include tenant onboarding, subscription plans, a platform super-admin console, laboratory, pharmacy, patient portal, physician portal or marketing site.
+This is the integrated diagnostic application for **one diagnostic facility**. It combines a laboratory information management system (LIMS) with radiology information, PACS and reporting workflows on a shared patient, billing, audit and access-control spine.
 
-## Included radiology features
+## Included diagnostic features
+
+### Laboratory (LIMS)
+
+- Department-based test catalogue with reference ranges, critical limits, specimen requirements and prices
+- Laboratory requisitions with patient, clinician, priority, fasting and billing capture
+- Automatic invoice generation and barcode/specimen record creation
+- Sample collection, specimen reception, acceptance, rejection and chain-of-custody tracking
+- Bench result entry with automatic low/high/critical flagging
+- Technical verification, pathologist approval and signed laboratory report release
+- Critical-result notification, read-back acknowledgement and escalation audit
+- Laboratory billing, TAT and workload analytics
+- Patient sample tracking and released-report access
+- Referring-clinician pending, released and critical result views
+
+### Radiology (RIS & PACS)
 
 - Radiology dashboard, worklist and study pipeline
 - Reception, patient registration, appointment scheduling and arrival check-in
@@ -40,11 +55,11 @@ cp .env.example .env
 Edit `.env`:
 
 - `FACILITY_NAME`, `FACILITY_CODE`, `FACILITY_EMAIL`, `FACILITY_PHONE`, `FACILITY_ADDRESS`, `FACILITY_CURRENCY`
-- `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` for the first radiology administrator
+- `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` for the first diagnostics administrator
 - PostgreSQL connection details for production
 - PACS/Orthanc settings when connecting a real PACS
 
-The application seeds exactly one facility. It does not seed patients, studies, staff, stock, invoices or sample clinical records.
+The application seeds exactly one facility. It does not seed patients, studies, staff, stock, invoices or sample clinical records. A newly activated laboratory receives an editable starter test catalogue; it contains no patient data.
 
 ## First sign-in
 
@@ -118,6 +133,11 @@ Each role gets a dedicated workspace backed by the same patient, worklist, billi
 - **Cashier** — Dashboard, Pending Payments, Received Payments, Payment History, Receipts, Cash Drawer, Profile
 - **Referring Physician** — Dashboard, New Referrals, My Referrals, Diagnostic Report, Appointments, Referral Analytics, Notifications, Profile
 - **Patient** — Dashboard, Appointments, My Tests, Diagnostic Reports, Payment & Invoices, Profile, Notifications
+- **Laboratory Admin** — Laboratory Dashboard, Test Catalogue, Lab Requests, Validation Queue, Critical Results, Laboratory Billing, TAT & Analytics
+- **Laboratory Scientist / Technician** — Dashboard, Lab Requests, Sample Collection, Specimen Reception, Result Entry
+- **Laboratory Supervisor / Pathologist** — Dashboard, Lab Requests, Validation Queue, Critical Results
+- **Front Desk / Order Entry** — Dashboard and Lab Requests
+- **Referring Clinician (Laboratory)** — New Lab Request, Pending Results, Released Reports, Critical Alerts
 
 A referring physician can submit a referral, see the commission attached to each individual referral and performed procedure, track appointments and review released reports. The facility must approve the physician's affiliation before referral submission is enabled.
 

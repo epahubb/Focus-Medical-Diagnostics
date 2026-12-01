@@ -711,6 +711,122 @@ test('19 Paystack settings are restricted to the super admin', async () => {
   assert.equal(facility.paystackEnabled, undefined);
 });
 
+test('20 laboratory requisitions and release are role-gated and auditable', async () => {
+  const receptionist = await login('reception@teapcare.test');
+  const orderId = `lo-it-${Date.now()}`;
+  const order = {
+    id: orderId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    orderNumber: `LIS-IT-${Date.now()}`,
+    patientId: 'pat-test-link',
+    testIds: ['lab-fbc'],
+    testNames: ['Full Blood Count'],
+    doctorName: 'Integration Clinician',
+    clinicalIndication: 'Fever and fatigue',
+    priority: 'routine',
+    status: 'ordered',
+    sampleBarcode: `SMP-IT-${Date.now()}`,
+    specimenType: 'Whole Blood (EDTA)',
+    results: {},
+    createdAt: new Date().toISOString()
+  };
+
+  const created = await receptionist.post('/api/lab-orders', order);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const cashier = await login('finance@teapcare.test');
+  const cashierDenied = await cashier.post('/api/lab-orders', {
+    ...order,
+    id: `${orderId}-cashier`,
+    orderNumber: `${order.orderNumber}-C`,
+    sampleBarcode: `${order.sampleBarcode}-C`
+  });
+  assert.equal(cashierDenied.status, 403, JSON.stringify(cashierDenied.body));
+
+  const labScientist = await login('labscientist@teapcare.test');
+  const results = {
+    'lab-fbc': [
+      {
+        parameterId: 'hgb',
+        parameterName: 'Haemoglobin',
+        value: 9.2,
+        unit: 'g/dL',
+        normalRangeText: '12–17 g/dL',
+        flag: 'low'
+      }
+    ]
+  };
+  const draft = await labScientist.put(`/api/lab-orders/${orderId}`, {
+    ...order,
+    status: 'in_progress',
+    results,
+    pathologistNotes: 'Mild anaemia; clinical correlation advised.'
+  });
+  assert.equal(draft.status, 200, JSON.stringify(draft.body));
+
+  const manager = await login('labmanager@teapcare.test');
+  const released = await manager.put(`/api/lab-orders/${orderId}`, {
+    ...order,
+    status: 'verified',
+    results,
+    pathologistNotes: 'Mild anaemia; clinical correlation advised.'
+  });
+  assert.equal(released.status, 200, JSON.stringify(released.body));
+
+  const bootstrap = await receptionist.get('/api/bootstrap');
+  assert.equal(bootstrap.status, 200);
+  const stored = bootstrap.body.labOrders.find((item: any) => item.id === orderId);
+  assert.ok(stored, 'expected the laboratory order in the facility bootstrap');
+  assert.equal(stored.status, 'verified');
+  assert.ok(stored.verificationCode, 'verified laboratory reports need a verification code');
+
+  const catalogueDenied = await receptionist.put('/api/lis-state/tests', {
+    payload: [],
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(catalogueDenied.status, 403, JSON.stringify(catalogueDenied.body));
+
+  const specimenDenied = await cashier.put('/api/lis-state/specimens', {
+    payload: [],
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(specimenDenied.status, 403, JSON.stringify(specimenDenied.body));
+
+  const physician = await login('physician@teapcare.test');
+  const physicianOrderId = `lo-it-phys-${Date.now()}`;
+  const physicianOrder = await physician.post('/api/lab-orders', {
+    ...order,
+    id: physicianOrderId,
+    orderNumber: `LIS-IT-PHYS-${Date.now()}`,
+    sampleBarcode: `SMP-IT-PHYS-${Date.now()}`,
+    doctorName: 'Referring Physician'
+  });
+  assert.equal(physicianOrder.status, 201, JSON.stringify(physicianOrder.body));
+  const physicianBootstrap = await physician.get('/api/bootstrap');
+  assert.equal(physicianBootstrap.status, 200);
+  assert.equal(
+    physicianBootstrap.body.labOrders.some((item: any) => item.id === physicianOrderId),
+    true,
+    'referring physicians must see laboratory orders they created'
+  );
+  assert.equal(
+    physicianBootstrap.body.patients.some((patient: any) => patient.id === 'pat-test-link'),
+    true,
+    'referring physicians must see patients linked to their laboratory orders'
+  );
+  const physicianCritical = await physician.put('/api/lis-state/criticals', {
+    payload: [],
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(physicianCritical.status, 200, JSON.stringify(physicianCritical.body));
+  const physicianSpecimen = await physician.put('/api/lis-state/specimens', {
+    payload: [],
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(physicianSpecimen.status, 403, JSON.stringify(physicianSpecimen.body));
+});
+
 test('14 impersonation responses never expose bearer tokens', async () => {
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const bootstrap = await admin.get('/api/bootstrap');

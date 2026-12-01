@@ -457,7 +457,19 @@ interface AppContextType {
 
   // Laboratory state
   labOrders: LabOrder[];
-  addLabOrder: (data: { patientId: string; testIds: string[]; testNames: string[]; doctorName: string; clinicalIndication: string; priority: 'routine' | 'urgent' | 'stat'; specimenType: string }) => LabOrder;
+  addLabOrder: (data: {
+    id?: string;
+    patientId: string;
+    testIds: string[];
+    testNames: string[];
+    doctorName: string;
+    clinicalIndication: string;
+    priority: 'routine' | 'urgent' | 'stat';
+    specimenType: string;
+    status?: LabOrder['status'];
+    branchId?: string;
+    invoiceId?: string;
+  }) => LabOrder;
   updateLabOrder: (order: LabOrder) => void;
   verifyLabOrder: (orderId: string, notes: string, verifier: string) => void;
 
@@ -1195,7 +1207,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (typeof document !== 'undefined') {
       const name = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
-      const tagline = systemBranding.systemTagline?.trim() || 'Radiology Information System';
+      const tagline = systemBranding.systemTagline?.trim() || 'Integrated Diagnostic Services';
       document.title = `${name} — ${tagline}`;
       if (systemBranding.faviconUrl) {
         let link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
@@ -2501,6 +2513,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addLabOrder = (data: {
+    id?: string;
     patientId: string;
     testIds: string[];
     testNames: string[];
@@ -2508,13 +2521,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clinicalIndication: string;
     priority: 'routine' | 'urgent' | 'stat';
     specimenType: string;
+    status?: LabOrder['status'];
+    branchId?: string;
+    invoiceId?: string;
   }): LabOrder => {
     const orderNum = `LIS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const barcode = `SMP-${Math.floor(100000 + Math.random() * 900000)}`;
+    const status = data.status || 'sample_collected';
     const newOrder: LabOrder = {
-      id: `lo-${Date.now()}`,
+      id: data.id || `lo-${Date.now()}`,
       tenantId: currentTenant.id,
-      branchId: currentTenant.activeBranchId,
+      branchId: data.branchId || currentTenant.activeBranchId,
       orderNumber: orderNum,
       patientId: data.patientId,
       testIds: data.testIds,
@@ -2522,12 +2539,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       doctorName: data.doctorName,
       clinicalIndication: data.clinicalIndication,
       priority: data.priority,
-      status: 'sample_collected',
+      status,
       sampleBarcode: barcode,
       specimenType: data.specimenType,
-      collectedAt: new Date().toISOString(),
-      collectedBy: currentUser.name,
+      collectedAt: status === 'sample_collected' ? new Date().toISOString() : undefined,
+      collectedBy: status === 'sample_collected' ? currentUser.name : undefined,
       results: {},
+      invoiceId: data.invoiceId,
       createdAt: new Date().toISOString()
     };
     setLabOrders(prev => [newOrder, ...prev]);

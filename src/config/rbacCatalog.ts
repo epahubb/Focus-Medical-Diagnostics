@@ -162,6 +162,7 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'lab.result.enter',
     'lab.qc.manage',
     'lab.catalog.manage',
+    'finance.invoice.create',
     'report.verify',
     'message.send'
   ],
@@ -175,6 +176,7 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'lab.result.amend',
     'lab.qc.manage',
     'lab.catalog.manage',
+    'finance.invoice.create',
     'facility.audit.view',
     'report.verify',
     'message.send'
@@ -269,6 +271,8 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
   physician: [
     'patient.view',
     'patient.view.clinical',
+    'lab.order.create',
+    'finance.invoice.create',
     'referral.create',
     'referral.manage',
     'message.send',

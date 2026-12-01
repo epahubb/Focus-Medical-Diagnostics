@@ -692,7 +692,10 @@ async function requireClinicalAuth(
     res.status(401).json({ error: 'Authentication required. Please sign in.' });
     return null;
   }
-  if (authUser.role === 'patient' || authUser.role === 'physician') {
+  if (
+    (authUser.role === 'patient' || authUser.role === 'physician') &&
+    !(allowedRoles && allowedRoles.includes(authUser.role))
+  ) {
     res.status(403).json({ error: 'This account role cannot modify facility internal clinical or billing records.' });
     return null;
   }
@@ -2208,10 +2211,21 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
       const refRadIds = new Set(scopedReferrals.map((r) => r.radiologyOrderId).filter(Boolean) as string[]);
       const refInvIds = new Set(scopedReferrals.map((r) => r.invoiceId).filter(Boolean) as string[]);
       const refNumbers = new Set(scopedReferrals.map((r) => r.referralNumber));
+      const namedLabPatientIds = new Set(
+        authUser.role === 'physician'
+          ? allLabOrders
+              .filter(
+                (order) =>
+                  order.tenantId === tid &&
+                  order.doctorName.trim().toLowerCase() === authUser.name.trim().toLowerCase()
+              )
+              .map((order) => order.patientId)
+          : []
+      );
       const ownPatients = allPatients.filter(
         (p) =>
           (!authUser.invitedFacilityOnly || p.tenantId === tid) &&
-          (p.registeredByUserId === authUser.id || refPatientIds.has(p.id))
+          (p.registeredByUserId === authUser.id || refPatientIds.has(p.id) || namedLabPatientIds.has(p.id))
       );
 
       const referredRadOrders = allRadOrders.filter(
@@ -2228,7 +2242,10 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         labOrders: allLabOrders.filter(
           (o) =>
             (!authUser.invitedFacilityOnly || o.tenantId === tid) &&
-            (refLabIds.has(o.id) || (o.invoiceId && refInvIds.has(o.invoiceId)))
+            (refLabIds.has(o.id) ||
+              (o.invoiceId && refInvIds.has(o.invoiceId)) ||
+              (authUser.role === 'physician' &&
+                o.doctorName.trim().toLowerCase() === authUser.name.trim().toLowerCase()))
         ),
         radiologyOrders: referredRadOrders,
         prescriptions: [],
@@ -6259,7 +6276,8 @@ apiRouter.post('/lab-orders', async (req: Request, res: Response) => {
       'lab_scientist',
       'lab_manager',
       'lab_quality_officer',
-      'receptionist'
+      'receptionist',
+      'physician'
     ]);
     if (!authUser) return;
 
@@ -6269,7 +6287,20 @@ apiRouter.post('/lab-orders', async (req: Request, res: Response) => {
       return;
     }
 
-    const canAmendLab = hasPermission(authUser.role, 'lab.result.verify');
+    if (
+      !o.orderNumber ||
+      !o.sampleBarcode ||
+      !o.specimenType ||
+      !Array.isArray(o.testIds) ||
+      o.testIds.length === 0 ||
+      !Array.isArray(o.testNames) ||
+      o.testNames.length === 0
+    ) {
+      sendError(res, 400, 'A valid laboratory order number, barcode, specimen type and at least one test are required.', 'invalid_request');
+      return;
+    }
+
+    const canAmendLab = await hasTenantPermission(authUser.role, authUser.tenantId, 'lab.result.verify');
     if ((o.status === 'verified' || o.status === 'delivered') && !canAmendLab) {
       res.status(403).json({ error: 'Only authorised Laboratory Scientists or Facility Admins may verify laboratory reports.' });
       return;
@@ -6423,7 +6454,7 @@ apiRouter.put('/lab-orders/:id', async (req: Request, res: Response) => {
       return;
     }
 
-    const canAmendLab = hasPermission(authUser.role, 'lab.result.verify');
+    const canAmendLab = await hasTenantPermission(authUser.role, authUser.tenantId, 'lab.result.verify');
     if ((o.status === 'verified' || o.status === 'delivered') && !canAmendLab) {
       res.status(403).json({ error: 'Only authorised Laboratory Scientists or Facility Admins may verify laboratory reports.' });
       return;
@@ -8539,15 +8570,27 @@ apiRouter.put('/lis-state/:key', async (req: Request, res: Response) => {
       'super_admin',
       'org_admin',
       'lab_scientist',
+      'lab_manager',
+      'lab_quality_officer',
       'receptionist',
-      'cashier'
+      'physician'
     ]);
     if (!authUser) return;
 
-    if (req.params.key === 'tests') {
-      const canManageLabCatalogue =
-        (await hasTenantPermission(authUser.role, authUser.tenantId, 'lab.catalog.manage')) ||
-        (await hasTenantPermission(authUser.role, authUser.tenantId, 'facility.settings.manage'));
+    const key = req.params.key;
+    if (authUser.role === 'physician' && key !== 'criticals') {
+      sendError(res, 403, 'Referring clinicians may only update critical-result acknowledgements.', 'permission_denied');
+      return;
+    }
+    const hasAnyPermission = async (permissions: Array<Parameters<typeof hasTenantPermission>[2]>) => {
+      for (const permission of permissions) {
+        if (await hasTenantPermission(authUser.role, authUser.tenantId, permission)) return true;
+      }
+      return false;
+    };
+
+    if (key === 'tests') {
+      const canManageLabCatalogue = await hasAnyPermission(['lab.catalog.manage', 'facility.settings.manage']);
       if (!canManageLabCatalogue) {
         sendError(
           res,
@@ -8555,6 +8598,32 @@ apiRouter.put('/lis-state/:key', async (req: Request, res: Response) => {
           'Your role does not permit laboratory catalogue or price changes.',
           'permission_denied'
         );
+        return;
+      }
+    } else if (['packages', 'reagents', 'reagentTxns', 'analyzers', 'analyzerLogs', 'integrations', 'staff'].includes(key)) {
+      const canManageLabConfiguration = await hasAnyPermission(['lab.catalog.manage', 'facility.settings.manage']);
+      if (!canManageLabConfiguration) {
+        sendError(res, 403, 'Your role does not permit laboratory configuration changes.', 'permission_denied');
+        return;
+      }
+    } else if (['criticals', 'qcMaterials', 'qcRuns', 'capa'].includes(key)) {
+      const canManageQuality =
+        authUser.role === 'physician' ||
+        (await hasAnyPermission(['lab.qc.manage', 'lab.result.verify']));
+      if (!canManageQuality) {
+        sendError(res, 403, 'Your role does not permit laboratory quality or critical-result changes.', 'permission_denied');
+        return;
+      }
+    } else if (key === 'refunds') {
+      const canRefund = await hasAnyPermission(['finance.payment.refund']);
+      if (!canRefund) {
+        sendError(res, 403, 'Your role does not permit laboratory refunds.', 'permission_denied');
+        return;
+      }
+    } else if (['specimens', 'orderMeta', 'microWorkups'].includes(key)) {
+      const canWorkOnOrders = await hasAnyPermission(['lab.order.create', 'lab.result.enter', 'lab.result.verify']);
+      if (!canWorkOnOrders) {
+        sendError(res, 403, 'Your role does not permit laboratory specimen or result workflow changes.', 'permission_denied');
         return;
       }
     }

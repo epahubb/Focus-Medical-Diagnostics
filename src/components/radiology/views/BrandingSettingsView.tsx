@@ -332,7 +332,7 @@ export const BrandingSettingsView: React.FC = () => {
                   disabled={!canEdit}
                   onChange={(e) => setDraft({ ...draft, systemTagline: e.target.value })}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
-                  placeholder="Radiology Information System"
+                  placeholder="Integrated Diagnostic Services"
                 />
                 <p className="mt-1 text-[11px] text-slate-400">Shown under the name on the sign-in screen.</p>
               </div>
@@ -474,7 +474,7 @@ export const BrandingSettingsView: React.FC = () => {
                   {draft.systemName || 'Your facility name'}
                 </div>
                 <div className="mt-1 line-clamp-2 text-[11px] text-slate-300">
-                  {draft.systemTagline || 'Radiology Information System'}
+                  {draft.systemTagline || 'Integrated Diagnostic Services'}
                 </div>
                 <div
                   className="mx-auto mt-4 w-full rounded-xl px-3 py-2 text-center text-[11px] font-bold"

@@ -7,8 +7,8 @@ import { CookieConsent } from './components/common/CookieConsent';
 import { StepUpModal } from './components/common/StepUpModal';
 import { FacilityInviteModal } from './components/common/FacilityInviteModal';
 
-const RadiologyPortal = React.lazy(() =>
-  import('./components/portals/RadiologyPortal').then((m) => ({ default: m.RadiologyPortal }))
+const DiagnosticsPortal = React.lazy(() =>
+  import('./components/portals/DiagnosticsPortal').then((m) => ({ default: m.DiagnosticsPortal }))
 );
 
 const PortalLoading: React.FC = () => (
@@ -22,7 +22,7 @@ const PortalLoading: React.FC = () => (
         Preparing secure workspace
       </div>
       <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-        Loading the RIS, PACS and reporting console for your facility.
+        Loading the laboratory, RIS, PACS and reporting workspaces for your facility.
       </p>
       <div className="mt-5 h-1 overflow-hidden rounded-full bg-slate-800">
         <div className="h-full w-1/2 animate-pulse rounded-full bg-teal-500/70" />
@@ -77,7 +77,7 @@ const AppContent: React.FC = () => {
   ) : null;
 
   useEffect(() => {
-    document.title = `${brandName} · Radiology Information System`;
+    document.title = `${brandName} · Integrated Diagnostic Services`;
   }, [brandName]);
 
   const handleCloseVerifyModal = () => {
@@ -169,15 +169,15 @@ const AppContent: React.FC = () => {
       )}
       <main id="workspace-main" tabIndex={-1} className="flex-1 w-full px-1.5 py-2 sm:px-3 lg:px-4 focus:outline-none">
         <Suspense fallback={<PortalLoading />}>
-          <RadiologyPortal />
+          <DiagnosticsPortal />
         </Suspense>
       </main>
 
       <footer className="no-print border-t border-slate-800 bg-black py-2 text-[10px] text-slate-400">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-4">
           <span>
-            <strong className="text-slate-300">{brandName}</strong> · Radiology Information System &
-            PACS Workstation
+            <strong className="text-slate-300">{brandName}</strong> · Integrated Diagnostic Services · LIMS &amp;
+            RIS/PACS
           </span>
           <span className="font-mono">
             {currentTenant?.code || 'RADIOLOGY'} · Ghana Data Protection Act (Act 843) aligned

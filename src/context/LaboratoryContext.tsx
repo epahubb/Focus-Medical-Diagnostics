@@ -26,6 +26,8 @@ import { LabOrder, LabPriority, LabResultValue, PaymentMethod, UserRole } from '
 import { useApp } from './AppContext';
 import { getAuthToken } from '../utils/authTokenStore';
 import { buildPriceChange } from '../utils/catalog';
+import { roleHasPermission } from '../config/rbacCatalog';
+import { STARTER_LAB_TESTS } from '../data/laboratoryStarterCatalogue';
 
 export const LAB_DEPARTMENTS: LabDepartmentName[] = [
   'Haematology',
@@ -44,8 +46,9 @@ export const LAB_DEPARTMENTS: LabDepartmentName[] = [
 
 export const LAB_ROLE_TABS: Array<{ id: LabPortalRole; label: string; shortDesc: string }> = [
   { id: 'lab_admin', label: 'Laboratory Admin', shortDesc: 'Catalogue, Staff, Equipment & Analytics' },
-  { id: 'lab_scientist', label: 'Scientist / Technician', shortDesc: 'Accessioning, Results, Micro & QC' },
+  { id: 'lab_scientist', label: 'Scientist / Technician', shortDesc: 'Accessioning, Results & Bench Work' },
   { id: 'lab_pathologist', label: 'Supervisor / Pathologist', shortDesc: 'Validation, Critical Alerts & TAT' },
+  { id: 'lab_reception', label: 'Reception & Order Entry', shortDesc: 'Requests, Billing & Sample Tracking' },
   { id: 'lab_patient', label: 'Patient Portal', shortDesc: 'Sample Tracking, Reports & Payments' },
   { id: 'lab_clinician', label: 'Referring Clinician', shortDesc: 'Orders, History Trends & Criticals' }
 ];
@@ -54,18 +57,22 @@ export function getAllowedLabRoles(userRole?: UserRole): LabPortalRole[] {
   switch (userRole) {
     case 'super_admin':
     case 'org_admin':
-      return LAB_ROLE_TABS.map((r) => r.id);
+    case 'branch_admin':
+      return ['lab_admin', 'lab_scientist', 'lab_pathologist', 'lab_reception', 'lab_clinician'];
+    case 'lab_manager':
+      return ['lab_admin', 'lab_scientist', 'lab_pathologist'];
     case 'lab_scientist':
-      return ['lab_scientist', 'lab_pathologist', 'lab_admin'];
-    case 'pharmacist':
-    case 'radiologist':
-      return ['lab_clinician'];
+      return ['lab_scientist'];
+    case 'lab_quality_officer':
+      return ['lab_pathologist', 'lab_admin'];
     case 'receptionist':
-    case 'cashier':
-      return ['lab_admin', 'lab_clinician'];
+      return ['lab_reception'];
+    case 'physician':
+      return ['lab_clinician'];
     case 'patient':
-    default:
       return ['lab_patient'];
+    default:
+      return [];
   }
 }
 
@@ -73,6 +80,7 @@ export const LAB_DEFAULT_MENU: Record<LabPortalRole, LabNavMenu> = {
   lab_admin: 'dashboard',
   lab_scientist: 'dashboard',
   lab_pathologist: 'dashboard',
+  lab_reception: 'dashboard',
   lab_patient: 'pat_requests',
   lab_clinician: 'clin_reports'
 };
@@ -198,6 +206,7 @@ interface LaboratoryContextType {
   ) => void;
   requestRecollection: (specimenId: string, reason: string) => void;
   createSpecimenAliquot: (specimenId: string, department: LabDepartmentName, volumeMl: number, storageCondition: LisSpecimenRecord['aliquots'][0]['storageCondition'], rackLocation: string) => void;
+  ensureSpecimenForOrder: (orderId: string) => LisSpecimenRecord | null;
 
   // Result Entry, Validation, Criticals
   saveOrderResultsDraft: (orderId: string, results: Record<string, LabResultValue[]>, notes: string) => void;
@@ -324,6 +333,23 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const hydratedTenantRef = useRef<string | null>(null);
   const lastSyncedJsonRef = useRef<Record<string, string>>({});
 
+  const canPersistKey = (key: string): boolean => {
+    if (activeUser.role === 'physician') return key === 'criticals';
+    const can = (permission: string) =>
+      roleHasPermission(activeUser.role, permission, currentTenant.rolePermissions);
+    if (['tests', 'packages', 'reagents', 'reagentTxns', 'analyzers', 'analyzerLogs', 'integrations', 'staff'].includes(key)) {
+      return can('lab.catalog.manage') || can('facility.settings.manage');
+    }
+    if (['criticals', 'qcMaterials', 'qcRuns', 'capa'].includes(key)) {
+      return can('lab.qc.manage') || can('lab.result.verify');
+    }
+    if (key === 'refunds') return can('finance.payment.refund');
+    if (['specimens', 'orderMeta', 'microWorkups'].includes(key)) {
+      return can('lab.order.create') || can('lab.result.enter') || can('lab.result.verify');
+    }
+    return true;
+  };
+
   const persistLis = <T,>(key: string, val: T) => {
     const serialized = JSON.stringify(val);
     if (hydratedTenantRef.current !== activeTenantId || !authenticatedUser) {
@@ -333,6 +359,7 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     saveLis(activeTenantId, key, val);
     if (lastSyncedJsonRef.current[key] === serialized) return;
     lastSyncedJsonRef.current[key] = serialized;
+    if (!canPersistKey(key)) return;
     if (key === 'tests') {
       syncLisStateLocal('tests', val);
     }
@@ -414,6 +441,20 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         apply('refunds', setLabRefunds);
         apply('staff', setLabStaff);
         apply('integrations', setIntegrations);
+
+        // A brand-new laboratory starts with a practical, editable test
+        // catalogue. An explicitly saved empty catalogue is respected, so a
+        // facility that clears its own catalogue is never re-seeded silently.
+        if (map.tests === undefined || map.tests === null) {
+          setTestCatalogue(STARTER_LAB_TESTS);
+          lastSyncedJsonRef.current.tests = JSON.stringify(STARTER_LAB_TESTS);
+          if (
+            roleHasPermission(activeUser.role, 'lab.catalog.manage', currentTenant.rolePermissions) ||
+            roleHasPermission(activeUser.role, 'facility.settings.manage', currentTenant.rolePermissions)
+          ) {
+            void putLisServer(activeTenantId, 'tests', STARTER_LAB_TESTS);
+          }
+        }
       } catch {
         // fallback cleanly to local cache
       } finally {
@@ -548,20 +589,16 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       return null;
     }
     const chosenTests = testCatalogue.filter((t) => data.testIds.includes(t.id));
+    if (chosenTests.length === 0) {
+      pushToast('error', 'Select at least one active laboratory test.');
+      return null;
+    }
     const specimenSet = Array.from(new Set(chosenTests.map((t) => t.specimenType)));
     const primarySpecType = specimenSet.join(' + ') || 'Whole Blood (EDTA)';
+    const orderId = `lo-${Date.now()}`;
 
-    const created = addLabOrder({
-      patientId: data.patientId,
-      testIds: chosenTests.map((t) => t.id),
-      testNames: chosenTests.map((t) => t.name),
-      doctorName: data.doctorName || activeUser.name,
-      clinicalIndication: data.clinicalIndication || 'Diagnostic clinical investigation.',
-      priority: data.priority,
-      specimenType: primarySpecType
-    });
-
-    // Generate invoice
+    // Generate the invoice first so the order is persisted once with its
+    // authoritative invoice link, avoiding a create-then-update race.
     const pkg = data.packageId ? testPackages.find((p) => p.id === data.packageId) : undefined;
     const rawSubtotal = pkg
       ? pkg.bundlePrice
@@ -579,7 +616,7 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               : `${chosenTests.map((t) => t.name).join(', ')}`,
             quantity: 1,
             unitPrice: Math.max(0, data.customTotalCost!),
-            referenceId: created.id
+            referenceId: orderId
           }
         ]
       : pkg
@@ -590,7 +627,7 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             description: `${pkg.name} (Bundled Panel)`,
             quantity: 1,
             unitPrice: Math.max(0, pkg.bundlePrice - (data.discountAmount || 0)),
-            referenceId: created.id
+            referenceId: orderId
           }
         ]
       : chosenTests.map((t, idx) => ({
@@ -602,19 +639,23 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             idx === 0 && data.discountAmount
               ? Math.max(0, t.price - Math.min(rawSubtotal, data.discountAmount))
               : t.price,
-          referenceId: created.id
+          referenceId: orderId
         }));
 
     const inv = createCombinedInvoice(data.patientId, invoiceItems);
-    const updatedOrder: LabOrder = {
-      ...created,
-      branchId: activeBranchId,
+    const created = addLabOrder({
+      id: orderId,
+      patientId: data.patientId,
+      testIds: chosenTests.map((t) => t.id),
+      testNames: chosenTests.map((t) => t.name),
+      doctorName: data.doctorName || activeUser.name,
+      clinicalIndication: data.clinicalIndication || 'Diagnostic clinical investigation.',
+      priority: data.priority,
+      specimenType: primarySpecType,
       status: 'ordered',
-      collectedAt: undefined,
-      collectedBy: undefined,
+      branchId: activeBranchId,
       invoiceId: inv.id
-    };
-    updateLabOrder(updatedOrder);
+    });
 
     const primaryDept: LabDepartmentName = chosenTests[0]?.department || 'Haematology';
     const newSpc: LisSpecimenRecord = {
@@ -681,12 +722,13 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
     setSelectedOrderId(created.id);
     pushToast('success', `Lab request ${created.orderNumber} & barcode ${created.sampleBarcode} generated`);
-    return updatedOrder;
+    return created;
   };
 
   const cancelLabOrder = (orderId: string, reason: string) => {
     const order = labOrders.find((o) => o.id === orderId);
     if (!order) return;
+    updateLabOrder({ ...order, status: 'cancelled', pathologistNotes: reason || order.pathologistNotes });
     logOrderAudit(orderId, 'Order Cancelled', reason || 'Cancelled by authorized staff');
     setSpecimens((prev) =>
       prev.map((s) => (s.orderId === orderId ? { ...s, status: 'disposed', rejectionReason: reason } : s))
@@ -843,6 +885,44 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     );
     logOrderAudit(spc.orderId, 'Aliquot Created', `${spc.barcode}-${suffix} (${volumeMl}mL) → ${department}`);
     pushToast('success', `Aliquot ${spc.barcode}-${suffix} routed to ${department}`);
+  };
+
+  const ensureSpecimenForOrder: LaboratoryContextType['ensureSpecimenForOrder'] = (orderId) => {
+    const existing = specimens.find((s) => s.orderId === orderId);
+    if (existing) return existing;
+    const order = labOrders.find((o) => o.id === orderId);
+    if (!order) return null;
+    const firstTest = testCatalogue.find((t) => t.id === order.testIds[0]);
+    const specimen: LisSpecimenRecord = {
+      id: `spc-${Date.now()}`,
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      specimenNumber: `SPC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 89999)}`,
+      barcode: order.sampleBarcode,
+      qrPayload: `TEAP-SPC|${order.orderNumber}|${order.sampleBarcode}|${order.specimenType}`,
+      specimenType: order.specimenType,
+      containerColor: firstTest?.tubeCapColor || 'lavender',
+      fastingStatus: 'Random / Non-Fasting',
+      routedDepartment: firstTest?.department || 'Haematology',
+      status: order.collectedAt ? 'collected' : 'awaiting_collection',
+      storageCondition: order.collectedAt ? 'Room Temp (20-25°C)' : 'Pending Phlebotomy',
+      storageLocation: order.collectedAt ? 'Phlebotomy Transit Tray' : 'Collection Queue',
+      aliquots: [],
+      chainOfCustody: [
+        {
+          id: `cc-${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          status: order.collectedAt ? 'collected' : 'awaiting_collection',
+          actor: activeUser.name,
+          location: 'Laboratory Accessioning',
+          note: `Specimen record created for ${order.orderNumber}`
+        }
+      ]
+    };
+    setSpecimens((prev) => [specimen, ...prev]);
+    logOrderAudit(order.id, 'Specimen Record Created', `${specimen.barcode} added to the collection queue.`);
+    pushToast('success', `Specimen record created for ${order.orderNumber}`);
+    return specimen;
   };
 
   const scanForCriticalValues = (order: LabOrder, results: Record<string, LabResultValue[]>) => {
@@ -1430,6 +1510,7 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         transitionSpecimenStatus,
         requestRecollection,
         createSpecimenAliquot,
+        ensureSpecimenForOrder,
         saveOrderResultsDraft,
         submitPreliminaryResults,
         technicallyVerifyOrder,

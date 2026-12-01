@@ -114,12 +114,12 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
   ],
   lab_scientist: [
     'patient.view','patient.view.clinical','lab.order.create','lab.result.enter','lab.qc.manage',
-    'lab.catalog.manage','report.verify','message.send'
+    'lab.catalog.manage','finance.invoice.create','report.verify','message.send'
   ],
   lab_manager: [
     'patient.view','patient.view.clinical','lab.order.create','lab.order.cancel','lab.result.enter',
-    'lab.result.verify','lab.result.amend','lab.qc.manage','lab.catalog.manage','facility.audit.view',
-    'report.verify','message.send'
+    'lab.result.verify','lab.result.amend','lab.qc.manage','lab.catalog.manage','finance.invoice.create',
+    'facility.audit.view','report.verify','message.send'
   ],
   lab_quality_officer: [
     'patient.view','patient.view.clinical','lab.result.verify','lab.qc.manage','facility.audit.view',
@@ -158,8 +158,8 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
     'finance.receipt.view','finance.receipt.print','finance.report.view'
   ],
   physician: [
-    'patient.view','patient.view.clinical','referral.create','referral.manage','message.send',
-    'own.payment.make'
+    'patient.view','patient.view.clinical','lab.order.create','finance.invoice.create','referral.create',
+    'referral.manage','message.send','own.payment.make'
   ],
   patient: [
     'own.records.view','own.payment.make','own.consent.manage','message.send'

@@ -8,12 +8,14 @@ interface SidebarSessionControlsProps {
   darkMode?: boolean;
   collapsed?: boolean;
   accentColor?: 'coral' | 'teal' | 'blue' | 'indigo' | 'slate';
+  facilityLabel?: string;
 }
 
 export const SidebarSessionControls: React.FC<SidebarSessionControlsProps> = ({
   darkMode,
   collapsed = false,
-  accentColor = 'teal'
+  accentColor = 'teal',
+  facilityLabel = 'Radiology Facility'
 }) => {
   const {
     currentTenant,
@@ -113,7 +115,7 @@ export const SidebarSessionControls: React.FC<SidebarSessionControlsProps> = ({
           <div className={`flex items-center justify-between text-[10px] font-semibold ${mutedTextClass}`}>
             <span className="flex items-center gap-1">
               <Building2 className="w-3 h-3 shrink-0" />
-              <span>Radiology Facility</span>
+              <span>{facilityLabel}</span>
             </span>
           </div>
           <div className={`text-xs font-bold truncate mt-0.5 ${headingTextClass}`}>

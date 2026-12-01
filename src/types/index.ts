@@ -231,7 +231,7 @@ export interface Patient {
 }
 
 export type LabPriority = 'routine' | 'urgent' | 'stat';
-export type LabOrderStatus = 'ordered' | 'sample_collected' | 'in_progress' | 'verified' | 'delivered';
+export type LabOrderStatus = 'ordered' | 'sample_collected' | 'in_progress' | 'verified' | 'delivered' | 'cancelled';
 
 export interface LabTestParameter {
   id: string;
