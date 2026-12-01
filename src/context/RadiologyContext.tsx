@@ -105,7 +105,7 @@ export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRo
     // Facility leaders can inspect the PACS operations and management
     // analytics workspaces without creating a second account. Clinical
     // reporting remains protected by the server-side RBAC matrix.
-    return ['rad_admin', 'pacs_admin', 'rad_management', 'radiologist'];
+    return ['rad_admin', 'pacs_admin', 'rad_management', 'radiologist', 'rad_reception', 'rad_cashier'];
   }
   if (userRole === 'platform_support') return ['rad_management'];
   if (userRole === 'receptionist') {

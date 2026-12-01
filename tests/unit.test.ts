@@ -539,7 +539,9 @@ test('radiology workspace routing grants leaders PACS and management access', as
     'rad_admin',
     'pacs_admin',
     'rad_management',
-    'radiologist'
+    'radiologist',
+    'rad_reception',
+    'rad_cashier'
   ]);
   assert.deepEqual(getAllowedRadiologyRoles('receptionist'), ['rad_reception', 'rad_cashier']);
   assert.deepEqual(getAllowedRadiologyRoles('lab_scientist'), []);
