@@ -42,6 +42,8 @@ test('password policy rejects weak and personalised passwords', async () => {
 test('permissions are granular per role', async () => {
   const { hasPermission, permissionsForRole, ROUTE_GUARDS } = await import('../src/server/permissions.ts');
   assert.equal(hasPermission('super_admin', 'platform.facility.manage'), true);
+  assert.equal(hasPermission('super_admin', 'platform.maintenance.manage'), true);
+  assert.equal(hasPermission('org_admin', 'platform.maintenance.manage'), false);
   assert.equal(hasPermission('lab_scientist', 'lab.result.verify'), false);
   assert.equal(hasPermission('lab_manager', 'lab.result.verify'), true);
   assert.equal(hasPermission('receptionist', 'lab.result.verify'), false);
@@ -75,6 +77,23 @@ test('permissions are granular per role', async () => {
     (guard) => guard.method === 'PUT' && guard.test.test('/system-branding')
   );
   assert.equal(brandingGuard?.permission, 'facility.branding.manage');
+});
+
+test('age can be supplied without a date of birth', async () => {
+  const { parseAgeEvidence } = await import('../src/server/age.ts');
+  const ageOnly = parseAgeEvidence(undefined, 34);
+  assert.equal(ageOnly.ok, true);
+  assert.equal(ageOnly.age, 34);
+  assert.equal(ageOnly.dateOfBirth, '');
+
+  const dobOnly = parseAgeEvidence('1990-01-01', undefined);
+  assert.equal(dobOnly.ok, true);
+  assert.equal(dobOnly.dateOfBirth, '1990-01-01');
+  assert.ok(dobOnly.age >= 30);
+
+  assert.equal(parseAgeEvidence(undefined, 121).ok, false);
+  assert.equal(parseAgeEvidence(undefined, -1).ok, false);
+  assert.equal(parseAgeEvidence(undefined, undefined).ok, false);
 });
 
 test('laboratory starter catalogue and navigation are coherent', async () => {

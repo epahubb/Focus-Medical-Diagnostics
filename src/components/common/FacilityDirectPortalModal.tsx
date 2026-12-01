@@ -54,6 +54,7 @@ export const FacilityDirectPortalModal: React.FC = () => {
   const [clientPhone, setClientPhone] = useState('');
   const [clientGender, setClientGender] = useState<'Female' | 'Male' | 'Other'>('Female');
   const [clientDob, setClientDob] = useState('');
+  const [clientAgeInput, setClientAgeInput] = useState('');
   const [clientPassword, setClientPassword] = useState('');
   const [clientAcceptPolicies, setClientAcceptPolicies] = useState(false);
   const [clientGuardianName, setClientGuardianName] = useState('');
@@ -69,7 +70,12 @@ export const FacilityDirectPortalModal: React.FC = () => {
     if (monthDelta < 0 || (monthDelta === 0 && today.getUTCDate() < day)) age -= 1;
     return age;
   })();
-  const clientIsMinor = clientAge !== null && clientAge < 18;
+  const clientManualAge =
+    clientAge === null && /^\d{1,3}$/.test(clientAgeInput.trim())
+      ? Number(clientAgeInput)
+      : null;
+  const clientEffectiveAge = clientAge !== null ? clientAge : clientManualAge;
+  const clientIsMinor = clientEffectiveAge !== null && clientEffectiveAge < 18;
 
   // Physician Quick Onboarding Form
   const [physName, setPhysName] = useState('');
@@ -142,8 +148,16 @@ export const FacilityDirectPortalModal: React.FC = () => {
     e.preventDefault();
     if (!facility) return;
     setErrorMsg(null);
-    if (!clientDob || new Date(clientDob).getTime() > Date.now()) {
+    if (clientDob && clientAge === null) {
       setErrorMsg('Enter a valid date of birth.');
+      return;
+    }
+    if (!clientDob && clientEffectiveAge === null) {
+      setErrorMsg('Enter a date of birth or your age.');
+      return;
+    }
+    if (!clientDob && (clientManualAge === null || clientManualAge < 0 || clientManualAge > 120)) {
+      setErrorMsg('Age must be a whole number between 0 and 120.');
       return;
     }
     if (!clientAcceptPolicies) {
@@ -163,7 +177,8 @@ export const FacilityDirectPortalModal: React.FC = () => {
         phone: clientPhone.trim(),
         password: clientPassword,
         gender: clientGender,
-        dateOfBirth: clientDob,
+        dateOfBirth: clientDob || undefined,
+        age: clientDob ? undefined : clientManualAge ?? undefined,
         guardianName: clientIsMinor ? clientGuardianName.trim() : undefined,
         guardianPhone: clientIsMinor ? clientGuardianPhone.trim() : undefined,
         acceptTerms: clientAcceptPolicies,
@@ -643,16 +658,32 @@ export const FacilityDirectPortalModal: React.FC = () => {
                         </div>
                         <div>
                           <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                            Date of Birth
+                            Date of Birth (optional)
                           </label>
                           <input
                             type="date"
-                            required
                             max={new Date().toISOString().slice(0, 10)}
                             value={clientDob}
                             onChange={(e) => setClientDob(e.target.value)}
                             className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                           />
+                          <label className="mt-2 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                            Or enter age
+                            <input
+                              type="number"
+                              min={0}
+                              max={120}
+                              value={clientAge !== null ? String(clientAge) : clientAgeInput}
+                              readOnly={clientAge !== null}
+                              onChange={(e) => setClientAgeInput(e.target.value)}
+                              placeholder="e.g. 28"
+                              className={`mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white ${
+                                clientAge !== null
+                                  ? 'bg-slate-50 dark:bg-slate-700'
+                                  : 'bg-white dark:bg-slate-800'
+                              }`}
+                            />
+                          </label>
                           <label className="mt-2 flex items-start gap-2 text-[10px] text-slate-600 dark:text-slate-300 leading-snug">
                             <input
                               type="checkbox"

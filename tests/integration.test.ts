@@ -1068,6 +1068,76 @@ test('22 facility administrators can define shared service categories', async ()
   assert.equal(denied.status, 403, 'only facility or platform administrators define categories');
 });
 
+test('23 superadmin can pause and resume the system', async () => {
+  const superAdmin = superClient;
+  const admin = await login('orgadmin@teapcare.test');
+
+  const enabled = await superAdmin.put('/api/system/operating-mode', {
+    mode: 'maintenance',
+    message: 'Planned maintenance test window'
+  });
+  assert.equal(enabled.status, 200, JSON.stringify(enabled.body));
+
+  try {
+    const publicStatus = await fetch(`${base}/api/system-status`);
+    const publicBody = await publicStatus.json();
+    assert.equal(publicStatus.status, 200);
+    assert.equal(publicBody.operatingMode.mode, 'maintenance');
+    assert.match(publicBody.operatingMode.message, /Planned maintenance/);
+
+    const blocked = await admin.get('/api/staff-compensation');
+    assert.equal(blocked.status, 503, JSON.stringify(blocked.body));
+    assert.equal(blocked.body.code, 'maintenance_mode');
+
+    const bootstrapStillLoads = await admin.get('/api/bootstrap');
+    assert.equal(bootstrapStillLoads.status, 200, 'branding bootstrap must remain available');
+
+    const superAdminBypasses = await superAdmin.get('/api/staff-compensation');
+    assert.equal(superAdminBypasses.status, 200, 'superadmin bypasses maintenance');
+  } finally {
+    const disabled = await superAdmin.put('/api/system/operating-mode', {
+      mode: 'operational'
+    });
+    assert.equal(disabled.status, 200, JSON.stringify(disabled.body));
+  }
+
+  const restored = await admin.get('/api/staff-compensation');
+  assert.equal(restored.status, 200, 'normal operations resume immediately');
+});
+
+test('24 patients can be registered with age only', async () => {
+  const receptionist = await login('reception@teapcare.test');
+  const id = `pat-age-${Date.now()}`;
+  const created = await receptionist.post('/api/patients', {
+    id,
+    tenantId: 'tenant-epahubb',
+    mrn: `TPC-AGE-${Date.now()}`,
+    firstName: 'Age',
+    lastName: 'Only',
+    dateOfBirth: 'Not Recorded',
+    age: 42,
+    gender: 'Female',
+    phone: '+233240000099',
+    email: 'age.only@patient.invalid',
+    nationalId: '',
+    address: 'Accra',
+    city: 'Accra',
+    region: 'Greater Accra',
+    bloodGroup: 'Unknown',
+    genotype: 'Not Recorded',
+    allergies: [],
+    emergencyContact: { name: 'Age Only', relationship: 'Self', phone: '+233240000099' },
+    identityVerificationStatus: 'unverified'
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const bootstrap = await receptionist.get('/api/bootstrap');
+  const stored = bootstrap.body.patients.find((patient: any) => patient.id === id);
+  assert.ok(stored, 'expected the patient in bootstrap');
+  assert.equal(stored.age, 42);
+  assert.equal(stored.dateOfBirth, 'Not Recorded');
+});
+
 test('14 impersonation responses never expose bearer tokens', async () => {
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const bootstrap = await admin.get('/api/bootstrap');

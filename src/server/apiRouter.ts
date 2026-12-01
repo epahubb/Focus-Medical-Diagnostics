@@ -162,6 +162,7 @@ import type {
   SubscribedModule,
   SubscriptionPlanConfig,
   SystemBranding,
+  SystemOperatingMode,
   Tenant,
   User
 } from '../types/index.ts';
@@ -219,7 +220,8 @@ const PUBLIC_API_PREFIXES = [
   '/payments/paystack/webhook',
   '/health',
   '/ready',
-  '/system-status'
+  '/system-status',
+  '/system/operating-mode'
 ];
 
 apiRouter.use(async (req: Request, res: Response, next) => {
@@ -238,6 +240,65 @@ apiRouter.use(async (req: Request, res: Response, next) => {
     return;
   }
   next();
+});
+
+/**
+ * System-wide maintenance gate. When maintenance mode is active all operations
+ * are paused except authentication, branding bootstrap, public verification,
+ * payment webhooks and health checks. Platform super administrators bypass the
+ * gate so they can sign in and restore service.
+ */
+const MAINTENANCE_ALLOWED_PREFIXES = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/session',
+  '/auth/setup-status',
+  '/auth/claim-admin',
+  '/auth/password-reset/',
+  '/auth/mfa/verify',
+  '/auth/patient-link/',
+  '/auth/logout',
+  '/bootstrap',
+  '/public/',
+  '/documents/',
+  '/payments/paystack/webhook',
+  '/health',
+  '/ready',
+  '/system-status',
+  '/system/operating-mode'
+];
+
+apiRouter.use(async (req: Request, res: Response, next) => {
+  const method = req.method.toUpperCase();
+  if (method === 'OPTIONS') {
+    next();
+    return;
+  }
+  const operatingMode = await getSystemOperatingMode();
+  if (operatingMode.mode !== 'maintenance') {
+    next();
+    return;
+  }
+  if (
+    MAINTENANCE_ALLOWED_PREFIXES.some(
+      (prefix) => req.path === prefix || req.path.startsWith(prefix)
+    )
+  ) {
+    next();
+    return;
+  }
+  const authUser = await getAuthenticatedUserFromRequest(req);
+  if (authUser?.role === 'super_admin') {
+    next();
+    return;
+  }
+  sendError(
+    res,
+    503,
+    operatingMode.message ||
+      'The system is temporarily in maintenance mode. Please try again shortly.',
+    'maintenance_mode'
+  );
 });
 
 
@@ -671,8 +732,44 @@ async function getSystemBranding(): Promise<SystemBranding> {
   }
 }
 
-const SUBSCRIPTION_PLANS_KEY = 'global__subscription_plans';
+const SYSTEM_OPERATING_MODE_KEY = 'global__system_operating_mode';
 
+const DEFAULT_SYSTEM_OPERATING_MODE: SystemOperatingMode = {
+  mode: 'operational'
+};
+
+let systemOperatingModeCache:
+  | { value: SystemOperatingMode; expiresAt: number }
+  | null = null;
+
+async function getSystemOperatingMode(force = false): Promise<SystemOperatingMode> {
+  if (!force && systemOperatingModeCache && systemOperatingModeCache.expiresAt > Date.now()) {
+    return systemOperatingModeCache.value;
+  }
+  let value = DEFAULT_SYSTEM_OPERATING_MODE;
+  try {
+    const rows = await db
+      .select()
+      .from(moduleState)
+      .where(eq(moduleState.key, SYSTEM_OPERATING_MODE_KEY))
+      .limit(1);
+    const payload = rows[0]?.payload as Partial<SystemOperatingMode> | undefined;
+    if (payload && typeof payload === 'object') {
+      value = {
+        mode: payload.mode === 'maintenance' ? 'maintenance' : 'operational',
+        message: asTrimmedString(payload.message, 400) || undefined,
+        updatedAt: asTrimmedString(payload.updatedAt, 40) || undefined,
+        updatedBy: asTrimmedString(payload.updatedBy, 160) || undefined
+      };
+    }
+  } catch {
+    value = DEFAULT_SYSTEM_OPERATING_MODE;
+  }
+  systemOperatingModeCache = { value, expiresAt: Date.now() + 3_000 };
+  return value;
+}
+
+const SUBSCRIPTION_PLANS_KEY = 'global__subscription_plans';
 async function getSubscriptionPlans(): Promise<SubscriptionPlanConfig[]> {
   try {
     const rows = await db
@@ -1102,12 +1199,14 @@ apiRouter.get('/system-status', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
     const authUser = await getAuthenticatedUserFromRequest(req);
+    const operatingMode = await getSystemOperatingMode();
     if (!authUser) {
       res.json({
         ok: true,
         backend: 'Node.js + Express',
         database: 'PostgreSQL',
-        counts: null
+        counts: null,
+        operatingMode
       });
       return;
     }
@@ -1138,7 +1237,8 @@ apiRouter.get('/system-status', async (req: Request, res: Response) => {
           prescriptions: rxRows.length,
           invoices: invRows.length,
           deliveryOrders: delRows.length
-        }
+        },
+        operatingMode
       });
       return;
     }
@@ -1169,10 +1269,72 @@ apiRouter.get('/system-status', async (req: Request, res: Response) => {
         prescriptions: rxRows.length,
         invoices: invRows.length,
         deliveryOrders: delRows.length
-      }
+      },
+      operatingMode
     });
   } catch (err) {
     handleRouteError(res, 'system status', err);
+  }
+});
+
+apiRouter.get('/system/operating-mode', async (_req: Request, res: Response) => {
+  try {
+    const operatingMode = await getSystemOperatingMode(true);
+    res.json({ ok: true, operatingMode });
+  } catch (err) {
+    handleRouteError(res, 'read operating mode', err);
+  }
+});
+
+apiRouter.put('/system/operating-mode', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'platform.maintenance.manage', {
+      allowRoles: ['super_admin']
+    });
+    if (!authz) return;
+    const mode = req.body?.mode === 'maintenance' ? 'maintenance' : 'operational';
+    const message = asTrimmedString(req.body?.message, 400);
+    if (mode === 'maintenance' && message.length < 3) {
+      sendError(
+        res,
+        400,
+        'Enter a short message explaining the maintenance window.',
+        'maintenance_message_required'
+      );
+      return;
+    }
+    const now = new Date().toISOString();
+    const operatingMode: SystemOperatingMode = {
+      mode,
+      message: mode === 'maintenance' ? message : undefined,
+      updatedAt: now,
+      updatedBy: authz.user.name
+    };
+    await db
+      .insert(moduleState)
+      .values({ key: SYSTEM_OPERATING_MODE_KEY, payload: operatingMode })
+      .onConflictDoUpdate({
+        target: moduleState.key,
+        set: { payload: operatingMode, updatedAt: new Date() }
+      });
+    systemOperatingModeCache = { value: operatingMode, expiresAt: Date.now() + 3_000 };
+    await db.insert(auditLogs).values({
+      id: `log-system-mode-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.role,
+      module: 'Platform Operations',
+      action: mode === 'maintenance' ? 'System Maintenance Enabled' : 'System Maintenance Disabled',
+      details:
+        mode === 'maintenance'
+          ? `All non-administrator operations paused. Message: ${message}`
+          : 'System returned to normal operation.',
+      timestamp: now
+    });
+    res.json({ ok: true, operatingMode });
+  } catch (err) {
+    handleRouteError(res, 'update operating mode', err);
   }
 });
 
@@ -1978,6 +2140,7 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
     ]);
     const authUser = sessionCtx?.user || null;
     const impersonatedBy = sessionCtx?.impersonatedBy || null;
+    const operatingMode = await getSystemOperatingMode();
 
     // 1. Unauthenticated visitors (Website & Login screen): public storefront catalog only
     if (!authUser) {
@@ -2033,6 +2196,7 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         facilityInvitations: [],
         impersonatedBy: null,
         systemBranding,
+        operatingMode,
         subscriptionPlans
       });
       return;
@@ -2119,6 +2283,7 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         facilityInvitations: invitationRows,
         impersonatedBy,
         systemBranding,
+        operatingMode,
         subscriptionPlans
       });
       return;
@@ -2222,6 +2387,7 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         facilityInvitations: [],
         impersonatedBy,
         systemBranding,
+        operatingMode,
         subscriptionPlans
       });
       return;
@@ -2345,6 +2511,7 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         facilityInvitations: [],
         impersonatedBy,
         systemBranding,
+        operatingMode,
         subscriptionPlans
       });
       return;

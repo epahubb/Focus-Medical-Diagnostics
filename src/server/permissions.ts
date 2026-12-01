@@ -19,6 +19,7 @@ export type Permission =
   | 'platform.billing.manage'
   | 'platform.support.view'
   | 'platform.destructive.reset'
+  | 'platform.maintenance.manage'
   | 'facility.user.manage'
   | 'facility.invitation.create'
   | 'facility.settings.manage'
@@ -81,7 +82,7 @@ export type Permission =
 
 const ALL: Permission[] = [
   'platform.facility.manage','platform.plan.manage','platform.branding.manage','platform.billing.manage',
-  'platform.support.view','platform.destructive.reset','facility.user.manage','facility.invitation.create','facility.settings.manage',
+  'platform.support.view','platform.destructive.reset','platform.maintenance.manage','facility.user.manage','facility.invitation.create','facility.settings.manage',
   'facility.branding.manage','facility.branch.manage','facility.integration.manage','facility.audit.view',
   'staff.compensation.manage','staff.assignment.manage','staff.earnings.view','staff.earnings.payout','patient.view',
   'patient.view.clinical','patient.create','patient.edit','patient.export','patient.delete','patient.link',
@@ -181,6 +182,7 @@ const STEP_UP_PERMISSIONS = new Set<Permission>([
   'platform.branding.manage',
   'platform.billing.manage',
   'platform.destructive.reset',
+  'platform.maintenance.manage',
   'facility.user.manage',
   'facility.branding.manage',
   'facility.payments.manage',
@@ -407,6 +409,7 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'POST', test: /^\/pacs\//, permission: 'radiology.pacs.manage' },
   { method: 'POST', test: /^\/integrations\//, permission: 'facility.integration.manage' },
   { method: 'POST', test: /^\/reset-demo$/, permission: 'platform.destructive.reset' },
+  { method: 'PUT', test: /^\/system\/operating-mode$/, permission: 'platform.maintenance.manage' },
   { method: 'POST', test: /^\/facility-invitations$/, permission: 'facility.invitation.create' },
   { method: 'DELETE', test: /^\/facility-invitations\/[^/]+$/, permission: 'facility.invitation.create' }
 ];

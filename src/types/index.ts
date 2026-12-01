@@ -900,6 +900,13 @@ export interface SystemBranding {
   updatedAt?: string;
 }
 
+export interface SystemOperatingMode {
+  mode: 'operational' | 'maintenance';
+  message?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export interface PhysicianAffiliation {
   id: string;
   physicianUserId: string;

@@ -25,6 +25,7 @@ export type RadiologyNavMenu =
   | 'admin_procedures'
   | 'admin_referrals'
   | 'admin_staff_compensation'
+  | 'admin_maintenance'
   | 'admin_messages'
   | 'admin_report_logs'
   | 'admin_facility'

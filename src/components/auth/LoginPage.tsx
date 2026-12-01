@@ -89,6 +89,22 @@ export const LoginPage: React.FC = () => {
   const [mode, setMode] = useState<'signin' | 'register'>('signin');
   const [imgFailed, setImgFailed] = useState(false);
   const [showVerifyModal, setShowVerifyModal] = useState(false);
+  const [maintenance, setMaintenance] = useState<{ mode: string; message?: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/system-status', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.operatingMode) {
+          setMaintenance(data.operatingMode);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // A new background must be allowed to load even if an earlier URL failed.
   useEffect(() => {
@@ -467,7 +483,31 @@ export const LoginPage: React.FC = () => {
       </header>
 
       {/* Dead-Center Focused Authentication Card */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-6 sm:py-10">
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-6 sm:py-10">
+        {maintenance?.mode === 'maintenance' && (
+          <div
+            role="status"
+            className={`mb-4 w-full max-w-[520px] rounded-2xl border p-4 text-xs font-semibold ${
+              isDark
+                ? 'border-amber-500/40 bg-amber-950/70 text-amber-100'
+                : 'border-amber-300 bg-amber-50 text-amber-950'
+            }`}
+          >
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <div className="font-bold">System maintenance in progress</div>
+                <div className="mt-1 font-medium leading-relaxed">
+                  {maintenance.message ||
+                    'All operations are paused while maintenance is completed. Please try again shortly.'}
+                </div>
+                <div className="mt-1 text-[10px] font-medium opacity-80">
+                  Platform super administrators can still sign in to restore service.
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
         <div
           className={`w-full transition-all duration-200 ${
             mode === 'signin' ? 'max-w-[448px]' : 'max-w-[500px]'

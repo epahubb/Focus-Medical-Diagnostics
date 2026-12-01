@@ -66,6 +66,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
   const [middleName, setMiddleName] = useState('');
   const [lastName, setLastName] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
+  const [manualAge, setManualAge] = useState('');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Female');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -95,6 +96,12 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     if (beforeBirthday) age -= 1;
     return Math.max(0, age);
   }, [dateOfBirth]);
+
+  const effectiveAge = dateOfBirth
+    ? calculatedAge
+    : manualAge.trim()
+    ? Number(manualAge)
+    : 0;
 
   const tenantPatients = useMemo(
     () => patients.filter((patient) => patient.tenantId === currentTenant.id),
@@ -145,6 +152,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     setMiddleName('');
     setLastName('');
     setDateOfBirth('');
+    setManualAge('');
     setGender('Female');
     setPhone('');
     setEmail('');
@@ -170,6 +178,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     setMiddleName(patient.middleName || '');
     setLastName(patient.lastName);
     setDateOfBirth(patient.dateOfBirth === 'Not Recorded' ? '' : patient.dateOfBirth);
+    setManualAge(patient.age ? String(patient.age) : '');
     setGender(
       patient.gender === 'Male' || patient.gender === 'Female' || patient.gender === 'Other'
         ? patient.gender
@@ -230,6 +239,17 @@ export const ReceptionPatientRegistryView: React.FC = () => {
       setError('City is required.');
       return;
     }
+    if (!dateOfBirth && !manualAge.trim()) {
+      setError('Enter the date of birth or the patient’s age.');
+      return;
+    }
+    if (
+      !dateOfBirth &&
+      (!Number.isInteger(Number(manualAge)) || Number(manualAge) < 0 || Number(manualAge) > 120)
+    ) {
+      setError('Age must be a whole number between 0 and 120.');
+      return;
+    }
 
     const duplicatePatient = findDuplicate();
     if (duplicatePatient) {
@@ -255,7 +275,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
         middleName: middleName.trim() || undefined,
         lastName: lastName.trim(),
         dateOfBirth: dateOfBirth || 'Not Recorded',
-        age: calculatedAge,
+        age: effectiveAge,
         gender,
         phone: phone.trim(),
         email: email.trim() || editing.email,
@@ -276,7 +296,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
       middleName: middleName.trim() || undefined,
       lastName: lastName.trim(),
       dateOfBirth: dateOfBirth || 'Not Recorded',
-      age: calculatedAge,
+      age: effectiveAge,
       gender,
       phone: phone.trim(),
       email:
@@ -386,12 +406,27 @@ export const ReceptionPatientRegistryView: React.FC = () => {
                 <input value={lastName} onChange={(e) => setLastName(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Date of birth</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Date of birth (optional)</label>
                 <input type="date" value={dateOfBirth} onChange={(e) => setDateOfBirth(e.target.value)} max={localDateKey(new Date())} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none" />
+                <p className="mt-1 text-[10px] text-slate-400">Leave blank if the date of birth is unknown.</p>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Age</label>
-                <input value={calculatedAge ? `${calculatedAge} years` : 'Not calculated'} readOnly className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-sm font-medium text-slate-700" />
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Age *</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={120}
+                  value={dateOfBirth ? String(calculatedAge) : manualAge}
+                  readOnly={Boolean(dateOfBirth)}
+                  onChange={(e) => setManualAge(e.target.value)}
+                  placeholder="e.g. 34"
+                  className={`w-full rounded-xl border border-slate-200 px-3 py-2.5 font-mono text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none ${
+                    dateOfBirth ? 'bg-slate-50 text-slate-700' : 'bg-white'
+                  }`}
+                />
+                <p className="mt-1 text-[10px] text-slate-400">
+                  {dateOfBirth ? 'Calculated from date of birth.' : 'Enter age directly when the date of birth is unknown.'}
+                </p>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Gender</label>

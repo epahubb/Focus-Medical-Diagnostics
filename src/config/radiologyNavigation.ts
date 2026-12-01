@@ -32,6 +32,7 @@ import {
   ScrollText,
   Server,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   TrendingUp,
   UserCheck,
@@ -67,6 +68,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt },
     { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp },
     { id: 'admin_staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view' },
+    { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage' },
     {
       id: 'cash_pending',
       label: 'Pending Payments',

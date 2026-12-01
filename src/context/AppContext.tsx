@@ -92,6 +92,10 @@ interface AppContextType {
     hubtelDisbursementAccount?: string;
     hubtelEnabled?: boolean;
   }) => Promise<{ ok: boolean; error?: string }>;
+  setSystemOperatingMode: (
+    mode: 'operational' | 'maintenance',
+    message?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   fetchFacilityRolePermissions: () => Promise<{
     ok: boolean;
     error?: string;
@@ -2314,6 +2318,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
+  const setSystemOperatingMode: AppContextType['setSystemOperatingMode'] = async (mode, message) => {
+    const body = { mode, message: message || '' };
+    let result = await apiRequestWithResult<{ ok: boolean }>(
+      '/api/system/operating-mode',
+      'PUT',
+      body
+    );
+    if (!result.ok && result.code === 'mfa_step_up_required') {
+      const verified = await requestStepUp();
+      if (!verified) return { ok: false, error: 'Maintenance change cancelled before MFA verification.' };
+      result = await apiRequestWithResult<{ ok: boolean }>('/api/system/operating-mode', 'PUT', body);
+    }
+    if (!result.ok) {
+      return { ok: false, error: result.error || 'System operating mode could not be changed.' };
+    }
+    logAudit(
+      mode === 'maintenance' ? 'System Maintenance Enabled' : 'System Maintenance Disabled',
+      'Platform Operations',
+      mode === 'maintenance'
+        ? `All non-administrator operations paused. Notice: ${message || 'maintenance'}`
+        : 'System returned to normal operation.'
+    );
+    return { ok: true };
+  };
+
   const fetchFacilityRolePermissions: AppContextType['fetchFacilityRolePermissions'] = async () => {
     const result = await apiRequestWithResult<{
       ok: boolean;
@@ -3682,6 +3711,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateTenant,
         saveFacilityProfile,
         savePaystackSettings,
+        setSystemOperatingMode,
         fetchFacilityRolePermissions,
         saveFacilityRolePermissions,
         registerFacility,
