@@ -21,6 +21,20 @@ function env(name: string): string {
 }
 
 /**
+ * Derive a purpose-specific secret from the session secret with HKDF-like
+ * domain separation. This keeps keys independent without introducing a
+ * predictable constant and allows existing deployments to start securely
+ * before a dedicated environment variable is provisioned.
+ */
+function derivePurposeSecret(masterSecret: string, purpose: string): string {
+  if (!masterSecret) return '';
+  return crypto
+    .createHmac('sha256', masterSecret)
+    .update(`teapcare:${purpose}:v1`)
+    .digest('base64');
+}
+
+/**
  * Development/test only: persist generated local secrets so restarts keep
  * sessions and signed documents verifiable. Never used in production.
  */
@@ -230,8 +244,14 @@ function buildConfig(): AppConfig {
   const sessionSecret = env('SESSION_SECRET') || devSecrets?.session || '';
   // Report signing must use a dedicated key, never the session secret.
   const reportSigningKey = env('REPORT_SIGNING_KEY');
-  const storageSigningKey = env('STORAGE_SIGNING_KEY') || devSecrets?.storage || sessionSecret;
-  const mfaEncryptionKey = env('MFA_ENCRYPTION_KEY') || devSecrets?.mfa || reportSigningKey;
+  const storageSigningKey =
+    env('STORAGE_SIGNING_KEY') ||
+    devSecrets?.storage ||
+    derivePurposeSecret(sessionSecret, 'storage-signing-key');
+  const mfaEncryptionKey =
+    env('MFA_ENCRYPTION_KEY') ||
+    devSecrets?.mfa ||
+    derivePurposeSecret(sessionSecret, 'mfa-encryption-key');
 
   const corsOrigins = list('CORS_ORIGINS');
   if (appUrl && !corsOrigins.includes(appUrl)) corsOrigins.unshift(appUrl);
