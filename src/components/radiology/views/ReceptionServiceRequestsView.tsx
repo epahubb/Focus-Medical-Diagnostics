@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   Copy,
   Eye,
@@ -286,6 +287,8 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [patientQuery, setPatientQuery] = useState('');
   const [patientId, setPatientId] = useState('');
   const [selectedExamIds, setSelectedExamIds] = useState<string[]>([]);
+  const [examDropdownOpen, setExamDropdownOpen] = useState(false);
+  const examDropdownRef = useRef<HTMLDivElement | null>(null);
   const [selectedLabTestIds, setSelectedLabTestIds] = useState<string[]>([]);
   const [labTestSearch, setLabTestSearch] = useState('');
   const [labFastingStatus, setLabFastingStatus] = useState<'Fasting (8-12h)' | 'Random / Non-Fasting' | 'Post-Prandial' | 'Timed Collection'>('Random / Non-Fasting');
@@ -367,6 +370,26 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     const activeIds = new Set(activeExams.map((exam) => exam.id));
     setSelectedExamIds((current) => current.filter((id) => activeIds.has(id)));
   }, [activeExams]);
+
+  useEffect(() => {
+    if (!examDropdownOpen) return;
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      if (!examDropdownRef.current?.contains(event.target as Node)) {
+        setExamDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setExamDropdownOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [examDropdownOpen]);
 
   useEffect(() => {
     if (referringPhysicianValue) return;
@@ -485,6 +508,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     setPatientId('');
     setPatientQuery('');
     setSelectedExamIds([]);
+    setExamDropdownOpen(false);
     setSelectedLabTestIds([]);
     setLabTestSearch('');
     setLabFastingStatus('Random / Non-Fasting');
@@ -1088,73 +1112,131 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
               </div>
 
               <div>
-                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-slate-700">
-                    Imaging examinations <span className="font-normal text-slate-400">(multi-select)</span>
-                  </label>
-                  <span className="font-mono text-[10px] font-bold text-slate-700">
-                    {selectedExams.length} selected · {currentTenant.currency} {selectedExamTotal.toFixed(2)}
-                  </span>
-                </div>
-                <div className="max-h-44 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2">
-                  {!canCreateImaging ? (
-                    <div className="p-3 text-[11px] text-slate-400">
-                      Imaging ordering is not available for your role.
-                    </div>
-                  ) : activeExams.length === 0 ? (
-                    <div className="p-3 text-[11px] text-slate-400">
-                      No active examinations configured.
-                    </div>
-                  ) : (
-                    Object.entries(
-                      activeExams.reduce<Record<string, typeof activeExams>>((groups, exam) => {
-                        (groups[exam.modality] ||= []).push(exam);
-                        return groups;
-                      }, {})
-                    ).map(([modality, exams]) => (
-                      <div key={modality} className="mb-2">
-                        <div className="px-1 py-1 text-[9px] font-bold uppercase tracking-wide text-slate-500">
-                          {modality}
-                        </div>
-                        <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-                          {exams.map((exam) => {
-                            const selected = selectedExamIds.includes(exam.id);
-                            return (
-                              <label
-                                key={exam.id}
-                                className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] ${
-                                  selected
-                                    ? 'border-[#2589FF] bg-blue-50 text-blue-900'
-                                    : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200'
-                                }`}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={selected}
-                                  onChange={() => selectExam(exam.id)}
-                                  className="mt-0.5"
-                                />
-                                <span className="min-w-0 flex-1">
-                                  <span className="block truncate font-bold">{exam.name}</span>
-                                  <span className="block truncate text-[9px] text-slate-500">
-                                    {exam.code} · {exam.bodyPart} · {currentTenant.currency}{' '}
-                                    {exam.price.toFixed(2)}
-                                  </span>
-                                </span>
-                              </label>
-                            );
-                          })}
-                        </div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Imaging examinations <span className="font-normal text-slate-400">(multi-select)</span>
+                </label>
+                <div className="relative" ref={examDropdownRef}>
+                  <button
+                    type="button"
+                    onClick={() => setExamDropdownOpen((open) => !open)}
+                    disabled={!canCreateImaging}
+                    aria-haspopup="listbox"
+                    aria-expanded={examDropdownOpen}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
+                  >
+                    <span className="min-w-0 truncate">
+                      {!canCreateImaging
+                        ? 'Imaging ordering is not available for your role'
+                        : selectedExams.length === 0
+                        ? 'Select imaging examinations…'
+                        : `${selectedExams.length} examination${selectedExams.length === 1 ? '' : 's'} selected`}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      {selectedExams.length > 0 && (
+                        <span className="font-mono text-[10px] text-slate-600">
+                          {currentTenant.currency} {selectedExamTotal.toFixed(2)}
+                        </span>
+                      )}
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                          examDropdownOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </span>
+                  </button>
+
+                  {examDropdownOpen && canCreateImaging && (
+                    <div className="absolute z-40 mt-1 w-full min-w-[280px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+                      <div className="max-h-64 overflow-y-auto p-2">
+                        {activeExams.length === 0 ? (
+                          <div className="p-3 text-[11px] text-slate-400">
+                            No active examinations configured. Ask a facility administrator to add examinations to
+                            the catalogue.
+                          </div>
+                        ) : (
+                          Object.entries(
+                            activeExams.reduce<Record<string, typeof activeExams>>((groups, exam) => {
+                              (groups[exam.modality] ||= []).push(exam);
+                              return groups;
+                            }, {})
+                          ).map(([modality, exams]) => (
+                            <div key={modality} className="mb-2 last:mb-0">
+                              <div className="px-1 py-1 text-[9px] font-bold uppercase tracking-wide text-slate-500">
+                                {modality}
+                              </div>
+                              <div className="space-y-1">
+                                {exams.map((exam) => {
+                                  const selected = selectedExamIds.includes(exam.id);
+                                  return (
+                                    <label
+                                      key={exam.id}
+                                      className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] ${
+                                        selected
+                                          ? 'border-[#2589FF] bg-blue-50 text-blue-900'
+                                          : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={selected}
+                                        onChange={() => selectExam(exam.id)}
+                                        className="mt-0.5"
+                                      />
+                                      <span className="min-w-0 flex-1">
+                                        <span className="block truncate font-bold">{exam.name}</span>
+                                        <span className="block truncate text-[9px] text-slate-500">
+                                          {exam.code} · {exam.bodyPart} · {currentTenant.currency}{' '}
+                                          {exam.price.toFixed(2)}
+                                        </span>
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))
+                        )}
                       </div>
-                    ))
+                      <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedExamIds([]);
+                            setLaterality('');
+                            setContrastReadiness('not_required');
+                          }}
+                          className="text-[10px] font-bold text-slate-500 hover:text-rose-700"
+                        >
+                          Clear selection
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setExamDropdownOpen(false)}
+                          className="rounded-lg bg-[#2589FF] px-3 py-1.5 text-[10px] font-bold text-white hover:bg-blue-600"
+                        >
+                          Done
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
                 {selectedExams.length > 0 && (
-                  <div className="mt-1 space-y-0.5 text-[10px] text-slate-500">
+                  <div className="mt-1 flex flex-wrap gap-1">
                     {selectedExams.map((exam) => (
-                      <div key={exam.id} className="font-mono">
-                        {exam.modality} · {exam.name} · {exam.durationMins} mins
-                      </div>
+                      <span
+                        key={exam.id}
+                        className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-800"
+                      >
+                        {exam.name}
+                        <button
+                          type="button"
+                          onClick={() => selectExam(exam.id)}
+                          className="text-blue-500 hover:text-rose-600"
+                          aria-label={`Remove ${exam.name}`}
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
                     ))}
                   </div>
                 )}
