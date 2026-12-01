@@ -10,6 +10,7 @@ import {
   FilePlus2,
   Link2,
   Loader2,
+  Search,
   ShieldAlert,
   ShieldCheck,
   TestTubes,
@@ -287,6 +288,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [patientQuery, setPatientQuery] = useState('');
   const [patientId, setPatientId] = useState('');
   const [selectedExamIds, setSelectedExamIds] = useState<string[]>([]);
+  const [examSearch, setExamSearch] = useState('');
   const [examDropdownOpen, setExamDropdownOpen] = useState(false);
   const examDropdownRef = useRef<HTMLDivElement | null>(null);
   const [selectedLabTestIds, setSelectedLabTestIds] = useState<string[]>([]);
@@ -325,6 +327,23 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [toDate, setToDate] = useState('');
   const [page, setPage] = useState(1);
   const [viewing, setViewing] = useState<RadiologyOrder | null>(null);
+
+  const groupedExams = useMemo(() => {
+    const term = examSearch.trim().toLowerCase();
+    const filtered = term
+      ? activeExams.filter((exam) =>
+          [exam.name, exam.code, exam.modality, exam.bodyPart]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+            .includes(term)
+        )
+      : activeExams;
+    return filtered.reduce<Record<string, typeof activeExams>>((groups, exam) => {
+      (groups[exam.modality] ||= []).push(exam);
+      return groups;
+    }, {});
+  }, [activeExams, examSearch]);
 
   const groupedLabTests = useMemo(() => {
     const term = labTestSearch.trim().toLowerCase();
@@ -509,6 +528,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     setPatientQuery('');
     setSelectedExamIds([]);
     setExamDropdownOpen(false);
+    setExamSearch('');
     setSelectedLabTestIds([]);
     setLabTestSearch('');
     setLabFastingStatus('Random / Non-Fasting');
@@ -1147,19 +1167,26 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
 
                   {examDropdownOpen && canCreateImaging && (
                     <div className="absolute z-40 mt-1 w-full min-w-[280px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+                      <div className="border-b border-slate-100 p-2">
+                        <div className="relative">
+                          <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                          <input
+                            value={examSearch}
+                            onChange={(event) => setExamSearch(event.target.value)}
+                            placeholder="Search examination, code, modality or body part…"
+                            className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-[11px] font-medium text-slate-800 placeholder:text-slate-400 focus:border-[#2589FF] focus:bg-white focus:outline-none"
+                          />
+                        </div>
+                      </div>
                       <div className="max-h-64 overflow-y-auto p-2">
-                        {activeExams.length === 0 ? (
+                        {Object.keys(groupedExams).length === 0 ? (
                           <div className="p-3 text-[11px] text-slate-400">
-                            No active examinations configured. Ask a facility administrator to add examinations to
-                            the catalogue.
+                            {activeExams.length === 0
+                              ? 'No active examinations configured. Ask a facility administrator to add examinations to the catalogue.'
+                              : 'No examinations match your search.'}
                           </div>
                         ) : (
-                          Object.entries(
-                            activeExams.reduce<Record<string, typeof activeExams>>((groups, exam) => {
-                              (groups[exam.modality] ||= []).push(exam);
-                              return groups;
-                            }, {})
-                          ).map(([modality, exams]) => (
+                          Object.entries(groupedExams).map(([modality, exams]) => (
                             <div key={modality} className="mb-2 last:mb-0">
                               <div className="px-1 py-1 text-[9px] font-bold uppercase tracking-wide text-slate-500">
                                 {modality}
