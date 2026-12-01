@@ -924,10 +924,12 @@ export interface PhysicianAffiliation {
 export interface CommissionPayout {
   id: string;
   amount: number;
-  method: 'paystack' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel';
+  method: 'paystack' | 'hubtel' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel';
   reference?: string;
   paidAt: string;
   paidBy: string;
+  status?: 'paid' | 'pending' | 'failed';
+  providerReference?: string;
 }
 
 export interface PhysicianReferral {

@@ -5,6 +5,7 @@ import {
   Banknote,
   BarChart3,
   Bell,
+  BookOpen,
   Building,
   Building2,
   Calendar,
@@ -68,6 +69,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt },
     { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp },
     { id: 'admin_staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view' },
+    { id: 'admin_accounting', label: 'Accounting Ledger', icon: BookOpen, permission: 'finance.accounting.view' },
     { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage' },
     {
       id: 'cash_pending',
@@ -156,6 +158,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'fin_payments', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view' },
     { id: 'fin_referral_commissions', label: 'Referral Commissions', icon: Users },
     { id: 'fin_staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view' },
+    { id: 'fin_accounting', label: 'Accounting Ledger', icon: BookOpen, permission: 'finance.accounting.view' },
     { id: 'fin_reconciliation', label: 'Reconciliation', icon: ShieldCheck },
     { id: 'fin_reports', label: 'Financial Reports', icon: BarChart3 },
     { id: 'fin_profile', label: 'My Profile', icon: Users }

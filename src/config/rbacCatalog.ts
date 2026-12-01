@@ -82,6 +82,7 @@ export const PERMISSION_GROUPS: Array<{
       { key: 'finance.payment.pending.view', label: 'View pending payments' },
       { key: 'finance.payment.refund', label: 'Process refunds' },
       { key: 'finance.report.view', label: 'View financial reports' },
+      { key: 'finance.accounting.view', label: 'View accounting ledger, trial balance and financial statements' },
       { key: 'finance.receipt.view', label: 'View payments and receipts' },
       { key: 'finance.receipt.print', label: 'Print receipts' }
     ]
@@ -137,6 +138,7 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.receipt.view',
     'finance.receipt.print',
     'finance.report.view',
+    'finance.accounting.view',
     'pharmacy.stock.view',
     'report.verify',
     'referral.manage',
@@ -161,6 +163,7 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.receipt.print',
     'referral.create',
     'finance.report.view',
+    'finance.accounting.view',
     'staff.earnings.view',
     'staff.earnings.payout',
     'facility.invitation.create',
@@ -270,6 +273,7 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.payment.pending.view',
     'finance.payment.refund',
     'finance.report.view',
+    'finance.accounting.view',
     'finance.receipt.view',
     'finance.receipt.print',
     'facility.audit.view',
@@ -284,6 +288,7 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.receipt.view',
     'finance.receipt.print',
     'finance.report.view',
+    'finance.accounting.view',
     'staff.earnings.view',
     'staff.earnings.payout'
   ],

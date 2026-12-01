@@ -69,6 +69,7 @@ export type Permission =
   | 'finance.payment.pending.view'
   | 'finance.payment.refund'
   | 'finance.report.view'
+  | 'finance.accounting.view'
   | 'finance.receipt.view'
   | 'finance.receipt.print'
   | 'appointment.manage'
@@ -92,7 +93,7 @@ const ALL: Permission[] = [
   'radiology.pacs.manage','radiology.export','pharmacy.dispense','pharmacy.prescription.verify',
   'pharmacy.stock.view','pharmacy.stock.adjust','pharmacy.procurement.manage','pharmacy.price.manage',
   'finance.invoice.create','finance.invoice.edit','finance.invoice.void','finance.payment.record',
-  'finance.payment.pending.view','finance.payment.refund','finance.report.view','finance.receipt.view',
+  'finance.payment.pending.view','finance.payment.refund','finance.report.view','finance.accounting.view','finance.receipt.view',
   'finance.receipt.print','appointment.manage',
   'message.send','referral.create','referral.manage','report.verify','own.records.view',
   'own.payment.make','own.consent.manage'
@@ -110,14 +111,14 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
     'appointment.manage','message.send','lab.order.create','radiology.order.create',
     'finance.invoice.create','finance.invoice.edit','finance.payment.record',
     'finance.payment.pending.view','finance.receipt.view','finance.receipt.print',
-    'finance.report.view','pharmacy.stock.view','report.verify','referral.manage',
+    'finance.report.view','finance.accounting.view','pharmacy.stock.view','report.verify','referral.manage',
     'staff.compensation.manage','staff.assignment.manage','staff.earnings.view','staff.earnings.payout'
   ],
   receptionist: [
     'patient.view','patient.create','patient.edit','patient.link','appointment.manage','message.send',
     'lab.order.create','radiology.order.create','finance.invoice.create','finance.payment.record',
     'finance.payment.pending.view','finance.receipt.view','finance.receipt.print','referral.create',
-    'finance.report.view','staff.earnings.view','staff.earnings.payout',
+    'finance.report.view','finance.accounting.view','staff.earnings.view','staff.earnings.payout',
     'facility.invitation.create','own.payment.make'
   ],
   lab_scientist: [
@@ -158,12 +159,12 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
   finance_officer: [
     'patient.view','finance.invoice.create','finance.invoice.edit','finance.invoice.void',
     'finance.payment.record','finance.payment.pending.view','finance.payment.refund',
-    'finance.report.view','finance.receipt.view','finance.receipt.print',
+    'finance.report.view','finance.accounting.view','finance.receipt.view','finance.receipt.print',
     'facility.audit.view','staff.earnings.view','staff.earnings.payout'
   ],
   cashier: [
     'patient.view','finance.invoice.create','finance.payment.record','finance.payment.pending.view',
-    'finance.receipt.view','finance.receipt.print','finance.report.view',
+    'finance.receipt.view','finance.receipt.print','finance.report.view','finance.accounting.view',
     'staff.earnings.view','staff.earnings.payout'
   ],
   physician: [

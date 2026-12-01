@@ -174,6 +174,16 @@ import {
 } from './commissions.ts';
 import { resolveProcedureFee } from './staffCompensation.ts';
 import { parseAgeEvidence } from './age.ts';
+import {
+  getAccountingOverview,
+  postCommissionEarned,
+  postCommissionPaid,
+  postInvoiceCreated,
+  postPaymentReceived,
+  postStaffEarningEarned,
+  postStaffEarningPaid,
+  postStaffEarningReversed
+} from './accounting.ts';
 
 export const apiRouter = express.Router();
 
@@ -5412,6 +5422,21 @@ async function syncReferralCommission(referral: typeof physicianReferrals.$infer
     .set({ commissionStatus: nextStatus })
     .where(eq(physicianReferrals.id, referral.id));
 
+  if (nextStatus === 'earned') {
+    await postCommissionEarned({
+      tenantId: referral.tenantId,
+      referralId: referral.id,
+      referralNumber: referral.referralNumber,
+      physicianName: referral.physicianName,
+      amount: referral.commissionAmount || 0,
+      createdBy: 'Commission engine'
+    });
+    await autoPayoutReferralCommission(
+      { ...referral, commissionStatus: 'earned' } as unknown as PhysicianReferral,
+      'Commission engine'
+    );
+  }
+
   await db.insert(auditLogs).values({
     id: `log-comm-${crypto.randomUUID()}`,
     tenantId: referral.tenantId,
@@ -5501,6 +5526,7 @@ async function syncProcedureAssignmentsForOrder(params: {
           eq(staffEarnings.tenantId, params.tenantId)
         )
       );
+    let ledgerEarningId = earnings[0]?.id;
     if (earnings[0]) {
       if (earnings[0].status !== 'paid' && earnings[0].status !== 'earned') {
         await db
@@ -5509,8 +5535,10 @@ async function syncProcedureAssignmentsForOrder(params: {
           .where(eq(staffEarnings.id, earnings[0].id));
       }
     } else {
+      const earningId = `earn-${crypto.randomUUID()}`;
+      ledgerEarningId = earningId;
       await db.insert(staffEarnings).values({
-        id: `earn-${crypto.randomUUID()}`,
+        id: earningId,
         tenantId: params.tenantId,
         assignmentId: assignment.id,
         userId: assignment.assignedUserId,
@@ -5523,6 +5551,17 @@ async function syncProcedureAssignmentsForOrder(params: {
         reversalOf: null,
         notes: null,
         createdAt: now
+      });
+    }
+    if (ledgerEarningId) {
+      await postStaffEarningEarned({
+        tenantId: params.tenantId,
+        earningId: ledgerEarningId,
+        staffName: assignment.assignedUserId,
+        serviceName: assignment.serviceName,
+        amount: assignment.feeAmount,
+        createdBy: params.actorName,
+        entryDate: now
       });
     }
   }
@@ -5970,6 +6009,24 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
       `Dear ${result.patient.firstName}, ${authUser.name} referred you to ${targetTenant.name} for ${result.referral.serviceSummary}. Est. Fee: ${formatCurrency(result.referral.totalCost, targetTenant.currency)}.`
     );
 
+    await postInvoiceCreated({
+      tenantId: result.invoice.tenantId,
+      invoiceId: result.invoice.id,
+      invoiceNumber: result.invoice.invoiceNumber,
+      total: result.invoice.total,
+      createdBy: authUser.name,
+      entryDate: result.invoice.createdAt
+    });
+    await postCommissionEarned({
+      tenantId: result.referral.tenantId,
+      referralId: result.referral.id,
+      referralNumber: result.referral.referralNumber,
+      physicianName: result.referral.physicianName,
+      amount: result.referral.commissionAmount || 0,
+      createdBy: authUser.name
+    });
+    await autoPayoutReferralCommission(result.referral, authUser.name);
+
     res.status(201).json({ ok: true, ...result });
   } catch (err) {
     handleRouteError(res, 'create physician referral', err);
@@ -6138,6 +6195,28 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
       details: `${referral.referralNumber}: ${physician.name} referred ${referral.patientName} for ${serviceSummary}; commission ${formatCurrency(commission.commissionAmount, targetTenant.currency)} earned on invoice ${invoiceId}.`,
       timestamp: nowIso
     });
+
+    if (invoiceRecord) {
+      await postInvoiceCreated({
+        tenantId: invoiceRecord.tenantId,
+        invoiceId: invoiceRecord.id,
+        invoiceNumber: invoiceRecord.invoiceNumber,
+        total: invoiceRecord.total,
+        createdBy: authUser.name,
+        entryDate: invoiceRecord.createdAt
+      });
+    }
+    await postCommissionEarned({
+      tenantId: referral.tenantId,
+      referralId: referral.id,
+      referralNumber: referral.referralNumber,
+      physicianName: referral.physicianName,
+      amount: referral.commissionAmount || 0,
+      createdBy: authUser.name,
+      entryDate: referral.createdAt
+    });
+    await autoPayoutReferralCommission(referral, authUser.name);
+
     res.status(201).json({ ok: true, referral });
   } catch (err) {
     handleRouteError(res, 'record service request referral', err);
@@ -8079,6 +8158,14 @@ apiRouter.post('/invoices', async (req: Request, res: Response) => {
       timestamp: new Date().toISOString()
     });
 
+    await postInvoiceCreated({
+      tenantId: targetTenantId,
+      invoiceId: inv.id,
+      invoiceNumber: asTrimmedString(inv.invoiceNumber, 60) || inv.id,
+      total,
+      createdBy: authUser.name
+    });
+
     res.status(201).json({
       ok: true,
       invoice: {
@@ -8351,6 +8438,16 @@ apiRouter.post('/invoices/:id/payments', async (req: Request, res: Response) => 
       action: 'Payment Recorded',
       details: `Receipt ${result.receipt.receiptNumber} for ${formatCurrency(result.receipt.amount, receiptCurrency)} (${method}).`,
       timestamp: new Date().toISOString()
+    });
+
+    await postPaymentReceived({
+      tenantId: result.receipt.tenantId,
+      receiptId: result.receipt.id,
+      receiptNumber: result.receipt.receiptNumber,
+      invoiceNumber: result.invoice.invoiceNumber,
+      amount: result.receipt.amount,
+      method,
+      receivedBy: authUser.name
     });
 
     await syncReferralCommissionForInvoice(invoiceId);
@@ -10388,6 +10485,16 @@ apiRouter.post('/physician/referrals/:id/commission-payout', async (req: Request
       .set({ commissionStatus: 'paid', commissionPayouts: payouts })
       .where(eq(physicianReferrals.id, referral.id));
 
+    await postCommissionPaid({
+      tenantId: referral.tenantId,
+      referralId: referral.id,
+      referralNumber: referral.referralNumber,
+      physicianName: referral.physicianName,
+      amount,
+      method,
+      paidBy: authz.user.name
+    });
+
     await db.insert(auditLogs).values({
       id: `log-comm-pay-${crypto.randomUUID()}`,
       tenantId: referral.tenantId,
@@ -10706,6 +10813,117 @@ async function hubtelTransferPayout(params: {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Immediately pays an earned referral commission through the facility's
+ * configured gateway when the physician has valid payout details. If no
+ * gateway is configured the commission stays earned and remains available for
+ * a manual settlement; it is never silently discarded.
+ */
+async function autoPayoutReferralCommission(
+  referral: PhysicianReferral,
+  actorName: string
+): Promise<void> {
+  if (referral.commissionStatus !== 'earned') return;
+  const amount = Number(referral.commissionAmount || 0);
+  if (!Number.isFinite(amount) || amount <= 0) return;
+
+  const [tenantRows, physicianRows] = await Promise.all([
+    db.select().from(tenants).where(eq(tenants.id, referral.tenantId)).limit(1),
+    db.select().from(users).where(eq(users.id, referral.physicianUserId)).limit(1)
+  ]);
+  const tenant = tenantRows[0];
+  const physician = physicianRows[0];
+  if (!tenant || !physician) return;
+  if (!physician.payoutNetwork || !physician.payoutAccount) return;
+
+  const paystackReady = Boolean(tenant.paystackEnabled && tenant.paystackSecretKey);
+  const hubtelReady = Boolean(
+    tenant.hubtelEnabled &&
+      tenant.hubtelApiId &&
+      tenant.hubtelApiKey &&
+      tenant.hubtelDisbursementAccount
+  );
+  if (!paystackReady && !hubtelReady) return;
+
+  const provider: 'paystack' | 'hubtel' = paystackReady ? 'paystack' : 'hubtel';
+  const reference = `REFCOM-${referral.referralNumber}-${crypto.randomUUID().slice(0, 8)}`;
+  const result =
+    provider === 'paystack'
+      ? await paystackTransferPayout({
+          secretKey: tenant.paystackSecretKey!,
+          amount,
+          currency: tenant.currency || 'GHS',
+          network: physician.payoutNetwork,
+          accountNumber: physician.payoutAccount,
+          recipientName: physician.name,
+          email: physician.email,
+          reference
+        })
+      : await hubtelTransferPayout({
+          apiId: tenant.hubtelApiId!,
+          apiKey: tenant.hubtelApiKey!,
+          disbursementAccount: tenant.hubtelDisbursementAccount!,
+          amount,
+          network: physician.payoutNetwork,
+          accountNumber: physician.payoutAccount,
+          recipientName: physician.name,
+          email: physician.email || undefined,
+          reference,
+          callbackUrl: `${config.appUrl || ''}/api/payments/hubtel/payout-callback`
+        });
+
+  const nowIso = new Date().toISOString();
+  if (!result.ok) {
+    await db.insert(auditLogs).values({
+      id: `log-ref-auto-pay-fail-${crypto.randomUUID()}`,
+      tenantId: referral.tenantId,
+      userName: 'Commission engine',
+      role: 'System',
+      module: 'Referral Commissions',
+      action: 'Automatic Commission Payout Failed',
+      details: `${referral.referralNumber} · ${physician.name} · ${provider} could not pay ${formatCurrency(amount, tenant.currency)}: ${result.message}. The commission remains earned for manual settlement.`,
+      timestamp: nowIso
+    });
+    return;
+  }
+
+  const payout: CommissionPayout = {
+    id: `comm-pay-${crypto.randomUUID()}`,
+    amount: Number(amount.toFixed(2)),
+    method: provider,
+    reference: result.reference,
+    paidAt: nowIso,
+    paidBy: 'Automatic gateway payout',
+    status: 'paid',
+    providerReference: result.reference
+  };
+  const payouts = [...((referral.commissionPayouts as CommissionPayout[] | null) || []), payout];
+  await db
+    .update(physicianReferrals)
+    .set({ commissionStatus: 'paid', commissionPayouts: payouts })
+    .where(eq(physicianReferrals.id, referral.id));
+  await postCommissionPaid({
+    tenantId: referral.tenantId,
+    referralId: referral.id,
+    referralNumber: referral.referralNumber,
+    physicianName: referral.physicianName,
+    amount,
+    method: provider,
+    paidBy: 'Automatic gateway payout',
+    entryDate: nowIso
+  });
+  await db.insert(auditLogs).values({
+    id: `log-ref-auto-pay-${crypto.randomUUID()}`,
+    tenantId: referral.tenantId,
+    userName: actorName,
+    role: 'System',
+    module: 'Referral Commissions',
+    action: 'Automatic Commission Payout',
+    details: `${referral.referralNumber}: ${formatCurrency(amount, tenant.currency)} paid to ${physician.name} via ${provider} immediately on invoice creation; reference ${result.reference}.`,
+    timestamp: nowIso
+  });
 }
 
 interface PaystackVerifyData {
@@ -11132,6 +11350,17 @@ apiRouter.post('/payments/paystack/verify', async (req: Request, res: Response) 
     });
 
     await syncReferralCommissionForInvoice(invoiceId);
+    if (!applied.duplicate) {
+      await postPaymentReceived({
+        tenantId: applied.receipt.tenantId,
+        receiptId: applied.receipt.id,
+        receiptNumber: applied.receipt.receiptNumber,
+        invoiceNumber: applied.invoice.invoiceNumber,
+        amount: applied.receipt.amount,
+        method: applied.receipt.method,
+        receivedBy: applied.receipt.cashierName
+      });
+    }
     const referralRows = await db
       .select()
       .from(physicianReferrals)
@@ -13521,6 +13750,7 @@ apiRouter.patch('/staff-compensation/assignments/:id/status', async (req: Reques
         )
       );
     if (nextStatus === 'completed') {
+      let completedEarningId = earnings[0]?.id;
       if (earnings[0]) {
         if (earnings[0].status !== 'paid') {
           await db
@@ -13529,8 +13759,9 @@ apiRouter.patch('/staff-compensation/assignments/:id/status', async (req: Reques
             .where(eq(staffEarnings.id, earnings[0].id));
         }
       } else {
+        completedEarningId = `earn-${crypto.randomUUID()}`;
         await db.insert(staffEarnings).values({
-          id: `earn-${crypto.randomUUID()}`,
+          id: completedEarningId,
           tenantId: authUser.tenantId,
           assignmentId: assignment.id,
           userId: assignment.assignedUserId,
@@ -13545,11 +13776,30 @@ apiRouter.patch('/staff-compensation/assignments/:id/status', async (req: Reques
           createdAt: now
         });
       }
+      if (completedEarningId) {
+        await postStaffEarningEarned({
+          tenantId: authUser.tenantId,
+          earningId: completedEarningId,
+          staffName: assignment.assignedUserId,
+          serviceName: assignment.serviceName,
+          amount: assignment.feeAmount,
+          createdBy: authUser.name,
+          entryDate: now
+        });
+      }
     } else if (nextStatus === 'cancelled' && earnings[0] && earnings[0].status !== 'paid') {
       await db
         .update(staffEarnings)
         .set({ status: 'void' })
         .where(eq(staffEarnings.id, earnings[0].id));
+      await postStaffEarningReversed({
+        tenantId: authUser.tenantId,
+        earningId: earnings[0].id,
+        staffName: assignment.assignedUserId,
+        amount: Number(earnings[0].amount || 0),
+        createdBy: authUser.name,
+        entryDate: now
+      });
     }
     await db.insert(auditLogs).values({
       id: `log-assign-status-${crypto.randomUUID()}`,
@@ -13747,6 +13997,17 @@ apiRouter.post('/staff-compensation/earnings/:id/payout', async (req: Request, r
         payoutStatus
       })
       .where(eq(staffEarnings.id, earning.id));
+    if (payoutStatus === 'paid') {
+      await postStaffEarningPaid({
+        tenantId: authUser.tenantId,
+        earningId: earning.id,
+        staffName: staff?.name || earning.userId,
+        amount,
+        method: provider,
+        paidBy: authUser.name,
+        entryDate: now
+      });
+    }
     await db.insert(auditLogs).values({
       id: `log-staff-payout-${crypto.randomUUID()}`,
       tenantId: authUser.tenantId,
@@ -13816,6 +14077,17 @@ apiRouter.post('/staff-compensation/earnings/:id/confirm-payout', async (req: Re
         payoutStatus: outcome
       })
       .where(eq(staffEarnings.id, earning.id));
+    if (outcome === 'paid') {
+      await postStaffEarningPaid({
+        tenantId: authUser.tenantId,
+        earningId: earning.id,
+        staffName: earning.userId,
+        amount: Number(earning.amount || 0),
+        method: earning.payoutProvider || 'manual',
+        paidBy: authUser.name,
+        entryDate: now
+      });
+    }
     await db.insert(auditLogs).values({
       id: `log-staff-payout-confirm-${crypto.randomUUID()}`,
       tenantId: authUser.tenantId,
@@ -13839,6 +14111,27 @@ apiRouter.post('/staff-compensation/earnings/:id/confirm-payout', async (req: Re
     });
   } catch (err) {
     handleRouteError(res, 'confirm staff payout', err);
+  }
+});
+
+apiRouter.get('/accounting/overview', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.view');
+    if (!authz) return;
+    const now = new Date();
+    const defaultFrom = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+    const defaultTo = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from || ''))
+      ? String(req.query.from)
+      : defaultFrom;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to || ''))
+      ? String(req.query.to)
+      : defaultTo;
+    const overview = await getAccountingOverview(authz.user.tenantId, from, to);
+    res.json({ ok: true, ...overview });
+  } catch (err) {
+    handleRouteError(res, 'load accounting overview', err);
   }
 });
 

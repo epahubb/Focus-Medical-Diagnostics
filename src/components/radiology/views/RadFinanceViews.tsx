@@ -15,6 +15,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { StaffCompensationView } from '../../compensation/StaffCompensationView';
+import { AccountingView } from '../../finance/AccountingView';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 import { RowAction } from '../../common/RowAction';
@@ -227,6 +228,9 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   }
   if (menu === 'fin_staff_compensation') {
     return <StaffCompensationView />;
+  }
+  if (menu === 'fin_accounting') {
+    return <AccountingView />;
   }
 
   if (menu === 'fin_dashboard') {

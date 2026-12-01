@@ -6,7 +6,8 @@ import {
   boolean,
   jsonb,
   timestamp,
-  index
+  index,
+  uniqueIndex
 } from 'drizzle-orm/pg-core';
 import type {
   Branch,
@@ -955,4 +956,70 @@ export const staffEarnings = pgTable(
     index('idx_staff_earn_assignment').on(table.assignmentId)
   ]
 );
+
+export const ledgerAccounts = pgTable(
+  'ledger_accounts',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    type: text('type').notNull(),
+    normalBalance: text('normal_balance').notNull(),
+    active: boolean('active').notNull().default(true),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('idx_ledger_acct_tenant').on(table.tenantId),
+    uniqueIndex('uq_ledger_acct_tenant_code').on(table.tenantId, table.code)
+  ]
+);
+
+export const journalEntries = pgTable(
+  'journal_entries',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    entryNumber: text('entry_number').notNull(),
+    entryDate: text('entry_date').notNull(),
+    description: text('description').notNull(),
+    sourceType: text('source_type').notNull(),
+    sourceId: text('source_id'),
+    createdBy: text('created_by').notNull(),
+    createdAt: text('created_at').notNull(),
+    reversalOf: text('reversal_of')
+  },
+  (table) => [
+    index('idx_journal_tenant_date').on(table.tenantId, table.entryDate),
+    index('idx_journal_source').on(table.tenantId, table.sourceType, table.sourceId)
+  ]
+);
+
+export const journalLines = pgTable(
+  'journal_lines',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    journalId: text('journal_id')
+      .notNull()
+      .references(() => journalEntries.id, { onDelete: 'cascade' }),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => ledgerAccounts.id, { onDelete: 'restrict' }),
+    debit: doublePrecision('debit').notNull().default(0),
+    credit: doublePrecision('credit').notNull().default(0),
+    memo: text('memo')
+  },
+  (table) => [
+    index('idx_journal_line_journal').on(table.journalId),
+    index('idx_journal_line_account').on(table.accountId)
+  ]
+);
+
 

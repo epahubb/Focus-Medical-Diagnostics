@@ -1208,6 +1208,33 @@ test('25 walk-in service requests record a referral commission', async () => {
   assert.equal(stored.invoiceId, invoiceId);
 });
 
+test('26 accounting ledger records invoices, payments and commissions', async () => {
+  const admin = await login('orgadmin@teapcare.test');
+  const today = new Date().toISOString().slice(0, 10);
+  const response = await admin.get(
+    `/api/accounting/overview?from=${today}&to=${today}`
+  );
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.ok(Array.isArray(response.body.trialBalance));
+  assert.ok(response.body.trialBalance.length > 0, 'trial balance should contain posted accounts');
+  assert.ok(Array.isArray(response.body.journal));
+  assert.ok(
+    response.body.journal.some((entry: any) => entry.sourceType === 'invoice_created'),
+    'invoice creation should be posted to the ledger'
+  );
+  assert.ok(
+    response.body.journal.some((entry: any) => entry.sourceType === 'commission_earned'),
+    'commission earning should be posted to the ledger'
+  );
+  for (const entry of response.body.journal) {
+    const debit = entry.lines.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0);
+    const credit = entry.lines.reduce((sum: number, line: any) => sum + Number(line.credit || 0), 0);
+    assert.ok(Math.abs(debit - credit) < 0.01, `${entry.entryNumber} must balance`);
+  }
+  assert.ok(response.body.profitAndLoss, 'profit and loss should be returned');
+  assert.ok(response.body.balanceSheet, 'balance sheet should be returned');
+});
+
 test('14 impersonation responses never expose bearer tokens', async () => {
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const bootstrap = await admin.get('/api/bootstrap');

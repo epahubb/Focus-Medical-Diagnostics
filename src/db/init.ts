@@ -593,6 +593,42 @@ async function createTablesIfMissing(): Promise<void> {
     `ALTER TABLE staff_compensation_profiles ADD COLUMN IF NOT EXISTS payout_account TEXT;`,
     `ALTER TABLE staff_earnings ADD COLUMN IF NOT EXISTS payout_provider TEXT;`,
     `ALTER TABLE staff_earnings ADD COLUMN IF NOT EXISTS payout_status TEXT;`,
+    `CREATE TABLE IF NOT EXISTS ledger_accounts (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      normal_balance TEXT NOT NULL,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TEXT NOT NULL
+    );`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_ledger_acct_tenant_code ON ledger_accounts(tenant_id, code);`,
+    `CREATE TABLE IF NOT EXISTS journal_entries (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      entry_number TEXT NOT NULL,
+      entry_date TEXT NOT NULL,
+      description TEXT NOT NULL,
+      source_type TEXT NOT NULL,
+      source_id TEXT,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      reversal_of TEXT
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_journal_tenant_date ON journal_entries(tenant_id, entry_date);`,
+    `CREATE INDEX IF NOT EXISTS idx_journal_source ON journal_entries(tenant_id, source_type, source_id);`,
+    `CREATE TABLE IF NOT EXISTS journal_lines (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      journal_id TEXT NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+      account_id TEXT NOT NULL REFERENCES ledger_accounts(id) ON DELETE RESTRICT,
+      debit DOUBLE PRECISION NOT NULL DEFAULT 0,
+      credit DOUBLE PRECISION NOT NULL DEFAULT 0,
+      memo TEXT
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_journal_line_journal ON journal_lines(journal_id);`,
+    `CREATE INDEX IF NOT EXISTS idx_journal_line_account ON journal_lines(account_id);`,
     `CREATE TABLE IF NOT EXISTS physician_affiliations (
       id TEXT PRIMARY KEY,
       physician_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
