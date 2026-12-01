@@ -26,7 +26,9 @@ import { RadFinanceViews } from '../radiology/views/RadFinanceViews';
 import { RadPatientViews } from '../radiology/views/RadPatientViews';
 import { RadManagementViews } from '../radiology/views/RadManagementViews';
 
-export const RadiologyWorkspace: React.FC = () => {
+export const RadiologyWorkspace: React.FC<{
+  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
+}> = ({ onSwitchWorkspace }) => {
   const {
     currentTenant,
     authenticatedUser,
@@ -136,6 +138,7 @@ export const RadiologyWorkspace: React.FC = () => {
           onSearchChange={setGlobalSearch}
           mobileOpen={mobileSidebarOpen}
           onCloseMobile={() => setMobileSidebarOpen(false)}
+          onSwitchWorkspace={onSwitchWorkspace}
         />
       )}
 
@@ -148,6 +151,7 @@ export const RadiologyWorkspace: React.FC = () => {
             onSearchChange={setGlobalSearch}
             mobileOpen={mobileSidebarOpen}
             onCloseMobile={() => setMobileSidebarOpen(false)}
+            onSwitchWorkspace={onSwitchWorkspace}
           />
         </div>
       )}
@@ -283,7 +287,9 @@ export const RadiologyWorkspace: React.FC = () => {
   );
 };
 
-export const RadiologyPortalContent: React.FC = () => {
+export const RadiologyPortalContent: React.FC<{ onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void }> = ({
+  onSwitchWorkspace
+}) => {
   const { currentTenant, toggleTenantModule, authenticatedUser, currentUser } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const isSubscribed = currentTenant.subscribedModules.includes('radiology');
@@ -318,7 +324,7 @@ export const RadiologyPortalContent: React.FC = () => {
     );
   }
 
-  return <RadiologyWorkspace />;
+  return <RadiologyWorkspace onSwitchWorkspace={onSwitchWorkspace} />;
 };
 
 export const RadiologyPortal: React.FC = () => (

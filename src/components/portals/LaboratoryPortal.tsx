@@ -31,7 +31,9 @@ import { LaboratoryFinanceView } from '../laboratory/views/LaboratoryFinanceView
 import { LaboratoryAnalyticsView } from '../laboratory/views/LaboratoryAnalyticsView';
 import { LaboratoryRecordsView } from '../laboratory/views/LaboratoryRecordsView';
 
-export const LaboratoryWorkspace: React.FC = () => {
+export const LaboratoryWorkspace: React.FC<{
+  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
+}> = ({ onSwitchWorkspace }) => {
   const {
     currentTenant,
     authenticatedUser,
@@ -135,6 +137,7 @@ export const LaboratoryWorkspace: React.FC = () => {
             onSearchChange={setGlobalSearch}
             mobileOpen={mobileSidebarOpen}
             onCloseMobile={() => setMobileSidebarOpen(false)}
+            onSwitchWorkspace={onSwitchWorkspace}
           />
         )}
 
@@ -145,6 +148,7 @@ export const LaboratoryWorkspace: React.FC = () => {
               onSearchChange={setGlobalSearch}
               mobileOpen={mobileSidebarOpen}
               onCloseMobile={() => setMobileSidebarOpen(false)}
+              onSwitchWorkspace={onSwitchWorkspace}
             />
           </div>
         )}
@@ -294,7 +298,9 @@ export const LaboratoryWorkspace: React.FC = () => {
   );
 };
 
-export const LaboratoryPortalContent: React.FC = () => {
+export const LaboratoryPortalContent: React.FC<{
+  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
+}> = ({ onSwitchWorkspace }) => {
   const { currentTenant, toggleTenantModule, authenticatedUser, currentUser } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const isSubscribed = currentTenant.subscribedModules.includes('lab');
@@ -331,7 +337,7 @@ export const LaboratoryPortalContent: React.FC = () => {
     );
   }
 
-  return <LaboratoryWorkspace />;
+  return <LaboratoryWorkspace onSwitchWorkspace={onSwitchWorkspace} />;
 };
 
 export const LaboratoryPortal: React.FC = () => (

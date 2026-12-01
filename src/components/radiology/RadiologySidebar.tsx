@@ -2,10 +2,13 @@ import React from 'react';
 import { Bell, Plus, Scan, ScanLine, Search, X } from 'lucide-react';
 import type { RadiologyNavMenu } from '../../types/radiology';
 import { RADIOLOGY_NAVIGATION } from '../../config/radiologyNavigation';
+import { LABORATORY_NAVIGATION } from '../../config/laboratoryNavigation';
 import { roleHasPermission } from '../../config/rbacCatalog';
 import { useApp } from '../../context/AppContext';
 import { useRadiology } from '../../context/RadiologyContext';
+import { useLaboratory } from '../../context/LaboratoryContext';
 import { SidebarSessionControls } from '../navigation/SidebarSessionControls';
+import type { LabNavMenu } from '../../types/laboratory';
 
 type MenuBadge = {
   badge?: number | string;
@@ -17,13 +20,15 @@ interface RadiologySidebarProps {
   onSearchChange: (val: string) => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
+  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
 }
 
 export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   searchQuery,
   onSearchChange,
   mobileOpen = false,
-  onCloseMobile
+  onCloseMobile,
+  onSwitchWorkspace
 }) => {
   const { currentTenant, systemBranding, authenticatedUser, currentUser, radiologyOrders, invoices } = useApp();
   const brandName = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
@@ -35,6 +40,11 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     setActiveBranchId,
     modalities
   } = useRadiology();
+  const {
+    activeRole: labRole,
+    setActiveMenu: setLabMenu,
+    allowedRoles: labAllowedRoles
+  } = useLaboratory();
 
   const activeUser = authenticatedUser || currentUser;
 
@@ -88,6 +98,14 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
         roleHasPermission(activeUser.role, item.permission, currentTenant.rolePermissions)
     )
     .map((item) => ({ ...item, ...badgeFor(item.id) }));
+  const labItems =
+    labAllowedRoles.length > 0
+      ? LABORATORY_NAVIGATION[labRole].filter(
+          (item) =>
+            !item.permission ||
+            roleHasPermission(activeUser.role, item.permission, currentTenant.rolePermissions)
+        )
+      : [];
   const supportsSearch = ['radiologist', 'rad_reception', 'pacs_admin', 'referring_clinician', 'rad_finance', 'rad_cashier'].includes(
     activeRole
   );
@@ -230,6 +248,36 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
             );
           })}
         </nav>
+
+        {labItems.length > 0 && (
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="px-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Laboratory
+            </div>
+            <nav aria-label="Laboratory Navigation" className="space-y-1">
+              {labItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={`lab-${item.id}`}
+                    type="button"
+                    onClick={() => {
+                      setLabMenu(item.id as LabNavMenu);
+                      onSwitchWorkspace?.('laboratory');
+                      onCloseMobile?.();
+                    }}
+                    className="group w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-150 cursor-pointer text-slate-600 hover:bg-teal-50/70 hover:text-teal-900"
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Icon className="w-4 h-4 shrink-0 text-teal-600/70" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        )}
 
         {/* Compact RIS/PACS Operational Summary inside Sidebar */}
         {(statPending > 0 || reportingQueueCount > 0 || offlineDevices > 0) && activeUser.role !== 'patient' && (

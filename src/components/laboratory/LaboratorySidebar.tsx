@@ -2,10 +2,13 @@ import React from 'react';
 import { FlaskConical, Plus, Search, X } from 'lucide-react';
 import type { LabNavMenu } from '../../types/laboratory';
 import { LABORATORY_NAVIGATION } from '../../config/laboratoryNavigation';
+import { RADIOLOGY_NAVIGATION } from '../../config/radiologyNavigation';
 import { roleHasPermission } from '../../config/rbacCatalog';
 import { useApp } from '../../context/AppContext';
 import { useLaboratory } from '../../context/LaboratoryContext';
+import { useRadiology } from '../../context/RadiologyContext';
 import { SidebarSessionControls } from '../navigation/SidebarSessionControls';
+import type { RadiologyNavMenu } from '../../types/radiology';
 
 type MenuBadge = {
   badge?: number | string;
@@ -17,13 +20,15 @@ interface LaboratorySidebarProps {
   onSearchChange: (value: string) => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
+  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
 }
 
 export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
   searchQuery,
   onSearchChange,
   mobileOpen = false,
-  onCloseMobile
+  onCloseMobile,
+  onSwitchWorkspace
 }) => {
   const { currentTenant, systemBranding, authenticatedUser, currentUser, labOrders } = useApp();
   const {
@@ -36,6 +41,11 @@ export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
     criticalAlerts,
     orderMetaMap
   } = useLaboratory();
+  const {
+    activeRole: radRole,
+    setActiveMenu: setRadMenu,
+    allowedRoles: radAllowedRoles
+  } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
   const brandName = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
 
@@ -86,6 +96,15 @@ export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
         roleHasPermission(activeUser.role, item.permission, currentTenant.rolePermissions)
     )
     .map((item) => ({ ...item, ...badgeFor(item.id) }));
+
+  const radItems =
+    radAllowedRoles.length > 0
+      ? RADIOLOGY_NAVIGATION[radRole].filter(
+          (item) =>
+            !item.permission ||
+            roleHasPermission(activeUser.role, item.permission, currentTenant.rolePermissions)
+        )
+      : [];
 
   const supportsSearch = [
     'requests_orders',
@@ -228,6 +247,36 @@ export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
             );
           })}
         </nav>
+
+        {radItems.length > 0 && (
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="px-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Radiology &amp; PACS
+            </div>
+            <nav aria-label="Radiology Navigation" className="space-y-1">
+              {radItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={`rad-${item.id}`}
+                    type="button"
+                    onClick={() => {
+                      setRadMenu(item.id as RadiologyNavMenu);
+                      onSwitchWorkspace?.('radiology');
+                      onCloseMobile?.();
+                    }}
+                    className="group w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-150 cursor-pointer text-slate-600 hover:bg-blue-50/70 hover:text-blue-900"
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Icon className="w-4 h-4 shrink-0 text-[#2589FF]/70" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        )}
       </div>
 
       <SidebarSessionControls accentColor="teal" facilityLabel="Laboratory Facility" />
