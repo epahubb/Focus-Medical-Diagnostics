@@ -106,14 +106,15 @@ export function computeReferralCommission(
   }
 
   const ruleByCode = new Map(
-    perProcedureRules.map((rule) => [rule.serviceCode.toUpperCase(), rule])
+    perProcedureRules.map((rule) => [`${rule.module}:${rule.serviceCode.toUpperCase()}`, rule])
   );
   const itemsTotal = billableItems.reduce((sum, item) => sum + item.total, 0);
   const scale = itemsTotal > 0 ? safeAmount / itemsTotal : 0;
 
   const breakdown: CommissionBreakdownLine[] = billableItems.map((item) => {
     const code = (item.serviceCode || '').trim().toUpperCase();
-    const rule = ruleByCode.get(code);
+    const module = item.module === 'lab' ? 'lab' : 'radiology';
+    const rule = ruleByCode.get(`${module}:${code}`) || ruleByCode.get(`lab:${code}`) || ruleByCode.get(`radiology:${code}`);
     const commissionType = rule?.commissionType || fallbackType;
     const commissionRate = rule ? rule.commissionValue : fallbackRate;
     const baseAmount = Number((item.total * scale).toFixed(2));

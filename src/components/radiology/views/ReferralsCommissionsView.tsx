@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
+import { useLaboratory } from '../../../context/LaboratoryContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import type { ProcedureCommissionRule, ReferralCommissionMode } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
@@ -29,6 +30,7 @@ export const ReferralsCommissionsView: React.FC = () => {
     updateReferralQuotation
   } = useApp();
   const { examCatalogue, pushToast } = useRadiology();
+  const { testCatalogue } = useLaboratory();
   const activeUser = authenticatedUser || currentUser;
   const canManage =
     roleHasPermission(activeUser.role, 'referral.manage', currentTenant.rolePermissions) ||
@@ -44,7 +46,9 @@ export const ReferralsCommissionsView: React.FC = () => {
   const [rules, setRules] = useState<ProcedureCommissionRule[]>(
     currentTenant.procedureCommissions || []
   );
-  const [ruleExamId, setRuleExamId] = useState(examCatalogue[0]?.id || '');
+  const [ruleServiceKey, setRuleServiceKey] = useState(
+    examCatalogue[0] ? `radiology:${examCatalogue[0].id}` : ''
+  );
   const [ruleType, setRuleType] = useState<CommissionType>('percentage');
   const [ruleValue, setRuleValue] = useState(0);
   const [search, setSearch] = useState('');
@@ -61,9 +65,27 @@ export const ReferralsCommissionsView: React.FC = () => {
     setRules(currentTenant.procedureCommissions || []);
   }, [currentTenant]);
 
+  const ruleOptions = useMemo(
+    () => [
+      ...examCatalogue.map((exam) => ({
+        key: `radiology:${exam.id}`,
+        module: 'radiology' as const,
+        code: exam.code,
+        name: `[${exam.modality}] ${exam.code} — ${exam.name}`
+      })),
+      ...testCatalogue.map((test) => ({
+        key: `lab:${test.id}`,
+        module: 'lab' as const,
+        code: test.code,
+        name: `[Laboratory] ${test.code} — ${test.name}`
+      }))
+    ],
+    [examCatalogue, testCatalogue]
+  );
+
   useEffect(() => {
-    if (!ruleExamId && examCatalogue[0]) setRuleExamId(examCatalogue[0].id);
-  }, [examCatalogue, ruleExamId]);
+    if (!ruleServiceKey && ruleOptions[0]) setRuleServiceKey(ruleOptions[0].key);
+  }, [ruleOptions, ruleServiceKey]);
 
   const filteredReferrals = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -100,8 +122,8 @@ export const ReferralsCommissionsView: React.FC = () => {
     .reduce((sum, referral) => sum + (referral.totalCost || 0), 0);
 
   const addRule = () => {
-    const exam = examCatalogue.find((item) => item.id === ruleExamId);
-    if (!exam) {
+    const selected = ruleOptions.find((option) => option.key === ruleServiceKey);
+    if (!selected) {
       setError('Select a procedure for the commission rule.');
       return;
     }
@@ -109,7 +131,11 @@ export const ReferralsCommissionsView: React.FC = () => {
       setError('Enter a valid non-negative commission value.');
       return;
     }
-    if (rules.some((rule) => rule.serviceCode === exam.code && rule.module === 'radiology')) {
+    if (
+      rules.some(
+        (rule) => rule.serviceCode === selected.code && rule.module === selected.module
+      )
+    ) {
       setError('A commission rule already exists for this procedure.');
       return;
     }
@@ -117,9 +143,9 @@ export const ReferralsCommissionsView: React.FC = () => {
       ...prev,
       {
         id: `comm-${Date.now()}`,
-        module: 'radiology',
-        serviceCode: exam.code,
-        serviceName: exam.name,
+        module: selected.module,
+        serviceCode: selected.code,
+        serviceName: selected.name,
         commissionType: ruleType,
         commissionValue: Number(ruleValue)
       }
@@ -283,14 +309,14 @@ export const ReferralsCommissionsView: React.FC = () => {
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_110px_110px_auto]">
                 <select
-                  value={ruleExamId}
+                  value={ruleServiceKey}
                   disabled={!canManage}
-                  onChange={(e) => setRuleExamId(e.target.value)}
+                  onChange={(e) => setRuleServiceKey(e.target.value)}
                   className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"
                 >
-                  {examCatalogue.map((exam) => (
-                    <option key={exam.id} value={exam.id}>
-                      [{exam.modality}] {exam.code} — {exam.name}
+                  {ruleOptions.map((option) => (
+                    <option key={option.key} value={option.key}>
+                      {option.name}
                     </option>
                   ))}
                 </select>
@@ -327,7 +353,9 @@ export const ReferralsCommissionsView: React.FC = () => {
                     <div key={rule.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs">
                       <div className="min-w-0">
                         <div className="truncate font-semibold text-slate-800">{rule.serviceName}</div>
-                        <div className="font-mono text-[10px] text-slate-400">{rule.serviceCode}</div>
+                        <div className="font-mono text-[10px] text-slate-400">
+                          {rule.module === 'lab' ? 'Laboratory' : 'Radiology'} · {rule.serviceCode}
+                        </div>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="rounded bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">

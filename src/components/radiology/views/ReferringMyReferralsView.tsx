@@ -44,6 +44,7 @@ export const ReferringMyReferralsView: React.FC = () => {
   const {
     currentTenant,
     radiologyOrders,
+    labOrders,
     invoices,
     patientAppointments,
     physicianReferrals,
@@ -92,23 +93,46 @@ export const ReferringMyReferralsView: React.FC = () => {
           ) < 86_400_000)
     ) || null;
 
+  const labOrderFor = (referral: PhysicianReferral) =>
+    labOrders.find((order) => order.id === referral.labOrderId) ||
+    labOrders.find(
+      (order) =>
+        order.patientId === referral.patientId &&
+        referral.serviceSummary.includes(order.testNames[0] || '__none__')
+    ) ||
+    null;
+
   const progressFor = (referral: PhysicianReferral): ReferralProgress => {
     const appointment = appointmentFor(referral);
     if (appointment?.status === 'cancelled') return 'cancelled';
     const order = orderFor(referral);
-    if (!order) return referral.appointmentDate ? 'scheduled' : 'submitted';
-    if (order.status === 'checked_in') return 'checked_in';
-    if (order.status === 'acquired') return 'in_progress';
-    if (order.status === 'reported' || order.status === 'verified') return 'completed';
+    if (order) {
+      if (order.status === 'checked_in') return 'checked_in';
+      if (order.status === 'acquired') return 'in_progress';
+      if (order.status === 'reported' || order.status === 'verified') return 'completed';
+      return referral.appointmentDate ? 'scheduled' : 'submitted';
+    }
+    const labOrder = labOrderFor(referral);
+    if (labOrder) {
+      if (labOrder.status === 'cancelled') return 'cancelled';
+      if (labOrder.status === 'in_progress') return 'in_progress';
+      if (labOrder.status === 'verified' || labOrder.status === 'delivered') return 'completed';
+      return 'scheduled';
+    }
     return referral.appointmentDate ? 'scheduled' : 'submitted';
   };
 
   const eligibilityFor = (referral: PhysicianReferral) => {
     const order = orderFor(referral);
+    const labOrder = labOrderFor(referral);
     const invoice = invoiceFor(referral);
-    const completed = order ? ['acquired', 'reported', 'verified'].includes(order.status) : false;
+    const completed = order
+      ? ['acquired', 'reported', 'verified'].includes(order.status)
+      : labOrder
+      ? ['verified', 'delivered'].includes(labOrder.status)
+      : false;
     const paid = Boolean(invoice && (invoice.status === 'paid' || invoice.balance <= 0.01));
-    return { completed, paid, eligible: completed && paid, order, invoice };
+    return { completed, paid, eligible: completed && paid, order, labOrder, invoice };
   };
 
   const money = (value: number) =>
@@ -208,6 +232,7 @@ export const ReferringMyReferralsView: React.FC = () => {
 
   const selected = myReferrals.find((referral) => referral.id === selectedId) || null;
   const selectedOrder = selected ? orderFor(selected) : null;
+  const selectedLabOrder = selected ? labOrderFor(selected) : null;
   const selectedInvoice = selected ? invoiceFor(selected) : null;
   const selectedAppointment = selected ? appointmentFor(selected) : null;
   const selectedProgress = selected ? progressFor(selected) : null;
@@ -521,15 +546,21 @@ export const ReferringMyReferralsView: React.FC = () => {
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Examination status</div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Diagnostic status</div>
                     <div className="mt-1 capitalize text-slate-700">
-                      {selectedOrder ? selectedOrder.status.replace(/_/g, ' ') : 'not started'}
+                      {selectedOrder
+                        ? selectedOrder.status.replace(/_/g, ' ')
+                        : selectedLabOrder
+                        ? selectedLabOrder.status.replace(/_/g, ' ')
+                        : 'not started'}
                     </div>
                   </div>
                   <div>
                     <div className="text-[10px] font-bold uppercase text-slate-400">Report availability</div>
                     <div className="mt-1 text-slate-700">
-                      {selectedOrder?.status === 'verified'
+                      {selectedOrder?.status === 'verified' ||
+                      selectedLabOrder?.status === 'verified' ||
+                      selectedLabOrder?.status === 'delivered'
                         ? 'Verified report available'
                         : selectedOrder?.status === 'reported'
                         ? 'Preliminary report only'

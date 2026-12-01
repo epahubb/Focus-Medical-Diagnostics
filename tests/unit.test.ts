@@ -345,6 +345,26 @@ test('uniform and per-procedure facility commissions calculate correctly', async
   assert.equal(perProcedure.commissionAmount, 20, '10% of 100 plus 5% fallback of 200');
   assert.equal(perProcedure.commissionBreakdown.length, 2);
 
+  const moduleSpecific = computeReferralCommission(
+    {
+      referralCommissionMode: 'per_procedure',
+      referralCommissionType: 'percentage',
+      referralCommissionValue: 0,
+      procedureCommissions: [
+        { id: 'lab:SHARED', module: 'lab', serviceCode: 'SHARED', serviceName: 'Lab test', commissionType: 'percentage', commissionValue: 10 },
+        { id: 'radiology:SHARED', module: 'radiology', serviceCode: 'SHARED', serviceName: 'Imaging exam', commissionType: 'percentage', commissionValue: 20 }
+      ]
+    },
+    150,
+    [
+      { serviceCode: 'SHARED', serviceName: 'Lab test', module: 'lab', total: 100 },
+      { serviceCode: 'SHARED', serviceName: 'Imaging exam', module: 'radiology', total: 50 }
+    ]
+  );
+  assert.equal(moduleSpecific.commissionAmount, 20, 'laboratory and imaging rules are matched by module and code');
+  assert.equal(moduleSpecific.commissionBreakdown[0].commissionRate, 10);
+  assert.equal(moduleSpecific.commissionBreakdown[1].commissionRate, 20);
+
   const discounted = computeReferralCommission(
     {
       referralCommissionMode: 'per_procedure',

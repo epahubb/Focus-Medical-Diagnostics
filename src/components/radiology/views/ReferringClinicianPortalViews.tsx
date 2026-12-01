@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
+import { useLaboratory } from '../../../context/LaboratoryContext';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { ReferringMyReferralsView } from './ReferringMyReferralsView';
 import type { RadiologyNavMenu } from '../../../types/radiology';
@@ -23,6 +24,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
     currentTenant,
     patients,
     radiologyOrders,
+    labOrders,
     physicianReferrals,
     physicianAffiliations,
     submitPhysicianReferral,
@@ -31,6 +33,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
     currentUser
   } = useApp();
   const { examCatalogue, pushToast } = useRadiology();
+  const { testCatalogue } = useLaboratory();
   const activeUser = authenticatedUser || currentUser;
 
   const myReferrals = useMemo(
@@ -67,7 +70,9 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
   const [age, setAge] = useState('32');
   const [indication, setIndication] = useState('');
   const [priority, setPriority] = useState<'routine' | 'urgent' | 'stat'>('routine');
-  const [examId, setExamId] = useState(examCatalogue[0]?.id || '');
+  const [examId, setExamId] = useState('');
+  const [labTestIds, setLabTestIds] = useState<string[]>([]);
+  const [labTestSearch, setLabTestSearch] = useState('');
   const [appointmentDate, setAppointmentDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -76,7 +81,9 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
   const [rescheduleDate, setRescheduleDate] = useState('');
 
   useEffect(() => {
-    if (!examId && examCatalogue[0]) setExamId(examCatalogue[0].id);
+    if (examId && !examCatalogue.some((exam) => exam.id === examId)) {
+      setExamId('');
+    }
   }, [examCatalogue, examId]);
 
   const resetForm = () => {
@@ -90,6 +97,9 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
     setIndication('');
     setPriority('routine');
     setAppointmentDate('');
+    setLabTestIds([]);
+    setLabTestSearch('');
+    setExamId('');
   };
 
   const submitReferral = async (event: React.FormEvent) => {
@@ -100,8 +110,8 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
       setError('Your facility affiliation is still pending. The facility must approve your account before referrals can be submitted.');
       return;
     }
-    if (!examId) {
-      setError('Select an imaging examination.');
+    if (!examId && labTestIds.length === 0) {
+      setError('Select an imaging examination, a laboratory test, or both.');
       return;
     }
     if (!existingPatientId && (!firstName.trim() || !lastName.trim() || phone.trim().length < 7)) {
@@ -125,8 +135,8 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
       patientAge: Number(age) || 32,
       clinicalIndication: indication.trim(),
       priority,
-      labTestIds: [],
-      radExamIds: [examId]
+      labTestIds,
+      radExamIds: examId ? [examId] : []
     });
     setBusy(false);
     if (!result.ok) {
@@ -159,7 +169,16 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
         radiologyOrder.id === referral.radiologyOrderId ||
         radiologyOrder.patientId === referral.patientId
     );
-    return order?.status === 'verified';
+    const labOrder = labOrders.find(
+      (item) =>
+        item.id === referral.labOrderId ||
+        (item.patientId === referral.patientId && referral.serviceSummary.includes(item.testNames[0] || '__none__'))
+    );
+    return (
+      order?.status === 'verified' ||
+      labOrder?.status === 'verified' ||
+      labOrder?.status === 'delivered'
+    );
   });
 
   const analytics = useMemo(() => {
@@ -253,8 +272,8 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
       <div className="space-y-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><FilePlus2 className="h-5 w-5 text-[#2589FF]" /> New Referral</h2>
-            <p className="text-xs text-slate-500">Submit an imaging referral in a few steps. The facility receives it immediately.</p>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><FilePlus2 className="h-5 w-5 text-[#2589FF]" /> New Diagnostics Referral</h2>
+            <p className="text-xs text-slate-500">Refer laboratory tests and/or imaging examinations. The facility receives the request immediately.</p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs">
             Earned: <strong className="font-mono text-emerald-700">{currentTenant.currency} {commissionEarned.toFixed(2)}</strong>
@@ -300,13 +319,41 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
                 <div><label className="mb-1 block text-xs font-semibold text-slate-700">Gender</label><select value={gender} onChange={(e) => setGender(e.target.value as typeof gender)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"><option value="Female">Female</option><option value="Male">Male</option><option value="Other">Other</option><option value="Not Recorded">Not recorded</option></select></div>
               </>
             )}
-            <div className="sm:col-span-2"><label className="mb-1 block text-xs font-semibold text-slate-700">Imaging examination</label><select required value={examId} onChange={(e) => setExamId(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900">{examCatalogue.map((exam) => <option key={exam.id} value={exam.id}>{exam.code} — {exam.name} ({currentTenant.currency} {exam.price.toFixed(2)})</option>)}</select></div>
+            <div className="sm:col-span-2"><label className="mb-1 block text-xs font-semibold text-slate-700">Imaging examination (optional)</label><select value={examId} onChange={(e) => setExamId(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"><option value="">No imaging examination — laboratory referral</option>{examCatalogue.map((exam) => <option key={exam.id} value={exam.id}>{exam.code} — {exam.name} ({currentTenant.currency} {exam.price.toFixed(2)})</option>)}</select></div>
+            <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-700">Laboratory tests (optional)</label>
+                <input value={labTestSearch} onChange={(e) => setLabTestSearch(e.target.value)} placeholder="Filter laboratory tests…" className="w-44 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium focus:border-teal-600 focus:outline-none" />
+              </div>
+              <div className="mt-2 grid max-h-52 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">
+                {testCatalogue
+                  .filter((test) => test.enabled)
+                  .filter((test) => {
+                    const term = labTestSearch.trim().toLowerCase();
+                    if (!term) return true;
+                    return [test.name, test.code, test.department].join(' ').toLowerCase().includes(term);
+                  })
+                  .map((test) => {
+                    const selected = labTestIds.includes(test.id);
+                    return (
+                      <label key={test.id} className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] ${selected ? 'border-teal-300 bg-teal-50 text-teal-900' : 'border-slate-200 bg-white text-slate-700'}`}>
+                        <input type="checkbox" checked={selected} onChange={() => setLabTestIds((current) => current.includes(test.id) ? current.filter((id) => id !== test.id) : [...current, test.id])} className="mt-0.5" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-bold">{test.name}</span>
+                          <span className="block truncate text-[9px] text-slate-500">{test.department} · {currentTenant.currency} {test.price.toFixed(2)}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+              </div>
+              <div className="mt-1 text-[10px] text-slate-500">{labTestIds.length} laboratory test(s) selected</div>
+            </div>
             <div><label className="mb-1 block text-xs font-semibold text-slate-700">Priority</label><select value={priority} onChange={(e) => setPriority(e.target.value as typeof priority)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"><option value="routine">Routine</option><option value="urgent">Urgent</option><option value="stat">STAT</option></select></div>
             <div><label className="mb-1 block text-xs font-semibold text-slate-700">Preferred appointment</label><input type="datetime-local" value={appointmentDate} onChange={(e) => setAppointmentDate(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900" /></div>
             <div className="sm:col-span-2"><label className="mb-1 block text-xs font-semibold text-slate-700">Clinical indication</label><textarea required rows={3} value={indication} onChange={(e) => setIndication(e.target.value)} placeholder="Provisional diagnosis, symptoms and clinical question…" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900" /></div>
           </div>
           <div className="rounded-xl bg-slate-50 p-3 text-[11px] text-slate-500">
-            Commission is calculated per performed procedure from the facility's configured rules and linked to this referral.
+            Commission is calculated from the facility's configured laboratory and imaging procedure rules and linked to this referral.
           </div>
           <div className="flex justify-end">
             <button type="submit" disabled={busy || !approvedAffiliation} className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-50">

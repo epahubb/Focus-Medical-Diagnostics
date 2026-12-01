@@ -132,6 +132,9 @@ export interface LisTestDefinition {
   fastingDurationHours?: number;
   requiresAppointment?: boolean;
   externalReferral?: boolean;
+  referralCommissionEnabled?: boolean;
+  referralCommissionType?: 'percentage' | 'fixed';
+  referralCommissionValue?: number;
   turnaroundUnit?: 'hours' | 'days';
   effectiveDate?: string;
   priceHistory?: PriceChangeRecord[];

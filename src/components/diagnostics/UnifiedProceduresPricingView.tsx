@@ -17,7 +17,7 @@ import { useLaboratory, LAB_DEPARTMENTS } from '../../context/LaboratoryContext'
 import { TableSummaryCards } from '../common/TableSummaryCards';
 import { TableToolbar } from '../common/TableToolbar';
 import { RowAction } from '../common/RowAction';
-import type { RadiologyExamItem, RadiologyModality } from '../../types';
+import type { ProcedureCommissionRule, RadiologyExamItem, RadiologyModality } from '../../types';
 import type {
   LabDepartmentName,
   LisTestDefinition,
@@ -49,6 +49,9 @@ interface ProcedureForm {
   description: string;
   price: string;
   active: boolean;
+  commissionEnabled: boolean;
+  commissionType: 'percentage' | 'fixed';
+  commissionValue: string;
   // Imaging
   modality: RadiologyModality;
   bodyPart: string;
@@ -104,6 +107,9 @@ const emptyForm = (type: ServiceType = 'laboratory'): ProcedureForm => ({
   description: '',
   price: '',
   active: true,
+  commissionEnabled: false,
+  commissionType: 'percentage',
+  commissionValue: '0',
   modality: 'US',
   bodyPart: '',
   durationMins: '20',
@@ -144,6 +150,9 @@ const formFromExam = (exam: RadiologyExamItem): ProcedureForm => ({
   description: exam.description || '',
   price: String(exam.price),
   active: (exam.status || 'active') === 'active',
+  commissionEnabled: Boolean(exam.referralCommissionEnabled),
+  commissionType: exam.referralCommissionType || 'percentage',
+  commissionValue: String(exam.referralCommissionValue || 0),
   modality: exam.modality,
   bodyPart: exam.bodyPart,
   durationMins: String(exam.durationMins),
@@ -170,6 +179,9 @@ const formFromTest = (test: LisTestDefinition): ProcedureForm => ({
   description: test.description,
   price: String(test.price),
   active: test.enabled,
+  commissionEnabled: Boolean(test.referralCommissionEnabled),
+  commissionType: test.referralCommissionType || 'percentage',
+  commissionValue: String(test.referralCommissionValue || 0),
   abbreviation: test.abbreviation,
   department: test.department,
   clinicalInfo: test.clinicalInfo,
@@ -205,7 +217,13 @@ const numberOrUndefined = (value: string): number | undefined => {
 };
 
 export const UnifiedProceduresPricingView: React.FC = () => {
-  const { currentTenant, saveRadExamCatalog } = useApp();
+  const {
+    currentTenant,
+    currentUser,
+    authenticatedUser,
+    saveRadExamCatalog,
+    saveFacilityProfile
+  } = useApp();
   const {
     examCatalogue,
     addExamItem,
@@ -214,6 +232,8 @@ export const UnifiedProceduresPricingView: React.FC = () => {
     pushToast
   } = useRadiology();
   const { testCatalogue, addOrUpdateTest, toggleTestEnabled } = useLaboratory();
+  const activeUser = authenticatedUser || currentUser;
+  const canManageCommissions = ['super_admin', 'org_admin'].includes(activeUser.role);
 
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | ServiceType>('all');
@@ -222,6 +242,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [dirty, setDirty] = useState(false);
+  const [commissionDirty, setCommissionDirty] = useState(false);
 
   useEffect(() => {
     if (!dirty) return;
@@ -239,6 +260,58 @@ export const UnifiedProceduresPricingView: React.FC = () => {
     };
   }, [dirty, examCatalogue, saveRadExamCatalog]);
 
+  useEffect(() => {
+    if (!commissionDirty || !canManageCommissions) return;
+    let active = true;
+    const nextRules: ProcedureCommissionRule[] = [];
+    examCatalogue.forEach((exam) => {
+      if (
+        exam.referralCommissionEnabled &&
+        Number.isFinite(Number(exam.referralCommissionValue)) &&
+        Number(exam.referralCommissionValue) > 0
+      ) {
+        nextRules.push({
+          id: `radiology:${exam.code}`,
+          module: 'radiology',
+          serviceCode: exam.code,
+          serviceName: exam.name,
+          commissionType: exam.referralCommissionType === 'fixed' ? 'fixed' : 'percentage',
+          commissionValue: Number(exam.referralCommissionValue)
+        });
+      }
+    });
+    testCatalogue.forEach((test) => {
+      if (
+        test.referralCommissionEnabled &&
+        Number.isFinite(Number(test.referralCommissionValue)) &&
+        Number(test.referralCommissionValue) > 0
+      ) {
+        nextRules.push({
+          id: `lab:${test.code}`,
+          module: 'lab',
+          serviceCode: test.code,
+          serviceName: test.name,
+          commissionType: test.referralCommissionType === 'fixed' ? 'fixed' : 'percentage',
+          commissionValue: Number(test.referralCommissionValue)
+        });
+      }
+    });
+    void saveFacilityProfile({
+      ...currentTenant,
+      procedureCommissions: nextRules
+    }).then((result) => {
+      if (!active) return;
+      if (!result.ok) {
+        setError(result.error || 'Commission rules could not be synchronized.');
+        return;
+      }
+      setCommissionDirty(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [commissionDirty, examCatalogue, testCatalogue]);
+
   const rows = useMemo(() => {
     const imaging = examCatalogue.map((exam) => ({
       key: `imaging:${exam.id}`,
@@ -251,6 +324,9 @@ export const UnifiedProceduresPricingView: React.FC = () => {
       turnaround: `${exam.durationMins} min`,
       price: exam.price,
       active: (exam.status || 'active') === 'active',
+      commissionEnabled: Boolean(exam.referralCommissionEnabled),
+      commissionType: exam.referralCommissionType || 'percentage',
+      commissionValue: Number(exam.referralCommissionValue || 0),
       source: exam
     }));
     const laboratory = testCatalogue.map((test) => ({
@@ -264,6 +340,9 @@ export const UnifiedProceduresPricingView: React.FC = () => {
       turnaround: `${test.tatHours} h`,
       price: test.price,
       active: test.enabled,
+      commissionEnabled: Boolean(test.referralCommissionEnabled),
+      commissionType: test.referralCommissionType || 'percentage',
+      commissionValue: Number(test.referralCommissionValue || 0),
       source: test
     }));
     const term = search.trim().toLowerCase();
@@ -343,9 +422,9 @@ export const UnifiedProceduresPricingView: React.FC = () => {
         insurancePrice: Math.max(0, Number(form.insurancePrice) || 0),
         nhisCovered: form.nhisCovered,
         nhisCode: form.nhisCode.trim().toUpperCase(),
-        referralCommissionEnabled: false,
-        referralCommissionType: 'percentage' as const,
-        referralCommissionValue: 0,
+        referralCommissionEnabled: form.commissionEnabled,
+        referralCommissionType: form.commissionType,
+        referralCommissionValue: Math.max(0, Number(form.commissionValue) || 0),
         preparationNotes: form.preparationNotes.trim(),
         patientInstructions: form.patientInstructions.trim(),
         protocolSummary: form.protocolSummary.trim(),
@@ -366,6 +445,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
         addExamItem(payload);
       }
       setDirty(true);
+      if (canManageCommissions) setCommissionDirty(true);
       setSuccess(form.id ? 'Imaging procedure updated.' : 'Imaging procedure added.');
       pushToast('success', form.id ? 'Imaging procedure updated' : 'Imaging procedure added');
       setForm(null);
@@ -428,9 +508,13 @@ export const UnifiedProceduresPricingView: React.FC = () => {
       fastingRequired: form.fastingRequired,
       fastingDurationHours: form.fastingRequired ? 8 : undefined,
       patientPreparation: form.patientPreparation.trim() || undefined,
+      referralCommissionEnabled: form.commissionEnabled,
+      referralCommissionType: form.commissionType,
+      referralCommissionValue: Math.max(0, Number(form.commissionValue) || 0),
       turnaroundUnit: 'hours'
     };
     addOrUpdateTest(test);
+    setCommissionDirty(true);
     setSuccess(form.id ? 'Laboratory procedure updated.' : 'Laboratory procedure added.');
     setForm(null);
   };
@@ -588,6 +672,36 @@ export const UnifiedProceduresPricingView: React.FC = () => {
               <input type="checkbox" checked={form.active} onChange={(event) => updateForm({ active: event.target.checked })} />
               Active for ordering
             </label>
+            <div className="md:col-span-3 grid grid-cols-1 gap-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3 sm:grid-cols-[auto_160px_160px]">
+              <label className="flex items-center gap-2 text-[11px] font-semibold text-amber-900">
+                <input
+                  type="checkbox"
+                  checked={form.commissionEnabled}
+                  disabled={!canManageCommissions}
+                  onChange={(event) => updateForm({ commissionEnabled: event.target.checked })}
+                />
+                Referring-clinician commission
+              </label>
+              <select
+                value={form.commissionType}
+                onChange={(event) => updateForm({ commissionType: event.target.value as 'percentage' | 'fixed' })}
+                disabled={!form.commissionEnabled || !canManageCommissions}
+                className="rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs font-semibold disabled:bg-slate-50 disabled:text-slate-400"
+              >
+                <option value="percentage">Percentage</option>
+                <option value="fixed">Fixed amount</option>
+              </select>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={form.commissionValue}
+                onChange={(event) => updateForm({ commissionValue: event.target.value })}
+                disabled={!form.commissionEnabled || !canManageCommissions}
+                placeholder={form.commissionType === 'percentage' ? 'Rate %' : `Amount (${currentTenant.currency})`}
+                className="rounded-xl border border-amber-200 bg-white px-3 py-2 font-mono text-xs font-semibold disabled:bg-slate-50 disabled:text-slate-400"
+              />
+            </div>
             <label className="space-y-1 text-[11px] font-semibold text-slate-600 md:col-span-3">
               Description
               <input value={form.description} onChange={(event) => updateForm({ description: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
@@ -783,6 +897,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
                 <th className="px-4 py-3">Detail</th>
                 <th className="px-4 py-3">TAT / duration</th>
                 <th className="px-4 py-3">Price</th>
+                <th className="px-4 py-3">Commission</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
@@ -806,6 +921,13 @@ export const UnifiedProceduresPricingView: React.FC = () => {
                   <td className="px-4 py-3 font-mono font-semibold text-slate-800">
                     {currentTenant.currency} {row.price.toFixed(2)}
                   </td>
+                  <td className="px-4 py-3 text-[10px] font-semibold text-amber-800">
+                    {row.commissionEnabled && row.commissionValue > 0
+                      ? row.commissionType === 'percentage'
+                        ? `${row.commissionValue}%`
+                        : `${currentTenant.currency} ${row.commissionValue.toFixed(2)}`
+                      : '—'}
+                  </td>
                   <td className="px-4 py-3">
                     <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${row.active ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-500'}`}>
                       {row.active ? 'Active' : 'Inactive'}
@@ -825,7 +947,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-xs text-slate-400">
+                  <td colSpan={9} className="px-4 py-12 text-center text-xs text-slate-400">
                     No procedures match the current filters. Add an imaging or laboratory procedure to begin.
                   </td>
                 </tr>
