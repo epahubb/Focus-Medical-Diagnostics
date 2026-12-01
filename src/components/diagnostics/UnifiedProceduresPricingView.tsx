@@ -243,6 +243,8 @@ export const UnifiedProceduresPricingView: React.FC = () => {
   const [success, setSuccess] = useState('');
   const [dirty, setDirty] = useState(false);
   const [commissionDirty, setCommissionDirty] = useState(false);
+  const [categoryInput, setCategoryInput] = useState('');
+  const [categoryBusy, setCategoryBusy] = useState(false);
 
   useEffect(() => {
     if (!dirty) return;
@@ -365,6 +367,55 @@ export const UnifiedProceduresPricingView: React.FC = () => {
   const activeCount =
     examCatalogue.filter((exam) => (exam.status || 'active') === 'active').length +
     testCatalogue.filter((test) => test.enabled).length;
+
+  const canManageCategories = ['super_admin', 'org_admin'].includes(activeUser.role);
+  const availableCategories = useMemo(() => {
+    const saved = currentTenant.procedureCategories || [];
+    const fromCatalogue = [
+      ...examCatalogue.map((exam) => exam.category || ''),
+      ...testCatalogue.map((test) => test.category || '')
+    ];
+    return Array.from(
+      new Set([...saved, ...fromCatalogue].map((category) => category.trim()).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+  }, [currentTenant.procedureCategories, examCatalogue, testCatalogue]);
+
+  const addCategory = async () => {
+    const name = categoryInput.trim();
+    if (!name) return;
+    if (availableCategories.some((category) => category.toLowerCase() === name.toLowerCase())) {
+      setError('That category already exists.');
+      return;
+    }
+    setCategoryBusy(true);
+    setError('');
+    const result = await saveFacilityProfile({
+      ...currentTenant,
+      procedureCategories: [...(currentTenant.procedureCategories || []), name]
+    });
+    setCategoryBusy(false);
+    if (!result.ok) {
+      setError(result.error || 'Category could not be saved.');
+      return;
+    }
+    setCategoryInput('');
+    setSuccess(`Category "${name}" added.`);
+  };
+
+  const removeCategory = async (name: string) => {
+    setCategoryBusy(true);
+    setError('');
+    const result = await saveFacilityProfile({
+      ...currentTenant,
+      procedureCategories: (currentTenant.procedureCategories || []).filter((category) => category !== name)
+    });
+    setCategoryBusy(false);
+    if (!result.ok) {
+      setError(result.error || 'Category could not be removed.');
+      return;
+    }
+    setSuccess(`Category "${name}" removed.`);
+  };
 
   const updateForm = (patch: Partial<ProcedureForm>) =>
     setForm((current) => (current ? { ...current, ...patch } : current));
@@ -561,6 +612,63 @@ export const UnifiedProceduresPricingView: React.FC = () => {
         ]}
       />
 
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <FlaskConical className="h-4 w-4 text-[#2589FF]" /> Service categories
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Categories are defined by the facility administrator or platform super admin and are shared by
+              laboratory and imaging.
+            </p>
+          </div>
+          {canManageCategories && (
+            <div className="flex items-center gap-2">
+              <input
+                value={categoryInput}
+                onChange={(event) => setCategoryInput(event.target.value)}
+                placeholder="New category name"
+                maxLength={80}
+                className="w-48 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+              />
+              <button
+                type="button"
+                onClick={() => void addCategory()}
+                disabled={categoryBusy || !categoryInput.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white hover:bg-blue-600 disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {availableCategories.map((category) => (
+            <span
+              key={category}
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-bold text-slate-700"
+            >
+              {category}
+              {canManageCategories && (currentTenant.procedureCategories || []).includes(category) && (
+                <button
+                  type="button"
+                  onClick={() => void removeCategory(category)}
+                  disabled={categoryBusy}
+                  className="text-slate-400 hover:text-rose-600"
+                  aria-label={`Remove ${category}`}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </span>
+          ))}
+          {availableCategories.length === 0 && (
+            <span className="text-[11px] text-slate-400">No categories defined yet.</span>
+          )}
+        </div>
+      </section>
+
       {error && (
         <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {error}
@@ -652,17 +760,27 @@ export const UnifiedProceduresPricingView: React.FC = () => {
               Code *
               <input value={form.code} onChange={(event) => updateForm({ code: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold" />
             </label>
-            <label className="space-y-1 text-[11px] font-semibold text-slate-600">
-              Category / department
-              {form.type === 'laboratory' ? (
+            {form.type === 'laboratory' && (
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Department
                 <select value={form.department} onChange={(event) => updateForm({ department: event.target.value as LabDepartmentName })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold">
                   {LAB_DEPARTMENTS.map((department) => (
                     <option key={department} value={department}>{department}</option>
                   ))}
                 </select>
-              ) : (
-                <input value={form.category} onChange={(event) => updateForm({ category: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
-              )}
+              </label>
+            )}
+            <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+              Service category
+              <select value={form.category} onChange={(event) => updateForm({ category: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold">
+                <option value="">Select category…</option>
+                {availableCategories.map((category) => (
+                  <option key={category} value={category}>{category}</option>
+                ))}
+                {form.category && !availableCategories.includes(form.category) && (
+                  <option value={form.category}>{form.category}</option>
+                )}
+              </select>
             </label>
             <label className="space-y-1 text-[11px] font-semibold text-slate-600">
               Price ({currentTenant.currency}) *

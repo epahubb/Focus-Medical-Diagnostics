@@ -39,6 +39,7 @@ export const LaboratoryWorkspace: React.FC<{
     currentTenant,
     authenticatedUser,
     currentUser,
+    systemBranding,
     impersonatedBy,
     stopImpersonation,
     logout
@@ -154,7 +155,19 @@ export const LaboratoryWorkspace: React.FC<{
           </div>
         )}
 
-        <div className="tc-stage flex-1 min-w-0 bg-[#F6F8FC] dark:bg-[#0F141E] flex flex-col">
+        <div
+          className="tc-stage flex-1 min-w-0 bg-[#F6F8FC] dark:bg-[#0F141E] flex flex-col"
+          style={
+            systemBranding.facilityPortalBgUrl
+              ? {
+                  backgroundImage: `linear-gradient(rgba(255,255,255,0.88), rgba(255,255,255,0.88)), url("${systemBranding.facilityPortalBgUrl}")`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                  backgroundAttachment: 'fixed'
+                }
+              : undefined
+          }
+        >
           <div className="px-4 sm:px-6 pt-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <button

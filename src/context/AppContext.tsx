@@ -87,6 +87,10 @@ interface AppContextType {
     paystackPublicKey?: string;
     paystackSecretKey?: string;
     paystackEnabled?: boolean;
+    hubtelApiId?: string;
+    hubtelApiKey?: string;
+    hubtelDisbursementAccount?: string;
+    hubtelEnabled?: boolean;
   }) => Promise<{ ok: boolean; error?: string }>;
   fetchFacilityRolePermissions: () => Promise<{
     ok: boolean;
@@ -1209,14 +1213,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const name = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
       const tagline = systemBranding.systemTagline?.trim() || 'Integrated Diagnostic Services';
       document.title = `${name} — ${tagline}`;
-      if (systemBranding.faviconUrl) {
+      const icon = systemBranding.faviconUrl || systemBranding.logoUrl;
+      if (icon) {
         let link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
         if (!link) {
           link = document.createElement('link');
           link.rel = 'icon';
           document.head.appendChild(link);
         }
-        link.href = systemBranding.faviconUrl;
+        link.href = icon;
       }
     }
   }, [systemBranding]);
@@ -2271,6 +2276,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ok: boolean;
       paystackEnabled: boolean;
       paystackPublicKey: string;
+      hubtelEnabled?: boolean;
+      hubtelApiId?: string;
+      hubtelDisbursementAccount?: string;
     }>('/api/facility/payment-settings', 'PUT', payload);
     if (!result.ok && result.code === 'mfa_step_up_required') {
       const verified = await requestStepUp();
@@ -2279,10 +2287,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ok: boolean;
         paystackEnabled: boolean;
         paystackPublicKey: string;
+        hubtelEnabled?: boolean;
+        hubtelApiId?: string;
+        hubtelDisbursementAccount?: string;
       }>('/api/facility/payment-settings', 'PUT', payload);
     }
     if (!result.ok || !result.data) {
-      return { ok: false, error: result.error || 'Paystack settings could not be saved.' };
+      return { ok: false, error: result.error || 'Payment gateway settings could not be saved.' };
     }
     setTenants((prev) =>
       prev.map((tenant) =>
@@ -2290,12 +2301,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? {
               ...tenant,
               paystackEnabled: result.data!.paystackEnabled,
-              paystackPublicKey: result.data!.paystackPublicKey
+              paystackPublicKey: result.data!.paystackPublicKey,
+              hubtelEnabled: result.data!.hubtelEnabled ?? tenant.hubtelEnabled,
+              hubtelApiId: result.data!.hubtelApiId ?? tenant.hubtelApiId,
+              hubtelDisbursementAccount:
+                result.data!.hubtelDisbursementAccount ?? tenant.hubtelDisbursementAccount
             }
           : tenant
       )
     );
-    logAudit('Updated Paystack Settings', 'Payment Gateway', 'Payment gateway keys and status updated.');
+    logAudit('Updated Payment Gateway', 'Payment Gateway', 'Paystack and Hubtel keys and status updated.');
     return { ok: true };
   };
 

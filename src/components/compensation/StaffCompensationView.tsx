@@ -23,7 +23,9 @@ import { RowAction } from '../common/RowAction';
 import type { User } from '../../types';
 import type {
   CompensationModule,
+  PayFrequency,
   PayBasis,
+  PayoutProvider,
   ProcedureAssignment,
   StaffCompensationProfile
 } from '../../types/staffCompensation';
@@ -34,6 +36,10 @@ interface ProfileForm {
   payBasis: PayBasis;
   baseSalary: string;
   salaryFrequency: 'monthly' | 'biweekly';
+  payoutFrequency: PayFrequency;
+  payoutProvider: PayoutProvider;
+  payoutNetwork: string;
+  payoutAccount: string;
   defaultProcedureFee: string;
   contractStart: string;
   contractEnd: string;
@@ -47,6 +53,10 @@ const emptyProfile = (userId = ''): ProfileForm => ({
   payBasis: 'salary',
   baseSalary: '0',
   salaryFrequency: 'monthly',
+  payoutFrequency: 'monthly',
+  payoutProvider: 'manual',
+  payoutNetwork: '',
+  payoutAccount: '',
   defaultProcedureFee: '0',
   contractStart: '',
   contractEnd: '',
@@ -60,6 +70,10 @@ const profileToForm = (profile: StaffCompensationProfile): ProfileForm => ({
   payBasis: profile.payBasis,
   baseSalary: String(profile.baseSalary),
   salaryFrequency: profile.salaryFrequency,
+  payoutFrequency: profile.payoutFrequency || 'monthly',
+  payoutProvider: profile.payoutProvider || 'manual',
+  payoutNetwork: profile.payoutNetwork || '',
+  payoutAccount: profile.payoutAccount || '',
   defaultProcedureFee: String(profile.defaultProcedureFee),
   contractStart: profile.contractStart || '',
   contractEnd: profile.contractEnd || '',
@@ -91,7 +105,8 @@ export const StaffCompensationView: React.FC = () => {
     deleteRate,
     createAssignment,
     updateAssignmentStatus,
-    payoutEarning
+    payoutEarning,
+    confirmPayout: confirmGatewayPayout
   } = useStaffCompensation();
 
   const activeUser = authenticatedUser || currentUser;
@@ -124,9 +139,25 @@ export const StaffCompensationView: React.FC = () => {
     [availableUsers, currentTenant.id]
   );
 
+  // Contract work may only be assigned to staff the facility has predefined
+  // with an active compensation profile.
+  const eligibleStaffUsers = useMemo(
+    () =>
+      staffUsers.filter((user) =>
+        profiles.some(
+          (profile) =>
+            profile.userId === user.id &&
+            profile.active &&
+            profile.payBasis !== 'salary'
+        )
+      ),
+    [staffUsers, profiles]
+  );
+
   const [search, setSearch] = useState('');
   const [profileForm, setProfileForm] = useState<ProfileForm | null>(null);
   const [rateForm, setRateForm] = useState<{
+    id?: string;
     userId: string;
     role: string;
     module: CompensationModule;
@@ -151,6 +182,9 @@ export const StaffCompensationView: React.FC = () => {
   const [formError, setFormError] = useState('');
   const [payoutTarget, setPayoutTarget] = useState<string | null>(null);
   const [payoutReference, setPayoutReference] = useState('');
+  const [payoutProvider, setPayoutProvider] = useState<PayoutProvider>('manual');
+  const [payoutNetwork, setPayoutNetwork] = useState('');
+  const [payoutAccount, setPayoutAccount] = useState('');
 
   const userName = (id?: string) => availableUsers.find((user) => user.id === id)?.name || id || '—';
 
@@ -177,6 +211,14 @@ export const StaffCompensationView: React.FC = () => {
   const paidTotal = earnings
     .filter((earning) => earning.status === 'paid')
     .reduce((sum, earning) => sum + earning.amount, 0);
+  const scheduleOutstanding = (frequency: 'daily' | 'weekly' | 'monthly') =>
+    earnings
+      .filter((earning) => {
+        if (earning.status !== 'earned') return false;
+        const profile = profiles.find((item) => item.userId === earning.userId);
+        return (profile?.payoutFrequency || 'monthly') === frequency;
+      })
+      .reduce((sum, earning) => sum + earning.amount, 0);
 
   const openProfile = (profile?: StaffCompensationProfile) => {
     setFormError('');
@@ -196,6 +238,10 @@ export const StaffCompensationView: React.FC = () => {
       payBasis: profileForm.payBasis,
       baseSalary: Number(profileForm.baseSalary) || 0,
       salaryFrequency: profileForm.salaryFrequency,
+      payoutFrequency: profileForm.payoutFrequency,
+      payoutProvider: profileForm.payoutProvider,
+      payoutNetwork: profileForm.payoutNetwork || null,
+      payoutAccount: profileForm.payoutAccount || null,
       defaultProcedureFee: Number(profileForm.defaultProcedureFee) || 0,
       contractStart: profileForm.contractStart || null,
       contractEnd: profileForm.contractEnd || null,
@@ -211,18 +257,29 @@ export const StaffCompensationView: React.FC = () => {
     setMessage('Staff compensation profile saved.');
   };
 
-  const openRate = () => {
+  const openRate = (rate?: {
+    id?: string;
+    userId?: string | null;
+    role?: string | null;
+    module: CompensationModule;
+    serviceCode: string;
+    serviceName: string;
+    feeAmount: number;
+    effectiveFrom?: string | null;
+    effectiveTo?: string | null;
+  }) => {
     setFormError('');
     setMessage('');
     setRateForm({
-      userId: staffUsers[0]?.id || '',
-      role: '',
-      module: 'radiology',
-      serviceCode: '',
-      serviceName: '',
-      feeAmount: '0',
-      effectiveFrom: new Date().toISOString().slice(0, 10),
-      effectiveTo: ''
+      id: rate?.id,
+      userId: rate?.userId || staffUsers[0]?.id || '',
+      role: rate?.role || '',
+      module: rate?.module || 'radiology',
+      serviceCode: rate?.serviceCode || '',
+      serviceName: rate?.serviceName || '',
+      feeAmount: rate ? String(rate.feeAmount) : '0',
+      effectiveFrom: rate?.effectiveFrom || new Date().toISOString().slice(0, 10),
+      effectiveTo: rate?.effectiveTo || ''
     });
   };
 
@@ -249,6 +306,7 @@ export const StaffCompensationView: React.FC = () => {
     }
     setBusy(true);
     const result = await saveRate({
+      id: rateForm.id,
       userId: rateForm.userId || null,
       role: rateForm.role || null,
       module: rateForm.module,
@@ -307,7 +365,7 @@ export const StaffCompensationView: React.FC = () => {
       serviceCode: '',
       serviceName: '',
       patientId: '',
-      assignedUserId: staffUsers[0]?.id || '',
+      assignedUserId: eligibleStaffUsers[0]?.id || '',
       assignmentRole: 'Performer',
       notes: ''
     });
@@ -356,7 +414,13 @@ export const StaffCompensationView: React.FC = () => {
   const confirmPayout = async () => {
     if (!payoutTarget) return;
     setBusy(true);
-    const result = await payoutEarning(payoutTarget, payoutReference.trim() || undefined);
+    setFormError('');
+    const result = await payoutEarning(payoutTarget, {
+      reference: payoutReference.trim() || undefined,
+      provider: payoutProvider,
+      payoutNetwork: payoutNetwork.trim() || undefined,
+      payoutAccount: payoutAccount.trim() || undefined
+    });
     setBusy(false);
     if (!result.ok) {
       setFormError(result.error || 'Payout could not be recorded.');
@@ -364,7 +428,34 @@ export const StaffCompensationView: React.FC = () => {
     }
     setPayoutTarget(null);
     setPayoutReference('');
-    setMessage('Staff earning marked paid.');
+    setPayoutNetwork('');
+    setPayoutAccount('');
+    setMessage(
+      result.data?.payoutStatus === 'pending'
+        ? 'Payout accepted by the gateway and is awaiting confirmation.'
+        : 'Staff earning marked paid.'
+    );
+  };
+
+  const confirmPendingPayout = async (earningId: string, outcome: 'paid' | 'failed') => {
+    setBusy(true);
+    setFormError('');
+    const result = await confirmGatewayPayout(earningId, outcome);
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Payout could not be confirmed.');
+      return;
+    }
+    setMessage(outcome === 'paid' ? 'Gateway payout confirmed as paid.' : 'Failed payout returned to earned.');
+  };
+
+  const openPayout = (earningId: string, userId: string) => {    const profile = profiles.find((item) => item.userId === userId);
+    setPayoutTarget(earningId);
+    setPayoutReference('');
+    setPayoutProvider(profile?.payoutProvider || 'manual');
+    setPayoutNetwork(profile?.payoutNetwork || '');
+    setPayoutAccount(profile?.payoutAccount || '');
+    setFormError('');
   };
 
   return (
@@ -391,7 +482,7 @@ export const StaffCompensationView: React.FC = () => {
           {canManageProfiles && (
             <button
               type="button"
-              onClick={openRate}
+              onClick={() => openRate()}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF]"
             >
               <Receipt className="h-3.5 w-3.5" /> Procedure Rate
@@ -417,6 +508,17 @@ export const StaffCompensationView: React.FC = () => {
           { label: 'Paid to date', value: `${currentTenant.currency} ${paidTotal.toFixed(2)}`, hint: 'Procedure earnings', tone: 'success' }
         ]}
       />
+
+      <div className="flex flex-wrap gap-2 text-[11px] font-semibold text-slate-600">
+        {(['daily', 'weekly', 'monthly'] as const).map((frequency) => (
+          <span key={frequency} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 capitalize">
+            {frequency} payout ·{' '}
+            <span className="font-mono text-slate-900">
+              {currentTenant.currency} {scheduleOutstanding(frequency).toFixed(2)}
+            </span>
+          </span>
+        ))}
+      </div>
 
       {loading && (
         <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 text-xs font-semibold text-slate-500">
@@ -459,6 +561,7 @@ export const StaffCompensationView: React.FC = () => {
                 <th className="px-4 py-3">Pay basis</th>
                 <th className="px-4 py-3">Base salary</th>
                 <th className="px-4 py-3">Default procedure fee</th>
+                <th className="px-4 py-3">Payout</th>
                 <th className="px-4 py-3">Contract</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Action</th>
@@ -478,6 +581,10 @@ export const StaffCompensationView: React.FC = () => {
                     {currentTenant.currency} {profile.defaultProcedureFee.toFixed(2)}
                   </td>
                   <td className="px-4 py-3 text-[10px] text-slate-500">
+                    <span className="capitalize">{profile.payoutFrequency || 'monthly'}</span>
+                    <div className="capitalize">{profile.payoutProvider || 'manual'}</div>
+                  </td>
+                  <td className="px-4 py-3 text-[10px] text-slate-500">
                     {profile.contractStart || '—'} → {profile.contractEnd || '—'}
                   </td>
                   <td className="px-4 py-3">
@@ -495,7 +602,7 @@ export const StaffCompensationView: React.FC = () => {
                 </tr>
               ))}
               {visibleProfiles.length === 0 && (
-                <tr><td colSpan={8} className="px-4 py-10 text-center text-xs text-slate-400">No compensation profiles match.</td></tr>
+                <tr><td colSpan={9} className="px-4 py-10 text-center text-xs text-slate-400">No compensation profiles match.</td></tr>
               )}
             </tbody>
           </table>
@@ -539,9 +646,14 @@ export const StaffCompensationView: React.FC = () => {
                   </td>
                   <td className="px-4 py-3 text-right">
                     {canManageProfiles && (
-                      <RowAction variant="danger" icon={<Trash2 className="h-3 w-3" />} onClick={() => void deleteRate(rate.id)}>
-                        Delete
-                      </RowAction>
+                      <div className="flex justify-end gap-1.5">
+                        <RowAction variant="secondary" icon={<Pencil className="h-3 w-3" />} onClick={() => openRate(rate)}>
+                          Edit
+                        </RowAction>
+                        <RowAction variant="danger" icon={<Trash2 className="h-3 w-3" />} onClick={() => void deleteRate(rate.id)}>
+                          Delete
+                        </RowAction>
+                      </div>
                     )}
                   </td>
                 </tr>
@@ -596,7 +708,11 @@ export const StaffCompensationView: React.FC = () => {
                       <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${earning?.status === 'paid' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : earning?.status === 'earned' ? 'border-sky-200 bg-sky-50 text-sky-700' : earning?.status === 'void' ? 'border-slate-200 bg-slate-100 text-slate-500' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
                         {earning?.status || 'not created'}
                       </span>
-                      {earning?.payoutReference && <div className="mt-1 text-[9px] text-slate-400">{earning.payoutReference}</div>}
+                      {earning?.payoutReference && (
+                        <div className="mt-1 text-[9px] text-slate-400">
+                          {earning.payoutProvider || 'manual'} · {earning.payoutStatus || earning.status} · {earning.payoutReference}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-mono text-[10px] text-slate-500">{new Date(assignment.assignedAt).toLocaleString()}</td>
                     <td className="px-4 py-3">
@@ -607,10 +723,20 @@ export const StaffCompensationView: React.FC = () => {
                             <RowAction variant="danger" onClick={() => void markStatus(assignment, 'cancelled')}>Cancel</RowAction>
                           </>
                         )}
-                        {canPayout && earning?.status === 'earned' && (
-                          <RowAction variant="primary" onClick={() => { setPayoutTarget(earning.id); setPayoutReference(''); }}>
+                        {canPayout && earning?.status === 'earned' && earning.payoutStatus !== 'pending' && (
+                          <RowAction variant="primary" onClick={() => openPayout(earning.id, earning.userId)}>
                             Pay
                           </RowAction>
+                        )}
+                        {canPayout && earning?.payoutStatus === 'pending' && (
+                          <>
+                            <RowAction variant="success" onClick={() => void confirmPendingPayout(earning.id, 'paid')}>
+                              Confirm paid
+                            </RowAction>
+                            <RowAction variant="danger" onClick={() => void confirmPendingPayout(earning.id, 'failed')}>
+                              Failed
+                            </RowAction>
+                          </>
                         )}
                       </div>
                     </td>
@@ -669,6 +795,30 @@ export const StaffCompensationView: React.FC = () => {
                   <option value="monthly">Monthly</option>
                   <option value="biweekly">Bi-weekly</option>
                 </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Payout schedule
+                <select value={profileForm.payoutFrequency} onChange={(event) => setProfileForm({ ...profileForm, payoutFrequency: event.target.value as PayFrequency })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="monthly">Monthly</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Payout gateway
+                <select value={profileForm.payoutProvider} onChange={(event) => setProfileForm({ ...profileForm, payoutProvider: event.target.value as PayoutProvider })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="manual">Manual / payroll</option>
+                  <option value="paystack">Paystack</option>
+                  <option value="hubtel">Hubtel</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Payout network
+                <input value={profileForm.payoutNetwork} onChange={(event) => setProfileForm({ ...profileForm, payoutNetwork: event.target.value })} placeholder="MTN, Telecel, bank name or code" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Payout account
+                <input value={profileForm.payoutAccount} onChange={(event) => setProfileForm({ ...profileForm, payoutAccount: event.target.value })} placeholder="Mobile-money number or bank account" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
               </label>
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Default procedure fee
@@ -768,6 +918,10 @@ export const StaffCompensationView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
             <h3 className="text-sm font-bold text-slate-900">Assign procedure to staff</h3>
+            <p className="mt-1 text-[11px] text-slate-500">
+              The same procedure can be assigned to more than one contract staff member; each assignment earns its
+              own procedure fee.
+            </p>
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Module
@@ -780,8 +934,13 @@ export const StaffCompensationView: React.FC = () => {
                 Staff member
                 <select value={assignmentForm.assignedUserId} onChange={(event) => setAssignmentForm({ ...assignmentForm, assignedUserId: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
                   <option value="">Select staff…</option>
-                  {staffUsers.map((user) => <option key={user.id} value={user.id}>{user.name} · {user.role}</option>)}
+                  {eligibleStaffUsers.map((user) => <option key={user.id} value={user.id}>{user.name} · {user.role}</option>)}
                 </select>
+                {eligibleStaffUsers.length === 0 && (
+                  <div className="text-[10px] font-semibold text-amber-700">
+                    Predefine a per-procedure or mixed compensation profile before assigning procedures.
+                  </div>
+                )}
               </label>
               <label className="space-y-1 text-[11px] font-semibold text-slate-600 sm:col-span-2">
                 Order
@@ -851,13 +1010,42 @@ export const StaffCompensationView: React.FC = () => {
       {payoutTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
-            <h3 className="text-sm font-bold text-slate-900">Record staff payout</h3>
-            <p className="mt-1 text-xs text-slate-500">Confirm the earning has been paid and enter the payment reference.</p>
-            <input value={payoutReference} onChange={(event) => setPayoutReference(event.target.value)} placeholder="Bank, MoMo or payroll reference" className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+            <h3 className="text-sm font-bold text-slate-900">Pay staff earning</h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Choose a gateway to disburse automatically, or record a manual payroll reference.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-3">
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Payout method
+                <select value={payoutProvider} onChange={(event) => setPayoutProvider(event.target.value as PayoutProvider)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                  <option value="manual">Manual / payroll reference</option>
+                  <option value="paystack">Paystack transfer</option>
+                  <option value="hubtel">Hubtel disbursement</option>
+                </select>
+              </label>
+              {payoutProvider !== 'manual' && (
+                <>
+                  <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                    Payout network
+                    <input value={payoutNetwork} onChange={(event) => setPayoutNetwork(event.target.value)} placeholder="MTN, Telecel, bank name or code" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                  </label>
+                  <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                    Payout account
+                    <input value={payoutAccount} onChange={(event) => setPayoutAccount(event.target.value)} placeholder="Mobile-money number or bank account" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+                  </label>
+                </>
+              )}
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                {payoutProvider === 'manual' ? 'Payment reference' : 'Reference (optional)'}
+                <input value={payoutReference} onChange={(event) => setPayoutReference(event.target.value)} placeholder="Bank, MoMo or payroll reference" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              </label>
+            </div>
             {formError && <div className="mt-2 text-[11px] font-semibold text-rose-700">{formError}</div>}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setPayoutTarget(null)} className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">Cancel</button>
-              <button type="button" onClick={() => void confirmPayout()} disabled={busy} className="rounded-xl bg-emerald-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60">Mark paid</button>
+              <button type="button" onClick={() => void confirmPayout()} disabled={busy} className="rounded-xl bg-emerald-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60">
+                {payoutProvider === 'manual' ? 'Mark paid' : 'Send payout'}
+              </button>
             </div>
           </div>
         </div>

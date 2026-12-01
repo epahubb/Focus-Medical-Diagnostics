@@ -39,7 +39,16 @@ interface StaffCompensationContextType {
   ) => Promise<ApiResult<null>>;
   payoutEarning: (
     id: string,
-    reference?: string
+    payload?: {
+      reference?: string;
+      provider?: 'manual' | 'paystack' | 'hubtel';
+      payoutNetwork?: string;
+      payoutAccount?: string;
+    }
+  ) => Promise<ApiResult<StaffEarning>>;
+  confirmPayout: (
+    id: string,
+    outcome: 'paid' | 'failed'
   ) => Promise<ApiResult<StaffEarning>>;
 }
 
@@ -188,14 +197,28 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
     return { ok: true };
   };
 
-  const payoutEarning: StaffCompensationContextType['payoutEarning'] = async (id, reference) => {
-    const result = await request<{ ok: boolean; earning: StaffEarning }>(
+  const payoutEarning: StaffCompensationContextType['payoutEarning'] = async (id, payload) => {
+    const result = await request<{ ok: boolean; earning: StaffEarning; pending?: boolean; message?: string }>(
       `/api/staff-compensation/earnings/${encodeURIComponent(id)}/payout`,
       'POST',
-      { reference }
+      payload || {}
     );
     if (!result.ok || !result.data?.earning) {
       return { ok: false, error: result.error || 'Earning could not be paid out.' };
+    }
+    const earning = result.data.earning;
+    setEarnings((prev) => prev.map((item) => (item.id === earning.id ? earning : item)));
+    return { ok: true, data: earning };
+  };
+
+  const confirmPayout: StaffCompensationContextType['confirmPayout'] = async (id, outcome) => {
+    const result = await request<{ ok: boolean; earning: StaffEarning }>(
+      `/api/staff-compensation/earnings/${encodeURIComponent(id)}/confirm-payout`,
+      'POST',
+      { outcome }
+    );
+    if (!result.ok || !result.data?.earning) {
+      return { ok: false, error: result.error || 'Payout could not be confirmed.' };
     }
     const earning = result.data.earning;
     setEarnings((prev) => prev.map((item) => (item.id === earning.id ? earning : item)));
@@ -217,7 +240,8 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
         deleteRate,
         createAssignment,
         updateAssignmentStatus,
-        payoutEarning
+        payoutEarning,
+        confirmPayout
       }}
     >
       {children}

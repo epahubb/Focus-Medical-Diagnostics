@@ -34,11 +34,20 @@ export const FacilitySettingsView: React.FC = () => {
   const [paystackSaving, setPaystackSaving] = useState(false);
   const [paystackMessage, setPaystackMessage] = useState('');
   const [paystackError, setPaystackError] = useState('');
+  const [hubtelApiId, setHubtelApiId] = useState(currentTenant.hubtelApiId || '');
+  const [hubtelApiKey, setHubtelApiKey] = useState('');
+  const [hubtelDisbursementAccount, setHubtelDisbursementAccount] = useState(
+    currentTenant.hubtelDisbursementAccount || ''
+  );
+  const [hubtelEnabled, setHubtelEnabled] = useState(Boolean(currentTenant.hubtelEnabled));
 
   useEffect(() => {
     setDraft(currentTenant);
     setPaystackPublicKey(currentTenant.paystackPublicKey || '');
     setPaystackEnabled(Boolean(currentTenant.paystackEnabled));
+    setHubtelApiId(currentTenant.hubtelApiId || '');
+    setHubtelDisbursementAccount(currentTenant.hubtelDisbursementAccount || '');
+    setHubtelEnabled(Boolean(currentTenant.hubtelEnabled));
   }, [currentTenant]);
 
   const savePaystack = async () => {
@@ -48,15 +57,20 @@ export const FacilitySettingsView: React.FC = () => {
     const result = await savePaystackSettings({
       paystackPublicKey,
       ...(paystackSecretKey.trim() ? { paystackSecretKey: paystackSecretKey.trim() } : {}),
-      paystackEnabled
+      paystackEnabled,
+      hubtelApiId,
+      ...(hubtelApiKey.trim() ? { hubtelApiKey: hubtelApiKey.trim() } : {}),
+      hubtelDisbursementAccount,
+      hubtelEnabled
     });
     setPaystackSaving(false);
     if (!result.ok) {
-      setPaystackError(result.error || 'Paystack settings could not be saved.');
+      setPaystackError(result.error || 'Payment gateway settings could not be saved.');
       return;
     }
     setPaystackSecretKey('');
-    setPaystackMessage('Paystack settings saved. The secret key is stored server-side and is never returned to the browser.');
+    setHubtelApiKey('');
+    setPaystackMessage('Payment gateway settings saved. Secret keys are stored server-side and never returned to the browser.');
   };
 
   const webhookUrl = typeof window !== 'undefined'
@@ -475,6 +489,86 @@ export const FacilitySettingsView: React.FC = () => {
             <p className="text-[10px] leading-relaxed text-slate-400">
               Get keys from Paystack Dashboard → Settings → API Keys &amp; Webhooks, then paste the webhook URL into
               Paystack so settlement confirmations are delivered automatically.
+            </p>
+          </div>
+          )}
+
+          {isSuperAdmin && (
+          <div className="space-y-3 rounded-2xl border border-amber-200 bg-white p-5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                  <CreditCard className="h-4 w-4 text-amber-600" /> Hubtel payouts
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Disburse staff commission to mobile money wallets or Ghanaian bank accounts.
+                </p>
+              </div>
+              <span
+                className={`rounded-lg px-2 py-1 text-[9px] font-bold uppercase ${
+                  hubtelEnabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {hubtelEnabled ? 'Enabled' : 'Not enabled'}
+              </span>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">API ID</label>
+              <input
+                value={hubtelApiId}
+                disabled={!canManage}
+                onChange={(e) => setHubtelApiId(e.target.value)}
+                placeholder="Hubtel Payments API ID"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-[11px] font-semibold text-slate-900 disabled:bg-slate-50"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">API key</label>
+              <input
+                type="password"
+                value={hubtelApiKey}
+                disabled={!canManage}
+                onChange={(e) => setHubtelApiKey(e.target.value)}
+                placeholder={currentTenant.hubtelEnabled ? 'Leave blank to keep existing key' : 'Hubtel Payments API key'}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-[11px] font-semibold text-slate-900 disabled:bg-slate-50"
+              />
+              <p className="mt-1 text-[10px] text-slate-400">
+                Stored server-side only and never returned to the browser.
+              </p>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Disbursement account</label>
+              <input
+                value={hubtelDisbursementAccount}
+                disabled={!canManage}
+                onChange={(e) => setHubtelDisbursementAccount(e.target.value)}
+                placeholder="Hubtel disbursement account number"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-[11px] font-semibold text-slate-900 disabled:bg-slate-50"
+              />
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={hubtelEnabled}
+                disabled={!canManage}
+                onChange={(e) => setHubtelEnabled(e.target.checked)}
+                className="h-4 w-4 accent-[#2589FF]"
+              />
+              Enable Hubtel staff payouts
+            </label>
+            <button
+              type="button"
+              onClick={() => void savePaystack()}
+              disabled={!canManage || paystackSaving}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-700 px-4 py-2 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50"
+            >
+              {paystackSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              {paystackSaving ? 'Saving…' : 'Save Hubtel settings'}
+            </button>
+            <p className="text-[10px] leading-relaxed text-slate-400">
+              Use Hubtel Payments API keys and the disbursement account. Payouts must be funded in your Hubtel
+              disbursement wallet.
             </p>
           </div>
           )}

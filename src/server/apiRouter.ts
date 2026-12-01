@@ -783,6 +783,10 @@ function sanitizePublicTenant(row: typeof tenants.$inferSelect) {
     paystackSecretKey: _psk,
     paystackPublicKey: _ppk,
     paystackEnabled: _pe,
+    hubtelApiId: _hai,
+    hubtelApiKey: _hak,
+    hubtelDisbursementAccount: _hda,
+    hubtelEnabled: _he,
     mnotifyApiKey: _mnk,
     whatsappAccessToken: _wat,
     telegramBotToken: _tbt,
@@ -804,6 +808,10 @@ function sanitizeStaffTenant(row: typeof tenants.$inferSelect, role: string) {
     paystackSecretKey: _psk,
     paystackPublicKey: _ppk,
     paystackEnabled: _pe,
+    hubtelApiId: _hai,
+    hubtelApiKey: _hak,
+    hubtelDisbursementAccount: _hda,
+    hubtelEnabled: _he,
     mnotifyApiKey: _mnk,
     whatsappAccessToken: _wat,
     telegramBotToken: _tbt,
@@ -814,9 +822,17 @@ function sanitizeStaffTenant(row: typeof tenants.$inferSelect, role: string) {
     ...(role === 'super_admin'
       ? {
           paystackPublicKey: row.paystackPublicKey,
-          paystackEnabled: Boolean(row.paystackEnabled && (row.paystackPublicKey || row.paystackSecretKey))
+          paystackEnabled: Boolean(row.paystackEnabled && (row.paystackPublicKey || row.paystackSecretKey)),
+          hubtelApiId: row.hubtelApiId,
+          hubtelDisbursementAccount: row.hubtelDisbursementAccount,
+          hubtelEnabled: Boolean(
+            row.hubtelEnabled && row.hubtelApiId && row.hubtelApiKey && row.hubtelDisbursementAccount
+          )
         }
       : {}),
+    hubtelConfigured: Boolean(
+      row.hubtelEnabled && row.hubtelApiId && row.hubtelApiKey && row.hubtelDisbursementAccount
+    ),
     mnotifyEnabled: Boolean(row.mnotifyEnabled && row.mnotifyApiKey),
     whatsappConfigured: Boolean(
       row.whatsappEnabled && row.whatsappAccessToken && row.whatsappPhoneNumberId
@@ -5276,6 +5292,8 @@ async function syncProcedureAssignmentsForOrder(params: {
   module: 'lab' | 'radiology';
   orderId: string;
   actorName: string;
+  /** When set, only assignments with one of these roles complete at this stage. */
+  completeRoles?: string[];
 }): Promise<void> {
   const openAssignments = await db
     .select()
@@ -5289,10 +5307,18 @@ async function syncProcedureAssignmentsForOrder(params: {
         ne(procedureAssignments.status, 'cancelled')
       )
     );
-  if (openAssignments.length === 0) return;
+  const roleFilter = params.completeRoles
+    ? new Set(params.completeRoles.map((role) => role.trim().toLowerCase()))
+    : null;
+  const assignments = roleFilter
+    ? openAssignments.filter((assignment) =>
+        roleFilter.has((assignment.assignmentRole || '').trim().toLowerCase())
+      )
+    : openAssignments;
+  if (assignments.length === 0) return;
 
   const now = new Date().toISOString();
-  for (const assignment of openAssignments) {
+  for (const assignment of assignments) {
     await db
       .update(procedureAssignments)
       .set({ status: 'completed', completedAt: assignment.completedAt || now, updatedAt: now })
@@ -5340,7 +5366,7 @@ async function syncProcedureAssignmentsForOrder(params: {
     role: 'System',
     module: 'Staff Compensation',
     action: 'Procedure Earnings Accrued',
-    details: `${params.module} order ${params.orderId} completed; ${openAssignments.length} procedure assignment(s) marked completed and earned.`,
+    details: `${params.module} order ${params.orderId} completed; ${assignments.length} procedure assignment(s) marked completed and earned.`,
     timestamp: now
   });
 }
@@ -5856,6 +5882,23 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
       typeof body.paystackEnabled === 'boolean'
         ? body.paystackEnabled
         : existingTenant?.paystackEnabled ?? Boolean(nextPaystackPublicKey || nextPaystackSecretKey);
+    const nextHubtelApiId =
+      body.hubtelApiId !== undefined
+        ? asTrimmedString(body.hubtelApiId, 160) || null
+        : existingTenant?.hubtelApiId ?? null;
+    const nextHubtelApiKey =
+      asTrimmedString(body.hubtelApiKey, 200) ||
+      existingTenant?.hubtelApiKey ||
+      null;
+    const nextHubtelDisbursementAccount =
+      body.hubtelDisbursementAccount !== undefined
+        ? asTrimmedString(body.hubtelDisbursementAccount, 80) || null
+        : existingTenant?.hubtelDisbursementAccount ?? null;
+    const nextHubtelEnabled =
+      typeof body.hubtelEnabled === 'boolean'
+        ? body.hubtelEnabled
+        : existingTenant?.hubtelEnabled ??
+          Boolean(nextHubtelApiId && nextHubtelApiKey && nextHubtelDisbursementAccount);
     const nextMnotifyApiKey =
       body.mnotifyApiKey !== undefined
         ? asTrimmedString(body.mnotifyApiKey, 160) || null
@@ -5922,6 +5965,18 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
       body.procedureCommissions !== undefined
         ? sanitizeProcedureCommissions(body.procedureCommissions)
         : existingTenant?.procedureCommissions ?? [];
+    const nextProcedureCategories = Array.from(
+      new Set(
+        (body.procedureCategories !== undefined
+          ? Array.isArray(body.procedureCategories)
+            ? body.procedureCategories
+            : []
+          : existingTenant?.procedureCategories ?? []
+        )
+          .map((category) => asTrimmedString(category, 80))
+          .filter((category) => category.length > 0)
+      )
+    ).slice(0, 80);
 
     await db
       .insert(tenants)
@@ -5971,6 +6026,10 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
         paystackPublicKey: nextPaystackPublicKey,
         paystackSecretKey: nextPaystackSecretKey,
         paystackEnabled: nextPaystackEnabled,
+        hubtelApiId: nextHubtelApiId,
+        hubtelApiKey: nextHubtelApiKey,
+        hubtelDisbursementAccount: nextHubtelDisbursementAccount,
+        hubtelEnabled: nextHubtelEnabled,
         mnotifyApiKey: nextMnotifyApiKey,
         mnotifySenderId: nextMnotifySenderId,
         mnotifyEnabled: nextMnotifyEnabled,
@@ -5985,7 +6044,8 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
         referralCommissionMode: nextCommissionMode,
         referralCommissionType: nextCommissionType,
         referralCommissionValue: nextCommissionValue,
-        procedureCommissions: nextProcedureCommissions
+        procedureCommissions: nextProcedureCommissions,
+        procedureCategories: nextProcedureCategories
       })
       .onConflictDoUpdate({
         target: tenants.id,
@@ -6032,6 +6092,10 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
           paystackPublicKey: nextPaystackPublicKey,
           paystackSecretKey: nextPaystackSecretKey,
           paystackEnabled: nextPaystackEnabled,
+          hubtelApiId: nextHubtelApiId,
+          hubtelApiKey: nextHubtelApiKey,
+          hubtelDisbursementAccount: nextHubtelDisbursementAccount,
+          hubtelEnabled: nextHubtelEnabled,
           mnotifyApiKey: nextMnotifyApiKey,
           mnotifySenderId: nextMnotifySenderId,
           mnotifyEnabled: nextMnotifyEnabled,
@@ -6047,6 +6111,7 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
           referralCommissionType: nextCommissionType,
           referralCommissionValue: nextCommissionValue,
           procedureCommissions: nextProcedureCommissions,
+          procedureCategories: nextProcedureCategories,
           updatedAt: new Date()
         }
       });
@@ -6131,7 +6196,15 @@ apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) 
     }
 
     const body = req.body as
-      | { paystackPublicKey?: unknown; paystackSecretKey?: unknown; paystackEnabled?: unknown }
+      | {
+          paystackPublicKey?: unknown;
+          paystackSecretKey?: unknown;
+          paystackEnabled?: unknown;
+          hubtelApiId?: unknown;
+          hubtelApiKey?: unknown;
+          hubtelDisbursementAccount?: unknown;
+          hubtelEnabled?: unknown;
+        }
       | undefined;
     const publicKeyProvided = body?.paystackPublicKey !== undefined;
     const secretKeyProvided = body?.paystackSecretKey !== undefined;
@@ -6161,34 +6234,68 @@ apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) 
       return;
     }
 
+    const nextHubtelApiId =
+      body?.hubtelApiId !== undefined
+        ? asTrimmedString(body.hubtelApiId, 160) || null
+        : tenant.hubtelApiId;
+    const suppliedHubtelKey =
+      body?.hubtelApiKey !== undefined ? asTrimmedString(body.hubtelApiKey, 200) : '';
+    const nextHubtelApiKey = suppliedHubtelKey || tenant.hubtelApiKey;
+    const nextHubtelAccount =
+      body?.hubtelDisbursementAccount !== undefined
+        ? asTrimmedString(body.hubtelDisbursementAccount, 80) || null
+        : tenant.hubtelDisbursementAccount;
+    const nextHubtelEnabled =
+      typeof body?.hubtelEnabled === 'boolean' ? body.hubtelEnabled : Boolean(tenant.hubtelEnabled);
+    if (nextHubtelEnabled && (!nextHubtelApiId || !nextHubtelApiKey || !nextHubtelAccount)) {
+      sendError(
+        res,
+        400,
+        'The Hubtel API ID, API key and disbursement account are required before Hubtel payouts can be enabled.',
+        'hubtel_credentials_required'
+      );
+      return;
+    }
+
     await db
       .update(tenants)
       .set({
         paystackPublicKey: nextPublicKey,
         paystackSecretKey: nextSecretKey,
         paystackEnabled: nextEnabled,
+        hubtelApiId: nextHubtelApiId,
+        hubtelApiKey: nextHubtelApiKey,
+        hubtelDisbursementAccount: nextHubtelAccount,
+        hubtelEnabled: nextHubtelEnabled,
         updatedAt: new Date()
       })
       .where(eq(tenants.id, tenant.id));
 
     await db.insert(auditLogs).values({
-      id: `log-paystack-settings-${crypto.randomUUID()}`,
+      id: `log-gateway-settings-${crypto.randomUUID()}`,
       tenantId: tenant.id,
       userName: authz.user.name,
       role: authz.user.role,
       module: 'Payment Gateway',
-      action: 'Updated Paystack Settings',
+      action: 'Updated Payment Gateway Settings',
       details: `Paystack ${nextEnabled ? 'enabled' : 'disabled'}; public key ${
         nextPublicKey ? 'present' : 'missing'
-      }; secret key ${suppliedSecret ? 'rotated' : 'unchanged'}.`,
+      }; secret key ${suppliedSecret ? 'rotated' : 'unchanged'}. Hubtel ${
+        nextHubtelEnabled ? 'enabled' : 'disabled'
+      }; API key ${suppliedHubtelKey ? 'rotated' : 'unchanged'}; disbursement account ${
+        nextHubtelAccount ? 'present' : 'missing'
+      }.`,
       timestamp: new Date().toISOString()
     });
 
-    // The secret key is never returned to the browser.
+    // Secret keys are never returned to the browser.
     res.json({
       ok: true,
       paystackEnabled: nextEnabled,
-      paystackPublicKey: nextPublicKey || ''
+      paystackPublicKey: nextPublicKey || '',
+      hubtelEnabled: nextHubtelEnabled,
+      hubtelApiId: nextHubtelApiId || '',
+      hubtelDisbursementAccount: nextHubtelAccount || ''
     });
   } catch (err) {
     handleRouteError(res, 'update payment gateway settings', err);
@@ -7151,11 +7258,18 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
 
     await syncReferralCommissionForOrder(id);
     if (o.status === 'acquired' || o.status === 'reported' || o.status === 'verified') {
+      // Acquisition completes the performing radiographer/sonographer's work;
+      // the reporting radiologist is only paid once the report is issued.
+      const completeRoles =
+        o.status === 'acquired'
+          ? ['Radiographer', 'Sonographer']
+          : undefined;
       await syncProcedureAssignmentsForOrder({
         tenantId: existing[0].tenantId,
         module: 'radiology',
         orderId: id,
-        actorName: authUser.name
+        actorName: authUser.name,
+        completeRoles
       });
     }
     res.json({ ok: true });
@@ -10062,6 +10176,202 @@ async function paystackRequest<T>(
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Staff payout gateways (Paystack transfers, Hubtel disbursements)     */
+/* ------------------------------------------------------------------ */
+
+type GatewayPayoutResult =
+  | { ok: true; pending: boolean; reference: string; message: string }
+  | { ok: false; message: string };
+
+function isMobileMoneyNetwork(network: string): boolean {
+  return /mtn|telecel|vodafone|airteltigo|tigo|momo/i.test(network);
+}
+
+function paystackBankCode(network: string): string {
+  const value = network.trim().toUpperCase();
+  if (/MTN/.test(value)) return 'MTN';
+  if (/TELECEL|VODAFONE/.test(value)) return 'VOD';
+  if (/AIRTELTIGO|TIGO/.test(value)) return 'ATL';
+  return value;
+}
+
+function hubtelChannel(network: string): string {
+  const value = network.trim().toUpperCase();
+  if (/MTN/.test(value)) return 'mtn-gh';
+  if (/TELECEL|VODAFONE/.test(value)) return 'vodafone-gh';
+  if (/AIRTELTIGO|TIGO/.test(value)) return 'tigo-gh';
+  return 'mtn-gh';
+}
+
+function normalizeMsisdn(value: string): string {
+  const digits = value.replace(/\D/g, '');
+  if (digits.startsWith('233')) return digits;
+  if (digits.startsWith('0')) return `233${digits.slice(1)}`;
+  return digits;
+}
+
+async function paystackTransferPayout(params: {
+  secretKey: string;
+  amount: number;
+  currency: string;
+  network: string;
+  accountNumber: string;
+  recipientName: string;
+  email?: string;
+  reference: string;
+}): Promise<GatewayPayoutResult> {
+  const mobile = isMobileMoneyNetwork(params.network);
+  const recipient = await paystackRequest<{
+    status?: boolean;
+    message?: string;
+    data?: { recipient_code?: string };
+  }>('/transferrecipient', params.secretKey, {
+    method: 'POST',
+    body: JSON.stringify({
+      type: mobile ? 'mobile_money' : 'ghipss',
+      name: params.recipientName,
+      account_number: mobile ? normalizeMsisdn(params.accountNumber) : params.accountNumber,
+      bank_code: paystackBankCode(params.network),
+      currency: params.currency,
+      metadata: { purpose: 'staff_commission' }
+    })
+  });
+  const recipientCode = recipient.body?.data?.recipient_code;
+  if (!recipient.ok || !recipientCode) {
+    return {
+      ok: false,
+      message: recipient.body?.message || recipient.error || 'Paystack could not create a transfer recipient.'
+    };
+  }
+
+  const transfer = await paystackRequest<{
+    status?: boolean;
+    message?: string;
+    data?: { status?: string; reference?: string; transfer_code?: string };
+  }>('/transfer', params.secretKey, {
+    method: 'POST',
+    body: JSON.stringify({
+      source: 'balance',
+      amount: Math.round(params.amount * 100),
+      currency: params.currency,
+      recipient: recipientCode,
+      reason: 'Staff commission payout',
+      reference: params.reference
+    })
+  });
+  if (!transfer.ok) {
+    return { ok: false, message: transfer.body?.message || transfer.error || 'Paystack transfer failed.' };
+  }
+  const state = transfer.body?.data?.status;
+  if (state === 'success') {
+    return {
+      ok: true,
+      pending: false,
+      reference: transfer.body?.data?.reference || params.reference,
+      message: 'Paystack transfer completed.'
+    };
+  }
+  if (state === 'pending' || state === 'otp' || state === 'queued' || state === 'processing') {
+    return {
+      ok: true,
+      pending: true,
+      reference: transfer.body?.data?.reference || params.reference,
+      message: 'Paystack accepted the transfer and is processing it.'
+    };
+  }
+  return {
+    ok: false,
+    message: transfer.body?.message || `Paystack returned transfer status "${state || 'unknown'}".`
+  };
+}
+
+async function hubtelTransferPayout(params: {
+  apiId: string;
+  apiKey: string;
+  disbursementAccount: string;
+  amount: number;
+  network: string;
+  accountNumber: string;
+  recipientName: string;
+  email?: string;
+  reference: string;
+  callbackUrl: string;
+}): Promise<GatewayPayoutResult> {
+  const auth = Buffer.from(`${params.apiId}:${params.apiKey}`).toString('base64');
+  const mobile = isMobileMoneyNetwork(params.network);
+  const endpoint = mobile
+    ? `/api/merchants/${encodeURIComponent(params.disbursementAccount)}/send/mobilemoney`
+    : `/api/merchants/${encodeURIComponent(params.disbursementAccount)}/send/bank/gh/${encodeURIComponent(
+        paystackBankCode(params.network)
+      )}`;
+  const body = mobile
+    ? {
+        RecipientName: params.recipientName,
+        RecipientMsisdn: normalizeMsisdn(params.accountNumber),
+        CustomerEmail: params.email || undefined,
+        Channel: hubtelChannel(params.network),
+        Amount: Number(params.amount.toFixed(2)),
+        PrimaryCallbackURL: params.callbackUrl,
+        Description: 'Staff commission payout',
+        ClientReference: params.reference
+      }
+    : {
+        Amount: Number(params.amount.toFixed(2)),
+        PrimaryCallbackURL: params.callbackUrl,
+        Description: 'Staff commission payout',
+        BankAccountNumber: params.accountNumber,
+        BankAccountName: params.recipientName,
+        ClientReference: params.reference
+      };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const base = process.env.HUBTEL_PAYOUT_BASE || 'https://smp.hubtel.com';
+    const res = await fetch(`${base}${endpoint}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+    const json = (await res.json().catch(() => null)) as
+      | { ResponseCode?: string; Data?: { TransactionId?: string; ClientReference?: string; Description?: string } }
+      | null;
+    const code = json?.ResponseCode;
+    if (res.ok && (code === '0000' || code === '0001')) {
+      return {
+        ok: true,
+        pending: code === '0001',
+        reference: json?.Data?.TransactionId || json?.Data?.ClientReference || params.reference,
+        message:
+          code === '0000'
+            ? 'Hubtel payout completed.'
+            : 'Hubtel accepted the payout and will confirm the final status.'
+      };
+    }
+    return {
+      ok: false,
+      message:
+        json?.Data?.Description ||
+        (code ? `Hubtel returned response code ${code}.` : 'Hubtel payout failed.')
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Hubtel did not respond in time.'
+          : 'Hubtel is unreachable.'
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 interface PaystackVerifyData {
   status?: string;
   reference?: string;
@@ -12467,6 +12777,20 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
     const baseSalary = Math.max(0, Number(req.body?.baseSalary) || 0);
     const defaultProcedureFee = Math.max(0, Number(req.body?.defaultProcedureFee) || 0);
     const salaryFrequency = req.body?.salaryFrequency === 'biweekly' ? 'biweekly' : 'monthly';
+    const payoutFrequency =
+      req.body?.payoutFrequency === 'daily'
+        ? 'daily'
+        : req.body?.payoutFrequency === 'weekly'
+        ? 'weekly'
+        : 'monthly';
+    const payoutProvider =
+      req.body?.payoutProvider === 'paystack'
+        ? 'paystack'
+        : req.body?.payoutProvider === 'hubtel'
+        ? 'hubtel'
+        : 'manual';
+    const payoutNetwork = asTrimmedString(req.body?.payoutNetwork, 80) || null;
+    const payoutAccount = asTrimmedString(req.body?.payoutAccount, 120) || null;
     const active = req.body?.active !== false;
     const contractStart = asTrimmedString(req.body?.contractStart, 40) || null;
     const contractEnd = asTrimmedString(req.body?.contractEnd, 40) || null;
@@ -12491,6 +12815,10 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
       payBasis,
       baseSalary: Number(baseSalary.toFixed(2)),
       salaryFrequency,
+      payoutFrequency,
+      payoutProvider,
+      payoutNetwork,
+      payoutAccount,
       defaultProcedureFee: Number(defaultProcedureFee.toFixed(2)),
       currency: asTrimmedString(req.body?.currency, 8) || 'GHS',
       contractStart,
@@ -12510,6 +12838,10 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
           payBasis: record.payBasis,
           baseSalary: record.baseSalary,
           salaryFrequency: record.salaryFrequency,
+          payoutFrequency: record.payoutFrequency,
+          payoutProvider: record.payoutProvider,
+          payoutNetwork: record.payoutNetwork,
+          payoutAccount: record.payoutAccount,
           defaultProcedureFee: record.defaultProcedureFee,
           currency: record.currency,
           contractStart: record.contractStart,
@@ -12683,6 +13015,15 @@ apiRouter.post('/staff-compensation/assignments', async (req: Request, res: Resp
     const profile = profileRows[0];
     if (!profile) {
       sendError(res, 400, 'Configure an active compensation profile for this staff member first.', 'profile_required');
+      return;
+    }
+    if (profile.payBasis === 'salary') {
+      sendError(
+        res,
+        400,
+        'This staff member is on salary only. Change their pay basis to per-procedure or salary plus procedure fees before assigning contract work.',
+        'not_eligible_for_procedure_pay'
+      );
       return;
     }
     const rateRows = await db
@@ -12918,11 +13259,157 @@ apiRouter.post('/staff-compensation/earnings/:id/payout', async (req: Request, r
       sendError(res, 409, 'Only earned commission can be paid out.', 'invalid_status');
       return;
     }
+    if (earning.payoutStatus === 'pending') {
+      sendError(
+        res,
+        409,
+        'A gateway payout for this earning is already pending confirmation.',
+        'payout_pending'
+      );
+      return;
+    }
+    const assignmentRows = await db
+      .select()
+      .from(procedureAssignments)
+      .where(eq(procedureAssignments.id, earning.assignmentId))
+      .limit(1);
+    const assignment = assignmentRows[0];
+    const profileRows = await db
+      .select()
+      .from(staffCompensationProfiles)
+      .where(
+        and(
+          eq(staffCompensationProfiles.tenantId, authUser.tenantId),
+          eq(staffCompensationProfiles.userId, earning.userId)
+        )
+      )
+      .limit(1);
+    const profile = profileRows[0];
+    const staffRows = await db.select().from(users).where(eq(users.id, earning.userId)).limit(1);
+    const staff = staffRows[0];
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, authUser.tenantId)).limit(1);
+    const tenant = tenantRows[0];
+
+    const providerRaw = asTrimmedString(req.body?.provider, 20).toLowerCase();
+    const provider =
+      providerRaw === 'paystack' || providerRaw === 'hubtel' || providerRaw === 'manual'
+        ? providerRaw
+        : profile?.payoutProvider === 'paystack' || profile?.payoutProvider === 'hubtel'
+        ? profile.payoutProvider
+        : 'manual';
+    const payoutNetwork =
+      asTrimmedString(req.body?.payoutNetwork, 80) ||
+      profile?.payoutNetwork ||
+      staff?.payoutNetwork ||
+      '';
+    const payoutAccount =
+      asTrimmedString(req.body?.payoutAccount, 120) ||
+      profile?.payoutAccount ||
+      staff?.payoutAccount ||
+      '';
+    const amount = Number(earning.amount || 0);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      sendError(res, 400, 'This earning has no payable amount.', 'invalid_amount');
+      return;
+    }
+
     const now = new Date().toISOString();
-    const payoutReference = asTrimmedString(req.body?.reference, 120) || `PAY-${now.slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
+    const suppliedReference = asTrimmedString(req.body?.reference, 120);
+    let payoutReference =
+      suppliedReference || `PAY-${now.slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
+    let payoutStatus: 'paid' | 'pending' = 'paid';
+    let gatewayMessage = '';
+
+    if (provider === 'manual') {
+      if (suppliedReference.length < 3) {
+        sendError(
+          res,
+          400,
+          'Enter the bank, mobile-money or payroll reference for a manual payout.',
+          'reference_required'
+        );
+        return;
+      }
+    } else if (provider === 'paystack') {
+      if (!tenant?.paystackEnabled || !tenant.paystackSecretKey) {
+        sendError(res, 400, 'Paystack is not configured for this facility.', 'gateway_not_configured');
+        return;
+      }
+      if (!payoutNetwork || !payoutAccount) {
+        sendError(
+          res,
+          400,
+          'Add the staff member’s payout network and account number before using Paystack.',
+          'payout_details_required'
+        );
+        return;
+      }
+      const result = await paystackTransferPayout({
+        secretKey: tenant.paystackSecretKey,
+        amount,
+        currency: tenant.currency || 'GHS',
+        network: payoutNetwork,
+        accountNumber: payoutAccount,
+        recipientName: staff?.name || 'Staff member',
+        email: staff?.email,
+        reference: payoutReference
+      });
+      if (!result.ok) {
+        sendError(res, 502, result.message, 'gateway_failed');
+        return;
+      }
+      payoutReference = result.reference;
+      payoutStatus = result.pending ? 'pending' : 'paid';
+      gatewayMessage = result.message;
+    } else {
+      if (
+        !tenant?.hubtelEnabled ||
+        !tenant.hubtelApiId ||
+        !tenant.hubtelApiKey ||
+        !tenant.hubtelDisbursementAccount
+      ) {
+        sendError(res, 400, 'Hubtel is not configured for this facility.', 'gateway_not_configured');
+        return;
+      }
+      if (!payoutNetwork || !payoutAccount) {
+        sendError(
+          res,
+          400,
+          'Add the staff member’s payout network and account number before using Hubtel.',
+          'payout_details_required'
+        );
+        return;
+      }
+      const result = await hubtelTransferPayout({
+        apiId: tenant.hubtelApiId,
+        apiKey: tenant.hubtelApiKey,
+        disbursementAccount: tenant.hubtelDisbursementAccount,
+        amount,
+        network: payoutNetwork,
+        accountNumber: payoutAccount,
+        recipientName: staff?.name || 'Staff member',
+        email: staff?.email || undefined,
+        reference: payoutReference,
+        callbackUrl: `${config.appUrl || ''}/api/payments/hubtel/payout-callback`
+      });
+      if (!result.ok) {
+        sendError(res, 502, result.message, 'gateway_failed');
+        return;
+      }
+      payoutReference = result.reference;
+      payoutStatus = result.pending ? 'pending' : 'paid';
+      gatewayMessage = result.message;
+    }
+
     await db
       .update(staffEarnings)
-      .set({ status: 'paid', paidAt: now, payoutReference })
+      .set({
+        status: payoutStatus === 'paid' ? 'paid' : 'earned',
+        paidAt: payoutStatus === 'paid' ? now : null,
+        payoutReference,
+        payoutProvider: provider,
+        payoutStatus
+      })
       .where(eq(staffEarnings.id, earning.id));
     await db.insert(auditLogs).values({
       id: `log-staff-payout-${crypto.randomUUID()}`,
@@ -12930,13 +13417,92 @@ apiRouter.post('/staff-compensation/earnings/:id/payout', async (req: Request, r
       userName: authUser.name,
       role: authUser.designation || authUser.role,
       module: 'Staff Compensation',
-      action: 'Staff Earning Paid',
-      details: `Earning ${earning.id} of ${earning.amount} paid; reference ${payoutReference}.`,
+      action: payoutStatus === 'paid' ? 'Staff Earning Paid' : 'Staff Earning Payout Submitted',
+      details: `Earning ${earning.id} of ${amount} for ${
+        assignment?.serviceName || 'procedure'
+      } via ${provider}${payoutStatus === 'pending' ? ' (pending confirmation)' : ''}; reference ${payoutReference}.${
+        gatewayMessage ? ` ${gatewayMessage}` : ''
+      }`,
       timestamp: now
     });
-    res.json({ ok: true, earning: { ...earning, status: 'paid', paidAt: now, payoutReference } });
+    res.json({
+      ok: true,
+      pending: payoutStatus === 'pending',
+      message: gatewayMessage,
+      earning: {
+        ...earning,
+        status: payoutStatus === 'paid' ? 'paid' : 'earned',
+        paidAt: payoutStatus === 'paid' ? now : null,
+        payoutReference,
+        payoutProvider: provider,
+        payoutStatus
+      }
+    });
   } catch (err) {
     handleRouteError(res, 'pay staff earning', err);
+  }
+});
+
+apiRouter.post('/staff-compensation/earnings/:id/confirm-payout', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!(await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.earnings.payout'))) {
+      sendError(res, 403, 'Your role cannot confirm staff payouts.', 'permission_denied');
+      return;
+    }
+    const rows = await db
+      .select()
+      .from(staffEarnings)
+      .where(and(eq(staffEarnings.id, req.params.id), eq(staffEarnings.tenantId, authUser.tenantId)))
+      .limit(1);
+    const earning = rows[0];
+    if (!earning) {
+      sendError(res, 404, 'Earning record not found.', 'not_found');
+      return;
+    }
+    if (earning.payoutStatus !== 'pending') {
+      sendError(res, 409, 'This payout is not awaiting confirmation.', 'not_pending');
+      return;
+    }
+    const outcome = req.body?.outcome === 'failed' ? 'failed' : 'paid';
+    const now = new Date().toISOString();
+    const nextStatus = outcome === 'paid' ? 'paid' : 'earned';
+    await db
+      .update(staffEarnings)
+      .set({
+        status: nextStatus,
+        paidAt: outcome === 'paid' ? now : null,
+        payoutStatus: outcome
+      })
+      .where(eq(staffEarnings.id, earning.id));
+    await db.insert(auditLogs).values({
+      id: `log-staff-payout-confirm-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Staff Compensation',
+      action: outcome === 'paid' ? 'Staff Payout Confirmed' : 'Staff Payout Marked Failed',
+      details: `Earning ${earning.id} of ${earning.amount} via ${earning.payoutProvider || 'gateway'}; reference ${
+        earning.payoutReference || 'none'
+      }; outcome ${outcome}.`,
+      timestamp: now
+    });
+    res.json({
+      ok: true,
+      earning: {
+        ...earning,
+        status: nextStatus,
+        paidAt: outcome === 'paid' ? now : null,
+        payoutStatus: outcome
+      }
+    });
+  } catch (err) {
+    handleRouteError(res, 'confirm staff payout', err);
   }
 });
 

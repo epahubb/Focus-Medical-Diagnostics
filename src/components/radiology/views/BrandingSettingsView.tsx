@@ -231,7 +231,7 @@ export const BrandingSettingsView: React.FC = () => {
     });
     setSaving(false);
     if (result.ok) {
-      setMessage({ tone: 'success', text: 'Branding saved. The name, favicon, logo and background are now live.' });
+      setMessage({ tone: 'success', text: 'Branding saved. The name, favicon, logo, login background and workspace background are now live.' });
     } else {
       setMessage({ tone: 'error', text: result.error || 'Branding could not be saved.' });
     }
@@ -250,7 +250,7 @@ export const BrandingSettingsView: React.FC = () => {
             <Palette className="h-5 w-5 text-[#2589FF]" /> Branding &amp; Appearance
           </h2>
           <p className="text-xs text-slate-500">
-            Change the facility name, favicon, logo and sign-in background. Images are validated and optimised before storage.
+            Change the facility name, favicon, logo, sign-in background and workspace background. Images are validated and optimised before storage.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -389,6 +389,15 @@ export const BrandingSettingsView: React.FC = () => {
             value={draft.loginBgUrl || ''}
             previewClassName="h-24 w-36"
             onChange={(loginBgUrl) => setDraft({ ...draft, loginBgUrl })}
+            onError={(text) => setMessage({ tone: 'error', text })}
+          />
+
+          <ImageField
+            label="Facility workspace background"
+            hint="Shown behind the laboratory and radiology workspace. Use a light, low-contrast image for readability."
+            value={draft.facilityPortalBgUrl || ''}
+            previewClassName="h-24 w-36"
+            onChange={(facilityPortalBgUrl) => setDraft({ ...draft, facilityPortalBgUrl })}
             onError={(text) => setMessage({ tone: 'error', text })}
           />
 

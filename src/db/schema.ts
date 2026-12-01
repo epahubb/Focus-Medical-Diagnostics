@@ -80,6 +80,10 @@ export const tenants = pgTable('tenants', {
   paystackPublicKey: text('paystack_public_key'),
   paystackSecretKey: text('paystack_secret_key'),
   paystackEnabled: boolean('paystack_enabled').notNull().default(false),
+  hubtelApiId: text('hubtel_api_id'),
+  hubtelApiKey: text('hubtel_api_key'),
+  hubtelDisbursementAccount: text('hubtel_disbursement_account'),
+  hubtelEnabled: boolean('hubtel_enabled').notNull().default(false),
   mnotifyApiKey: text('mnotify_api_key'),
   mnotifySenderId: text('mnotify_sender_id'),
   mnotifyEnabled: boolean('mnotify_enabled').notNull().default(false),
@@ -99,6 +103,10 @@ export const tenants = pgTable('tenants', {
   referralCommissionValue: doublePrecision('referral_commission_value').notNull().default(10),
   procedureCommissions: jsonb('procedure_commissions')
     .$type<ProcedureCommissionRule[]>()
+    .notNull()
+    .default([]),
+  procedureCategories: jsonb('procedure_categories')
+    .$type<string[]>()
     .notNull()
     .default([]),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
@@ -836,6 +844,10 @@ export const staffCompensationProfiles = pgTable(
     payBasis: text('pay_basis').notNull().default('salary'),
     baseSalary: doublePrecision('base_salary').notNull().default(0),
     salaryFrequency: text('salary_frequency').notNull().default('monthly'),
+    payoutFrequency: text('payout_frequency').notNull().default('monthly'),
+    payoutProvider: text('payout_provider').notNull().default('manual'),
+    payoutNetwork: text('payout_network'),
+    payoutAccount: text('payout_account'),
     defaultProcedureFee: doublePrecision('default_procedure_fee').notNull().default(0),
     currency: text('currency').notNull().default('GHS'),
     contractStart: text('contract_start'),
@@ -931,6 +943,8 @@ export const staffEarnings = pgTable(
     earnedAt: text('earned_at'),
     paidAt: text('paid_at'),
     payoutReference: text('payout_reference'),
+    payoutProvider: text('payout_provider'),
+    payoutStatus: text('payout_status'),
     reversalOf: text('reversal_of'),
     notes: text('notes'),
     createdAt: text('created_at').notNull()

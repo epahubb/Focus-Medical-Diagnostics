@@ -3,6 +3,9 @@ export type PayBasis = 'salary' | 'per_procedure' | 'salary_plus_per_procedure';
 export type CompensationModule = 'lab' | 'radiology';
 export type AssignmentStatus = 'assigned' | 'in_progress' | 'completed' | 'cancelled';
 export type EarningStatus = 'accrued' | 'earned' | 'paid' | 'void';
+export type PayFrequency = 'daily' | 'weekly' | 'monthly';
+export type PayoutProvider = 'manual' | 'paystack' | 'hubtel';
+export type PayoutStatus = 'pending' | 'paid' | 'failed';
 
 export interface StaffCompensationProfile {
   id: string;
@@ -12,6 +15,12 @@ export interface StaffCompensationProfile {
   payBasis: PayBasis;
   baseSalary: number;
   salaryFrequency: 'monthly' | 'biweekly';
+  /** How often procedure earnings are settled: daily, weekly or monthly. */
+  payoutFrequency: PayFrequency;
+  /** Default gateway for this staff member's payouts. */
+  payoutProvider: PayoutProvider;
+  payoutNetwork?: string | null;
+  payoutAccount?: string | null;
   defaultProcedureFee: number;
   currency: string;
   contractStart?: string | null;
@@ -72,6 +81,8 @@ export interface StaffEarning {
   earnedAt?: string | null;
   paidAt?: string | null;
   payoutReference?: string | null;
+  payoutProvider?: PayoutProvider | null;
+  payoutStatus?: PayoutStatus | null;
   reversalOf?: string | null;
   notes?: string | null;
   createdAt: string;

@@ -852,6 +852,10 @@ test('21 staff compensation profiles gate assignment and procedure earnings', as
     payBasis: 'per_procedure',
     baseSalary: 0,
     salaryFrequency: 'monthly',
+    payoutFrequency: 'weekly',
+    payoutProvider: 'manual',
+    payoutNetwork: 'MTN',
+    payoutAccount: '0244000000',
     defaultProcedureFee: 0,
     active: true,
     contractStart: '2026-01-01',
@@ -859,6 +863,8 @@ test('21 staff compensation profiles gate assignment and procedure earnings', as
   });
   assert.equal(profile.status, 200, JSON.stringify(profile.body));
   assert.equal(profile.body.profile.employmentType, 'contract');
+  assert.equal(profile.body.profile.payoutFrequency, 'weekly');
+  assert.equal(profile.body.profile.payoutNetwork, 'MTN');
 
   const assignmentPayload = {
     module: 'lab',
@@ -891,6 +897,52 @@ test('21 staff compensation profiles gate assignment and procedure earnings', as
 
   const duplicate = await admin.post('/api/staff-compensation/assignments', assignmentPayload);
   assert.equal(duplicate.status, 409, 'the same procedure cannot be assigned twice');
+
+  // A second contract staff member can earn on the same procedure.
+  const secondProfile = await admin.put('/api/staff-compensation/profiles/usr-test-radiology', {
+    employmentType: 'contract',
+    payBasis: 'per_procedure',
+    payoutFrequency: 'monthly',
+    payoutProvider: 'manual',
+    defaultProcedureFee: 0,
+    active: true
+  });
+  assert.equal(secondProfile.status, 200, JSON.stringify(secondProfile.body));
+  const secondRate = await admin.post('/api/staff-compensation/rates', {
+    userId: 'usr-test-radiology',
+    module: 'lab',
+    serviceCode: 'HEM-FBC',
+    serviceName: 'Full Blood Count',
+    feeAmount: 8,
+    effectiveFrom: '2026-01-01'
+  });
+  assert.equal(secondRate.status, 201, JSON.stringify(secondRate.body));
+  const secondAssignment = await admin.post('/api/staff-compensation/assignments', {
+    ...assignmentPayload,
+    assignedUserId: 'usr-test-radiology',
+    assignmentRole: 'Verifier'
+  });
+  assert.equal(secondAssignment.status, 201, 'the same procedure supports multiple contract staff');
+  assert.equal(secondAssignment.body.assignment.feeAmount, 8);
+
+  const salaryProfile = await admin.put('/api/staff-compensation/profiles/usr-test-reception', {
+    employmentType: 'permanent',
+    payBasis: 'salary',
+    baseSalary: 3000,
+    salaryFrequency: 'monthly',
+    payoutFrequency: 'monthly',
+    payoutProvider: 'manual',
+    defaultProcedureFee: 0,
+    active: true
+  });
+  assert.equal(salaryProfile.status, 200, JSON.stringify(salaryProfile.body));
+  const salaryAssignment = await admin.post('/api/staff-compensation/assignments', {
+    ...assignmentPayload,
+    assignedUserId: 'usr-test-reception',
+    assignmentRole: 'Verifier'
+  });
+  assert.equal(salaryAssignment.status, 400, 'salary-only staff cannot earn procedure fees');
+  assert.equal(salaryAssignment.body.code, 'not_eligible_for_procedure_pay');
 
   const scientist = await login('labscientist@teapcare.test');
   const own = await scientist.get('/api/staff-compensation');
@@ -927,12 +979,20 @@ test('21 staff compensation profiles gate assignment and procedure earnings', as
   assert.equal(earning.amount, 12);
 
   const finance = await login('finance@teapcare.test');
+  const unconfiguredGateway = await finance.post(
+    `/api/staff-compensation/earnings/${earning.id}/payout`,
+    { provider: 'paystack' }
+  );
+  assert.equal(unconfiguredGateway.status, 400, JSON.stringify(unconfiguredGateway.body));
+  assert.equal(unconfiguredGateway.body.code, 'gateway_not_configured');
+
   const payout = await finance.post(`/api/staff-compensation/earnings/${earning.id}/payout`, {
     reference: 'IT-COMP-PAY-1'
   });
   assert.equal(payout.status, 200, JSON.stringify(payout.body));
   assert.equal(payout.body.earning.status, 'paid');
   assert.equal(payout.body.earning.payoutReference, 'IT-COMP-PAY-1');
+  assert.equal(payout.body.earning.payoutProvider, 'manual');
 
   const secondPayout = await finance.post(`/api/staff-compensation/earnings/${earning.id}/payout`, {});
   assert.equal(secondPayout.status, 409, 'an earning can only be paid once');
@@ -981,6 +1041,31 @@ test('21 staff compensation profiles gate assignment and procedure earnings', as
     (item: any) => item.assignmentId === autoAssignment.body.assignment.id
   );
   assert.equal(autoEarning.status, 'earned', 'verification earns the contract fee');
+});
+
+test('22 facility administrators can define shared service categories', async () => {
+  const admin = await login('orgadmin@teapcare.test');
+  const bootstrap = await admin.get('/api/bootstrap');
+  assert.equal(bootstrap.status, 200);
+  const tenant = bootstrap.body.tenants.find((item: any) => item.id === 'tenant-epahubb');
+  assert.ok(tenant, 'expected the facility in bootstrap');
+
+  const saved = await admin.put('/api/tenants/tenant-epahubb', {
+    ...tenant,
+    procedureCategories: ['Special Chemistry', 'Diagnostic Imaging']
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+
+  const after = await admin.get('/api/bootstrap');
+  const updated = after.body.tenants.find((item: any) => item.id === 'tenant-epahubb');
+  assert.deepEqual(updated.procedureCategories, ['Special Chemistry', 'Diagnostic Imaging']);
+
+  const cashier = await login('finance@teapcare.test');
+  const denied = await cashier.put('/api/tenants/tenant-epahubb', {
+    ...tenant,
+    procedureCategories: ['Unauthorised']
+  });
+  assert.equal(denied.status, 403, 'only facility or platform administrators define categories');
 });
 
 test('14 impersonation responses never expose bearer tokens', async () => {

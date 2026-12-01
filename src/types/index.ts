@@ -119,6 +119,11 @@ export interface Tenant {
   paystackPublicKey?: string;
   paystackSecretKey?: string;
   paystackEnabled?: boolean;
+  hubtelApiId?: string;
+  hubtelApiKey?: string;
+  hubtelDisbursementAccount?: string;
+  hubtelEnabled?: boolean;
+  hubtelConfigured?: boolean;
   mnotifyApiKey?: string;
   mnotifySenderId?: string;
   mnotifyEnabled?: boolean;
@@ -137,6 +142,8 @@ export interface Tenant {
   referralCommissionType?: 'percentage' | 'fixed';
   referralCommissionValue?: number;
   procedureCommissions?: ProcedureCommissionRule[];
+  /** Facility-defined service categories shared by laboratory and imaging. */
+  procedureCategories?: string[];
 }
 
 export type PortalType =
