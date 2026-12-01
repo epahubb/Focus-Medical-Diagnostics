@@ -20,6 +20,7 @@ export type LabNavMenu =
   // Admin & Catalogue & Setup
   | 'test_catalogue'
   | 'requests_orders'
+  | 'service_requested'
   | 'sample_collection'
   | 'specimen_reception'
   | 'result_entry'

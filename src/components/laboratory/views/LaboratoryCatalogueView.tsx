@@ -23,6 +23,7 @@ import type {
 
 interface Props {
   searchQuery?: string;
+  embedded?: boolean;
 }
 
 interface ParameterForm {
@@ -143,7 +144,7 @@ const numberOrUndefined = (value: string): number | undefined => {
   return Number.isFinite(parsed) ? parsed : undefined;
 };
 
-export const LaboratoryCatalogueView: React.FC<Props> = ({ searchQuery = '' }) => {
+export const LaboratoryCatalogueView: React.FC<Props> = ({ searchQuery = '', embedded = false }) => {
   const { currentTenant, currentUser, authenticatedUser } = useApp();
   const { testCatalogue, addOrUpdateTest, toggleTestEnabled } = useLaboratory();
   const activeUser = authenticatedUser || currentUser;
@@ -287,25 +288,47 @@ export const LaboratoryCatalogueView: React.FC<Props> = ({ searchQuery = '' }) =
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-            <FlaskConical className="h-5 w-5 text-teal-700" /> Test Catalogue
-          </h2>
-          <p className="text-xs text-slate-500">
-            Configure reportable tests, reference ranges, specimen requirements, turnaround targets and prices.
-          </p>
+      {embedded ? (
+        <div className="flex flex-col gap-2 rounded-2xl border border-teal-200 bg-teal-50/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-1.5 text-xs font-bold text-teal-900">
+              <FlaskConical className="h-4 w-4" /> Laboratory procedures
+            </div>
+            <p className="text-[10px] text-teal-800/80">
+              Tests, panels, reference ranges, specimen requirements and laboratory tariffs.
+            </p>
+          </div>
+          {canManage && (
+            <button
+              type="button"
+              onClick={openNew}
+              className="inline-flex items-center gap-1.5 self-start rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-800"
+            >
+              <Plus className="h-3.5 w-3.5" /> New Laboratory Test
+            </button>
+          )}
         </div>
-        {canManage && (
-          <button
-            type="button"
-            onClick={openNew}
-            className="inline-flex items-center gap-1.5 self-start rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800"
-          >
-            <Plus className="h-3.5 w-3.5" /> New Test
-          </button>
-        )}
-      </div>
+      ) : (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+              <FlaskConical className="h-5 w-5 text-teal-700" /> Test Catalogue
+            </h2>
+            <p className="text-xs text-slate-500">
+              Configure reportable tests, reference ranges, specimen requirements, turnaround targets and prices.
+            </p>
+          </div>
+          {canManage && (
+            <button
+              type="button"
+              onClick={openNew}
+              className="inline-flex items-center gap-1.5 self-start rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800"
+            >
+              <Plus className="h-3.5 w-3.5" /> New Test
+            </button>
+          )}
+        </div>
+      )}
 
       <TableSummaryCards
         cards={[

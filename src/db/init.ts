@@ -902,7 +902,7 @@ export async function seedPlatformTenantOnly(): Promise<void> {
       id: 'tenant-epahubb',
       name: facilityName,
       code: facilityCode,
-      tagline: 'Diagnostic Imaging, RIS & PACS',
+      tagline: 'Integrated Laboratory, RIS & PACS',
       phone: facilityPhone,
       email: facilityEmail,
       address: facilityAddress,

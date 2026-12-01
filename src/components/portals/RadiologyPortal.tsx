@@ -26,7 +26,7 @@ import { RadFinanceViews } from '../radiology/views/RadFinanceViews';
 import { RadPatientViews } from '../radiology/views/RadPatientViews';
 import { RadManagementViews } from '../radiology/views/RadManagementViews';
 
-const RadiologyWorkspace: React.FC = () => {
+export const RadiologyWorkspace: React.FC = () => {
   const {
     currentTenant,
     authenticatedUser,
@@ -283,11 +283,11 @@ const RadiologyWorkspace: React.FC = () => {
   );
 };
 
-export const RadiologyPortal: React.FC = () => {
-  const { currentTenant, toggleTenantModule, authenticatedUser } = useApp();
+export const RadiologyPortalContent: React.FC = () => {
+  const { currentTenant, toggleTenantModule, authenticatedUser, currentUser } = useApp();
+  const activeUser = authenticatedUser || currentUser;
   const isSubscribed = currentTenant.subscribedModules.includes('radiology');
-  const canManageModules =
-    authenticatedUser?.role === 'super_admin' || authenticatedUser?.role === 'org_admin';
+  const canManageModules = activeUser.role === 'super_admin' || activeUser.role === 'org_admin';
 
   if (!isSubscribed) {
     return (
@@ -318,9 +318,11 @@ export const RadiologyPortal: React.FC = () => {
     );
   }
 
-  return (
-    <RadiologyProvider>
-      <RadiologyWorkspace />
-    </RadiologyProvider>
-  );
+  return <RadiologyWorkspace />;
 };
+
+export const RadiologyPortal: React.FC = () => (
+  <RadiologyProvider>
+    <RadiologyPortalContent />
+  </RadiologyProvider>
+);

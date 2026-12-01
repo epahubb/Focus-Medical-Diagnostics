@@ -23,7 +23,7 @@ export const INITIAL_TENANTS: Tenant[] = [
     id: 'tenant-epahubb',
     name: process.env.FACILITY_NAME?.trim() || 'TeapCare Radiology Centre',
     code: process.env.FACILITY_CODE?.trim() || 'RAD-CENTRE',
-    tagline: 'Diagnostic Imaging, RIS & PACS',
+    tagline: 'Integrated Laboratory, RIS & PACS',
     phone: process.env.FACILITY_PHONE?.trim() || '',
     email: process.env.FACILITY_EMAIL?.trim() || 'radiology@teapcare.local',
     address: process.env.FACILITY_ADDRESS?.trim() || 'Accra, Ghana',

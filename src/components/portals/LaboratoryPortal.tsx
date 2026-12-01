@@ -20,8 +20,9 @@ import {
 import { LaboratorySidebar } from '../laboratory/LaboratorySidebar';
 import { getLaboratoryMenuLabel } from '../../config/laboratoryNavigation';
 import { LaboratoryDashboardView } from '../laboratory/views/LaboratoryDashboardView';
-import { LaboratoryCatalogueView } from '../laboratory/views/LaboratoryCatalogueView';
+import { UnifiedProceduresPricingView } from '../diagnostics/UnifiedProceduresPricingView';
 import { LaboratoryOrdersView } from '../laboratory/views/LaboratoryOrdersView';
+import { ReceptionServiceRequestsView } from '../radiology/views/ReceptionServiceRequestsView';
 import { LaboratorySpecimenView } from '../laboratory/views/LaboratorySpecimenView';
 import { LaboratoryResultsView } from '../laboratory/views/LaboratoryResultsView';
 import { LaboratoryValidationView } from '../laboratory/views/LaboratoryValidationView';
@@ -30,7 +31,7 @@ import { LaboratoryFinanceView } from '../laboratory/views/LaboratoryFinanceView
 import { LaboratoryAnalyticsView } from '../laboratory/views/LaboratoryAnalyticsView';
 import { LaboratoryRecordsView } from '../laboratory/views/LaboratoryRecordsView';
 
-const LaboratoryWorkspace: React.FC = () => {
+export const LaboratoryWorkspace: React.FC = () => {
   const {
     currentTenant,
     authenticatedUser,
@@ -208,14 +209,13 @@ const LaboratoryWorkspace: React.FC = () => {
           <div className="flex-1 p-5 sm:p-7">
             {activeMenu === 'dashboard' && <LaboratoryDashboardView />}
             {activeMenu === 'test_catalogue' && (
-              <LaboratoryCatalogueView searchQuery={globalSearch} />
+              <UnifiedProceduresPricingView />
             )}
-            {(activeMenu === 'requests_orders' || activeMenu === 'clin_request_new') && (
-              <LaboratoryOrdersView
-                searchQuery={globalSearch}
-                initialOpenForm={activeMenu === 'clin_request_new'}
-                onOpenFormHandled={() => setActiveMenu('requests_orders')}
-              />
+            {(activeMenu === 'service_requested' || activeMenu === 'clin_request_new') && (
+              <ReceptionServiceRequestsView initialSearch={globalSearch} />
+            )}
+            {activeMenu === 'requests_orders' && (
+              <LaboratoryOrdersView searchQuery={globalSearch} worklistOnly />
             )}
             {activeMenu === 'sample_collection' && (
               <LaboratorySpecimenView mode="collection" searchQuery={globalSearch} />
@@ -294,7 +294,7 @@ const LaboratoryWorkspace: React.FC = () => {
   );
 };
 
-export const LaboratoryPortal: React.FC = () => {
+export const LaboratoryPortalContent: React.FC = () => {
   const { currentTenant, toggleTenantModule, authenticatedUser, currentUser } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const isSubscribed = currentTenant.subscribedModules.includes('lab');
@@ -331,9 +331,11 @@ export const LaboratoryPortal: React.FC = () => {
     );
   }
 
-  return (
-    <LaboratoryProvider>
-      <LaboratoryWorkspace />
-    </LaboratoryProvider>
-  );
+  return <LaboratoryWorkspace />;
 };
+
+export const LaboratoryPortal: React.FC = () => (
+  <LaboratoryProvider>
+    <LaboratoryPortalContent />
+  </LaboratoryProvider>
+);

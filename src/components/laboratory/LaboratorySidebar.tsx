@@ -61,6 +61,7 @@ export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
   const badgeFor = (id: LabNavMenu): MenuBadge => {
     switch (id) {
       case 'requests_orders':
+      case 'service_requested':
         return tenantOrders.length ? { badge: tenantOrders.length, badgeTone: 'slate' } : {};
       case 'sample_collection':
         return awaitingCollection ? { badge: awaitingCollection, badgeTone: 'amber' } : {};
@@ -88,14 +89,14 @@ export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
 
   const supportsSearch = [
     'requests_orders',
+    'service_requested',
     'result_entry',
     'validation_queue',
     'critical_results',
     'clin_pending',
     'clin_reports',
     'pat_requests',
-    'pat_reports',
-    'test_catalogue'
+    'pat_reports'
   ].includes(activeMenu);
 
   const canCreate = roleHasPermission(
@@ -181,12 +182,12 @@ export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
           <button
             type="button"
             onClick={() => {
-              setActiveMenu(activeRole === 'lab_clinician' ? 'clin_request_new' : 'requests_orders');
-              window.setTimeout(() => window.dispatchEvent(new Event('teapcare:open-lab-request')), 30);
+              setActiveMenu(activeRole === 'lab_clinician' ? 'clin_request_new' : 'service_requested');
+              window.setTimeout(() => window.dispatchEvent(new Event('teapcare:open-service-request')), 30);
             }}
             className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800"
           >
-            <Plus className="h-3.5 w-3.5" /> New Lab Request
+            <Plus className="h-3.5 w-3.5" /> New Service Request
           </button>
         )}
 

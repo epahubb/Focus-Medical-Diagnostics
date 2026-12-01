@@ -15,6 +15,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  TestTubes,
   UserCheck,
   UserPlus,
   X,
@@ -22,10 +23,13 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
+import { useLaboratory } from '../../../context/LaboratoryContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { assessRadiologyEligibility } from '../../../utils/radiologyEligibility';
 import { RowAction } from '../../common/RowAction';
+import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import type {
+  LabOrder,
   Patient,
   RadiologyContrastReadiness,
   RadiologyEligibilityCheck,
@@ -66,6 +70,15 @@ const STATUS_STYLES: Record<RadiologyOrder['status'], string> = {
   acquired: 'bg-sky-50 text-sky-700',
   reported: 'bg-indigo-50 text-indigo-700',
   verified: 'bg-teal-50 text-teal-700'
+};
+
+const LAB_STATUS_LABELS: Record<LabOrder['status'], string> = {
+  ordered: 'Ordered',
+  sample_collected: 'Sample collected',
+  in_progress: 'In progress',
+  verified: 'Verified',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled'
 };
 
 const PRIORITY_STYLES: Record<RadiologyOrder['priority'], string> = {
@@ -143,10 +156,12 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     patients,
     invoices,
     radiologyOrders,
+    labOrders,
     availableUsers,
     physicianAffiliations,
     facilityInvitations,
-    createFacilityInvitation
+    createFacilityInvitation,
+    createCombinedInvoice
   } = useApp();
   const {
     examCatalogue,
@@ -154,13 +169,20 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     createIntegratedImagingRequest,
     checkInRadiologyPatient
   } = useRadiology();
+  const { testCatalogue, createLabRequisition, specimens } = useLaboratory();
 
   const activeUser = authenticatedUser || currentUser;
-  const canCreate = roleHasPermission(
+  const canCreateImaging = roleHasPermission(
     activeUser.role,
     'radiology.order.create',
     currentTenant.rolePermissions
   );
+  const canCreateLab = roleHasPermission(
+    activeUser.role,
+    'lab.order.create',
+    currentTenant.rolePermissions
+  );
+  const canCreate = canCreateImaging || canCreateLab;
 
   const tenantPatients = useMemo(
     () =>
@@ -177,7 +199,10 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     () => examCatalogue.filter((exam) => exam.status !== 'inactive'),
     [examCatalogue]
   );
-
+  const activeLabTests = useMemo(
+    () => testCatalogue.filter((test) => test.enabled),
+    [testCatalogue]
+  );
   const canRegisterPhysician = roleHasPermission(
     activeUser.role,
     'facility.invitation.create',
@@ -263,6 +288,12 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [patientQuery, setPatientQuery] = useState('');
   const [patientId, setPatientId] = useState('');
   const [examId, setExamId] = useState('');
+  const [selectedLabTestIds, setSelectedLabTestIds] = useState<string[]>([]);
+  const [labTestSearch, setLabTestSearch] = useState('');
+  const [labFastingStatus, setLabFastingStatus] = useState<'Fasting (8-12h)' | 'Random / Non-Fasting' | 'Post-Prandial' | 'Timed Collection'>('Random / Non-Fasting');
+  const [labSearch, setLabSearch] = useState('');
+  const [labStatusFilter, setLabStatusFilter] = useState<'all' | LabOrder['status']>('all');
+  const [printLabOrder, setPrintLabOrder] = useState<LabOrder | null>(null);
   const [referringPhysicianValue, setReferringPhysicianValue] = useState('');
   const [showPhysicianRegistration, setShowPhysicianRegistration] = useState(false);
   const [physicianName, setPhysicianName] = useState('');
@@ -294,6 +325,24 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [page, setPage] = useState(1);
   const [viewing, setViewing] = useState<RadiologyOrder | null>(null);
 
+  const groupedLabTests = useMemo(() => {
+    const term = labTestSearch.trim().toLowerCase();
+    const filtered = term
+      ? activeLabTests.filter((test) =>
+          [test.name, test.code, test.department, test.abbreviation]
+            .join(' ')
+            .toLowerCase()
+            .includes(term)
+        )
+      : activeLabTests;
+    return filtered.reduce<Record<string, typeof activeLabTests>>((groups, test) => {
+      (groups[test.department] ||= []).push(test);
+      return groups;
+    }, {});
+  }, [activeLabTests, labTestSearch]);
+  const selectedLabTests = activeLabTests.filter((test) => selectedLabTestIds.includes(test.id));
+  const selectedLabTotal = selectedLabTests.reduce((sum, test) => sum + test.price, 0);
+
   useEffect(() => {
     setSearch(initialSearch);
   }, [initialSearch]);
@@ -317,8 +366,8 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   }, []);
 
   useEffect(() => {
-    if (!activeExams.some((exam) => exam.id === examId)) {
-      setExamId(activeExams[0]?.id || '');
+    if (examId && !activeExams.some((exam) => exam.id === examId)) {
+      setExamId('');
     }
   }, [activeExams, examId]);
 
@@ -389,6 +438,10 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const resetForm = () => {
     setPatientId('');
     setPatientQuery('');
+    setExamId('');
+    setSelectedLabTestIds([]);
+    setLabTestSearch('');
+    setLabFastingStatus('Random / Non-Fasting');
     setReferringPhysicianValue('');
     setShowPhysicianRegistration(false);
     setPhysicianName('');
@@ -518,70 +571,143 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       setFormError('Select a patient before creating the service request.');
       return;
     }
-    if (!selectedExam) {
-      setFormError('Select an imaging examination.');
+    if (!selectedExam && selectedLabTests.length === 0) {
+      setFormError('Select at least one imaging examination or laboratory test.');
+      return;
+    }
+    if (selectedExam && !canCreateImaging) {
+      setFormError('Your role cannot create imaging requests. Remove the imaging examination or contact an administrator.');
+      return;
+    }
+    if (selectedLabTests.length > 0 && !canCreateLab) {
+      setFormError('Your role cannot create laboratory requests. Remove the laboratory tests or contact an administrator.');
       return;
     }
     if (!selectedReferrer) {
       setFormError('Select a registered referring physician, or register the physician first.');
       return;
     }
-    if (!eligibility) {
-      setFormError('Complete the request details so eligibility can be assessed.');
-      return;
-    }
-    if (eligibility.status === 'not_eligible') {
-      setFormError('Resolve all blocking eligibility issues before creating this request.');
-      return;
-    }
-    if (lateralityRequired && !laterality) {
-      setFormError('Select the examination side (left, right or bilateral).');
-      return;
-    }
-    if (pregnancyRequired && !pregnancyStatus) {
-      setFormError('Record the patient’s pregnancy status before continuing.');
-      return;
-    }
-    if (contrastRequired && !contrastReadiness) {
-      setFormError('Record contrast readiness before continuing.');
-      return;
-    }
-    if (!scheduledDate || new Date(scheduledDate).getTime() < Date.now() - 5 * 60 * 1000) {
-      setFormError('Choose a future appointment date and time.');
-      return;
-    }
-    if (eligibility.requiresDuplicateAcknowledgement && !duplicateAcknowledged) {
-      setFormError(
-        `Acknowledge the existing open request${eligibility.duplicateOrder ? ` (${eligibility.duplicateOrder.accessionNumber})` : ''} before creating another.`
-      );
-      return;
+    if (selectedExam) {
+      if (!eligibility) {
+        setFormError('Complete the request details so imaging eligibility can be assessed.');
+        return;
+      }
+      if (eligibility.status === 'not_eligible') {
+        setFormError('Resolve all blocking eligibility issues before creating this request.');
+        return;
+      }
+      if (lateralityRequired && !laterality) {
+        setFormError('Select the examination side (left, right or bilateral).');
+        return;
+      }
+      if (pregnancyRequired && !pregnancyStatus) {
+        setFormError('Record the patient’s pregnancy status before continuing.');
+        return;
+      }
+      if (contrastRequired && !contrastReadiness) {
+        setFormError('Record contrast readiness before continuing.');
+        return;
+      }
+      if (!scheduledDate || new Date(scheduledDate).getTime() < Date.now() - 5 * 60 * 1000) {
+        setFormError('Choose a future imaging appointment date and time.');
+        return;
+      }
+      if (eligibility.requiresDuplicateAcknowledgement && !duplicateAcknowledged) {
+        setFormError(
+          `Acknowledge the existing open request${eligibility.duplicateOrder ? ` (${eligibility.duplicateOrder.accessionNumber})` : ''} before creating another.`
+        );
+        return;
+      }
     }
 
-    const created = createIntegratedImagingRequest({
-      patientId: selectedPatient.id,
-      examId: selectedExam.id,
-      referringDoctor: selectedReferrer.name,
-      clinicalHistory: clinicalHistory.trim(),
-      priority,
-      scheduledDate: new Date(scheduledDate).toISOString(),
-      branchId: activeBranchId,
-      insuranceProvider: insuranceProvider.trim() || undefined,
-      insurancePolicyNo: insurancePolicyNo.trim() || undefined,
-      eligibilityStatus: eligibility.status,
-      eligibilitySummary: eligibility.summary,
-      eligibilityChecks: eligibility.checks,
-      laterality: laterality || undefined,
-      pregnancyStatus: pregnancyStatus || undefined,
-      contrastReadiness: contrastReadiness || (contrastRequired ? undefined : 'not_required')
+    const referenceId = `diag-req-${Date.now()}`;
+    const invoiceItems: Array<{
+      module: 'radiology' | 'lab';
+      serviceCode: string;
+      description: string;
+      quantity: number;
+      unitPrice: number;
+      referenceId: string;
+    }> = [];
+
+    if (selectedExam) {
+      const chargeablePrice =
+        insuranceProvider.trim() && selectedExam.insurancePrice && selectedExam.insurancePrice > 0
+          ? selectedExam.insurancePrice
+          : selectedExam.price;
+      invoiceItems.push({
+        module: 'radiology',
+        serviceCode: selectedExam.code,
+        description: `${selectedExam.name} (${selectedExam.modality})`,
+        quantity: 1,
+        unitPrice: chargeablePrice,
+        referenceId
+      });
+    }
+
+    selectedLabTests.forEach((test) => {
+      invoiceItems.push({
+        module: 'lab',
+        serviceCode: test.code,
+        description: test.name,
+        quantity: 1,
+        unitPrice: test.price,
+        referenceId
+      });
     });
 
-    if (!created) {
-      setFormError('The service request could not be created. Confirm the examination catalogue is active.');
+    const invoice = createCombinedInvoice(selectedPatient.id, invoiceItems);
+
+    const createdImaging = selectedExam
+      ? createIntegratedImagingRequest({
+          patientId: selectedPatient.id,
+          examId: selectedExam.id,
+          referringDoctor: selectedReferrer.name,
+          clinicalHistory: clinicalHistory.trim(),
+          priority,
+          scheduledDate: new Date(scheduledDate).toISOString(),
+          branchId: activeBranchId,
+          insuranceProvider: insuranceProvider.trim() || undefined,
+          insurancePolicyNo: insurancePolicyNo.trim() || undefined,
+          eligibilityStatus: eligibility?.status,
+          eligibilitySummary: eligibility?.summary,
+          eligibilityChecks: eligibility?.checks,
+          laterality: laterality || undefined,
+          pregnancyStatus: pregnancyStatus || undefined,
+          contrastReadiness: contrastReadiness || (contrastRequired ? undefined : 'not_required'),
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.invoiceNumber
+        })
+      : null;
+
+    const createdLab =
+      selectedLabTests.length > 0
+        ? createLabRequisition({
+            patientId: selectedPatient.id,
+            testIds: selectedLabTests.map((test) => test.id),
+            doctorName: selectedReferrer.name,
+            clinicalIndication: clinicalHistory.trim() || 'Diagnostic laboratory investigation.',
+            priority,
+            fastingStatus: labFastingStatus,
+            billingMode: insuranceProvider.trim() ? 'insurance' : 'cash',
+            insuranceOrCorporateAccount: insurancePolicyNo.trim() || insuranceProvider.trim() || undefined,
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber
+          })
+        : null;
+
+    if ((selectedExam && !createdImaging) || (selectedLabTests.length > 0 && !createdLab)) {
+      setFormError('The request could not be completed. Confirm the procedure catalogue is active and try again.');
       return;
     }
 
+    const parts: string[] = [];
+    if (createdImaging) parts.push(`imaging request ${createdImaging.accessionNumber}`);
+    if (createdLab) parts.push(`laboratory request ${createdLab.orderNumber}`);
     setSuccess(
-      `Service request ${created.accessionNumber} created, invoiced and added to the ${created.modality} worklist.`
+      `${parts.join(' and ')} created, billed on ${invoice.invoiceNumber}${
+        createdImaging ? ` and added to the ${createdImaging.modality} worklist` : ''
+      }${createdLab ? ' with specimen barcode ' + createdLab.sampleBarcode : ''}.`
     );
     setShowForm(false);
     resetForm();
@@ -647,6 +773,34 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     toDate
   ]);
 
+  const tenantLabOrders = useMemo(
+    () => labOrders.filter((order) => order.tenantId === currentTenant.id),
+    [labOrders, currentTenant.id]
+  );
+
+  const filteredLabOrders = useMemo(() => {
+    const term = labSearch.trim().toLowerCase();
+    return tenantLabOrders
+      .filter((order) => {
+        if (labStatusFilter !== 'all' && order.status !== labStatusFilter) return false;
+        if (!term) return true;
+        const patient = tenantPatients.find((item) => item.id === order.patientId);
+        return [
+          order.orderNumber,
+          order.sampleBarcode,
+          order.doctorName,
+          ...order.testNames,
+          patient ? fullName(patient) : '',
+          patient?.mrn || '',
+          patient?.phone || ''
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(term);
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [tenantLabOrders, labSearch, labStatusFilter, tenantPatients]);
+
   const pageCount = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
   const pagedOrders = filteredOrders.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
@@ -673,6 +827,19 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     return { total: tenantOrders.length, scheduled, checkedIn, needsReview };
   }, [tenantOrders]);
 
+  const labStats = useMemo(
+    () => ({
+      total: tenantLabOrders.length,
+      pending: tenantLabOrders.filter(
+        (order) => order.status !== 'verified' && order.status !== 'delivered' && order.status !== 'cancelled'
+      ).length,
+      verified: tenantLabOrders.filter(
+        (order) => order.status === 'verified' || order.status === 'delivered'
+      ).length
+    }),
+    [tenantLabOrders]
+  );
+
   const activeFilterCount = [
     search,
     statusFilter !== 'all' ? statusFilter : '',
@@ -698,10 +865,26 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const viewingInvoice = viewing ? invoices.find((invoice) => invoice.id === viewing.invoiceId) : null;
 
   const eligibilitySummaryBits: Array<{ label: string; value: number; tone: string }> = [
-    { label: 'Total requests', value: stats.total, tone: 'border-slate-200 bg-white text-slate-900' },
-    { label: 'Scheduled', value: stats.scheduled, tone: 'border-amber-200 bg-amber-50 text-amber-800' },
-    { label: 'Checked in', value: stats.checkedIn, tone: 'border-emerald-200 bg-emerald-50 text-emerald-800' },
-    { label: 'Needs eligibility review', value: stats.needsReview, tone: 'border-rose-200 bg-rose-50 text-rose-800' }
+    {
+      label: 'Total requests',
+      value: stats.total + labStats.total,
+      tone: 'border-slate-200 bg-white text-slate-900'
+    },
+    {
+      label: 'Imaging scheduled',
+      value: stats.scheduled + stats.checkedIn,
+      tone: 'border-amber-200 bg-amber-50 text-amber-800'
+    },
+    {
+      label: 'Laboratory pending',
+      value: labStats.pending,
+      tone: 'border-teal-200 bg-teal-50 text-teal-800'
+    },
+    {
+      label: 'Needs eligibility review',
+      value: stats.needsReview,
+      tone: 'border-rose-200 bg-rose-50 text-rose-800'
+    }
   ];
 
   return (
@@ -710,8 +893,8 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         <div>
           <h2 className="text-lg font-bold text-slate-900">Service Requested</h2>
           <p className="text-xs text-slate-500">
-            Raise imaging service requests, verify patient and insurance eligibility, and track every request through
-            check-in.
+            Raise imaging and laboratory service requests on one invoice, verify eligibility and track every request
+            through its diagnostic workflow.
           </p>
         </div>
         {canCreate && (
@@ -748,9 +931,9 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         >
           <div className="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">New imaging service request</h3>
+              <h3 className="text-sm font-bold text-slate-900">New diagnostic service request</h3>
               <p className="text-[11px] text-slate-500">
-                One request creates the appointment slot, invoice and DICOM modality worklist entry.
+                One request creates the appointment or specimen, the shared invoice and the correct worklist entry.
               </p>
             </div>
             <button
@@ -771,7 +954,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
           )}
 
           <section className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Patient &amp; examination</h4>
+            <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Patient &amp; procedures</h4>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Patient *</label>
@@ -808,13 +991,21 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Imaging examination *</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Imaging examination <span className="font-normal text-slate-400">(optional)</span>
+                </label>
                 <select
                   value={examId}
                   onChange={(event) => selectExam(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                  disabled={!canCreateImaging}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
                 >
-                  {activeExams.length === 0 && <option value="">No active examinations configured</option>}
+                  <option value="">
+                    {canCreateImaging
+                      ? 'No imaging examination — laboratory-only request'
+                      : 'Imaging ordering is not available for your role'}
+                  </option>
+                  {activeExams.length === 0 && <option value="" disabled>No active examinations configured</option>}
                   {Object.entries(
                     activeExams.reduce<Record<string, typeof activeExams>>((groups, exam) => {
                       (groups[exam.modality] ||= []).push(exam);
@@ -843,6 +1034,91 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                     </div>
                   </div>
                 )}
+              </div>
+
+              <div className="md:col-span-2">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <TestTubes className="h-3.5 w-3.5 text-teal-700" />
+                    Laboratory tests <span className="font-normal text-slate-400">(optional)</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      value={labTestSearch}
+                      onChange={(event) => setLabTestSearch(event.target.value)}
+                      placeholder="Filter laboratory tests…"
+                      className="w-48 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium focus:border-teal-600 focus:outline-none"
+                    />
+                    <span className="font-mono text-[10px] font-bold text-slate-700">
+                      {currentTenant.currency} {selectedLabTotal.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+                <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2">
+                  {Object.keys(groupedLabTests).length === 0 ? (
+                    <div className="p-4 text-center text-[11px] text-slate-400">
+                      No active laboratory tests match the filter. Ask a facility administrator to configure the laboratory catalogue.
+                    </div>
+                  ) : (
+                    Object.entries(groupedLabTests).map(([department, tests]) => (
+                      <div key={department} className="mb-2">
+                        <div className="px-1 py-1 text-[9px] font-bold uppercase tracking-wide text-slate-500">
+                          {department}
+                        </div>
+                        <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                          {tests.map((test) => {
+                            const selected = selectedLabTestIds.includes(test.id);
+                            return (
+                              <label
+                                key={test.id}
+                                className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] ${
+                                  selected
+                                    ? 'border-teal-300 bg-teal-50 text-teal-900'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-teal-200'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  onChange={() =>
+                                    setSelectedLabTestIds((current) =>
+                                      current.includes(test.id)
+                                        ? current.filter((id) => id !== test.id)
+                                        : [...current, test.id]
+                                    )
+                                  }
+                                  className="mt-0.5"
+                                />
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate font-bold">{test.name}</span>
+                                  <span className="block truncate text-[9px] text-slate-500">
+                                    {test.code} · {test.specimenType} · {currentTenant.currency} {test.price.toFixed(2)}
+                                  </span>
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+                  <span>{selectedLabTests.length} laboratory test(s) selected</span>
+                  <label className="flex items-center gap-1.5 font-semibold text-slate-600">
+                    Fasting status
+                    <select
+                      value={labFastingStatus}
+                      onChange={(event) => setLabFastingStatus(event.target.value as typeof labFastingStatus)}
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold"
+                    >
+                      <option value="Random / Non-Fasting">Random / Non-Fasting</option>
+                      <option value="Fasting (8-12h)">Fasting (8–12h)</option>
+                      <option value="Post-Prandial">Post-Prandial</option>
+                      <option value="Timed Collection">Timed Collection</option>
+                    </select>
+                  </label>
+                </div>
               </div>
 
               <div className="md:col-span-2">
@@ -1008,7 +1284,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Appointment date &amp; time</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Imaging appointment date &amp; time</label>
                 <input
                   type="datetime-local"
                   value={scheduledDate}
@@ -1138,7 +1414,9 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
 
             {!eligibility ? (
               <p className="text-xs text-slate-500">
-                Select a patient and examination to run patient, insurance and clinical eligibility checks.
+                {selectedExam
+                  ? 'Select a patient and examination to run patient, insurance and clinical eligibility checks.'
+                  : 'Imaging eligibility is not required for a laboratory-only request. Select an imaging examination to run safety checks.'}
               </p>
             ) : (
               <>
@@ -1213,10 +1491,10 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
             </button>
             <button
               type="submit"
-              disabled={!selectedPatient || !selectedExam || eligibility?.status === 'not_eligible'}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+              disabled={!selectedPatient || (!selectedExam && selectedLabTests.length === 0) || eligibility?.status === 'not_eligible'}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
             >
-              <FilePlus2 className="h-3.5 w-3.5" /> Create Request, Schedule &amp; Invoice
+              <TestTubes className="h-3.5 w-3.5" /> Create Request, Invoice &amp; Worklist
             </button>
           </div>
         </form>
@@ -1358,7 +1636,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                 <tr>
                   <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
                     {tenantOrders.length === 0
-                      ? 'No service requests yet. Create the first imaging request to see it here.'
+                      ? 'No service requests yet. Create the first diagnostic request to see it here.'
                       : 'No requests match the current search or filters.'}
                   </td>
                 </tr>
@@ -1483,6 +1761,130 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
               Next <ChevronRight className="h-3 w-3" />
             </button>
           </div>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-teal-200 bg-white">
+        <div className="flex flex-col gap-2 border-b border-teal-100 bg-teal-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <TestTubes className="h-4 w-4 text-teal-700" /> Laboratory requests
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Laboratory procedures raised through the same service-request flow, with specimen and result tracking.
+            </p>
+          </div>
+          <span className="text-[10px] font-bold uppercase tracking-wide text-teal-700">
+            {filteredLabOrders.length} request(s)
+          </span>
+        </div>
+        <div className="flex flex-col gap-2 border-b border-slate-100 p-3 sm:flex-row sm:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-2 h-3 w-3 text-slate-400" />
+            <input
+              value={labSearch}
+              onChange={(event) => setLabSearch(event.target.value)}
+              placeholder="Search laboratory request, patient, test or barcode…"
+              className="w-full rounded-lg border border-slate-200 py-1.5 pl-7 pr-2 text-[11px] font-medium focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+          <select
+            value={labStatusFilter}
+            onChange={(event) => setLabStatusFilter(event.target.value as typeof labStatusFilter)}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10px] font-semibold text-slate-700"
+          >
+            <option value="all">All laboratory statuses</option>
+            <option value="ordered">Ordered</option>
+            <option value="sample_collected">Sample collected</option>
+            <option value="in_progress">In progress</option>
+            <option value="verified">Verified</option>
+            <option value="delivered">Delivered</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[980px] text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Request</th>
+                <th className="px-4 py-3">Patient</th>
+                <th className="px-4 py-3">Tests</th>
+                <th className="px-4 py-3">Priority</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Specimen</th>
+                <th className="px-4 py-3">Invoice</th>
+                <th className="px-4 py-3">Created</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredLabOrders.map((order) => {
+                const patient = patients.find((item) => item.id === order.patientId);
+                const specimen = specimens.find((item) => item.orderId === order.id);
+                const invoice = invoices.find((item) => item.id === order.invoiceId);
+                return (
+                  <tr key={order.id} className="hover:bg-teal-50/30">
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-slate-800">{order.orderNumber}</div>
+                      <div className="font-mono text-[9px] text-slate-400">{order.sampleBarcode}</div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-slate-700">{fullName(patient)}</div>
+                      <div className="text-[9px] text-slate-400">{patient?.mrn}</div>
+                    </td>
+                    <td className="max-w-[220px] px-4 py-3">
+                      <div className="truncate text-slate-700">{order.testNames.join(', ')}</div>
+                      <div className="text-[9px] text-slate-400">{order.doctorName}</div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${order.priority === 'stat' ? 'border-rose-200 bg-rose-50 text-rose-700' : order.priority === 'urgent' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+                        {order.priority.toUpperCase()}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${order.status === 'verified' || order.status === 'delivered' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : order.status === 'cancelled' ? 'border-slate-200 bg-slate-100 text-slate-500' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                        {LAB_STATUS_LABELS[order.status]}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-[10px] text-slate-600">
+                      {specimen ? specimen.accessionNumber || specimen.barcode : 'Pending'}
+                    </td>
+                    <td className="px-4 py-3">
+                      {invoice ? (
+                        <div>
+                          <div className="font-mono text-[10px] font-semibold text-slate-700">{invoice.invoiceNumber}</div>
+                          <div className={`text-[9px] font-bold ${invoice.status === 'paid' ? 'text-emerald-600' : 'text-amber-600'}`}>
+                            {invoice.status === 'paid' ? 'Paid' : 'Unpaid'}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-[10px] text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[10px] text-slate-500">
+                      {new Date(order.createdAt).toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {order.status === 'verified' || order.status === 'delivered' ? (
+                        <RowAction variant="success" onClick={() => setPrintLabOrder(order)}>
+                          Print report
+                        </RowAction>
+                      ) : (
+                        <span className="text-[10px] text-slate-400">In laboratory workflow</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {filteredLabOrders.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="px-4 py-10 text-center text-xs text-slate-400">
+                    No laboratory requests match the current filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -1627,6 +2029,16 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
             </div>
           </div>
         </div>
+      )}
+
+      {printLabOrder && (
+        <MedicalReportPrintModal
+          type="lab"
+          tenant={currentTenant}
+          patient={patients.find((item) => item.id === printLabOrder.patientId)}
+          labOrder={printLabOrder}
+          onClose={() => setPrintLabOrder(null)}
+        />
       )}
     </div>
   );

@@ -162,7 +162,7 @@ export const LaboratoryDashboardView: React.FC = () => {
               onClick={() => setActiveMenu('requests_orders')}
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800"
             >
-              <ClipboardList className="h-3.5 w-3.5" /> Lab Requests
+              <ClipboardList className="h-3.5 w-3.5" /> Service Requested
             </button>
           )}
           {canManageCatalogue && (
@@ -171,7 +171,7 @@ export const LaboratoryDashboardView: React.FC = () => {
               onClick={() => setActiveMenu('test_catalogue')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-teal-400"
             >
-              <FlaskConical className="h-3.5 w-3.5" /> Test Catalogue
+              <FlaskConical className="h-3.5 w-3.5" /> Procedures &amp; Pricing
             </button>
           )}
         </div>
@@ -245,7 +245,7 @@ export const LaboratoryDashboardView: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900">Recent laboratory requests</h3>
               <button
                 type="button"
-                onClick={() => setActiveMenu('requests_orders')}
+                onClick={() => setActiveMenu('service_requested')}
                 className="text-[10px] font-bold text-teal-700 hover:underline"
               >
                 View all

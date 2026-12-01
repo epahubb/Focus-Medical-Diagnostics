@@ -30,6 +30,7 @@ import {
 
 interface Props {
   searchQuery?: string;
+  worklistOnly?: boolean;
   initialOpenForm?: boolean;
   onOpenFormHandled?: () => void;
 }
@@ -48,6 +49,7 @@ const emptyForm = () => ({
 
 export const LaboratoryOrdersView: React.FC<Props> = ({
   searchQuery = '',
+  worklistOnly = false,
   initialOpenForm = false,
   onOpenFormHandled
 }) => {
@@ -84,7 +86,7 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
   const [cancelTarget, setCancelTarget] = useState<LabOrder | null>(null);
   const [cancelReason, setCancelReason] = useState('');
 
-  const canCreate = roleHasPermission(activeUser.role, 'lab.order.create', currentTenant.rolePermissions);
+  const canCreate = !worklistOnly && roleHasPermission(activeUser.role, 'lab.order.create', currentTenant.rolePermissions);
   const canCancel = roleHasPermission(activeUser.role, 'lab.order.cancel', currentTenant.rolePermissions);
 
   useEffect(() => {
@@ -280,10 +282,10 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-            <ClipboardList className="h-5 w-5 text-teal-700" /> Laboratory Requests
+            <ClipboardList className="h-5 w-5 text-teal-700" /> Lab Worklist
           </h2>
           <p className="text-xs text-slate-500">
-            Raise requisitions, print barcodes and track every specimen from order to signed report.
+            Track laboratory requests, specimen progress and result status across the bench.
           </p>
         </div>
         {canCreate && (

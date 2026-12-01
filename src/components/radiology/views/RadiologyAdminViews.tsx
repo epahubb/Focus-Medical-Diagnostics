@@ -21,7 +21,7 @@ import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { BrandingSettingsView } from './BrandingSettingsView';
 import { FacilityUserManagementView } from './FacilityUserManagementView';
 import { RbacSettingsView } from './RbacSettingsView';
-import { ProceduresPricingView } from './ProceduresPricingView';
+import { UnifiedProceduresPricingView } from '../../diagnostics/UnifiedProceduresPricingView';
 import { ReferralsCommissionsView } from './ReferralsCommissionsView';
 import { GatewayMessagesView } from './GatewayMessagesView';
 import { FacilitySettingsView } from './FacilitySettingsView';
@@ -611,7 +611,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   }
 
   if (menu === 'admin_procedures') {
-    return <ProceduresPricingView />;
+    return <UnifiedProceduresPricingView />;
   }
 
   if (menu === 'admin_referrals') {

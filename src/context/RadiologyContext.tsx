@@ -204,6 +204,8 @@ interface RadiologyContextType {
     laterality?: RadiologyLaterality;
     pregnancyStatus?: RadiologyPregnancyStatus;
     contrastReadiness?: RadiologyContrastReadiness;
+    invoiceId?: string;
+    invoiceNumber?: string;
   }) => RadiologyOrder | null;
   checkInRadiologyPatient: (orderId: string) => void;
   acquireAndPushToPacs: (
@@ -953,6 +955,8 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     laterality?: RadiologyLaterality;
     pregnancyStatus?: RadiologyPregnancyStatus;
     contrastReadiness?: RadiologyContrastReadiness;
+    invoiceId?: string;
+    invoiceNumber?: string;
   }): RadiologyOrder | null => {
     const exam = examCatalogue.find((e) => e.id === data.examId);
     if (!exam) return null;
@@ -962,18 +966,20 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       data.insuranceProvider && exam.insurancePrice && exam.insurancePrice > 0
         ? exam.insurancePrice
         : exam.price;
-    const inv = createCombinedInvoice(data.patientId, [
-      {
-        module: 'radiology',
-        serviceCode: exam.code,
-        description: `${exam.name} (${exam.modality})${
-          data.insuranceProvider ? ` · ${data.insuranceProvider}` : ''
-        }`,
-        quantity: 1,
-        unitPrice: chargeablePrice,
-        referenceId: tempRef
-      }
-    ]);
+    const inv = data.invoiceId
+      ? { id: data.invoiceId, invoiceNumber: data.invoiceNumber || 'Shared invoice' }
+      : createCombinedInvoice(data.patientId, [
+          {
+            module: 'radiology',
+            serviceCode: exam.code,
+            description: `${exam.name} (${exam.modality})${
+              data.insuranceProvider ? ` · ${data.insuranceProvider}` : ''
+            }`,
+            quantity: 1,
+            unitPrice: chargeablePrice,
+            referenceId: tempRef
+          }
+        ]);
 
     const order = addRadiologyOrder({
       patientId: data.patientId,

@@ -6,7 +6,9 @@ This is the integrated diagnostic application for **one diagnostic facility**. I
 
 ### Laboratory (LIMS)
 
-- Department-based test catalogue with reference ranges, critical limits, specimen requirements and prices
+- Unified **Procedures & Pricing** catalogue with Imaging and Laboratory tabs
+- Department-based laboratory tests with reference ranges, critical limits, specimen requirements and prices
+- Shared **Service Requested** ordering for laboratory tests and imaging examinations on one invoice
 - Laboratory requisitions with patient, clinician, priority, fasting and billing capture
 - Automatic invoice generation and barcode/specimen record creation
 - Sample collection, specimen reception, acceptance, rejection and chain-of-custody tracking
@@ -133,10 +135,10 @@ Each role gets a dedicated workspace backed by the same patient, worklist, billi
 - **Cashier** — Dashboard, Pending Payments, Received Payments, Payment History, Receipts, Cash Drawer, Profile
 - **Referring Physician** — Dashboard, New Referrals, My Referrals, Diagnostic Report, Appointments, Referral Analytics, Notifications, Profile
 - **Patient** — Dashboard, Appointments, My Tests, Diagnostic Reports, Payment & Invoices, Profile, Notifications
-- **Laboratory Admin** — Laboratory Dashboard, Test Catalogue, Lab Requests, Validation Queue, Critical Results, Laboratory Billing, TAT & Analytics
-- **Laboratory Scientist / Technician** — Dashboard, Lab Requests, Sample Collection, Specimen Reception, Result Entry
-- **Laboratory Supervisor / Pathologist** — Dashboard, Lab Requests, Validation Queue, Critical Results
-- **Front Desk / Order Entry** — Dashboard and Lab Requests
+- **Laboratory Admin** — Laboratory Dashboard, Procedures & Pricing, Service Requested, Lab Worklist, Validation Queue, Critical Results, Laboratory Billing, TAT & Analytics
+- **Laboratory Scientist / Technician** — Dashboard, Lab Worklist, Sample Collection, Specimen Reception, Result Entry
+- **Laboratory Supervisor / Pathologist** — Dashboard, Lab Worklist, Validation Queue, Critical Results
+- **Front Desk / Order Entry** — Dashboard and Service Requested
 - **Referring Clinician (Laboratory)** — New Lab Request, Pending Results, Released Reports, Critical Alerts
 
 A referring physician can submit a referral, see the commission attached to each individual referral and performed procedure, track appointments and review released reports. The facility must approve the physician's affiliation before referral submission is enabled.

@@ -181,6 +181,8 @@ interface LaboratoryContextType {
     insuranceOrCorporateAccount?: string;
     discountAmount?: number;
     customTotalCost?: number;
+    invoiceId?: string;
+    invoiceNumber?: string;
   }) => LabOrder | null;
   updateOrderMeta: (orderId: string, patch: Partial<ExtendedLabOrderMeta>) => void;
   logOrderAudit: (orderId: string, action: string, details: string) => void;
@@ -642,7 +644,9 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           referenceId: orderId
         }));
 
-    const inv = createCombinedInvoice(data.patientId, invoiceItems);
+    const inv = data.invoiceId
+      ? { id: data.invoiceId, invoiceNumber: data.invoiceNumber || 'Shared invoice' }
+      : createCombinedInvoice(data.patientId, invoiceItems);
     const created = addLabOrder({
       id: orderId,
       patientId: data.patientId,

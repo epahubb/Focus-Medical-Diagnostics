@@ -90,7 +90,8 @@ test('laboratory starter catalogue and navigation are coherent', async () => {
     }
   }
 
-  assert.ok(LABORATORY_NAVIGATION.lab_reception.some((item) => item.id === 'requests_orders'));
+  assert.ok(LABORATORY_NAVIGATION.lab_reception.some((item) => item.id === 'service_requested'));
+  assert.ok(LABORATORY_NAVIGATION.lab_admin.some((item) => item.id === 'test_catalogue'));
   assert.ok(LABORATORY_NAVIGATION.lab_scientist.some((item) => item.id === 'result_entry'));
   assert.ok(LABORATORY_NAVIGATION.lab_pathologist.some((item) => item.id === 'validation_queue'));
   assert.ok(LABORATORY_NAVIGATION.lab_clinician.some((item) => item.id === 'clin_reports'));

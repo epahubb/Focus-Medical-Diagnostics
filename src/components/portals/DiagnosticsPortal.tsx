@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { FlaskConical, ScanLine } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { getAllowedLabRoles } from '../../context/LaboratoryContext';
-import { RadiologyPortal } from './RadiologyPortal';
-import { LaboratoryPortal } from './LaboratoryPortal';
+import { getAllowedLabRoles, LaboratoryProvider } from '../../context/LaboratoryContext';
+import { RadiologyProvider } from '../../context/RadiologyContext';
+import { RadiologyPortalContent } from './RadiologyPortal';
+import { LaboratoryPortalContent } from './LaboratoryPortal';
 
 type Workspace = 'radiology' | 'laboratory';
 
@@ -69,44 +70,56 @@ export const DiagnosticsPortal: React.FC = () => {
     : workspace;
 
   if (!canSwitch) {
-    return effectiveWorkspace === 'laboratory' ? <LaboratoryPortal /> : <RadiologyPortal />;
+    return (
+      <DiagnosticsProviders>
+        {effectiveWorkspace === 'laboratory' ? <LaboratoryPortalContent /> : <RadiologyPortalContent />}
+      </DiagnosticsProviders>
+    );
   }
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-700/70 bg-[#111827] px-3 py-2">
-        <div className="flex items-center gap-1.5 rounded-xl bg-black/25 p-1">
-          <button
-            type="button"
-            onClick={() => chooseWorkspace('radiology')}
-            aria-pressed={effectiveWorkspace === 'radiology'}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
-              effectiveWorkspace === 'radiology'
-                ? 'bg-[#2589FF] text-white shadow-sm'
-                : 'text-slate-300 hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            <ScanLine className="h-3.5 w-3.5" /> Radiology &amp; PACS
-          </button>
-          <button
-            type="button"
-            onClick={() => chooseWorkspace('laboratory')}
-            aria-pressed={effectiveWorkspace === 'laboratory'}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
-              effectiveWorkspace === 'laboratory'
-                ? 'bg-teal-600 text-white shadow-sm'
-                : 'text-slate-300 hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            <FlaskConical className="h-3.5 w-3.5" /> Laboratory
-          </button>
+    <DiagnosticsProviders>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-700/70 bg-[#111827] px-3 py-2">
+          <div className="flex items-center gap-1.5 rounded-xl bg-black/25 p-1">
+            <button
+              type="button"
+              onClick={() => chooseWorkspace('radiology')}
+              aria-pressed={effectiveWorkspace === 'radiology'}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
+                effectiveWorkspace === 'radiology'
+                  ? 'bg-[#2589FF] text-white shadow-sm'
+                  : 'text-slate-300 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <ScanLine className="h-3.5 w-3.5" /> Radiology &amp; PACS
+            </button>
+            <button
+              type="button"
+              onClick={() => chooseWorkspace('laboratory')}
+              aria-pressed={effectiveWorkspace === 'laboratory'}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
+                effectiveWorkspace === 'laboratory'
+                  ? 'bg-teal-600 text-white shadow-sm'
+                  : 'text-slate-300 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <FlaskConical className="h-3.5 w-3.5" /> Laboratory
+            </button>
+          </div>
+          <div className="text-[10px] font-semibold text-slate-400">
+            Integrated diagnostics · shared patient, billing and audit spine
+          </div>
         </div>
-        <div className="text-[10px] font-semibold text-slate-400">
-          Integrated diagnostics · shared patient, billing and audit spine
-        </div>
-      </div>
 
-      {effectiveWorkspace === 'laboratory' ? <LaboratoryPortal /> : <RadiologyPortal />}
-    </div>
+        {effectiveWorkspace === 'laboratory' ? <LaboratoryPortalContent /> : <RadiologyPortalContent />}
+      </div>
+    </DiagnosticsProviders>
   );
 };
+
+const DiagnosticsProviders: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <RadiologyProvider>
+    <LaboratoryProvider>{children}</LaboratoryProvider>
+  </RadiologyProvider>
+);

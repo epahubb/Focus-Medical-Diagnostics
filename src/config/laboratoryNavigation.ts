@@ -8,7 +8,6 @@ import {
   Clock3,
   FilePlus2,
   FileText,
-  FlaskConical,
   LayoutDashboard,
   Microscope,
   Receipt,
@@ -32,8 +31,9 @@ export interface LaboratoryMenuItem {
 export const LABORATORY_NAVIGATION: Record<LabPortalRole, LaboratoryMenuItem[]> = {
   lab_admin: [
     { id: 'dashboard', label: 'Laboratory Dashboard', icon: LayoutDashboard },
-    { id: 'test_catalogue', label: 'Test Catalogue', icon: FlaskConical, permission: 'lab.catalog.manage' },
-    { id: 'requests_orders', label: 'Lab Requests', icon: ClipboardList, permission: 'lab.order.create' },
+    { id: 'test_catalogue', label: 'Procedures & Pricing', icon: Receipt, permission: 'lab.catalog.manage' },
+    { id: 'service_requested', label: 'Service Requested', icon: ClipboardList, permission: 'lab.order.create' },
+    { id: 'requests_orders', label: 'Lab Worklist', icon: ClipboardList, permission: 'lab.order.create' },
     { id: 'validation_queue', label: 'Validation Queue', icon: BadgeCheck, permission: 'lab.result.verify' },
     { id: 'critical_results', label: 'Critical Results', icon: AlertTriangle, permission: 'lab.qc.manage' },
     { id: 'billing_finance', label: 'Laboratory Billing', icon: Receipt, permission: 'finance.report.view' },
@@ -54,11 +54,11 @@ export const LABORATORY_NAVIGATION: Record<LabPortalRole, LaboratoryMenuItem[]> 
   ],
   lab_reception: [
     { id: 'dashboard', label: 'Laboratory Dashboard', icon: LayoutDashboard },
-    { id: 'requests_orders', label: 'Lab Requests', icon: ClipboardList }
+    { id: 'service_requested', label: 'Service Requested', icon: ClipboardList }
   ],
   lab_clinician: [
     { id: 'dashboard', label: 'Laboratory Dashboard', icon: LayoutDashboard },
-    { id: 'clin_request_new', label: 'New Lab Request', icon: FilePlus2, permission: 'lab.order.create' },
+    { id: 'clin_request_new', label: 'New Service Request', icon: FilePlus2, permission: 'lab.order.create' },
     { id: 'clin_pending', label: 'Pending Results', icon: Clock3 },
     { id: 'clin_reports', label: 'Released Reports', icon: FileText },
     { id: 'clin_critical', label: 'Critical Alerts', icon: AlertTriangle }
