@@ -57,6 +57,8 @@ export const ReferringMyReferralsView: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'all' | ReferralProgress>('all');
   const [commissionSearch, setCommissionSearch] = useState('');
   const [commissionStatus, setCommissionStatus] = useState('all');
+  const [commissionDateFrom, setCommissionDateFrom] = useState('');
+  const [commissionDateTo, setCommissionDateTo] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const myReferrals = useMemo(
@@ -183,6 +185,7 @@ export const ReferringMyReferralsView: React.FC = () => {
       procedure: line.serviceName || referral.serviceSummary,
       commission: line.commissionAmount || 0,
       status: referral.commissionStatus || 'pending',
+      createdAt: referral.createdAt,
       settlement: referral.commissionPayouts?.length
         ? `${referral.commissionPayouts[referral.commissionPayouts.length - 1].method.replace(/_/g, ' ')}${
             referral.commissionPayouts[referral.commissionPayouts.length - 1].reference
@@ -195,6 +198,9 @@ export const ReferringMyReferralsView: React.FC = () => {
 
   const filteredCommissionLines = commissionLines.filter((line) => {
     if (commissionStatus !== 'all' && line.status !== commissionStatus) return false;
+    const lineDate = line.createdAt.slice(0, 10);
+    if (commissionDateFrom && lineDate < commissionDateFrom) return false;
+    if (commissionDateTo && lineDate > commissionDateTo) return false;
     const term = commissionSearch.trim().toLowerCase();
     if (!term) return true;
     return [line.procedure, line.referralId, line.patientName, line.status, line.settlement]
@@ -416,6 +422,8 @@ export const ReferringMyReferralsView: React.FC = () => {
                 onClear={() => {
                   setCommissionSearch('');
                   setCommissionStatus('all');
+                  setCommissionDateFrom('');
+                  setCommissionDateTo('');
                 }}
                 filters={[
                   {
@@ -432,6 +440,41 @@ export const ReferringMyReferralsView: React.FC = () => {
                   }
                 ]}
               />
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
+                <span>Date range</span>
+                <label className="flex items-center gap-1.5">
+                  <span className="text-slate-400">From</span>
+                  <input
+                    type="date"
+                    value={commissionDateFrom}
+                    max={commissionDateTo || undefined}
+                    onChange={(event) => setCommissionDateFrom(event.target.value)}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+                  />
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <span className="text-slate-400">To</span>
+                  <input
+                    type="date"
+                    value={commissionDateTo}
+                    min={commissionDateFrom || undefined}
+                    onChange={(event) => setCommissionDateTo(event.target.value)}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+                  />
+                </label>
+                {(commissionDateFrom || commissionDateTo) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCommissionDateFrom('');
+                      setCommissionDateTo('');
+                    }}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    Clear range
+                  </button>
+                )}
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">

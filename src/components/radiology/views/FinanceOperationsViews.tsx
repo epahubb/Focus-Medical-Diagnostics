@@ -164,7 +164,8 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
 
   const [referralSearch, setReferralSearch] = useState('');
   const [referralStatusFilter, setReferralStatusFilter] = useState('all');
-  const [referralDateFilter, setReferralDateFilter] = useState('');
+  const [referralDateFrom, setReferralDateFrom] = useState('');
+  const [referralDateTo, setReferralDateTo] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -225,7 +226,9 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   const referralSearchText = referralSearch.trim().toLowerCase();
   const filteredReferrals = referralCommissions.filter((referral) => {
     const status = referral.commissionStatus || 'pending';
-    if (referralDateFilter && referral.createdAt.slice(0, 10) !== referralDateFilter) return false;
+    const referralDate = referral.createdAt.slice(0, 10);
+    if (referralDateFrom && referralDate < referralDateFrom) return false;
+    if (referralDateTo && referralDate > referralDateTo) return false;
     const haystack = [
       referral.referralNumber,
       referral.patientName,
@@ -649,24 +652,66 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
           onClear={() => {
             setReferralSearch('');
             setReferralStatusFilter('all');
-            setReferralDateFilter('');
+            setReferralDateFrom('');
+            setReferralDateTo('');
           }}
         />
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
-          <span>Referral date</span>
-          <input
-            type="date"
-            value={referralDateFilter}
-            onChange={(event) => setReferralDateFilter(event.target.value)}
-            className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
-          />
-          {referralDateFilter && (
+          <span>Referral date range</span>
+          <label className="flex items-center gap-1.5">
+            <span className="text-slate-400">From</span>
+            <input
+              type="date"
+              value={referralDateFrom}
+              max={referralDateTo || undefined}
+              onChange={(event) => setReferralDateFrom(event.target.value)}
+              className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+            />
+          </label>
+          <label className="flex items-center gap-1.5">
+            <span className="text-slate-400">To</span>
+            <input
+              type="date"
+              value={referralDateTo}
+              min={referralDateFrom || undefined}
+              onChange={(event) => setReferralDateTo(event.target.value)}
+              className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              const today = new Date().toISOString().slice(0, 10);
+              setReferralDateFrom(today);
+              setReferralDateTo(today);
+            }}
+            className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+          >
+            Today
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const now = new Date();
+              const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+              const end = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
+              setReferralDateFrom(start);
+              setReferralDateTo(end);
+            }}
+            className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+          >
+            This month
+          </button>
+          {(referralDateFrom || referralDateTo) && (
             <button
               type="button"
-              onClick={() => setReferralDateFilter('')}
+              onClick={() => {
+                setReferralDateFrom('');
+                setReferralDateTo('');
+              }}
               className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
             >
-              Clear date
+              Clear range
             </button>
           )}
         </div>

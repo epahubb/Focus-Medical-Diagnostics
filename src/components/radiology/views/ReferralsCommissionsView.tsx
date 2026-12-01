@@ -55,7 +55,8 @@ export const ReferralsCommissionsView: React.FC = () => {
   const [ruleValue, setRuleValue] = useState(0);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'earned' | 'paid'>('all');
-  const [dateFilter, setDateFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyReferral, setBusyReferral] = useState<string | null>(null);
@@ -110,7 +111,9 @@ export const ReferralsCommissionsView: React.FC = () => {
       .filter((referral) => referral.tenantId === currentTenant.id)
       .filter((referral) => {
         if (statusFilter !== 'all' && (referral.commissionStatus || 'pending') !== statusFilter) return false;
-        if (dateFilter && referral.createdAt.slice(0, 10) !== dateFilter) return false;
+        const referralDate = referral.createdAt.slice(0, 10);
+        if (dateFrom && referralDate < dateFrom) return false;
+        if (dateTo && referralDate > dateTo) return false;
         if (!term) return true;
         return [
           referral.referralNumber,
@@ -124,7 +127,7 @@ export const ReferralsCommissionsView: React.FC = () => {
           .some((value) => String(value).toLowerCase().includes(term));
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [physicianReferrals, currentTenant.id, statusFilter, search, dateFilter]);
+  }, [physicianReferrals, currentTenant.id, statusFilter, search, dateFrom, dateTo]);
 
   const referralPagination = useTablePagination(filteredReferrals, 10);
 
@@ -464,25 +467,67 @@ export const ReferralsCommissionsView: React.FC = () => {
         onClear={() => {
           setSearch('');
           setStatusFilter('all');
-          setDateFilter('');
+          setDateFrom('');
+          setDateTo('');
         }}
       />
 
       <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
-        <span>Referral date</span>
-        <input
-          type="date"
-          value={dateFilter}
-          onChange={(event) => setDateFilter(event.target.value)}
-          className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
-        />
-        {dateFilter && (
+        <span>Referral date range</span>
+        <label className="flex items-center gap-1.5">
+          <span className="text-slate-400">From</span>
+          <input
+            type="date"
+            value={dateFrom}
+            max={dateTo || undefined}
+            onChange={(event) => setDateFrom(event.target.value)}
+            className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+          />
+        </label>
+        <label className="flex items-center gap-1.5">
+          <span className="text-slate-400">To</span>
+          <input
+            type="date"
+            value={dateTo}
+            min={dateFrom || undefined}
+            onChange={(event) => setDateTo(event.target.value)}
+            className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => {
+            const today = new Date().toISOString().slice(0, 10);
+            setDateFrom(today);
+            setDateTo(today);
+          }}
+          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+        >
+          Today
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const now = new Date();
+            const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+            const end = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
+            setDateFrom(start);
+            setDateTo(end);
+          }}
+          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+        >
+          This month
+        </button>
+        {(dateFrom || dateTo) && (
           <button
             type="button"
-            onClick={() => setDateFilter('')}
+            onClick={() => {
+              setDateFrom('');
+              setDateTo('');
+            }}
             className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
           >
-            Clear date
+            Clear range
           </button>
         )}
       </div>
