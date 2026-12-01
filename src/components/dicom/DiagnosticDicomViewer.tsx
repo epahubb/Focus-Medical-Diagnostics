@@ -1261,11 +1261,37 @@ export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = ({
       };
 
       for (const file of entries) {
+        if (file.size > 512 * 1024 * 1024) {
+          rejected += 1;
+          processed += 1;
+          setLocalProgress({
+            active: true,
+            total: entries.length,
+            processed,
+            rejected,
+            message: `${file.name} exceeds the 512 MB local import limit and was skipped.`
+          });
+          continue;
+        }
         if (/\.zip$/i.test(file.name) || file.type === 'application/zip') {
           try {
+            if (file.size > 250 * 1024 * 1024) {
+              throw new Error('Archive exceeds the 250 MB local import limit.');
+            }
             const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
             const members = Object.entries(archive).filter(([name]) => !name.endsWith('/'));
+            if (members.length > 5000) {
+              throw new Error('Archive contains too many files.');
+            }
+            const totalBytes = members.reduce((sum, [, bytes]) => sum + bytes.byteLength, 0);
+            if (totalBytes > 1024 * 1024 * 1024) {
+              throw new Error('Archive expands beyond the 1 GB safety limit.');
+            }
             for (const [name, bytes] of members) {
+              if (bytes.byteLength > 512 * 1024 * 1024) {
+                rejected += 1;
+                continue;
+              }
               const memberFile = new File([bytes as BlobPart], name.split('/').pop() || name, {
                 type: 'application/dicom'
               });

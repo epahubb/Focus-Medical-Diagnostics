@@ -77,7 +77,9 @@ function buildHelmetOptions(): Parameters<typeof helmet>[0] {
     crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     crossOriginResourcePolicy: { policy: 'same-origin' },
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
-    hsts: config.isProduction ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
+    hsts: config.isProduction || config.env === 'staging'
+      ? { maxAge: 31536000, includeSubDomains: true, preload: true }
+      : false,
     noSniff: true,
     frameguard: { action: 'deny' }
   };
@@ -90,7 +92,7 @@ function securityHeaders(req: express.Request, res: express.Response, next: expr
   // The DICOM viewer records dictation and the map picker asks for an
   // approximate position, so those two capabilities are limited to this
   // origin rather than disabled. Camera and payment stay locked down.
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=(self), payment=(self)');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=(self), payment=(self), usb=(), serial=(), hid=(), midi=(), display-capture=()');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('X-Download-Options', 'noopen');
@@ -451,6 +453,13 @@ async function startServer() {
       databaseDriver: health.driver
     });
   });
+  // Bound slow-client and oversized-header attacks. These are connection-level
+  // limits in addition to the application rate limiters.
+  server.headersTimeout = 20_000;
+  server.requestTimeout = 60_000;
+  server.keepAliveTimeout = 5_000;
+  server.maxHeadersCount = 100;
+  server.maxConnections = 2_000;
 
   const sessionSweeper = setInterval(() => {
     purgeExpiredSessions().catch(() => {

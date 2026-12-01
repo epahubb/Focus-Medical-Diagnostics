@@ -28,10 +28,10 @@
     "db:purge-demo": "node scripts/purge-demo-data.mjs"
   },
   "dependencies": {
-    "@cornerstonejs/core": "^5.19.4",
-    "@cornerstonejs/dicom-image-loader": "^5.19.4",
-    "@cornerstonejs/metadata": "^5.19.4",
-    "@cornerstonejs/tools": "^5.19.4",
+    "@cornerstonejs/core": "^5.24.0",
+    "@cornerstonejs/dicom-image-loader": "^5.24.0",
+    "@cornerstonejs/metadata": "^5.24.0",
+    "@cornerstonejs/tools": "^5.24.0",
     "@electric-sql/pglite": "^0.5.16",
     "buffer": "^6.0.3",
     "dicom-parser": "^1.8.21",
@@ -39,11 +39,12 @@
     "drizzle-orm": "^0.45.4",
     "events": "^3.3.0",
     "express": "^4.21.2",
+    "fflate": "^0.8.3",
     "helmet": "^8.3.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
-    "nodemailer": "^7.0.13",
+    "nodemailer": "^10.6.2",
     "pg": "^8.23.1",
     "process": "^0.11.10",
     "qrcode": "^1.5.4",
@@ -51,8 +52,7 @@
     "react-dom": "^19.0.1",
     "redis": "^5.10.0",
     "stream-browserify": "^3.0.0",
-    "util": "^0.12.5",
-    "fflate": "^0.7.3"
+    "util": "^0.12.5"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -74,5 +74,8 @@
     "typescript": "^7.0.2",
     "vite": "^8.3.0"
   },
-  "description": "Single-facility Radiology Information System and PACS workstation"
+  "description": "Single-facility Radiology Information System and PACS workstation",
+  "overrides": {
+    "adm-zip": "0.6.1"
+  }
 }

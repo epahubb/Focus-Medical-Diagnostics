@@ -367,6 +367,21 @@ export function configurationProblems(cfg: AppConfig = config): string[] {
   if (isPlaceholderSecret(cfg.secrets.mfaEncryptionKey)) {
     problems.push('MFA_ENCRYPTION_KEY must be a random value of at least 32 characters.');
   }
+  if (
+    isPlaceholderSecret(cfg.secrets.storageSigningKey) ||
+    cfg.secrets.storageSigningKey === cfg.secrets.session ||
+    cfg.secrets.storageSigningKey === cfg.secrets.reportSigningKey
+  ) {
+    problems.push(
+      'STORAGE_SIGNING_KEY must be a dedicated random value of at least 32 characters and must not reuse the session or report signing key.'
+    );
+  }
+  if (cfg.secrets.reportSigningKey === cfg.secrets.session) {
+    problems.push('REPORT_SIGNING_KEY must not reuse SESSION_SECRET.');
+  }
+  if (cfg.secrets.mfaEncryptionKey === cfg.secrets.session) {
+    problems.push('MFA_ENCRYPTION_KEY must not reuse SESSION_SECRET.');
+  }
   if (!cfg.appUrl) {
     problems.push('APP_URL is required so canonical URLs, cookies and links are correct.');
   } else if (!/^https:\/\//i.test(cfg.appUrl)) {

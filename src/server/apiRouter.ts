@@ -192,6 +192,49 @@ apiRouter.use((req, res, next) => {
 
 const CSRF_EXEMPT_PREFIXES = ['/auth/login', '/auth/register', '/auth/claim-admin', '/public/'];
 
+/**
+ * Defence in depth: every API route is authenticated unless it is explicitly
+ * public. Individual handlers still perform their own role, tenant and
+ * permission checks; this gate prevents a future route from being exposed by
+ * accident.
+ */
+const PUBLIC_API_PREFIXES = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/session',
+  '/auth/setup-status',
+  '/auth/claim-admin',
+  '/auth/password-reset/',
+  '/auth/mfa/verify',
+  '/auth/patient-link/',
+  '/auth/logout',
+  '/public/',
+  '/documents/',
+  '/payments/paystack/webhook',
+  '/health',
+  '/ready',
+  '/system-status'
+];
+
+apiRouter.use(async (req: Request, res: Response, next) => {
+  const method = req.method.toUpperCase();
+  if (method === 'OPTIONS') {
+    next();
+    return;
+  }
+  if (PUBLIC_API_PREFIXES.some((prefix) => req.path === prefix || req.path.startsWith(prefix))) {
+    next();
+    return;
+  }
+  const authUser = await getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    sendError(res, 401, 'Authentication required.', 'unauthenticated');
+    return;
+  }
+  next();
+});
+
+
 apiRouter.use((req: Request, res: Response, next) => {
   const method = req.method.toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
@@ -3006,6 +3049,7 @@ apiRouter.post('/auth/logout', async (req: Request, res: Response) => {
       await db.delete(sessions).where(eq(sessions.tokenHash, hashSessionToken(rawToken)));
     }
     clearSessionCookie(res);
+    res.setHeader('Clear-Site-Data', '"cache", "cookies", "storage"');
     res.json({ ok: true });
   } catch (err) {
     handleRouteError(res, 'user sign-out', err);
@@ -3018,11 +3062,13 @@ apiRouter.post('/auth/logout-all', async (req: Request, res: Response) => {
     const ctx = await getAuthenticatedSessionContext(req);
     if (!ctx) {
       clearSessionCookie(res);
+      res.setHeader('Clear-Site-Data', '"cache", "cookies", "storage"');
       res.json({ ok: true });
       return;
     }
     const revoked = await revokeAllSessionsForUser(ctx.user.id);
     clearSessionCookie(res);
+    res.setHeader('Clear-Site-Data', '"cache", "cookies", "storage"');
     await recordAuthAudit(
       ctx.user.tenantId,
       ctx.user.name,
@@ -6633,7 +6679,7 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
       const lastVerReason = asTrimmedString(o.reportVersions?.[o.reportVersions.length - 1]?.amendmentReason, 400);
       const bodyReason = asTrimmedString(o.amendmentReason, 400);
       const hasAddendumReason = bodyReason.length >= 3 || lastVerReason.length >= 3;
-      const canAmendRad = hasPermission(authUser.role, 'radiology.report.amend');
+      const canAmendRad = await hasTenantPermission(authUser.role, authUser.tenantId, 'radiology.report.amend');
       isAmendment = reportMutated;
       if (reportMutated && (!canAmendRad || !hasNewVersion || !hasAddendumReason || o.status !== 'verified')) {
         res.status(403).json({
@@ -6898,7 +6944,7 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       const lastVerReason = asTrimmedString(o.reportVersions?.[o.reportVersions.length - 1]?.amendmentReason, 400);
       const bodyReason = asTrimmedString(o.amendmentReason, 400);
       const hasAddendumReason = bodyReason.length >= 3 || lastVerReason.length >= 3;
-      const canAmendRad = hasPermission(authUser.role, 'radiology.report.amend');
+      const canAmendRad = await hasTenantPermission(authUser.role, authUser.tenantId, 'radiology.report.amend');
       isAmendment = reportMutated;
       if (reportMutated && (!canAmendRad || !hasNewVersion || !hasAddendumReason || o.status !== 'verified')) {
         res.status(403).json({
@@ -7213,7 +7259,7 @@ apiRouter.post('/prescriptions', async (req: Request, res: Response) => {
     ]);
     if (!authUser) return;
 
-    const canPharmVerify = hasPermission(authUser.role, 'pharmacy.prescription.verify');
+    const canPharmVerify = await hasTenantPermission(authUser.role, authUser.tenantId, 'pharmacy.prescription.verify');
     const triggersPharmAction =
       rx.validationStatus === 'verified' ||
       rx.validationStatus === 'flagged' ||
@@ -7341,7 +7387,7 @@ apiRouter.put('/prescriptions/:id', async (req: Request, res: Response) => {
       return;
     }
 
-    const canPharmVerify = hasPermission(authUser.role, 'pharmacy.prescription.verify');
+    const canPharmVerify = await hasTenantPermission(authUser.role, authUser.tenantId, 'pharmacy.prescription.verify');
     const triggersPharmAction =
       rx.validationStatus === 'verified' ||
       rx.validationStatus === 'flagged' ||
@@ -10071,7 +10117,7 @@ apiRouter.post('/payments/paystack/initialize', async (req: Request, res: Respon
       sendError(res, 403, 'Access denied to this invoice.', 'forbidden');
       return;
     }
-    if (!isOwnerPatient && !hasPermission(authUser.role, 'finance.payment.record')) {
+    if (!isOwnerPatient && !(await hasTenantPermission(authUser.role, authUser.tenantId, 'finance.payment.record'))) {
       sendError(res, 403, 'You do not have permission to initiate payments.', 'permission_denied');
       return;
     }
@@ -11332,7 +11378,8 @@ apiRouter.post('/facility-invitations', async (req: Request, res: Response) => {
     const headerOrigin = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
       ? req.headers.origin
       : `${req.protocol}://${req.get('host')}`;
-    const inviteUrl = `${headerOrigin}/?invite=${token}`;
+    const inviteOrigin = config.appUrl || headerOrigin;
+    const inviteUrl = `${inviteOrigin.replace(/\/+$/, '')}/?invite=${token}`;
 
     let smsSent = false;
     if (inviteePhone) {
@@ -11719,11 +11766,12 @@ apiRouter.post('/documents', async (req: Request, res: Response) => {
       sendError(res, 401, 'Authentication required.', 'unauthenticated');
       return;
     }
-    const allowed =
-      hasPermission(authUser.role, 'patient.edit') ||
-      hasPermission(authUser.role, 'report.verify') ||
-      hasPermission(authUser.role, 'facility.settings.manage');
-    if (!allowed) {
+    const allowedPermissions = await Promise.all([
+      hasTenantPermission(authUser.role, authUser.tenantId, 'patient.edit'),
+      hasTenantPermission(authUser.role, authUser.tenantId, 'report.verify'),
+      hasTenantPermission(authUser.role, authUser.tenantId, 'facility.settings.manage')
+    ]);
+    if (!allowedPermissions.some(Boolean)) {
       sendError(res, 403, 'You do not have permission to upload documents.', 'permission_denied');
       return;
     }
@@ -11864,7 +11912,11 @@ apiRouter.delete('/documents/:id', async (req: Request, res: Response) => {
       sendError(res, 401, 'Authentication required.', 'unauthenticated');
       return;
     }
-    if (!hasPermission(authUser.role, 'patient.edit') && !hasPermission(authUser.role, 'facility.settings.manage')) {
+    const allowedPermissions = await Promise.all([
+      hasTenantPermission(authUser.role, authUser.tenantId, 'patient.edit'),
+      hasTenantPermission(authUser.role, authUser.tenantId, 'facility.settings.manage')
+    ]);
+    if (!allowedPermissions.some(Boolean)) {
       sendError(res, 403, 'You do not have permission to delete documents.', 'permission_denied');
       return;
     }
@@ -12030,7 +12082,7 @@ apiRouter.post('/patients/:id/consents', async (req: Request, res: Response) => 
       return;
     }
     const isOwner = authUser.role === 'patient' && authUser.patientId === patientId;
-    if (!isOwner && !hasPermission(authUser.role, 'patient.consent.manage')) {
+    if (!isOwner && !(await hasTenantPermission(authUser.role, authUser.tenantId, 'patient.consent.manage'))) {
       sendError(res, 403, 'You do not have permission to record consent.', 'permission_denied');
       return;
     }
@@ -12073,7 +12125,7 @@ apiRouter.post('/patients/:id/consents/:consentId/withdraw', async (req: Request
     }
     const { id: patientId, consentId } = req.params;
     const isOwner = authUser.role === 'patient' && authUser.patientId === patientId;
-    if (!isOwner && !hasPermission(authUser.role, 'patient.consent.manage')) {
+    if (!isOwner && !(await hasTenantPermission(authUser.role, authUser.tenantId, 'patient.consent.manage'))) {
       sendError(res, 403, 'You do not have permission to withdraw consent.', 'permission_denied');
       return;
     }
@@ -12116,7 +12168,7 @@ apiRouter.get('/patients/:id/export', async (req: Request, res: Response) => {
     }
     const patientId = req.params.id;
     const isOwner = authUser.role === 'patient' && authUser.patientId === patientId;
-    if (!isOwner && !hasPermission(authUser.role, 'patient.export')) {
+    if (!isOwner && !(await hasTenantPermission(authUser.role, authUser.tenantId, 'patient.export'))) {
       sendError(res, 403, 'You do not have permission to export patient records.', 'permission_denied');
       return;
     }
