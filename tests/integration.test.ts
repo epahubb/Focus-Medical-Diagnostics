@@ -174,6 +174,9 @@ test('03 state-changing cookie requests without CSRF proof are rejected', async 
   const anonymous = new Client();
   const protectedRequest = await anonymous.get('/api/patients');
   assert.equal(protectedRequest.status, 401, JSON.stringify(protectedRequest.body));
+  const publicBootstrap = await anonymous.get('/api/bootstrap');
+  assert.equal(publicBootstrap.status, 200, JSON.stringify(publicBootstrap.body));
+  assert.deepEqual(publicBootstrap.body.patients, []);
 });
 
 test('04 brute-force attempts are rate limited without user enumeration', async () => {

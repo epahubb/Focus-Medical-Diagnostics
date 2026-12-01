@@ -208,6 +208,7 @@ const PUBLIC_API_PREFIXES = [
   '/auth/mfa/verify',
   '/auth/patient-link/',
   '/auth/logout',
+  '/bootstrap',
   '/public/',
   '/documents/',
   '/payments/paystack/webhook',
