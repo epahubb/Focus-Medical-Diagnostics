@@ -28,6 +28,7 @@ import {
   MonitorPlay,
   Network,
   Palette,
+  Radio,
   Receipt,
   ScanLine,
   ScrollText,
@@ -137,6 +138,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'pacs_archives', label: 'Archives', icon: Archive },
     { id: 'pacs_compression', label: 'Compression', icon: Minimize },
     { id: 'pacs_devices', label: 'DICOM Devices', icon: Network },
+    { id: 'pacs_connect_guide', label: 'Connect a Machine', icon: Radio },
     { id: 'pacs_logs', label: 'System Logs', icon: ScrollText }
   ],
   referring_clinician: [

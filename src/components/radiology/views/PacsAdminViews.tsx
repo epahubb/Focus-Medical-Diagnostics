@@ -31,6 +31,7 @@ import { getAuthToken } from '../../../utils/authTokenStore';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
+import { MachineConnectionGuide } from './MachineConnectionGuide';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -213,6 +214,10 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
       pName.includes(q)
     );
   });
+
+  if (menu === 'pacs_connect_guide') {
+    return <MachineConnectionGuide />;
+  }
 
   if (menu === 'pacs_dashboard') {
     return (

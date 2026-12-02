@@ -77,6 +77,7 @@ export type RadiologyNavMenu =
   | 'pacs_archives'
   | 'pacs_compression'
   | 'pacs_devices'
+  | 'pacs_connect_guide'
   | 'pacs_logs'
   // Referring Clinician: Dashboard, New Referrals, My Referrals, Diagnostic Report, Appointments, Analytics, Notifications, Profile
   | 'ref_dashboard'
