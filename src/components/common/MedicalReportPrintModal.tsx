@@ -802,6 +802,12 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                   <div className="text-[11px] font-semibold text-slate-700">
                     Thank you for choosing {header.name}
                   </div>
+                  <div className="text-[10px] text-slate-600">
+                    Authorized by:{' '}
+                    <strong className="font-semibold text-slate-800">
+                      {receiptData?.authorizedName || receiptData?.cashierName || performer.fullName}
+                    </strong>
+                  </div>
                   <QrCodeSvg value={verificationUrl} size={82} />
                   <div className="font-mono text-[10px] text-slate-500">
                     Scan to verify · {verificationCode}
