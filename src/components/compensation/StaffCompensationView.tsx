@@ -10,6 +10,7 @@ import {
   Receipt,
   Trash2,
   TrendingUp,
+  UserCheck,
   UserCog,
   Users
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import { TableSummaryCards } from '../common/TableSummaryCards';
 import { TableToolbar } from '../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../common/TablePagination';
 import { RowAction } from '../common/RowAction';
+import { StaffWorkerDetailModal } from './StaffWorkerDetailModal';
 import type { User } from '../../types';
 import type {
   CompensationModule,
@@ -49,6 +51,9 @@ interface ProfileForm {
   active: boolean;
   notes: string;
 }
+
+type CompensationTab = 'workers' | 'work' | 'payroll';
+type WorkerFilter = 'all' | 'active' | 'needs_setup' | 'ended';
 
 const emptyProfile = (userId = ''): ProfileForm => ({
   userId,
@@ -170,6 +175,9 @@ export const StaffCompensationView: React.FC = () => {
   );
 
   const [search, setSearch] = useState('');
+  const [tab, setTab] = useState<CompensationTab>('workers');
+  const [workerFilter, setWorkerFilter] = useState<WorkerFilter>('all');
+  const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const [profileForm, setProfileForm] = useState<ProfileForm | null>(null);
   const [rateForm, setRateForm] = useState<{
     id?: string;
@@ -212,17 +220,70 @@ export const StaffCompensationView: React.FC = () => {
   const [payoutAccount, setPayoutAccount] = useState('');
 
   const userName = (id?: string) => availableUsers.find((user) => user.id === id)?.name || id || '—';
+  const userById = useMemo(
+    () => new Map(staffUsers.map((user) => [user.id, user])),
+    [staffUsers]
+  );
+  const profileHasRate = (profile: StaffCompensationProfile) =>
+    rates.some(
+      (rate) =>
+        rate.active &&
+        (rate.userId === profile.userId ||
+          (!rate.userId && rate.role === userById.get(profile.userId)?.role))
+    ) || profile.defaultProcedureFee > 0;
+  const profileSetupIssues = (profile: StaffCompensationProfile) => {
+    const issues: string[] = [];
+    const procedurePayExpected =
+      profile.employmentType === 'contract' || profile.payBasis !== 'salary';
+    if (!profile.active) issues.push('Inactive profile');
+    if (profile.employmentType === 'contract' && !profileContractActive(profile)) {
+      issues.push('Contract outside dates');
+    }
+    if (profile.employmentType === 'contract' && profile.payBasis === 'salary') {
+      issues.push('Procedure pay disabled');
+    }
+    if (procedurePayExpected && !profileHasRate(profile)) issues.push('No pay rate');
+    if (
+      profile.payoutProvider !== 'manual' &&
+      (!profile.payoutNetwork || !profile.payoutAccount)
+    ) {
+      issues.push('Payout details missing');
+    }
+    return issues;
+  };
 
   const visibleProfiles = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return profiles;
-    return profiles.filter((profile) =>
-      [userName(profile.userId), profile.employmentType, profile.payBasis]
+    return profiles.filter((profile) => {
+      const issues = profileSetupIssues(profile);
+      if (workerFilter === 'active' && (!profile.active || !profileContractActive(profile))) return false;
+      if (workerFilter === 'needs_setup' && issues.length === 0) return false;
+      if (workerFilter === 'ended' && profileContractActive(profile)) return false;
+      if (!term) return true;
+      return [userName(profile.userId), profile.employmentType, profile.payBasis]
         .join(' ')
         .toLowerCase()
-        .includes(term)
-    );
-  }, [profiles, search, availableUsers]);
+        .includes(term);
+    });
+  }, [profiles, search, availableUsers, workerFilter, rates, userById]);
+
+  const needsSetupCount = profiles.filter(
+    (profile) => profile.employmentType === 'contract' && profileSetupIssues(profile).length > 0
+  ).length;
+  const inContractCount = profiles.filter(
+    (profile) =>
+      profile.employmentType === 'contract' && profile.active && profileContractActive(profile)
+  ).length;
+  const outsideContractCount = profiles.filter(
+    (profile) =>
+      profile.employmentType === 'contract' && profile.active && !profileContractActive(profile)
+  ).length;
+  const openAssignmentsCount = assignments.filter(
+    (assignment) => assignment.status !== 'completed' && assignment.status !== 'cancelled'
+  ).length;
+  const selectedWorker = selectedWorkerId
+    ? profiles.find((profile) => profile.userId === selectedWorkerId) || null
+    : null;
 
   const profilePagination = useTablePagination(visibleProfiles, 10);
   const ratePagination = useTablePagination(rates, 10);
@@ -392,7 +453,7 @@ export const StaffCompensationView: React.FC = () => {
     });
   }, [assignmentForm, selectedOrder, examCatalogue, testCatalogue]);
 
-  const openAssignment = () => {
+  const openAssignment = (assignedUserId?: string) => {
     setFormError('');
     setMessage('');
     setAssignmentForm({
@@ -401,7 +462,7 @@ export const StaffCompensationView: React.FC = () => {
       serviceCode: '',
       serviceName: '',
       patientId: '',
-      assignedUserId: eligibleStaffUsers[0]?.id || '',
+      assignedUserId: assignedUserId || eligibleStaffUsers[0]?.id || '',
       assignmentRole: 'Performer',
       notes: ''
     });
@@ -636,44 +697,44 @@ export const StaffCompensationView: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {canManageProfiles && (
+          {tab === 'workers' && canManageProfiles && (
             <button
               type="button"
               onClick={() => openProfile()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-600"
             >
-              <UserCog className="h-3.5 w-3.5" /> Compensation Profile
+              <UserCog className="h-3.5 w-3.5" /> Add worker
             </button>
           )}
-          {canManageProfiles && (
+          {tab === 'workers' && canManageProfiles && (
             <button
               type="button"
               onClick={() => openRate()}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF]"
             >
-              <Receipt className="h-3.5 w-3.5" /> Procedure Rate
+              <Receipt className="h-3.5 w-3.5" /> Add pay rate
             </button>
           )}
-          {canAssign && (
+          {tab === 'work' && canAssign && (
             <button
               type="button"
-              onClick={openAssignment}
+              onClick={() => openAssignment()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-800"
             >
-              <Plus className="h-3.5 w-3.5" /> Assign Procedure
+              <Plus className="h-3.5 w-3.5" /> Assign work
             </button>
           )}
-          {canPayout && (
+          {tab === 'payroll' && canPayout && (
             <button
               type="button"
               onClick={() => void runDueStaffPayouts()}
               disabled={busy}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
             >
-              <TrendingUp className="h-3.5 w-3.5" /> Run due payouts
+              <TrendingUp className="h-3.5 w-3.5" /> Pay due earnings
             </button>
           )}
-          {canManageProfiles && (
+          {tab === 'payroll' && canManageProfiles && (
             <button
               type="button"
               onClick={() => void runSalaryPayrollNow()}
@@ -683,28 +744,72 @@ export const StaffCompensationView: React.FC = () => {
               <Receipt className="h-3.5 w-3.5" /> Run salary payroll
             </button>
           )}
-          {canManageProfiles && (
+          {tab === 'payroll' && canManageProfiles && (
             <button
               type="button"
               onClick={openAdjustment}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF]"
             >
-              <Plus className="h-3.5 w-3.5" /> Salary adjustment
+              <Plus className="h-3.5 w-3.5" /> Add adjustment
             </button>
           )}
         </div>
       </div>
 
+      <div className="flex w-fit flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
+        {(
+          [
+            { id: 'workers' as const, label: 'Workers', count: profiles.length },
+            { id: 'work' as const, label: 'Work & Earnings', count: assignments.length },
+            { id: 'payroll' as const, label: 'Payroll', count: salaryPayments.length }
+          ]
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id)}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold ${
+              tab === item.id ? 'bg-[#2589FF] text-white' : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            {item.label}
+            <span
+              className={`rounded px-1.5 py-0.5 text-[9px] ${
+                tab === item.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {item.count}
+            </span>
+          </button>
+        ))}
+      </div>
+
       <TableSummaryCards
-        cards={[
-          { label: 'Permanent staff', value: permanentCount, hint: 'Salary-based profiles', tone: 'brand' },
-          { label: 'Contract staff', value: contractCount, hint: 'Procedure-based profiles', tone: 'info' },
-          { label: 'Outstanding commission', value: `${currentTenant.currency} ${earnedOutstanding.toFixed(2)}`, hint: `Procedure paid ${currentTenant.currency} ${paidTotal.toFixed(2)}`, tone: 'warning' },
-          { label: 'Salary pending', value: `${currentTenant.currency} ${salaryPendingTotal.toFixed(2)}`, hint: `Paid to date ${currentTenant.currency} ${salaryPaidTotal.toFixed(2)}`, tone: 'success' }
-        ]}
+        cards={
+          tab === 'workers'
+            ? [
+                { label: 'Contract staff', value: contractCount, hint: `${permanentCount} permanent`, tone: 'info' },
+                { label: 'Needs setup', value: needsSetupCount, hint: 'Profile, rate or payout missing', tone: needsSetupCount > 0 ? 'warning' : 'success' },
+                { label: 'In contract', value: inContractCount, hint: 'Eligible for assignment', tone: 'success' },
+                { label: 'Outside contract', value: outsideContractCount, hint: 'Blocked from new work', tone: outsideContractCount > 0 ? 'danger' : 'neutral' }
+              ]
+            : tab === 'work'
+            ? [
+                { label: 'Open assignments', value: openAssignmentsCount, hint: 'Assigned or in progress', tone: 'warning' },
+                { label: 'Outstanding earnings', value: `${currentTenant.currency} ${earnedOutstanding.toFixed(2)}`, hint: 'Earned, not yet paid', tone: 'warning' },
+                { label: 'Procedure paid', value: `${currentTenant.currency} ${paidTotal.toFixed(2)}`, hint: 'Settled to date', tone: 'success' },
+                { label: 'Eligible workers', value: eligibleStaffUsers.length, hint: 'Ready for assignment', tone: 'brand' }
+              ]
+            : [
+                { label: 'Salary pending', value: `${currentTenant.currency} ${salaryPendingTotal.toFixed(2)}`, hint: 'Awaiting salary payout', tone: 'warning' },
+                { label: 'Salary paid', value: `${currentTenant.currency} ${salaryPaidTotal.toFixed(2)}`, hint: 'Settled to date', tone: 'success' },
+                { label: 'Procedure outstanding', value: `${currentTenant.currency} ${earnedOutstanding.toFixed(2)}`, hint: 'Earned, not yet paid', tone: 'warning' },
+                { label: 'Procedure paid', value: `${currentTenant.currency} ${paidTotal.toFixed(2)}`, hint: 'Settled to date', tone: 'success' }
+              ]
+        }
       />
 
-      <div className="flex flex-wrap gap-2 text-[11px] font-semibold text-slate-600">
+      <div className={`${tab === 'payroll' ? 'flex' : 'hidden'} flex-wrap gap-2 text-[11px] font-semibold text-slate-600`}>
         {(['daily', 'weekly', 'monthly'] as const).map((frequency) => (
           <span key={frequency} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 capitalize">
             {frequency} payout ·{' '}
@@ -731,16 +836,35 @@ export const StaffCompensationView: React.FC = () => {
         </div>
       )}
 
-      <TableToolbar
-        search={search}
-        onSearchChange={setSearch}
-        placeholder="Search staff member, employment type or pay basis…"
-        resultCount={visibleProfiles.length}
-        resultLabel="profile"
-        onClear={() => setSearch('')}
-      />
+      <div className={tab === 'workers' ? '' : 'hidden'}>
+        <TableToolbar
+          search={search}
+          onSearchChange={setSearch}
+          placeholder="Search staff member, role, employment type or pay basis…"
+          filters={[
+            {
+              key: 'workerState',
+              label: 'Worker state',
+              value: workerFilter,
+              onChange: (value) => setWorkerFilter(value as WorkerFilter),
+              options: [
+                { value: 'all', label: 'All workers' },
+                { value: 'active', label: 'Active and in contract' },
+                { value: 'needs_setup', label: 'Needs setup' },
+                { value: 'ended', label: 'Outside contract' }
+              ]
+            }
+          ]}
+          resultCount={visibleProfiles.length}
+          resultLabel="worker"
+          onClear={() => {
+            setSearch('');
+            setWorkerFilter('all');
+          }}
+        />
+      </div>
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <section className={`${tab === 'workers' ? '' : 'hidden'} overflow-hidden rounded-2xl border border-slate-200 bg-white`}>
         <div className="flex items-center justify-between border-b border-slate-100 p-4">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Users className="h-4 w-4 text-[#2589FF]" /> Staff compensation profiles
@@ -765,7 +889,17 @@ export const StaffCompensationView: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {profilePagination.paged.map((profile) => (
                 <tr key={profile.id} className="hover:bg-slate-50/60">
-                  <td className="px-4 py-3 font-semibold text-slate-800">{userName(profile.userId)}</td>
+                  <td className="px-4 py-3 font-semibold text-slate-800">
+                    <div>{userName(profile.userId)}</div>
+                    <div className="text-[10px] font-medium capitalize text-slate-500">
+                      {(userById.get(profile.userId)?.role || 'staff').replace(/_/g, ' ')}
+                    </div>
+                    {profileSetupIssues(profile).length > 0 && (
+                      <div className="mt-1 inline-flex rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[8px] font-bold uppercase text-amber-800">
+                        {profileSetupIssues(profile).join(' · ')}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-4 py-3 capitalize text-slate-600">{profile.employmentType}</td>
                   <td className="px-4 py-3 text-slate-600">{profile.payBasis.replace(/_/g, ' ')}</td>
                   <td className="px-4 py-3 font-mono text-slate-700">
@@ -797,11 +931,20 @@ export const StaffCompensationView: React.FC = () => {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    {canManageProfiles && (
-                      <RowAction variant="secondary" icon={<Pencil className="h-3 w-3" />} onClick={() => openProfile(profile)}>
-                        Edit
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                      <RowAction
+                        variant="primary"
+                        icon={<UserCheck className="h-3 w-3" />}
+                        onClick={() => setSelectedWorkerId(profile.userId)}
+                      >
+                        Open
                       </RowAction>
-                    )}
+                      {canManageProfiles && (
+                        <RowAction variant="secondary" icon={<Pencil className="h-3 w-3" />} onClick={() => openProfile(profile)}>
+                          Edit
+                        </RowAction>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -820,7 +963,7 @@ export const StaffCompensationView: React.FC = () => {
         />
       </section>
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <section className={`${tab === 'workers' ? '' : 'hidden'} overflow-hidden rounded-2xl border border-slate-200 bg-white`}>
         <div className="flex items-center justify-between border-b border-slate-100 p-4">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Receipt className="h-4 w-4 text-teal-700" /> Procedure rate card
@@ -884,7 +1027,7 @@ export const StaffCompensationView: React.FC = () => {
         />
       </section>
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <section className={`${tab === 'work' ? '' : 'hidden'} overflow-hidden rounded-2xl border border-slate-200 bg-white`}>
         <div className="flex items-center justify-between border-b border-slate-100 p-4">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <BadgeCheck className="h-4 w-4 text-indigo-600" /> Procedure assignments &amp; earnings
@@ -976,7 +1119,7 @@ export const StaffCompensationView: React.FC = () => {
         />
       </section>
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <section className={`${tab === 'payroll' ? '' : 'hidden'} overflow-hidden rounded-2xl border border-slate-200 bg-white`}>
         <div className="flex items-center justify-between border-b border-slate-100 p-4">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Receipt className="h-4 w-4 text-sky-700" /> Salary payments &amp; adjustments
@@ -1092,6 +1235,48 @@ export const StaffCompensationView: React.FC = () => {
           onPageSizeChange={salaryPagination.setPageSize}
         />
       </section>
+
+      {selectedWorker && (
+        <StaffWorkerDetailModal
+          profile={selectedWorker}
+          staffName={userName(selectedWorker.userId)}
+          staffRole={userById.get(selectedWorker.userId)?.role || 'staff'}
+          currency={currentTenant.currency}
+          rates={rates}
+          assignments={assignments}
+          earnings={earnings}
+          salaryPayments={salaryPayments}
+          canManage={canManageProfiles}
+          canAssign={
+            canAssign &&
+            selectedWorker.active &&
+            profileContractActive(selectedWorker) &&
+            selectedWorker.payBasis !== 'salary'
+          }
+          onEditProfile={() => {
+            setSelectedWorkerId(null);
+            openProfile(selectedWorker);
+          }}
+          onAddRate={() => {
+            setSelectedWorkerId(null);
+            openRate({
+              userId: selectedWorker.userId,
+              role: null,
+              module: 'radiology',
+              serviceCode: '',
+              serviceName: '',
+              feeAmount: 0,
+              effectiveFrom: todayKey,
+              effectiveTo: null
+            });
+          }}
+          onAssignWork={() => {
+            setSelectedWorkerId(null);
+            openAssignment(selectedWorker.userId);
+          }}
+          onClose={() => setSelectedWorkerId(null)}
+        />
+      )}
 
       {profileForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
