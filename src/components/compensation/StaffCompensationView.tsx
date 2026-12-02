@@ -198,6 +198,7 @@ export const StaffCompensationView: React.FC = () => {
   const [workerFilter, setWorkerFilter] = useState<WorkerFilter>('all');
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const [profileForm, setProfileForm] = useState<ProfileForm | null>(null);
+  const [profileEditingUserId, setProfileEditingUserId] = useState<string | null>(null);
   const [rateForm, setRateForm] = useState<{
     id?: string;
     userId: string;
@@ -341,7 +342,16 @@ export const StaffCompensationView: React.FC = () => {
   const openProfile = (profile?: StaffCompensationProfile) => {
     setFormError('');
     setMessage('');
-    setProfileForm(profile ? profileToForm(profile) : emptyProfile(staffUsers[0]?.id || ''));
+    if (profile) {
+      setProfileEditingUserId(profile.userId);
+      setProfileForm(profileToForm(profile));
+      return;
+    }
+    setProfileEditingUserId(null);
+    const firstUnconfigured = staffUsers.find(
+      (user) => !profiles.some((item) => item.userId === user.id)
+    );
+    setProfileForm(emptyProfile(firstUnconfigured?.id || ''));
   };
 
   const saveProfileForm = async () => {
@@ -372,6 +382,7 @@ export const StaffCompensationView: React.FC = () => {
       return;
     }
     setProfileForm(null);
+    setProfileEditingUserId(null);
     setMessage('Staff compensation profile saved.');
   };
 
@@ -1308,13 +1319,16 @@ export const StaffCompensationView: React.FC = () => {
                 Staff member
                 <select
                   value={profileForm.userId}
-                  disabled={Boolean(profiles.find((profile) => profile.userId === profileForm.userId))}
+                  disabled={Boolean(profileEditingUserId)}
                   onChange={(event) => setProfileForm({ ...profileForm, userId: event.target.value })}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold disabled:bg-slate-50"
                 >
                   <option value="">Select staff…</option>
                   {staffUsers.map((user) => (
-                    <option key={user.id} value={user.id}>{staffOptionLabel(user)}</option>
+                    <option key={user.id} value={user.id}>
+                      {staffOptionLabel(user)}
+                      {profiles.some((item) => item.userId === user.id) ? ' — already configured' : ''}
+                    </option>
                   ))}
                 </select>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
@@ -1422,7 +1436,7 @@ export const StaffCompensationView: React.FC = () => {
             </div>
             {formError && <div className="mt-2 text-[11px] font-semibold text-rose-700">{formError}</div>}
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setProfileForm(null)} className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">Cancel</button>
+              <button type="button" onClick={() => { setProfileForm(null); setProfileEditingUserId(null); }} className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">Cancel</button>
               <button type="button" onClick={() => void saveProfileForm()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60">
                 {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save profile
               </button>
@@ -1603,7 +1617,10 @@ export const StaffCompensationView: React.FC = () => {
                 >
                   <option value="">Select staff…</option>
                   {staffUsers.map((user) => (
-                    <option key={user.id} value={user.id}>{staffOptionLabel(user)}</option>
+                    <option key={user.id} value={user.id}>
+                      {staffOptionLabel(user)}
+                      {profiles.some((item) => item.userId === user.id) ? ' — already configured' : ''}
+                    </option>
                   ))}
                 </select>
               </label>
