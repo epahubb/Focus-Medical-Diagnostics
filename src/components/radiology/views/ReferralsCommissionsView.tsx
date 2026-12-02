@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Eye,
   HandCoins,
   Loader2,
   Plus,
@@ -18,6 +19,9 @@ import type { ProcedureCommissionRule, ReferralCommissionMode } from '../../../t
 import { TableToolbar } from '../../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
+import { countReferralProcedures } from '../../../utils/referralCommission';
+import { ClinicianCommissionDetailModal } from './ClinicianCommissionDetailModal';
+import type { ClinicianCommissionSummary } from './ClinicianCommissionDetailModal';
 
 type CommissionType = 'percentage' | 'fixed';
 
@@ -54,6 +58,8 @@ export const ReferralsCommissionsView: React.FC = () => {
   const [ruleType, setRuleType] = useState<CommissionType>('percentage');
   const [ruleValue, setRuleValue] = useState(0);
   const [search, setSearch] = useState('');
+  const [view, setView] = useState<'referrals' | 'clinicians'>('referrals');
+  const [selectedClinicianId, setSelectedClinicianId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'earned' | 'paid'>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -132,15 +138,66 @@ export const ReferralsCommissionsView: React.FC = () => {
   const referralPagination = useTablePagination(filteredReferrals, 10);
   const rulesPagination = useTablePagination(rules, 10);
 
-  const procedureCountFor = (referral: (typeof physicianReferrals)[number]) => {
-    const summaryParts = (referral.serviceSummary || '')
-      .split(',')
-      .map((part) => part.trim())
-      .filter(Boolean);
-    return Math.max(1, referral.commissionBreakdown?.length || summaryParts.length);
+  const clinicianRows = useMemo<ClinicianCommissionSummary[]>(() => {
+    const byPhysician = new Map<string, ClinicianCommissionSummary>();
+    filteredReferrals.forEach((referral) => {
+      const existing = byPhysician.get(referral.physicianUserId);
+      if (existing) {
+        existing.referrals.push(referral);
+        if (new Date(referral.createdAt).getTime() > new Date(existing.lastReferralAt).getTime()) {
+          existing.lastReferralAt = referral.createdAt;
+        }
+      } else {
+        byPhysician.set(referral.physicianUserId, {
+          physicianUserId: referral.physicianUserId,
+          physicianName: referral.physicianName,
+          physicianEmail: referral.physicianEmail,
+          licenseNumber: referral.licenseNumber,
+          referrals: [referral],
+          lastReferralAt: referral.createdAt
+        });
+      }
+    });
+    return Array.from(byPhysician.values()).sort(
+      (a, b) =>
+        b.referrals.length - a.referrals.length || a.physicianName.localeCompare(b.physicianName)
+    );
+  }, [filteredReferrals]);
+  const clinicianPagination = useTablePagination(clinicianRows, 10);
+  const selectedClinician = selectedClinicianId
+    ? clinicianRows.find((clinician) => clinician.physicianUserId === selectedClinicianId) || null
+    : null;
+
+  const clinicianTotals = (clinician: ClinicianCommissionSummary) => {
+    let procedures = 0;
+    let referredValue = 0;
+    let commissionEarned = 0;
+    let commissionOutstanding = 0;
+    let commissionPaid = 0;
+    clinician.referrals.forEach((referral) => {
+      procedures += countReferralProcedures(referral);
+      referredValue += referral.totalCost || 0;
+      const commission = referral.commissionAmount || 0;
+      if (referral.commissionStatus === 'paid') {
+        commissionEarned += commission;
+        commissionPaid += commission;
+      } else if (referral.commissionStatus === 'earned') {
+        commissionEarned += commission;
+        commissionOutstanding += commission;
+      }
+    });
+    return {
+      referrals: clinician.referrals.length,
+      procedures,
+      referredValue,
+      commissionEarned,
+      commissionOutstanding,
+      commissionPaid
+    };
   };
+
   const procedureCount = filteredReferrals.reduce(
-    (sum, referral) => sum + procedureCountFor(referral),
+    (sum, referral) => sum + countReferralProcedures(referral),
     0
   );
   const outstanding = filteredReferrals.reduce((sum, referral) => {
@@ -305,6 +362,27 @@ export const ReferralsCommissionsView: React.FC = () => {
           <span>{success}</span>
         </div>
       )}
+
+      <div className="order-0 inline-flex w-fit items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
+        <button
+          type="button"
+          onClick={() => setView('referrals')}
+          className={`rounded-lg px-3 py-1.5 text-[11px] font-bold ${
+            view === 'referrals' ? 'bg-[#2589FF] text-white' : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          Referral ledger
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('clinicians')}
+          className={`rounded-lg px-3 py-1.5 text-[11px] font-bold ${
+            view === 'clinicians' ? 'bg-[#2589FF] text-white' : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          Clinician summary
+        </button>
+      </div>
 
       <div className="order-1 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
@@ -564,7 +642,11 @@ export const ReferralsCommissionsView: React.FC = () => {
         <TableToolbar
           search={search}
           onSearchChange={setSearch}
-          placeholder="Search referral, patient, clinician or service…"
+          placeholder={
+            view === 'clinicians'
+              ? 'Search clinician, license number, patient or service…'
+              : 'Search referral, patient, clinician or service…'
+          }
           filters={[
             {
               key: 'status',
@@ -579,8 +661,8 @@ export const ReferralsCommissionsView: React.FC = () => {
               ]
             }
           ]}
-          resultCount={filteredReferrals.length}
-          resultLabel="referral"
+          resultCount={view === 'clinicians' ? clinicianRows.length : filteredReferrals.length}
+          resultLabel={view === 'clinicians' ? 'clinician' : 'referral'}
           onClear={() => {
             setSearch('');
             setStatusFilter('all');
@@ -650,6 +732,7 @@ export const ReferralsCommissionsView: React.FC = () => {
         )}
       </div>
 
+      {view === 'referrals' ? (
       <div className="order-2 overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -752,6 +835,98 @@ export const ReferralsCommissionsView: React.FC = () => {
           onPageSizeChange={referralPagination.setPageSize}
         />
       </div>
+      ) : (
+        <div className="order-2 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1080px] text-left text-xs">
+              <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Clinician</th>
+                  <th className="px-4 py-3 text-center font-semibold">Referrals</th>
+                  <th className="px-4 py-3 text-center font-semibold">Procedures</th>
+                  <th className="px-4 py-3 text-right font-semibold">Referred value</th>
+                  <th className="px-4 py-3 text-right font-semibold">Commission earned</th>
+                  <th className="px-4 py-3 text-right font-semibold">Outstanding</th>
+                  <th className="px-4 py-3 text-right font-semibold">Paid</th>
+                  <th className="px-4 py-3 font-semibold">Last referral</th>
+                  <th className="px-4 py-3 text-right font-semibold">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {clinicianRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
+                      No referring clinicians match the current search or filter.
+                    </td>
+                  </tr>
+                ) : (
+                  clinicianPagination.paged.map((clinician) => {
+                    const totals = clinicianTotals(clinician);
+                    return (
+                      <tr key={clinician.physicianUserId} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3">
+                          <div className="font-bold text-slate-900">{clinician.physicianName}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {clinician.licenseNumber}
+                            {clinician.physicianEmail ? ` · ${clinician.physicianEmail}` : ''}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-center font-mono font-semibold text-slate-700">
+                          {totals.referrals}
+                        </td>
+                        <td className="px-4 py-3 text-center font-mono font-semibold text-slate-700">
+                          {totals.procedures}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-800">
+                          {currentTenant.currency} {totals.referredValue.toFixed(2)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-bold tabular-nums text-emerald-700">
+                          {currentTenant.currency} {totals.commissionEarned.toFixed(2)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-amber-700">
+                          {currentTenant.currency} {totals.commissionOutstanding.toFixed(2)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-sky-700">
+                          {currentTenant.currency} {totals.commissionPaid.toFixed(2)}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[11px] text-slate-500">
+                          {new Date(clinician.lastReferralAt).toLocaleDateString()}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <RowAction
+                            variant="primary"
+                            icon={<Eye className="h-3 w-3" />}
+                            onClick={() => setSelectedClinicianId(clinician.physicianUserId)}
+                          >
+                            View details
+                          </RowAction>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+          <TablePagination
+            page={clinicianPagination.page}
+            pageSize={clinicianPagination.pageSize}
+            total={clinicianRows.length}
+            onPageChange={clinicianPagination.setPage}
+            onPageSizeChange={clinicianPagination.setPageSize}
+          />
+        </div>
+      )}
+      {selectedClinician && (
+        <ClinicianCommissionDetailModal
+          clinician={selectedClinician}
+          currency={currentTenant.currency}
+          canManage={canManage}
+          busyReferral={busyReferral}
+          onMarkCommission={(referralId, status) => void markCommission(referralId, status)}
+          onClose={() => setSelectedClinicianId(null)}
+        />
+      )}
     </div>
   );
 };

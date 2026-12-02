@@ -24,3 +24,18 @@ export function resolveReferralCommissionStatus(
   if (referral.commissionStatus === 'earned') return 'earned';
   return 'processing';
 }
+
+/**
+ * Counts the billable procedure lines attached to a referral. Falls back to
+ * the comma-separated service summary when no commission breakdown exists.
+ */
+export function countReferralProcedures(
+  referral: Pick<PhysicianReferral, 'serviceSummary' | 'commissionBreakdown'>
+): number {
+  if (referral.commissionBreakdown?.length) return referral.commissionBreakdown.length;
+  const summaryParts = (referral.serviceSummary || '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return Math.max(1, summaryParts.length);
+}
