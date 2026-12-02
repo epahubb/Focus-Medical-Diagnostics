@@ -159,10 +159,15 @@ export const FacilitySettingsView: React.FC = () => {
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Facility name</label>
                 <input
                   value={draft.name}
-                  disabled={!canManage}
+                  disabled={!isSuperAdmin}
                   onChange={(e) => update({ name: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 disabled:bg-slate-50"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 disabled:bg-slate-50 disabled:text-slate-500"
                 />
+                <p className="mt-1 text-[10px] text-slate-400">
+                  {isSuperAdmin
+                    ? 'Only the Platform Super Administrator can change the facility name.'
+                    : 'Facility name is locked. Contact the Platform Super Administrator to change it.'}
+                </p>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Facility code</label>
@@ -574,20 +579,20 @@ export const FacilitySettingsView: React.FC = () => {
           )}
 
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
-            <h3 className="text-sm font-bold text-slate-900">Branches</h3>
-            <div className="mt-3 space-y-2">
-              {branches.length === 0 ? (
-                <div className="text-[11px] text-slate-500">No branches configured.</div>
-              ) : (
-                branches.map((branch) => (
-                  <div key={branch.id} className="rounded-xl border border-slate-200 px-3 py-2">
-                    <div className="text-xs font-bold text-slate-800">{branch.name}</div>
-                    <div className="font-mono text-[10px] text-slate-400">
-                      {branch.code} · {branch.type || (branch.isMain ? 'Main' : 'Branch')}
-                    </div>
-                  </div>
-                ))
-              )}
+            <h3 className="text-sm font-bold text-slate-900">Facility location</h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Focus Medical Diagnostics operates as a single facility. Branch management is not used.
+            </p>
+            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
+              <div className="text-xs font-bold text-slate-800">
+                {branches[0]?.name || draft.name}
+              </div>
+              <div className="font-mono text-[10px] text-slate-500">
+                {branches[0]?.code || draft.code}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500">
+                {branches[0]?.address || draft.address || 'Address not set'}
+              </div>
             </div>
           </div>
 

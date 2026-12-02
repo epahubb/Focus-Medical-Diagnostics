@@ -94,6 +94,8 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('all');
   const [receiptSearch, setReceiptSearch] = useState('');
   const [receiptChannelFilter, setReceiptChannelFilter] = useState('all');
+  const [receiptDateFrom, setReceiptDateFrom] = useState('');
+  const [receiptDateTo, setReceiptDateTo] = useState('');
   const [refundSearch, setRefundSearch] = useState('');
   const [refundStatusFilter, setRefundStatusFilter] = useState('all');
   const [refundChannelFilter, setRefundChannelFilter] = useState('all');
@@ -487,7 +489,9 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
         .toLowerCase();
       return (
         (!receiptSearchText || haystack.includes(receiptSearchText)) &&
-        (receiptChannelFilter === 'all' || receipt.method === receiptChannelFilter)
+        (receiptChannelFilter === 'all' || receipt.method === receiptChannelFilter) &&
+        (!receiptDateFrom || receipt.paidAt.slice(0, 10) >= receiptDateFrom) &&
+        (!receiptDateTo || receipt.paidAt.slice(0, 10) <= receiptDateTo)
       );
     });
     const receiptChannelOptions = [
@@ -510,11 +514,11 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
           </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="space-y-5">
           {canRecordPayment ? (
           <form
             onSubmit={handleCollectPayment}
-            className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4 text-xs"
+            className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4 text-xs"
           >
             <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
               <CreditCard className="w-4 h-4 text-[#2589FF]" />
@@ -605,13 +609,13 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
             )}
           </form>
           ) : (
-            <div className="lg:col-span-5 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-xs leading-relaxed text-amber-900">
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-xs leading-relaxed text-amber-900">
               You have view-only access to payment receipts. The “Record payments” permission is required to
               accept a new payment.
             </div>
           )}
 
-          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <h2 className="text-sm font-bold text-slate-900">Recent Payment Receipts ({filteredReceipts.length})</h2>
             </div>
@@ -647,8 +651,45 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                 onClear={() => {
                   setReceiptSearch('');
                   setReceiptChannelFilter('all');
+                  setReceiptDateFrom('');
+                  setReceiptDateTo('');
                 }}
               />
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
+                <span>Receipt date range</span>
+                <label className="flex items-center gap-1.5">
+                  <span className="text-slate-400">From</span>
+                  <input
+                    type="date"
+                    value={receiptDateFrom}
+                    max={receiptDateTo || undefined}
+                    onChange={(event) => setReceiptDateFrom(event.target.value)}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+                  />
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <span className="text-slate-400">To</span>
+                  <input
+                    type="date"
+                    value={receiptDateTo}
+                    min={receiptDateFrom || undefined}
+                    onChange={(event) => setReceiptDateTo(event.target.value)}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+                  />
+                </label>
+                {(receiptDateFrom || receiptDateTo) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReceiptDateFrom('');
+                      setReceiptDateTo('');
+                    }}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    Clear range
+                  </button>
+                )}
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">

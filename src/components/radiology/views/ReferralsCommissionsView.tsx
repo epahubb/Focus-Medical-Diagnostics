@@ -144,6 +144,35 @@ export const ReferralsCommissionsView: React.FC = () => {
     .filter((referral) => referral.tenantId === currentTenant.id)
     .reduce((sum, referral) => sum + (referral.totalCost || 0), 0);
 
+  const commissionStatusTotals = (['pending', 'earned', 'paid'] as const).map((status) => ({
+    status,
+    amount: physicianReferrals
+      .filter(
+        (referral) =>
+          referral.tenantId === currentTenant.id &&
+          (referral.commissionStatus || 'pending') === status
+      )
+      .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0)
+  }));
+  const maxStatusAmount = Math.max(...commissionStatusTotals.map((item) => item.amount), 1);
+  const monthlyCommission = Array.from({ length: 6 }).map((_, index) => {
+    const date = new Date();
+    date.setMonth(date.getMonth() - (5 - index));
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    const amount = physicianReferrals
+      .filter(
+        (referral) =>
+          referral.tenantId === currentTenant.id && referral.createdAt.slice(0, 7) === key
+      )
+      .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+    return {
+      key,
+      label: date.toLocaleDateString(undefined, { month: 'short' }),
+      amount
+    };
+  });
+  const maxMonthlyAmount = Math.max(...monthlyCommission.map((item) => item.amount), 1);
+
   const addRule = () => {
     const selected = ruleOptions.find((option) => option.key === ruleServiceKey);
     if (!selected) {
@@ -283,7 +312,59 @@ export const ReferralsCommissionsView: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <h3 className="text-sm font-bold text-slate-900">Commission by status</h3>
+          <p className="text-[11px] text-slate-500">Value currently pending, earned and paid.</p>
+          <div className="mt-4 space-y-3">
+            {commissionStatusTotals.map((item) => (
+              <div key={item.status}>
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                  <span className="capitalize">{item.status}</span>
+                  <span className="font-mono text-slate-800">
+                    {currentTenant.currency} {item.amount.toFixed(2)}
+                  </span>
+                </div>
+                <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className={`h-full rounded-full ${
+                      item.status === 'paid'
+                        ? 'bg-emerald-500'
+                        : item.status === 'earned'
+                        ? 'bg-amber-500'
+                        : 'bg-slate-400'
+                    }`}
+                    style={{ width: `${Math.max(4, (item.amount / maxStatusAmount) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <h3 className="text-sm font-bold text-slate-900">Last six months</h3>
+          <p className="text-[11px] text-slate-500">Commission earned by referral month.</p>
+          <div className="mt-4 flex h-36 items-end gap-2">
+            {monthlyCommission.map((item) => (
+              <div key={item.key} className="flex flex-1 flex-col items-center gap-1">
+                <div className="text-[9px] font-mono text-slate-500">
+                  {item.amount > 0 ? item.amount.toFixed(0) : ''}
+                </div>
+                <div className="flex h-24 w-full items-end rounded-t-lg bg-slate-100">
+                  <div
+                    className="w-full rounded-t-lg bg-[#2589FF]"
+                    style={{ height: `${Math.max(3, (item.amount / maxMonthlyAmount) * 100)}%` }}
+                  />
+                </div>
+                <div className="text-[9px] font-semibold text-slate-500">{item.label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-4">
+        <div className="order-2 space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
           <h3 className="border-b border-slate-100 pb-3 text-sm font-bold text-slate-900">Commission policy</h3>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -413,7 +494,7 @@ export const ReferralsCommissionsView: React.FC = () => {
           )}
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="order-1 rounded-2xl border border-slate-200 bg-white p-5">
           <h3 className="border-b border-slate-100 pb-3 text-sm font-bold text-slate-900">Commission ledger</h3>
           <div className="mt-3 space-y-2.5 text-xs">
             <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">

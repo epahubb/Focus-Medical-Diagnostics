@@ -200,6 +200,7 @@ export const BrandingSettingsView: React.FC = () => {
   const { systemBranding, updateSystemBranding, authenticatedUser, currentUser } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const canEdit = ['super_admin', 'org_admin', 'branch_admin'].includes(activeUser.role);
+  const canEditFacilityName = activeUser.role === 'super_admin';
 
   const [draft, setDraft] = useState<SystemBranding>(systemBranding);
   const [saving, setSaving] = useState(false);
@@ -316,7 +317,7 @@ export const BrandingSettingsView: React.FC = () => {
                   id="branding-system-name"
                   value={draft.systemName}
                   maxLength={80}
-                  disabled={!canEdit}
+                  disabled={!canEditFacilityName}
                   onChange={(e) => setDraft({ ...draft, systemName: e.target.value })}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
                   placeholder="Focus Medical Diagnostics"

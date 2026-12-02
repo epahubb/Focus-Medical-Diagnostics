@@ -35,8 +35,6 @@ export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
     activeRole,
     activeMenu,
     setActiveMenu,
-    activeBranchId,
-    setActiveBranchId,
     specimens,
     criticalAlerts,
     orderMetaMap
@@ -181,20 +179,11 @@ export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
 
         <div>
           <span className="text-[11px] font-semibold text-slate-500 px-1 block mb-1">
-            Laboratory / Branch
+            Facility
           </span>
-          <select
-            value={activeBranchId}
-            onChange={(event) => setActiveBranchId(event.target.value)}
-            aria-label="Laboratory branch"
-            className="w-full cursor-pointer rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-[#2589FF]"
-          >
-            {currentTenant.branches.map((branch) => (
-              <option key={branch.id} value={branch.id}>
-                {branch.name} ({branch.code})
-              </option>
-            ))}
-          </select>
+          <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+            {currentTenant.name}
+          </div>
         </div>
 
         {canCreateHere && (

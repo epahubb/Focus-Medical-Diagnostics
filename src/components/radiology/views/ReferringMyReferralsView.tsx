@@ -168,6 +168,34 @@ export const ReferringMyReferralsView: React.FC = () => {
   const paidTotal = commissionRows
     .filter((referral) => referral.commissionStatus === 'paid')
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+  const commissionStatusBars = (['pending', 'earned', 'paid'] as const).map((status) => ({
+    status,
+    amount: commissionRows
+      .filter((referral) => (referral.commissionStatus || 'pending') === status)
+      .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0)
+  }));
+  const maxStatusBar = Math.max(...commissionStatusBars.map((item) => item.amount), 1);
+  const monthlyCommissions = Array.from({ length: 6 }).map((_, index) => {
+    const date = new Date();
+    date.setMonth(date.getMonth() - (5 - index));
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    return {
+      key,
+      label: date.toLocaleDateString(undefined, { month: 'short' }),
+      amount: commissionRows
+        .filter((referral) => referral.createdAt.slice(0, 7) === key)
+        .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0)
+    };
+  });
+  const maxMonthlyCommission = Math.max(...monthlyCommissions.map((item) => item.amount), 1);
+  const payoutHistory = commissionRows
+    .flatMap((referral) =>
+      (referral.commissionPayouts || []).map((payout) => ({
+        ...payout,
+        referralNumber: referral.referralNumber
+      }))
+    )
+    .sort((a, b) => new Date(b.paidAt).getTime() - new Date(a.paidAt).getTime());
 
   const commissionLines = commissionRows.flatMap((referral) =>
     (referral.commissionBreakdown && referral.commissionBreakdown.length > 0
@@ -394,8 +422,92 @@ export const ReferringMyReferralsView: React.FC = () => {
           </div>
 
           <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-[11px] leading-relaxed text-sky-900">
-            Commission becomes <strong>Earned</strong> only when the referred procedure is completed and the invoice is settled.
-            Until then it remains <strong>Pending</strong>. Paid commission is recorded as a settlement. Every eligibility change is audited.
+            Commission becomes <strong>Earned</strong> as soon as the referral invoice exists. It is then paid
+            automatically when your payout account and the facility gateway are configured, otherwise finance can
+            settle it. Every payout is recorded with its reference.
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <h3 className="text-sm font-bold text-slate-900">Commission by status</h3>
+              <div className="mt-4 space-y-3">
+                {commissionStatusBars.map((item) => (
+                  <div key={item.status}>
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                      <span className="capitalize">{item.status}</span>
+                      <span className="font-mono text-slate-800">{money(item.amount)}</span>
+                    </div>
+                    <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className={`h-full rounded-full ${
+                          item.status === 'paid'
+                            ? 'bg-emerald-500'
+                            : item.status === 'earned'
+                            ? 'bg-amber-500'
+                            : 'bg-slate-400'
+                        }`}
+                        style={{ width: `${Math.max(4, (item.amount / maxStatusBar) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <h3 className="text-sm font-bold text-slate-900">Last six months</h3>
+              <div className="mt-4 flex h-32 items-end gap-2">
+                {monthlyCommissions.map((item) => (
+                  <div key={item.key} className="flex flex-1 flex-col items-center gap-1">
+                    <div className="text-[9px] font-mono text-slate-500">
+                      {item.amount > 0 ? item.amount.toFixed(0) : ''}
+                    </div>
+                    <div className="flex h-20 w-full items-end rounded-t-lg bg-slate-100">
+                      <div
+                        className="w-full rounded-t-lg bg-sky-500"
+                        style={{ height: `${Math.max(3, (item.amount / maxMonthlyCommission) * 100)}%` }}
+                      />
+                    </div>
+                    <div className="text-[9px] font-semibold text-slate-500">{item.label}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-100 px-4 py-3">
+              <h3 className="text-sm font-bold text-slate-900">Payout history</h3>
+              <p className="text-[11px] text-slate-500">Amounts actually settled to you, with method and reference.</p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Referral</th>
+                    <th className="px-4 py-3 font-semibold">Method</th>
+                    <th className="px-4 py-3 font-semibold">Reference</th>
+                    <th className="px-4 py-3 font-semibold">Date</th>
+                    <th className="px-4 py-3 text-right font-semibold">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {payoutHistory.length === 0 ? (
+                    <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">No payouts yet.</td></tr>
+                  ) : (
+                    payoutHistory.map((payout) => (
+                      <tr key={payout.id}>
+                        <td className="px-4 py-2.5 font-mono text-slate-600">{payout.referralNumber}</td>
+                        <td className="px-4 py-2.5 capitalize text-slate-700">{payout.method.replace(/_/g, ' ')}</td>
+                        <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">{payout.reference || '—'}</td>
+                        <td className="px-4 py-2.5 text-slate-500">{new Date(payout.paidAt).toLocaleString()}</td>
+                        <td className="px-4 py-2.5 text-right font-mono font-semibold text-emerald-700">{money(payout.amount)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">

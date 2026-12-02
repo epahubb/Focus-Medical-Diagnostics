@@ -11,7 +11,8 @@ import {
   Radio,
   ShieldCheck,
   Save,
-  Receipt
+  Receipt,
+  X
 } from 'lucide-react';
 import { RadiologyNavMenu } from '../../../types/radiology';
 import { RadiologyModality } from '../../../types';
@@ -82,9 +83,6 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   const [deptHead, setDeptHead] = useState('');
   const [deptHours, setDeptHours] = useState('08:00 – 18:00 Daily');
   const [deptTat, setDeptTat] = useState(4);
-  const [deptBranchId, setDeptBranchId] = useState(
-    currentTenant.activeBranchId || currentTenant.branches[0]?.id || 'main-branch'
-  );
   const [deptModalities, setDeptModalities] = useState<RadiologyModality[]>(['DX', 'US']);
 
   // Modality Device Modal State
@@ -141,7 +139,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                 name: deptName,
                 code: deptCode || `RAD-${departments.length + 1}`,
                 headOfDepartment: deptHead || currentTenant.adminName || activeUser.name || 'Head of Radiology',
-                branchId: deptBranchId,
+                branchId: currentTenant.activeBranchId,
                 modalitiesSupported: deptModalities.length > 0 ? deptModalities : ['DX'],
                 operatingHours: deptHours,
                 tatSlaHours: deptTat,
@@ -179,18 +177,6 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
               onChange={(e) => setDeptHours(e.target.value)}
               className="border border-slate-200 rounded-xl px-3 py-2"
             />
-            <select
-              value={deptBranchId}
-              onChange={(event) => setDeptBranchId(event.target.value)}
-              className="rounded-xl border border-slate-200 px-3 py-2"
-              aria-label="Department branch"
-            >
-              {currentTenant.branches.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name}
-                </option>
-              ))}
-            </select>
             <div className="sm:col-span-5 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
               <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
                 Modalities supported
@@ -343,8 +329,22 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
               setDevName('');
               setShowDeviceForm(false);
             }}
-            className="bg-white rounded-2xl border border-slate-200/80 p-5 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs"
+            className="fixed left-1/2 top-8 z-50 max-h-[88vh] w-[min(94vw,780px)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs"
           >
+            <div className="sm:col-span-3 lg:col-span-6 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Register modality</h3>
+                <p className="text-[11px] text-slate-500">Add a DICOM device to the facility worklist.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDeviceForm(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Close modality form"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
             <input
               required
               placeholder="Equipment Name"

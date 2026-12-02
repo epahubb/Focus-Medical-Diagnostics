@@ -1609,7 +1609,11 @@ apiRouter.put('/system-branding', async (req: Request, res: Response) => {
     const authUser = authz.user;
 
     const body = req.body as Partial<SystemBranding> | undefined;
-    const systemName = asTrimmedString(body?.systemName, 80) || DEFAULT_SYSTEM_BRANDING.systemName;
+    const currentBranding = await getSystemBranding();
+    const systemName =
+      authUser.role === 'super_admin'
+        ? asTrimmedString(body?.systemName, 80) || DEFAULT_SYSTEM_BRANDING.systemName
+        : currentBranding.systemName;
     const systemTagline =
       asTrimmedString(body?.systemTagline, 180) || DEFAULT_SYSTEM_BRANDING.systemTagline;
     const brandColor =
@@ -6256,6 +6260,16 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
     }
 
     const isSuper = authUser.role === 'super_admin';
+    const nextName = isSuper
+      ? asTrimmedString(body.name, 200)
+      : existingTenant?.name || asTrimmedString(body.name, 200);
+    const nextBranches = (
+      Array.isArray(body.branches) && body.branches.length > 0
+        ? body.branches
+        : existingTenant?.branches || []
+    ).slice(0, 1);
+    const nextActiveBranchId =
+      nextBranches[0]?.id || existingTenant?.activeBranchId || body.activeBranchId || 'br-main';
     const nextPlan = isSuper ? body.plan || 'Professional' : existingTenant?.plan || 'Professional';
     const nextStatus = isSuper ? body.status || 'active' : existingTenant?.status || 'active';
     const nextVerificationStatus = isSuper
@@ -6397,7 +6411,7 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
       .insert(tenants)
       .values({
         id,
-        name: asTrimmedString(body.name, 200),
+        name: nextName,
         code: asTrimmedString(existingTenant?.code || body.code, 40),
         tagline: asTrimmedString(body.tagline || 'Healthcare Diagnostics & Clinical Services', 300),
         phone: asTrimmedString(body.phone, 40),
@@ -6431,8 +6445,8 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
         latitude: nextLatitude,
         longitude: nextLongitude,
         locationSource: nextLocationSource,
-        branches: Array.isArray(body.branches) ? body.branches : [],
-        activeBranchId: body.activeBranchId || 'br-main',
+        branches: nextBranches,
+        activeBranchId: nextActiveBranchId,
         storageUsedMb: nextStorageUsedMb,
         storageLimitMb: nextStorageLimitMb,
         userLimit: nextUserLimit,
@@ -6465,7 +6479,7 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
       .onConflictDoUpdate({
         target: tenants.id,
         set: {
-          name: asTrimmedString(body.name, 200),
+          name: nextName,
           tagline: asTrimmedString(body.tagline || 'Healthcare Diagnostics & Clinical Services', 300),
           phone: asTrimmedString(body.phone, 40),
           email: asTrimmedString(body.email, 160),
@@ -6497,8 +6511,8 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
           latitude: nextLatitude,
           longitude: nextLongitude,
           locationSource: nextLocationSource,
-          branches: Array.isArray(body.branches) ? body.branches : [],
-          activeBranchId: body.activeBranchId || 'br-main',
+          branches: nextBranches,
+          activeBranchId: nextActiveBranchId,
           storageUsedMb: nextStorageUsedMb,
           storageLimitMb: nextStorageLimitMb,
           userLimit: nextUserLimit,

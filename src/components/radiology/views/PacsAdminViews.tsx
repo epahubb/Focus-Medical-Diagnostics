@@ -102,7 +102,6 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
 
   // Table search / filter state
   const [studyModalityFilter, setStudyModalityFilter] = useState('all');
-  const [studyBranchFilter, setStudyBranchFilter] = useState('all');
   const [queueSearch, setQueueSearch] = useState('');
   const [queueModalityFilter, setQueueModalityFilter] = useState('all');
   const [archiveSearch, setArchiveSearch] = useState('');
@@ -201,7 +200,6 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   const studyModalities = Array.from(new Set(tenantOrders.map((o) => o.modality))).sort();
   const filteredStudies = tenantOrders.filter((o) => {
     if (studyModalityFilter !== 'all' && o.modality !== studyModalityFilter) return false;
-    if (studyBranchFilter !== 'all' && o.branchId !== studyBranchFilter) return false;
     const p = patients.find((pt) => pt.id === o.patientId);
     const pName = p ? `${p.firstName} ${p.lastName}`.toLowerCase() : '';
     const q = (cFindQuery || searchQuery).toLowerCase();
@@ -258,9 +256,9 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
               tone: 'info'
             },
             {
-              label: 'Inter-branch authorised',
+              label: 'Shared studies',
               value: tenantOrders.filter((o) => o.interBranchAuthorized).length,
-              hint: 'Shared beyond own branch',
+              hint: 'Explicitly authorised PACS sharing',
               tone: 'warning'
             }
           ]}
@@ -280,16 +278,6 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                 { value: 'all', label: 'All modalities' },
                 ...studyModalities.map((modality) => ({ value: modality, label: modality }))
               ]
-            },
-            {
-              key: 'branch',
-              label: 'Branch',
-              value: studyBranchFilter,
-              onChange: setStudyBranchFilter,
-              options: [
-                { value: 'all', label: 'All branches' },
-                ...currentTenant.branches.map((branch) => ({ value: branch.id, label: branch.name }))
-              ]
             }
           ]}
           resultCount={filteredStudies.length}
@@ -297,7 +285,6 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
           onClear={() => {
             setCFindQuery('');
             setStudyModalityFilter('all');
-            setStudyBranchFilter('all');
           }}
         >
           <button
@@ -323,10 +310,10 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
               <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
                 <tr>
                   <th className="py-3 px-4 font-semibold">Study UID &amp; Accession</th>
-                  <th className="py-3 px-4 font-semibold">Patient &amp; Branch</th>
+                  <th className="py-3 px-4 font-semibold">Patient &amp; Facility</th>
                   <th className="py-3 px-4 font-semibold">Series / Modality</th>
                   <th className="py-3 px-4 font-semibold">Compression</th>
-                  <th className="py-3 px-4 font-semibold text-center">Inter-Branch Access</th>
+                  <th className="py-3 px-4 font-semibold text-center">PACS Sharing</th>
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
@@ -369,7 +356,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                           variant={o.interBranchAuthorized ? 'success' : 'secondary'}
                           onClick={() => toggleInterBranchAuth(o.id)}
                         >
-                          {o.interBranchAuthorized ? 'Authorised' : 'Branch-Locked'}
+                          {o.interBranchAuthorized ? 'Shared' : 'Locked'}
                         </RowAction>
                       </td>
                       <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
@@ -407,9 +394,9 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
     return (
       <div className="space-y-5">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">PACS Storage Pools &amp; Branch Allocation</h2>
+          <h2 className="text-lg font-bold text-slate-900">PACS Storage Pools &amp; Allocation</h2>
           <p className="text-xs text-slate-500">
-            Configure local Orthanc NVMe cache, multi-branch NAS volumes, and encrypted S3-compatible cloud storage.
+            Configure local Orthanc NVMe cache, secure NAS volumes, and encrypted S3-compatible cloud storage.
           </p>
         </div>
 

@@ -1035,21 +1035,10 @@ export const FacilityUserManagementView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Branch</label>
-                  <select
-                    value={form.branchId}
-                    onChange={(e) => update({ branchId: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
-                  >
-                    {(selectedTenant.branches.length > 0
-                      ? selectedTenant.branches
-                      : [{ id: selectedTenant.activeBranchId || 'br-main', name: 'Main Branch', code: selectedTenant.code, tenantId: selectedTenant.id, phone: '', address: '', isMain: true }]
-                    ).map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name} ({branch.code})
-                      </option>
-                    ))}
-                  </select>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Facility</label>
+                  <div className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">
+                    {selectedTenant.name}
+                  </div>
                 </div>
 
                 {form.mode === 'edit' && (

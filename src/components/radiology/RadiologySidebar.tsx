@@ -36,8 +36,6 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     activeRole,
     activeMenu,
     setActiveMenu,
-    activeBranchId,
-    setActiveBranchId,
     modalities
   } = useRadiology();
   const {
@@ -181,25 +179,13 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
           </div>
         )}
 
-        {/* Branch selector. Portal switching is intentionally absent; use the
-            audited Users → Impersonate flow instead. */}
-        <div className="space-y-2.5">
-          <div>
-            <span className="text-[11px] font-semibold text-slate-500 px-1 block mb-1">
-              Imaging Centre / Branch
-            </span>
-            <select
-              value={activeBranchId}
-              onChange={(e) => setActiveBranchId(e.target.value)}
-              aria-label="Imaging centre or branch"
-              className="w-full cursor-pointer rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-[#2589FF]"
-            >
-              {currentTenant.branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name} ({b.code})
-                </option>
-              ))}
-            </select>
+        {/* Single-facility operation: no branch selector. */}
+        <div>
+          <span className="text-[11px] font-semibold text-slate-500 px-1 block mb-1">
+            Facility
+          </span>
+          <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+            {currentTenant.name}
           </div>
         </div>
 
