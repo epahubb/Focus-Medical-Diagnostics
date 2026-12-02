@@ -9,6 +9,7 @@ import type {
   StaffProcedureRate,
   StaffSalaryPayment
 } from '../types/staffCompensation';
+import type { User } from '../types';
 
 interface ApiResult<T> {
   ok: boolean;
@@ -23,6 +24,7 @@ interface StaffCompensationContextType {
   assignments: ProcedureAssignment[];
   earnings: StaffEarning[];
   salaryPayments: StaffSalaryPayment[];
+  staffDirectory: User[];
   loading: boolean;
   error: string;
   refresh: () => Promise<void>;
@@ -127,6 +129,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
   const [assignments, setAssignments] = useState<ProcedureAssignment[]>([]);
   const [earnings, setEarnings] = useState<StaffEarning[]>([]);
   const [salaryPayments, setSalaryPayments] = useState<StaffSalaryPayment[]>([]);
+  const [staffDirectory, setStaffDirectory] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -141,12 +144,19 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
   const refresh = useCallback(async () => {
     if (!authenticatedUser) {
       apply(undefined);
+      setStaffDirectory([]);
       setLoading(false);
       return;
     }
     setLoading(true);
     setError('');
-    const result = await request<StaffCompensationOverview>('/api/staff-compensation', 'GET');
+    const [result, directory] = await Promise.all([
+      request<StaffCompensationOverview>('/api/staff-compensation', 'GET'),
+      request<{ users: User[] }>('/api/users', 'GET')
+    ]);
+    if (directory.ok && directory.data?.users) {
+      setStaffDirectory(directory.data.users);
+    }
     if (!result.ok || !result.data) {
       setError(result.error || 'Could not load staff compensation.');
       setLoading(false);
@@ -357,6 +367,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
         assignments,
         earnings,
         salaryPayments,
+        staffDirectory,
         loading,
         error,
         refresh,

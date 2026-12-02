@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+﻿import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BadgeCheck,
@@ -107,8 +107,10 @@ export const StaffCompensationView: React.FC = () => {
     assignments,
     earnings,
     salaryPayments,
+    staffDirectory,
     loading,
     error,
+    refresh,
     saveProfile,
     saveRate,
     deleteRate,
@@ -125,6 +127,11 @@ export const StaffCompensationView: React.FC = () => {
   } = useStaffCompensation();
 
   const activeUser = authenticatedUser || currentUser;
+  useEffect(() => {
+    void refresh();
+    // Pull a fresh staff directory whenever the compensation workspace opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const canManageProfiles = roleHasPermission(
     activeUser.role,
     'staff.compensation.manage',
@@ -146,13 +153,25 @@ export const StaffCompensationView: React.FC = () => {
     currentTenant.rolePermissions
   ) || canManageProfiles;
 
-  const staffUsers = useMemo(
+  const directoryUsers = useMemo(
     () =>
-      availableUsers
-        .filter((user) => user.status === 'active' && user.tenantId === currentTenant.id && user.role !== 'patient')
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    [availableUsers, currentTenant.id]
+      Array.from(
+        new Map([...staffDirectory, ...availableUsers].map((user) => [user.id, user])).values()
+      ),
+    [availableUsers, staffDirectory]
   );
+
+  const staffUsers = useMemo(() => {
+    return directoryUsers
+      .filter(
+        (user) =>
+          user.status !== 'deleted' &&
+          user.tenantId === currentTenant.id &&
+          user.role !== 'patient' &&
+          user.role !== 'super_admin'
+      )
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [directoryUsers, currentTenant.id]);
   const todayKey = new Date().toISOString().slice(0, 10);
   const profileContractActive = (profile: StaffCompensationProfile) =>
     (!profile.contractStart || todayKey >= profile.contractStart.slice(0, 10)) &&
@@ -219,10 +238,12 @@ export const StaffCompensationView: React.FC = () => {
   const [payoutNetwork, setPayoutNetwork] = useState('');
   const [payoutAccount, setPayoutAccount] = useState('');
 
-  const userName = (id?: string) => availableUsers.find((user) => user.id === id)?.name || id || '—';
+  const userName = (id?: string) => directoryUsers.find((user) => user.id === id)?.name || id || '—';
+  const staffOptionLabel = (user: (typeof staffUsers)[number]) =>
+    `${user.name} · ${user.role.replace(/_/g, ' ')}${user.status !== 'active' ? ` (${user.status})` : ''}`;
   const userById = useMemo(
-    () => new Map(staffUsers.map((user) => [user.id, user])),
-    [staffUsers]
+    () => new Map(directoryUsers.map((user) => [user.id, user])),
+    [directoryUsers]
   );
   const profileHasRate = (profile: StaffCompensationProfile) =>
     rates.some(
@@ -1293,9 +1314,25 @@ export const StaffCompensationView: React.FC = () => {
                 >
                   <option value="">Select staff…</option>
                   {staffUsers.map((user) => (
-                    <option key={user.id} value={user.id}>{user.name} · {user.role}</option>
+                    <option key={user.id} value={user.id}>{staffOptionLabel(user)}</option>
                   ))}
                 </select>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+                  <span>{staffUsers.length} staff account(s) available.</span>
+                  <button
+                    type="button"
+                    onClick={() => void refresh()}
+                    className="font-bold text-[#2589FF] hover:underline"
+                  >
+                    Refresh list
+                  </button>
+                </div>
+                {staffUsers.length <= 1 && (
+                  <span className="block text-[10px] font-semibold text-amber-700">
+                    Only one staff account was found. Create staff accounts under Users &amp; Impersonation before
+                    adding a compensation profile.
+                  </span>
+                )}
               </label>
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Employment type
@@ -1403,7 +1440,7 @@ export const StaffCompensationView: React.FC = () => {
                 Staff member
                 <select value={rateForm.userId} onChange={(event) => setRateForm({ ...rateForm, userId: event.target.value, role: '' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
                   <option value="">Use role instead</option>
-                  {staffUsers.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
+                  {staffUsers.map((user) => <option key={user.id} value={user.id}>{staffOptionLabel(user)}</option>)}
                 </select>
               </label>
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
@@ -1476,7 +1513,7 @@ export const StaffCompensationView: React.FC = () => {
                 Staff member
                 <select value={assignmentForm.assignedUserId} onChange={(event) => setAssignmentForm({ ...assignmentForm, assignedUserId: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
                   <option value="">Select staff…</option>
-                  {eligibleStaffUsers.map((user) => <option key={user.id} value={user.id}>{user.name} · {user.role}</option>)}
+                  {eligibleStaffUsers.map((user) => <option key={user.id} value={user.id}>{staffOptionLabel(user)}</option>)}
                 </select>
                 {eligibleStaffUsers.length === 0 && (
                   <div className="text-[10px] font-semibold text-amber-700">
@@ -1566,7 +1603,7 @@ export const StaffCompensationView: React.FC = () => {
                 >
                   <option value="">Select staff…</option>
                   {staffUsers.map((user) => (
-                    <option key={user.id} value={user.id}>{user.name} · {user.role}</option>
+                    <option key={user.id} value={user.id}>{staffOptionLabel(user)}</option>
                   ))}
                 </select>
               </label>
@@ -1666,3 +1703,4 @@ export const StaffCompensationView: React.FC = () => {
     </div>
   );
 };
+
