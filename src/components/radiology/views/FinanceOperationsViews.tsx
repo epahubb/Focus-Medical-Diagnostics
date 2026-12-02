@@ -252,6 +252,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
     const haystack = [
       invoice.invoiceNumber,
       invoice.patientName,
+      ...invoice.items.map((item) => item.description),
       invoice.status,
       invoice.total.toFixed(2),
       invoice.balance.toFixed(2)
@@ -913,7 +914,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
         <TableToolbar
           search={pendingSearch}
           onSearchChange={setPendingSearch}
-          placeholder="Search invoice, patient, amount, status…"
+          placeholder="Search invoice, patient, procedure, amount, status…"
           filters={[
             {
               key: 'date',
@@ -932,13 +933,19 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
         />
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Invoice</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 text-right font-semibold">Total</th><th className="px-4 py-3 text-right font-semibold">Balance</th><th className="px-4 py-3 text-right font-semibold">Collect</th></tr></thead>
+            <table className="w-full min-w-[860px] text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Invoice</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 font-semibold">Procedure</th><th className="px-4 py-3 text-right font-semibold">Total</th><th className="px-4 py-3 text-right font-semibold">Balance</th><th className="px-4 py-3 text-right font-semibold">Collect</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredPendingInvoices.length === 0 ? <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-400">{pendingInvoices.length === 0 ? 'No pending payments.' : 'No pending payments match the current search or filters.'}</td></tr> : pendingPagination.paged.map((invoice) => (
+                {filteredPendingInvoices.length === 0 ? <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">{pendingInvoices.length === 0 ? 'No pending payments.' : 'No pending payments match the current search or filters.'}</td></tr> : pendingPagination.paged.map((invoice) => (
                   <tr key={invoice.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3"><div className="font-mono font-bold text-slate-900">{invoice.invoiceNumber}</div><div className="text-[10px] text-slate-400">{new Date(invoice.createdAt).toLocaleDateString()}</div></td>
                     <td className="px-4 py-3 font-semibold text-slate-700">{invoice.patientName}</td>
+                    <td className="max-w-[260px] px-4 py-3">
+                      {invoice.items.slice(0, 3).map((item) => (
+                        <div key={item.id} className="truncate font-semibold text-slate-700" title={item.description}>{item.description}</div>
+                      ))}
+                      {invoice.items.length > 3 && <div className="text-[10px] font-semibold text-slate-400">+{invoice.items.length - 3} more procedure(s)</div>}
+                    </td>
                     <td className="px-4 py-3 text-right font-mono text-slate-600">{currency} {invoice.total.toFixed(2)}</td>
                     <td className="px-4 py-3 text-right font-mono font-bold text-amber-700">{currency} {invoice.balance.toFixed(2)}</td>
                     <td className="px-4 py-3 text-right">{canRecordPayment ? <RowAction variant="primary" icon={<CreditCard className="h-3 w-3" />} onClick={() => openPayment(invoice)}>Collect</RowAction> : <span className="text-[10px] font-semibold text-slate-400">View only</span>}</td>
