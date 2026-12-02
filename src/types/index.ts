@@ -1,5 +1,8 @@
 export type SubscribedModule = 'lab' | 'radiology' | 'pharmacy';
 
+export type FontScale = 'compact' | 'standard' | 'large' | 'xlarge';
+export type FontFamily = 'dm' | 'jakarta' | 'inter' | 'system' | 'serif';
+
 export type SubscriptionPlan = 'Starter' | 'Professional' | 'Enterprise' | 'Business';
 
 export type BranchType =

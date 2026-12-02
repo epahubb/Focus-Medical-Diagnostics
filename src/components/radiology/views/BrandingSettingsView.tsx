@@ -11,6 +11,7 @@ import {
   UploadCloud
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
+import { TypographySettingsCard } from '../../common/TypographySettingsCard';
 import type { SystemBranding } from '../../../types';
 
 const ALLOWED_IMAGE_TYPES = [
@@ -300,6 +301,7 @@ export const BrandingSettingsView: React.FC = () => {
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">
+          <TypographySettingsCard />
           <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
             <h3 className="flex items-center gap-2 border-b border-slate-100 pb-3 text-sm font-bold text-slate-900">
               <Palette className="h-4 w-4 text-[#2589FF]" /> Identity

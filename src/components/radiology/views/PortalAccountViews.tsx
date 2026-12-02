@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { MfaSettingsModal } from '../../common/MfaSettingsModal';
+import { TypographySettingsCard } from '../../common/TypographySettingsCard';
 import type { FacilityMessage, NotificationLog } from '../../../types';
 
 export const PortalNotificationsView: React.FC<{ title?: string; subtitle?: string }> = ({
@@ -309,6 +310,8 @@ export const PortalProfileView: React.FC<{ title?: string }> = ({ title = 'My Pr
           <span>{success}</span>
         </div>
       )}
+
+      <TypographySettingsCard />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="rounded-2xl border border-slate-200 bg-white p-5">

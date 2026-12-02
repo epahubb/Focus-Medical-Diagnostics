@@ -26,6 +26,8 @@ import {
   RadiologyLaterality,
   RadiologyPregnancyStatus,
   SystemBranding,
+  FontScale,
+  FontFamily,
   PhysicianAffiliation,
   PhysicianReferral,
   SubscriptionPlanConfig,
@@ -215,6 +217,12 @@ interface AppContextType {
   theme: 'light' | 'dark';
   setTheme: (next: 'light' | 'dark') => void;
   toggleTheme: () => void;
+
+  // Global Typography Preferences
+  fontScale: FontScale;
+  setFontScale: (next: FontScale) => void;
+  fontFamily: FontFamily;
+  setFontFamily: (next: FontFamily) => void;
 
   // Role-Scoped Impersonation & Facility Invitations
   impersonatedBy: ImpersonatedByInfo | null;
@@ -793,6 +801,93 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     return 'light';
   });
+
+  const FONT_SCALE_VALUES: Record<FontScale, number> = {
+    compact: 0.92,
+    standard: 1,
+    large: 1.08,
+    xlarge: 1.16
+  };
+  const FONT_FAMILY_VALUES: Record<FontFamily, { body: string; display: string }> = {
+    dm: {
+      body: "'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      display: "'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif"
+    },
+    jakarta: {
+      body: "'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      display: "'Plus Jakarta Sans', system-ui, sans-serif"
+    },
+    inter: {
+      body: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      display: "'Inter', system-ui, sans-serif"
+    },
+    system: {
+      body: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif",
+      display: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    },
+    serif: {
+      body: "Georgia, 'Times New Roman', Times, serif",
+      display: "Georgia, 'Times New Roman', Times, serif"
+    }
+  };
+
+  const [fontScale, setFontScaleState] = useState<FontScale>(() => {
+    try {
+      const saved = localStorage.getItem('focus_font_scale');
+      if (saved === 'compact' || saved === 'standard' || saved === 'large' || saved === 'xlarge') {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'standard';
+  });
+
+  const [fontFamily, setFontFamilyState] = useState<FontFamily>(() => {
+    try {
+      const saved = localStorage.getItem('focus_font_family');
+      if (saved === 'dm' || saved === 'jakarta' || saved === 'inter' || saved === 'system' || saved === 'serif') {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'dm';
+  });
+
+  const setFontScale = (next: FontScale) => {
+    setFontScaleState(next);
+    try {
+      localStorage.setItem('focus_font_scale', next);
+    } catch {
+      // ignore
+    }
+  };
+
+  const setFontFamily = (next: FontFamily) => {
+    setFontFamilyState(next);
+    try {
+      localStorage.setItem('focus_font_family', next);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.setProperty(
+      '--app-font-scale',
+      String(FONT_SCALE_VALUES[fontScale])
+    );
+    document.documentElement.style.setProperty(
+      '--app-font-family',
+      FONT_FAMILY_VALUES[fontFamily].body
+    );
+    document.documentElement.style.setProperty(
+      '--app-font-display',
+      FONT_FAMILY_VALUES[fontFamily].display
+    );
+  }, [fontScale, fontFamily]);
 
   const setTheme = (next: 'light' | 'dark') => {
     setThemeState(next);
@@ -3782,6 +3877,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         theme,
         setTheme,
         toggleTheme,
+        fontScale,
+        setFontScale,
+        fontFamily,
+        setFontFamily,
         impersonatedBy,
         impersonateUser,
         stopImpersonation,
