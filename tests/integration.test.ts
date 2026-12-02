@@ -1291,6 +1291,39 @@ test('27 receipt verification QR resolves to a verified payment receipt', async 
   assert.equal(body.referenceNumber, receipt.receiptNumber);
 });
 
+test('28 referring physicians receive the imaging catalogue for referrals', async () => {
+  const admin = await login('orgadmin@teapcare.test');
+  const exam = {
+    id: `rad-ref-exam-${Date.now()}`,
+    code: `DX-REF-${Date.now()}`,
+    name: 'Referral Chest X-Ray',
+    price: 150,
+    modality: 'DX',
+    bodyPart: 'Chest',
+    durationMins: 10,
+    category: 'Diagnostic',
+    status: 'active',
+    referralCommissionEnabled: false,
+    referralCommissionType: 'percentage',
+    referralCommissionValue: 0
+  };
+  const saved = await admin.put('/api/module-state/rad_catalogue', {
+    payload: [exam],
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+
+  const physician = await login('physician@teapcare.test');
+  const bootstrap = await physician.get('/api/bootstrap');
+  assert.equal(bootstrap.status, 200);
+  const catalogue = bootstrap.body.moduleState?.rad_catalogue;
+  assert.ok(Array.isArray(catalogue), 'physician bootstrap must include the imaging catalogue');
+  assert.ok(
+    catalogue.some((item: any) => item.id === exam.id),
+    'the referring physician must see the active imaging examination'
+  );
+});
+
 test('14 impersonation responses never expose bearer tokens', async () => {
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const bootstrap = await admin.get('/api/bootstrap');

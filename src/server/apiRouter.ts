@@ -2479,7 +2479,8 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         allInvoices,
         allAppointments,
         allMessages,
-        allNotifications
+        allNotifications,
+        allModuleStateRows
       ] = await Promise.all([
         db.select().from(tenants).where(eq(tenants.status, 'active')),
         db
@@ -2498,7 +2499,8 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         db.select().from(invoices).orderBy(desc(invoices.createdAt)),
         db.select().from(patientAppointments).orderBy(desc(patientAppointments.createdAt)),
         db.select().from(facilityMessages).orderBy(desc(facilityMessages.createdAt)),
-        db.select().from(notifications).orderBy(desc(notifications.timestamp)).limit(150)
+        db.select().from(notifications).orderBy(desc(notifications.timestamp)).limit(150),
+        db.select().from(moduleState)
       ]);
 
       const scopedTenants = authUser.invitedFacilityOnly
@@ -2510,6 +2512,11 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
       const scopedReferrals = authUser.invitedFacilityOnly
         ? ownReferrals.filter((r) => r.tenantId === tid)
         : ownReferrals;
+      const physicianState = mapScopedStateRows(allModuleStateRows, tid);
+      const physicianModuleState: Record<string, unknown> = {};
+      if (physicianState.rad_catalogue) {
+        physicianModuleState.rad_catalogue = physicianState.rad_catalogue;
+      }
 
       const refPatientIds = new Set(scopedReferrals.map((r) => r.patientId));
       const refLabIds = new Set(scopedReferrals.map((r) => r.labOrderId).filter(Boolean) as string[]);
@@ -2567,7 +2574,7 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
               Array.from(refNumbers).some((num) => n.title.includes(num) || n.message.includes(num)))
         ),
         lisState: {},
-        moduleState: {},
+        moduleState: physicianModuleState,
         users: [authUser],
         physicianAffiliations: scopedAffiliations,
         physicianReferrals: scopedReferrals,
