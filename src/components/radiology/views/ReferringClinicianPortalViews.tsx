@@ -56,18 +56,16 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
   const commissionStatusFor = (referral: (typeof myReferrals)[number]) =>
     resolveReferralCommissionStatus(referral, invoices);
 
-  const commissionEarned = myReferrals
-    .filter((referral) => {
-      const status = commissionStatusFor(referral);
-      return status === 'earned' || status === 'paid';
-    })
+  const commissionEarnedUnpaid = myReferrals
+    .filter((referral) => commissionStatusFor(referral) === 'earned')
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const commissionProcessing = myReferrals
-    .filter((referral) => commissionStatusFor(referral) === 'processing')
-    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+  const commissionProcessingCount = myReferrals.filter(
+    (referral) => commissionStatusFor(referral) === 'processing'
+  ).length;
   const commissionPaid = myReferrals
     .filter((referral) => commissionStatusFor(referral) === 'paid')
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+  const commissionEarned = commissionEarnedUnpaid + commissionPaid;
 
   const [existingPatientId, setExistingPatientId] = useState('');
   const [firstName, setFirstName] = useState('');
@@ -231,7 +229,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
             { label: 'Total referrals', value: myReferrals.length, hint: 'Submitted to this facility' },
             { label: 'Verified reports', value: reportsAvailable.length, hint: 'Ready to review' },
             { label: 'Upcoming appointments', value: appointments.length, hint: 'Scheduled examinations' },
-            { label: 'Commission earned', value: `${currentTenant.currency} ${commissionEarned.toFixed(2)}`, hint: 'Earned to date' }
+            { label: 'Lifetime earned', value: `${currentTenant.currency} ${commissionEarned.toFixed(2)}`, hint: 'Earned and paid to date' }
           ].map((stat) => (
             <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{stat.label}</div>
@@ -262,9 +260,10 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <h3 className="text-sm font-bold text-slate-900">Commission position</h3>
             <div className="mt-3 space-y-2 text-xs">
-              <div className="flex justify-between rounded-xl bg-emerald-50 px-3 py-2.5"><span className="text-emerald-800">Earned</span><span className="font-mono font-bold text-emerald-800">{currentTenant.currency} {commissionEarned.toFixed(2)}</span></div>
-              <div className="flex justify-between rounded-xl bg-amber-50 px-3 py-2.5"><span className="text-amber-800">Processing</span><span className="font-mono font-bold text-amber-800">{currentTenant.currency} {commissionProcessing.toFixed(2)}</span></div>
+              <div className="flex justify-between rounded-xl bg-emerald-50 px-3 py-2.5"><span className="text-emerald-800">Earned (unpaid)</span><span className="font-mono font-bold text-emerald-800">{currentTenant.currency} {commissionEarnedUnpaid.toFixed(2)}</span></div>
+              <div className="flex justify-between rounded-xl bg-amber-50 px-3 py-2.5"><span className="text-amber-800">Processing</span><span className="font-mono font-bold text-amber-800">{commissionProcessingCount} referral{commissionProcessingCount === 1 ? '' : 's'}</span></div>
               <div className="flex justify-between rounded-xl bg-sky-50 px-3 py-2.5"><span className="text-sky-800">Paid</span><span className="font-mono font-bold text-sky-800">{currentTenant.currency} {commissionPaid.toFixed(2)}</span></div>
+              <div className="flex justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5"><span className="font-semibold text-slate-600">Lifetime earned</span><span className="font-mono font-bold text-slate-900">{currentTenant.currency} {commissionEarned.toFixed(2)}</span></div>
             </div>
             <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
               Each commission is attached to the individual referral and performed procedure, not a flat count of referrals.
@@ -286,7 +285,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs">
             Earned: <strong className="font-mono text-emerald-700">{currentTenant.currency} {commissionEarned.toFixed(2)}</strong>
             <span className="mx-2 text-slate-300">|</span>
-            Processing: <strong className="font-mono text-amber-700">{currentTenant.currency} {commissionProcessing.toFixed(2)}</strong>
+            Processing: <strong className="font-mono text-amber-700">{commissionProcessingCount} referral{commissionProcessingCount === 1 ? '' : 's'}</strong>
           </div>
         </div>
         {!approvedAffiliation && (

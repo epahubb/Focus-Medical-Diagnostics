@@ -7,7 +7,19 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { TableToolbar } from '../../common/TableToolbar';
 import { resolveReferralCommissionStatus } from '../../../utils/referralCommission';
+import type { ReferralCommissionDisplayStatus } from '../../../utils/referralCommission';
 import type { PhysicianReferral } from '../../../types';
+
+type CommissionLine = {
+  referralId: string;
+  patientName: string;
+  procedure: string;
+  commission: number;
+  hasAmount: boolean;
+  status: ReferralCommissionDisplayStatus;
+  createdAt: string;
+  settlement: string;
+};
 
 type ReferralProgress = 'submitted' | 'scheduled' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled';
 
@@ -162,19 +174,17 @@ export const ReferringMyReferralsView: React.FC = () => {
   const commissionRows = myReferrals.filter((referral) => (referral.commissionAmount || 0) > 0);
   const commissionStatusFor = (referral: PhysicianReferral) =>
     resolveReferralCommissionStatus(referral, invoices);
-  const earnedTotal = commissionRows
-    .filter((referral) => {
-      const status = commissionStatusFor(referral);
-      return status === 'earned' || status === 'paid';
-    })
+  const earnedUnpaidTotal = commissionRows
+    .filter((referral) => commissionStatusFor(referral) === 'earned')
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const processingTotal = commissionRows
-    .filter((referral) => commissionStatusFor(referral) === 'processing')
-    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+  const processingCount = commissionRows.filter(
+    (referral) => commissionStatusFor(referral) === 'processing'
+  ).length;
   const paidTotal = commissionRows
     .filter((referral) => commissionStatusFor(referral) === 'paid')
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const commissionStatusBars = (['processing', 'earned', 'paid'] as const).map((status) => ({
+  const lifetimeEarnedTotal = earnedUnpaidTotal + paidTotal;
+  const commissionStatusBars = (['earned', 'paid'] as const).map((status) => ({
     status,
     amount: commissionRows
       .filter((referral) => commissionStatusFor(referral) === status)
@@ -189,7 +199,10 @@ export const ReferringMyReferralsView: React.FC = () => {
       key,
       label: date.toLocaleDateString(undefined, { month: 'short' }),
       amount: commissionRows
-        .filter((referral) => referral.createdAt.slice(0, 7) === key)
+        .filter((referral) => {
+          const status = commissionStatusFor(referral);
+          return (status === 'earned' || status === 'paid') && referral.createdAt.slice(0, 7) === key;
+        })
         .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0)
     };
   });
@@ -203,8 +216,33 @@ export const ReferringMyReferralsView: React.FC = () => {
     )
     .sort((a, b) => new Date(b.paidAt).getTime() - new Date(a.paidAt).getTime());
 
-  const commissionLines = commissionRows.flatMap((referral) =>
-    (referral.commissionBreakdown && referral.commissionBreakdown.length > 0
+  const commissionLines: CommissionLine[] = commissionRows.flatMap((referral): CommissionLine[] => {
+    const status = commissionStatusFor(referral);
+    const settlement = referral.commissionPayouts?.length
+      ? `${referral.commissionPayouts[referral.commissionPayouts.length - 1].method.replace(/_/g, ' ')}${
+          referral.commissionPayouts[referral.commissionPayouts.length - 1].reference
+            ? ` · ${referral.commissionPayouts[referral.commissionPayouts.length - 1].reference}`
+            : ''
+        }`
+      : '—';
+
+    // Never expose the commission breakdown or amount until the invoice exists.
+    if (status === 'processing') {
+      return [
+        {
+          referralId: referral.referralNumber,
+          patientName: referral.patientName,
+          procedure: referral.serviceSummary,
+          commission: 0,
+          hasAmount: false,
+          status,
+          createdAt: referral.createdAt,
+          settlement
+        }
+      ];
+    }
+
+    return (referral.commissionBreakdown && referral.commissionBreakdown.length > 0
       ? referral.commissionBreakdown
       : [
           {
@@ -218,17 +256,12 @@ export const ReferringMyReferralsView: React.FC = () => {
       patientName: referral.patientName,
       procedure: line.serviceName || referral.serviceSummary,
       commission: line.commissionAmount || 0,
-      status: commissionStatusFor(referral),
+      hasAmount: true,
+      status,
       createdAt: referral.createdAt,
-      settlement: referral.commissionPayouts?.length
-        ? `${referral.commissionPayouts[referral.commissionPayouts.length - 1].method.replace(/_/g, ' ')}${
-            referral.commissionPayouts[referral.commissionPayouts.length - 1].reference
-              ? ` · ${referral.commissionPayouts[referral.commissionPayouts.length - 1].reference}`
-              : ''
-          }`
-        : '—'
-    }))
-  );
+      settlement
+    }));
+  });
 
   const filteredCommissionLines = commissionLines.filter((line) => {
     if (commissionStatus !== 'all' && line.status !== commissionStatus) return false;
@@ -253,7 +286,7 @@ export const ReferringMyReferralsView: React.FC = () => {
         line.referralId,
         line.patientName,
         line.procedure,
-        line.commission.toFixed(2),
+        line.hasAmount ? line.commission.toFixed(2) : '',
         commissionLabel(line.status),
         new Date().toISOString()
       ]);
@@ -381,11 +414,15 @@ export const ReferringMyReferralsView: React.FC = () => {
                               : 'Not scheduled'}
                           </td>
                           <td className="px-4 py-3 text-right">
-                            <div className={`font-mono font-bold ${commissionStatus === 'processing' ? 'text-slate-500' : 'text-emerald-700'}`}>
-                              {currentTenant.currency} {(referral.commissionAmount || 0).toFixed(2)}
-                            </div>
+                            {commissionStatus === 'processing' ? (
+                              <div className="text-[11px] font-bold uppercase text-sky-700">Processing</div>
+                            ) : (
+                              <div className="font-mono font-bold text-emerald-700">
+                                {currentTenant.currency} {(referral.commissionAmount || 0).toFixed(2)}
+                              </div>
+                            )}
                             <div className="text-[10px] font-semibold uppercase text-slate-400">
-                              {commissionLabel(commissionStatus)}
+                              {commissionStatus === 'processing' ? 'Awaiting invoice' : commissionLabel(commissionStatus)}
                             </div>
                           </td>
                           <td className="px-4 py-3 text-center">
@@ -407,21 +444,28 @@ export const ReferringMyReferralsView: React.FC = () => {
         </>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Total earned</div>
-              <div className="mt-1 text-2xl font-extrabold tabular-nums text-emerald-700">{money(earnedTotal)}</div>
-              <div className="mt-1 text-[11px] text-slate-500">Earned and paid commission</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Earned (unpaid)</div>
+              <div className="mt-1 text-2xl font-extrabold tabular-nums text-emerald-700">{money(earnedUnpaidTotal)}</div>
+              <div className="mt-1 text-[11px] text-slate-500">Invoice created, awaiting payout</div>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Processing</div>
-              <div className="mt-1 text-2xl font-extrabold tabular-nums text-amber-700">{money(processingTotal)}</div>
-              <div className="mt-1 text-[11px] text-slate-500">Awaiting the referral invoice</div>
+              <div className="mt-1 text-2xl font-extrabold tabular-nums text-amber-700">
+                {processingCount} referral{processingCount === 1 ? '' : 's'}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500">Commission hidden until the invoice exists</div>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Paid</div>
               <div className="mt-1 text-2xl font-extrabold tabular-nums text-sky-700">{money(paidTotal)}</div>
               <div className="mt-1 text-[11px] text-slate-500">Settled by the facility</div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Lifetime earned</div>
+              <div className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">{money(lifetimeEarnedTotal)}</div>
+              <div className="mt-1 text-[11px] text-slate-500">Earned unpaid + paid</div>
             </div>
           </div>
 
@@ -617,8 +661,12 @@ export const ReferringMyReferralsView: React.FC = () => {
                       <tr key={`${line.referralId}-${index}`} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3 font-semibold text-slate-800">{line.procedure}</td>
                         <td className="px-4 py-3 font-mono text-[11px] text-slate-500">{line.referralId}</td>
-                        <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">
-                          {money(line.commission)}
+                        <td className="px-4 py-3 text-right font-mono font-bold">
+                          {line.hasAmount ? (
+                            <span className="text-emerald-700">{money(line.commission)}</span>
+                          ) : (
+                            <span className="text-[10px] uppercase text-sky-700">Processing</span>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-center">
                           <span className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase ${commissionStyle(line.status)}`}>
@@ -676,9 +724,13 @@ export const ReferringMyReferralsView: React.FC = () => {
                 </div>
                 <div className="rounded-xl bg-slate-50 p-3">
                   <div className="text-[10px] font-bold uppercase text-slate-400">Commission</div>
-                  <div className="mt-1 font-mono text-sm font-bold text-emerald-700">
-                    {money(selected.commissionAmount || 0)}
-                  </div>
+                  {selectedCommissionStatus === 'processing' ? (
+                    <div className="mt-1 text-[11px] font-bold uppercase text-sky-700">Processing</div>
+                  ) : (
+                    <div className="mt-1 font-mono text-sm font-bold text-emerald-700">
+                      {money(selected.commissionAmount || 0)}
+                    </div>
+                  )}
                   <div className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${commissionStyle(selectedCommissionStatus || undefined)}`}>
                     {commissionLabel(selectedCommissionStatus || undefined)}
                   </div>
@@ -740,7 +792,12 @@ export const ReferringMyReferralsView: React.FC = () => {
 
                 <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
                   <div className="text-[10px] font-bold uppercase text-slate-400">Commission calculation</div>
-                  {selected.commissionBreakdown && selected.commissionBreakdown.length > 0 ? (
+                  {selectedCommissionStatus === 'processing' ? (
+                    <div className="mt-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-[11px] text-sky-800">
+                      Commission amount and composition stay hidden until the facility creates the invoice for this
+                      referral.
+                    </div>
+                  ) : selected.commissionBreakdown && selected.commissionBreakdown.length > 0 ? (
                     <div className="mt-2 space-y-1">
                       {selected.commissionBreakdown.map((line, index) => (
                         <div key={`${line.serviceCode}-${index}`} className="flex items-center justify-between gap-2 text-[11px]">
