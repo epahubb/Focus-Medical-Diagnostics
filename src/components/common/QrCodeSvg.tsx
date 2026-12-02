@@ -14,7 +14,7 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({ value, size = 72, classNam
       const qr = QRCode.create(safeVal, { errorCorrectionLevel: 'M' });
       const count = qr.modules.size;
       const data = qr.modules.data;
-      const quiet = 2;
+      const quiet = 4;
       const total = count + quiet * 2;
       const commands: string[] = [];
 

@@ -1150,6 +1150,8 @@ export const LoginPage: React.FC = () => {
         <span>Encrypted PostgreSQL Session</span>
         <span aria-hidden="true"> · </span>
         <span>Ghana Data Protection Act (Act 843)</span>
+        <span aria-hidden="true"> · </span>
+        <span className="font-semibold">Developed by Epahubb Consult</span>
       </footer>
 
       {showVerifyModal && (

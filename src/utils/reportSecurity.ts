@@ -37,7 +37,7 @@ export function buildReportVerificationUrl(verificationCode: string): string {
   if (typeof window !== 'undefined' && window.location?.origin) {
     return `${window.location.origin}/?verify=${safeCode}`;
   }
-  return `https://teapcare.com/?verify=${safeCode}`;
+  return `https://focusmedicaldiagnostics.com/?verify=${safeCode}`;
 }
 
 export function resolveStaffProfile(

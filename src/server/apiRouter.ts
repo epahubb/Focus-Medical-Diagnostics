@@ -174,6 +174,7 @@ import {
 } from './commissions.ts';
 import { resolveProcedureFee } from './staffCompensation.ts';
 import { parseAgeEvidence } from './age.ts';
+import { buildReportVerificationCode } from '../utils/reportSecurity.ts';
 import {
   getAccountingOverview,
   postCommissionEarned,
@@ -1584,6 +1585,64 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
           receipt.signingKeyId
         );
         return;
+      }
+    }
+
+    // Receipts printed from local finance screens carry a deterministic
+    // receipt-based verification code. Resolve that code against the receipt
+    // number even when the stored receipt used an older random code.
+    if (rawCode.startsWith('TCV-RCP-')) {
+      const derivedReceiptNumber = rawCode.slice(8, rawCode.lastIndexOf('-'));
+      if (derivedReceiptNumber) {
+        const derivedInvoiceRows = await db
+          .select()
+          .from(invoices)
+          .where(
+            sql`EXISTS (
+              SELECT 1 FROM jsonb_array_elements(${invoices.payments}) AS payment
+              WHERE payment->>'receiptNumber' = ${derivedReceiptNumber}
+            )`
+          )
+          .limit(1);
+        const derivedInvoice = derivedInvoiceRows[0];
+        const derivedReceipt = (derivedInvoice?.payments || []).find(
+          (payment) => payment.receiptNumber === derivedReceiptNumber
+        );
+        if (derivedInvoice && derivedReceipt) {
+          const tenantCodeRows = await db
+            .select({ code: tenants.code })
+            .from(tenants)
+            .where(eq(tenants.id, derivedInvoice.tenantId))
+            .limit(1);
+          const expectedCode = buildReportVerificationCode(
+            'RCP',
+            derivedReceipt.receiptNumber,
+            tenantCodeRows[0]?.code || ''
+          );
+          if (expectedCode === rawCode) {
+            const [tenantRows, patientRows] = await Promise.all([
+              db.select().from(tenants).where(eq(tenants.id, derivedInvoice.tenantId)).limit(1),
+              derivedInvoice.patientId
+                ? db.select().from(patients).where(eq(patients.id, derivedInvoice.patientId)).limit(1)
+                : Promise.resolve([])
+            ]);
+            res.json({
+              verified: true,
+              integrityStatus: 'AUTHENTIC',
+              message: 'The receipt was found in the issuing facility ledger.',
+              documentType: 'Payment receipt',
+              referenceNumber: derivedReceipt.receiptNumber,
+              status: derivedInvoice.status,
+              issuedAt: derivedReceipt.paidAt,
+              verifiedAt: derivedReceipt.paidAt,
+              facility: facilityInfo(tenantRows[0]),
+              patient: patientRows[0]
+                ? { name: maskPatientName(patientRows[0].firstName, patientRows[0].lastName) }
+                : undefined
+            });
+            return;
+          }
+        }
       }
     }
 
@@ -8363,6 +8422,9 @@ apiRouter.post('/invoices/:id/payments', async (req: Request, res: Response) => 
 
       const receiptNumber = `RCP-${new Date().getFullYear()}-${crypto.randomInt(100000, 999999)}`;
       const nowIso = new Date().toISOString();
+      const receiptTransactionRef =
+        asTrimmedString(req.body?.transactionRef, 80) ||
+        `MAN-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const receipt: PaymentReceipt = {
         id: `rcp-${crypto.randomUUID()}`,
         receiptNumber,
@@ -8374,7 +8436,7 @@ apiRouter.post('/invoices/:id/payments', async (req: Request, res: Response) => 
         momoNetwork: asTrimmedString(req.body?.momoNetwork, 60) || undefined,
         insuranceProvider: asTrimmedString(req.body?.insuranceProvider, 120) || undefined,
         insuranceMemberNumber: asTrimmedString(req.body?.insuranceMemberNumber, 80) || undefined,
-        transactionRef: asTrimmedString(req.body?.transactionRef, 80) || `MAN-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+        transactionRef: receiptTransactionRef,
         cashierName: authUser.name,
         paidAt: nowIso,
         verificationCode: buildVerificationCode('RCP'),
@@ -8384,7 +8446,7 @@ apiRouter.post('/invoices/:id/payments', async (req: Request, res: Response) => 
           invoiceId: invoice.id,
           tenantId: invoice.tenantId,
           amount: appliedAmount,
-          transactionRef: providerRef
+          transactionRef: receiptTransactionRef
         }),
         signingKeyId: config.secrets.reportSigningKeyId
       };

@@ -1235,6 +1235,62 @@ test('26 accounting ledger records invoices, payments and commissions', async ()
   assert.ok(response.body.balanceSheet, 'balance sheet should be returned');
 });
 
+test('27 receipt verification QR resolves to a verified payment receipt', async () => {
+  const { buildReportVerificationCode } = await import('../src/utils/reportSecurity.ts');
+  const admin = await login('orgadmin@teapcare.test');
+  const invoiceId = `inv-qr-${Date.now()}`;
+  const created = await admin.post('/api/invoices', {
+    id: invoiceId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    invoiceNumber: `INV-QR-${Date.now()}`,
+    patientId: 'pat-test-link',
+    patientName: 'Yaa Asantewaa',
+    items: [
+      {
+        id: 'item-qr',
+        module: 'lab',
+        serviceCode: 'HEM-FBC',
+        description: 'Full Blood Count',
+        quantity: 1,
+        unitPrice: 100,
+        total: 100,
+        referenceId: 'qr-test'
+      }
+    ],
+    subtotal: 100,
+    discount: 0,
+    tax: 0,
+    total: 100,
+    amountPaid: 0,
+    balance: 100,
+    status: 'unpaid',
+    createdAt: new Date().toISOString(),
+    payments: []
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const payment = await admin.post(`/api/invoices/${invoiceId}/payments`, {
+    amount: 100,
+    method: 'cash',
+    transactionRef: 'QR-TEST-REF'
+  });
+  assert.equal(payment.status, 201, JSON.stringify(payment.body));
+  const receipt = payment.body.receipt;
+  assert.ok(receipt?.receiptNumber);
+
+  const bootstrap = await admin.get('/api/bootstrap');
+  const tenant = bootstrap.body.tenants.find((item: any) => item.id === 'tenant-epahubb');
+  const code = buildReportVerificationCode('RCP', receipt.receiptNumber, tenant.code);
+  const verified = await fetch(`${base}/api/public/verify-report?code=${encodeURIComponent(code)}`);
+  const verifiedText = await verified.text();
+  assert.equal(verified.status, 200, verifiedText);
+  const body = JSON.parse(verifiedText);
+  assert.equal(body.verified, true);
+  assert.equal(body.documentType, 'Payment receipt');
+  assert.equal(body.referenceNumber, receipt.receiptNumber);
+});
+
 test('14 impersonation responses never expose bearer tokens', async () => {
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const bootstrap = await admin.get('/api/bootstrap');
