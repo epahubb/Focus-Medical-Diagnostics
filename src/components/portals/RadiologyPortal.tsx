@@ -25,6 +25,7 @@ import { ReferringClinicianViews } from '../radiology/views/ReferringClinicianVi
 import { RadFinanceViews } from '../radiology/views/RadFinanceViews';
 import { RadPatientViews } from '../radiology/views/RadPatientViews';
 import { RadManagementViews } from '../radiology/views/RadManagementViews';
+import { PacsConnectionAlert } from '../radiology/views/PacsConnectionAlert';
 
 export const RadiologyWorkspace: React.FC<{
   onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
@@ -230,6 +231,8 @@ export const RadiologyWorkspace: React.FC<{
         </div>
 
         <div className={`flex-1 ${isViewerMenu ? 'bg-[#070A0D] p-3 sm:p-4' : 'p-5 sm:p-7'}`}>
+          {(activeRole === 'pacs_admin' || activeRole === 'rad_admin') &&
+            activeMenu !== 'pacs_connect_guide' && <PacsConnectionAlert />}
           {activeRole === 'rad_admin' && <RadiologyAdminViews menu={activeMenu} />}
           {activeRole === 'radiologist' && (
             <RadiologistViews menu={activeMenu} searchQuery={globalSearch} />

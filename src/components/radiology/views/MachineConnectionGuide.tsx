@@ -37,6 +37,7 @@ export const MachineConnectionGuide: React.FC = () => {
   const [manual, setManual] = useState<ManualChecklist>(DEFAULT_MANUAL);
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
   const [echoBusy, setEchoBusy] = useState(false);
+  const [activeStep, setActiveStep] = useState(0);
 
   useEffect(() => {
     try {
@@ -159,6 +160,7 @@ export const MachineConnectionGuide: React.FC = () => {
 
   const completed = steps.filter((step) => step.done).length;
   const progress = Math.round((completed / steps.length) * 100);
+  const currentStep = steps[Math.min(activeStep, steps.length - 1)];
 
   const handleEcho = () => {
     if (!selectedDevice) return;
@@ -203,41 +205,73 @@ export const MachineConnectionGuide: React.FC = () => {
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-3">
-          {steps.map((step, index) => (
-            <div
-              key={step.title}
-              className={`rounded-2xl border p-4 transition ${
-                step.done ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200 bg-white'
-              }`}
-            >
-              <div className="flex items-start gap-3">
-                <div
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${
-                    step.done ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  {step.done ? <CheckCircle2 className="h-4 w-4" /> : index + 1}
+          <div className="flex flex-wrap gap-2">
+            {steps.map((step, index) => (
+              <button
+                key={step.title}
+                type="button"
+                onClick={() => setActiveStep(index)}
+                className={`flex h-8 w-8 items-center justify-center rounded-xl text-[11px] font-bold transition ${
+                  index === activeStep
+                    ? 'bg-[#2589FF] text-white shadow-sm'
+                    : step.done
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                }`}
+                aria-label={`Go to step ${index + 1}: ${step.title}`}
+              >
+                {step.done ? <CheckCircle2 className="h-4 w-4" /> : index + 1}
+              </button>
+            ))}
+          </div>
+
+          <div
+            className={`rounded-2xl border p-5 transition ${
+              currentStep.done ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200 bg-white'
+            }`}
+          >
+            <div className="flex items-start gap-4">
+              <div
+                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-lg font-extrabold ${
+                  currentStep.done ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {currentStep.done ? <CheckCircle2 className="h-6 w-6" /> : activeStep + 1}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                  Step {activeStep + 1} of {steps.length}
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-slate-900">{step.title}</h3>
-                    <button
-                      type="button"
-                      onClick={step.onAction}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold ${
-                        step.done
-                          ? 'border border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50'
-                          : 'border border-slate-200 bg-white text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]'
-                      }`}
-                    >
-                      {step.action} <ChevronRight className="h-3 w-3" />
-                    </button>
-                  </div>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600">{step.description}</p>
+                <h3 className="mt-1 text-lg font-bold text-slate-900">{currentStep.title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">{currentStep.description}</p>
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={currentStep.onAction}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-3.5 py-2 text-[11px] font-bold text-white hover:bg-blue-600"
+                  >
+                    {currentStep.action} <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStep((step) => Math.max(0, step - 1))}
+                    disabled={activeStep === 0}
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 text-[11px] font-bold text-slate-600 disabled:opacity-40"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStep((step) => Math.min(steps.length - 1, step + 1))}
+                    disabled={activeStep >= steps.length - 1}
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 text-[11px] font-bold text-slate-600 disabled:opacity-40"
+                  >
+                    Next
+                  </button>
                 </div>
               </div>
             </div>
-          ))}
+          </div>
         </div>
 
         <div className="space-y-4">
