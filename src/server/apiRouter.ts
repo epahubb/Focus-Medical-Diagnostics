@@ -1,7 +1,7 @@
 ﻿import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import dicomParser from 'dicom-parser';
-import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { adminDb, db, databaseHealthCheck } from '../db/index.ts';
 import { ensureDbReady, resetDatabaseToClean, resetDatabaseToSeed } from '../db/init.ts';
 import {
@@ -33,7 +33,8 @@ import {
   staffProcedureRates,
   procedureAssignments,
   staffEarnings,
-  staffSalaryPayments
+  staffSalaryPayments,
+  websiteCallbackRequests
 } from '../db/schema.ts';
 import {
   clearSessionCookie,
@@ -742,6 +743,10 @@ async function getSystemBranding(): Promise<SystemBranding> {
       lisImageUrl: typeof payload.lisImageUrl === 'string' ? payload.lisImageUrl : '',
       risImageUrl: typeof payload.risImageUrl === 'string' ? payload.risImageUrl : '',
       pharmacyImageUrl: typeof payload.pharmacyImageUrl === 'string' ? payload.pharmacyImageUrl : '',
+      websiteContent:
+        payload.websiteContent && typeof payload.websiteContent === 'object'
+          ? (payload.websiteContent as Record<string, unknown>)
+          : undefined,
       updatedAt: typeof payload.updatedAt === 'string' ? payload.updatedAt : undefined
     };
   } catch {
@@ -1728,6 +1733,7 @@ apiRouter.put('/system-branding', async (req: Request, res: Response) => {
       lisImageUrl,
       risImageUrl,
       pharmacyImageUrl,
+      websiteContent: currentBranding.websiteContent,
       updatedAt: nowIso
     };
 
@@ -1762,6 +1768,187 @@ apiRouter.put('/system-branding', async (req: Request, res: Response) => {
     res.json({ ok: true, systemBranding: nextBranding });
   } catch (err) {
     handleRouteError(res, 'update system branding', err);
+  }
+});
+
+apiRouter.put('/website-content', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'platform.branding.manage');
+    if (!authz) return;
+    const raw = req.body?.websiteContent ?? req.body;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      sendError(res, 400, 'Website content must be a JSON object.', 'invalid_request');
+      return;
+    }
+    const current = await getSystemBranding();
+    const nowIso = new Date().toISOString();
+    const nextBranding: SystemBranding = {
+      ...current,
+      websiteContent: raw as Record<string, unknown>,
+      updatedAt: nowIso
+    };
+    await db
+      .insert(moduleState)
+      .values({ key: SYSTEM_BRANDING_KEY, payload: nextBranding, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: moduleState.key,
+        set: { payload: nextBranding, updatedAt: new Date() }
+      });
+    await db.insert(auditLogs).values({
+      id: `log-website-content-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Website Content',
+      action: 'Updated Public Website',
+      details: 'Updated homepage images and website text from the super admin portal.',
+      timestamp: nowIso
+    });
+    res.json({ ok: true, systemBranding: nextBranding });
+  } catch (err) {
+    handleRouteError(res, 'update website content', err);
+  }
+});
+
+apiRouter.post('/public/callback-request', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const mode = await getSystemOperatingMode();
+    if (mode.mode === 'maintenance') {
+      sendError(res, 503, 'The website is currently under maintenance. Please call the facility directly.', 'maintenance');
+      return;
+    }
+    const name = asTrimmedString(req.body?.name, 140);
+    const phone = asTrimmedString(req.body?.phone, 40);
+    const email = asTrimmedString(req.body?.email, 160).toLowerCase();
+    const service = asTrimmedString(req.body?.service, 120);
+    const message = asTrimmedString(req.body?.message, 1500);
+    const requestedTenantId = asTrimmedString(req.body?.tenantId, 120);
+    if (name.length < 2 || phone.replace(/\D/g, '').length < 7) {
+      sendError(res, 400, 'Enter your name and a valid phone number.', 'invalid_request');
+      return;
+    }
+    const tenantRows = requestedTenantId
+      ? await db.select().from(tenants).where(eq(tenants.id, requestedTenantId)).limit(1)
+      : await db.select().from(tenants).where(eq(tenants.status, 'active')).limit(1);
+    const tenant = tenantRows[0];
+    if (!tenant) {
+      sendError(res, 404, 'Facility not found.', 'not_found');
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const request = {
+      id: `wcb-${crypto.randomUUID()}`,
+      tenantId: tenant.id,
+      tenantName: tenant.name,
+      name,
+      phone,
+      email: email || null,
+      service: service || null,
+      message: message || null,
+      status: 'new' as const,
+      handledBy: null,
+      handledAt: null,
+      createdAt: nowIso
+    };
+    await db.insert(websiteCallbackRequests).values(request);
+    const recipients = await db
+      .select()
+      .from(users)
+      .where(
+        and(
+          eq(users.tenantId, tenant.id),
+          eq(users.status, 'active'),
+          inArray(users.role, ['org_admin', 'receptionist'])
+        )
+      );
+    for (const staff of recipients) {
+      await db.insert(notifications).values({
+        id: `notif-web-callback-${crypto.randomUUID()}`,
+        tenantId: tenant.id,
+        type: 'system',
+        recipient: staff.email,
+        title: 'New website callback request',
+        message: `${name} (${phone}) requested a callback${service ? ` for ${service}` : ''}.`,
+        timestamp: nowIso,
+        status: 'logged'
+      });
+    }
+    await db.insert(auditLogs).values({
+      id: `log-web-callback-${crypto.randomUUID()}`,
+      tenantId: tenant.id,
+      userName: 'Public website',
+      role: 'Website Visitor',
+      module: 'Website Requests',
+      action: 'Callback Request Received',
+      details: `${name} · ${phone}${service ? ` · ${service}` : ''}`,
+      timestamp: nowIso
+    });
+    res.status(201).json({ ok: true, request });
+  } catch (err) {
+    handleRouteError(res, 'submit website callback request', err);
+  }
+});
+
+apiRouter.get('/website-callback-requests', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'message.send');
+    if (!authz) return;
+    const rows = await db
+      .select()
+      .from(websiteCallbackRequests)
+      .where(eq(websiteCallbackRequests.tenantId, authz.user.tenantId))
+      .orderBy(desc(websiteCallbackRequests.createdAt));
+    res.json({ ok: true, requests: rows });
+  } catch (err) {
+    handleRouteError(res, 'load website callback requests', err);
+  }
+});
+
+apiRouter.patch('/website-callback-requests/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'message.send');
+    if (!authz) return;
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid request ID.', 'invalid_request');
+      return;
+    }
+    const nextStatus =
+      req.body?.status === 'contacted'
+        ? 'contacted'
+        : req.body?.status === 'closed'
+        ? 'closed'
+        : 'new';
+    const existing = await db
+      .select()
+      .from(websiteCallbackRequests)
+      .where(
+        and(
+          eq(websiteCallbackRequests.id, id),
+          eq(websiteCallbackRequests.tenantId, authz.user.tenantId)
+        )
+      )
+      .limit(1);
+    if (!existing[0]) {
+      sendError(res, 404, 'Callback request not found.', 'not_found');
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    await db
+      .update(websiteCallbackRequests)
+      .set({
+        status: nextStatus,
+        handledBy: nextStatus === 'new' ? null : authz.user.name,
+        handledAt: nextStatus === 'new' ? null : nowIso
+      })
+      .where(eq(websiteCallbackRequests.id, id));
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'update website callback request', err);
   }
 });
 

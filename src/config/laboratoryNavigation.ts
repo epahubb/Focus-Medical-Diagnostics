@@ -10,6 +10,7 @@ import {
   FileText,
   HandCoins,
   LayoutDashboard,
+  MessageSquare,
   Microscope,
   Receipt,
   TestTubes
@@ -39,6 +40,7 @@ export const LABORATORY_NAVIGATION: Record<LabPortalRole, LaboratoryMenuItem[]> 
     { id: 'critical_results', label: 'Critical Results', icon: AlertTriangle, permission: 'lab.qc.manage' },
     { id: 'billing_finance', label: 'Laboratory Billing', icon: Receipt, permission: 'finance.report.view' },
     { id: 'staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view' },
+    { id: 'website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
     { id: 'analytics_reports', label: 'TAT & Analytics', icon: BarChart3, permission: 'finance.report.view' }
   ],
   lab_scientist: [
@@ -57,7 +59,8 @@ export const LABORATORY_NAVIGATION: Record<LabPortalRole, LaboratoryMenuItem[]> 
   lab_reception: [
     { id: 'dashboard', label: 'Laboratory Dashboard', icon: LayoutDashboard },
     { id: 'service_requested', label: 'Service Requested', icon: ClipboardList },
-    { id: 'billing_finance', label: 'Laboratory Billing', icon: Receipt, permission: 'finance.report.view' }
+    { id: 'billing_finance', label: 'Laboratory Billing', icon: Receipt, permission: 'finance.report.view' },
+    { id: 'website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' }
   ],
   lab_clinician: [
     { id: 'dashboard', label: 'Laboratory Dashboard', icon: LayoutDashboard },

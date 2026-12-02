@@ -8,6 +8,7 @@ import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { ReceptionPatientRegistryView } from './ReceptionPatientRegistryView';
 import { ReceptionServiceRequestsView } from './ReceptionServiceRequestsView';
+import { WebsiteCallbackRequestsView } from './WebsiteCallbackRequestsView';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
@@ -257,6 +258,9 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
 
   const tenantOrders = radiologyOrders.filter((order) => order.tenantId === currentTenant.id);
 
+  if (menu === 'rec_website_requests') {
+    return <WebsiteCallbackRequestsView />;
+  }
   if (menu === 'rec_notifications') {
     return <PortalNotificationsView title="Reception Notifications" />;
   }

@@ -274,6 +274,7 @@ async function startServer() {
   // payload, so the global 2 MB JSON limit is too small for this route. The
   // route remains super-admin-only; the larger parser only applies here.
   app.use('/api/system-branding', express.json({ limit: '20mb' }));
+  app.use('/api/website-content', express.json({ limit: '20mb' }));
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: false, limit: '64kb' }));
   app.use('/api', rejectPrototypePollution);

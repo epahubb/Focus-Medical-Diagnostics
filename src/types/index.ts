@@ -902,6 +902,7 @@ export interface SystemBranding {
   lisImageUrl?: string;
   risImageUrl?: string;
   pharmacyImageUrl?: string;
+  websiteContent?: Record<string, unknown>;
   updatedAt?: string;
 }
 
@@ -910,6 +911,21 @@ export interface SystemOperatingMode {
   message?: string;
   updatedAt?: string;
   updatedBy?: string;
+}
+
+export interface WebsiteCallbackRequest {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  name: string;
+  phone: string;
+  email?: string;
+  service?: string;
+  message?: string;
+  status: 'new' | 'contacted' | 'closed';
+  handledBy?: string;
+  handledAt?: string;
+  createdAt: string;
 }
 
 export interface PhysicianAffiliation {

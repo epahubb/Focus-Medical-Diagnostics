@@ -31,6 +31,7 @@ import { LaboratoryFinanceView } from '../laboratory/views/LaboratoryFinanceView
 import { LaboratoryAnalyticsView } from '../laboratory/views/LaboratoryAnalyticsView';
 import { LaboratoryRecordsView } from '../laboratory/views/LaboratoryRecordsView';
 import { StaffCompensationView } from '../compensation/StaffCompensationView';
+import { WebsiteCallbackRequestsView } from '../radiology/views/WebsiteCallbackRequestsView';
 
 export const LaboratoryWorkspace: React.FC<{
   onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
@@ -255,6 +256,7 @@ export const LaboratoryWorkspace: React.FC<{
             )}
             {activeMenu === 'analytics_reports' && <LaboratoryAnalyticsView />}
             {activeMenu === 'staff_compensation' && <StaffCompensationView />}
+            {activeMenu === 'website_requests' && <WebsiteCallbackRequestsView />}
             {[
               'clin_pending',
               'clin_reports',

@@ -25,6 +25,8 @@ export type RadiologyNavMenu =
   | 'admin_procedures'
   | 'admin_referrals'
   | 'admin_staff_compensation'
+  | 'admin_website'
+  | 'admin_website_requests'
   | 'admin_maintenance'
   | 'admin_accounting'
   | 'admin_messages'
@@ -67,6 +69,7 @@ export type RadiologyNavMenu =
   | 'rec_requests'
   | 'rec_appointments'
   | 'rec_checkins'
+  | 'rec_website_requests'
   | 'rec_notifications'
   | 'rec_profile'
   // PACS Administrator: Dashboard, Studies, Storage, Local Server, Archives, Compression, DICOM Devices, System Logs

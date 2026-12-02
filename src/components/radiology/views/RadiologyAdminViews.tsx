@@ -26,6 +26,8 @@ import { RbacSettingsView } from './RbacSettingsView';
 import { UnifiedProceduresPricingView } from '../../diagnostics/UnifiedProceduresPricingView';
 import { StaffCompensationView } from '../../compensation/StaffCompensationView';
 import { SystemMaintenanceView } from './SystemMaintenanceView';
+import { WebsiteCallbackRequestsView } from './WebsiteCallbackRequestsView';
+import { WebsiteContentAdminView } from '../../marketing/WebsiteContentAdminView';
 import { AccountingView } from '../../finance/AccountingView';
 import { ReferralsCommissionsView } from './ReferralsCommissionsView';
 import { GatewayMessagesView } from './GatewayMessagesView';
@@ -618,6 +620,12 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   }
   if (menu === 'admin_staff_compensation') {
     return <StaffCompensationView />;
+  }
+  if (menu === 'admin_website') {
+    return <WebsiteContentAdminView />;
+  }
+  if (menu === 'admin_website_requests') {
+    return <WebsiteCallbackRequestsView />;
   }
   if (menu === 'admin_maintenance') {
     return <SystemMaintenanceView />;

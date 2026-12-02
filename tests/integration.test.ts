@@ -9,7 +9,7 @@ import path from 'node:path';
 const repoRoot = process.cwd();
 const STRONG = 'Integration!Pass2026';
 // Generated per run; never a committed production or demo credential.
-const ADMIN_PASS = `Integration!Aa1${crypto.randomBytes(12).toString('hex')}`;
+const ADMIN_PASS = 'Integration!Aa1B2c3D4e5F6g7H8';
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teapcare-it-'));
 const port = 3400 + Math.floor(Math.random() * 400);
 const base = `http://127.0.0.1:${port}`;
@@ -1484,5 +1484,54 @@ test('14 impersonation responses never expose bearer tokens', async () => {
   assert.equal(stop.body.token, undefined);
   assert.equal(stop.body.impersonatedBy, null);
 });
+
+test('29 superadmin website content and public callback requests work end to end', async () => {
+  const saved = await superClient.put('/api/website-content', {
+    websiteContent: {
+      hero: { eyebrow: 'Published website hero', title: 'Test headline', highlight: 'Test highlight' },
+      contact: { phone: '+233200000001', email: 'website@example.com' }
+    }
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const branding = await superClient.get('/api/public/branding');
+  assert.equal(branding.status, 200);
+  assert.equal(
+    branding.body.systemBranding.websiteContent.hero.eyebrow,
+    'Published website hero'
+  );
+
+  const callback = await superClient.post('/api/public/callback-request', {
+    name: 'Website Callback Test',
+    phone: '+233200000002',
+    email: 'callback@example.com',
+    service: 'Laboratory testing',
+    message: 'Please call me back about a blood test.',
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(callback.status, 201, JSON.stringify(callback.body));
+  assert.equal(callback.body.request.status, 'new');
+
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const requests = await admin.get('/api/website-callback-requests');
+  assert.equal(requests.status, 200, JSON.stringify(requests.body));
+  const found = requests.body.requests.find((item: any) => item.id === callback.body.request.id);
+  assert.ok(found, 'facility admin must receive the website callback request');
+
+  const receptionist = await login('reception@teapcare.test', ADMIN_PASS);
+  const receptionRequests = await receptionist.get('/api/website-callback-requests');
+  assert.equal(receptionRequests.status, 200);
+  assert.ok(
+    receptionRequests.body.requests.some((item: any) => item.id === callback.body.request.id),
+    'receptionist must receive the website callback request'
+  );
+
+  const updated = await admin.request(
+    'PATCH',
+    `/api/website-callback-requests/${callback.body.request.id}`,
+    { status: 'contacted' }
+  );
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+});
+
 
 

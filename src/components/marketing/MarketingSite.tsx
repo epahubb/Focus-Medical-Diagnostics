@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { useApp } from '../../context/AppContext';
+import { DEFAULT_WEBSITE_CONTENT, type WebsiteContent } from '../../config/websiteContent';
 import {
   Activity,
   ArrowRight,
@@ -21,13 +23,6 @@ import {
   TestTubes,
   X
 } from 'lucide-react';
-import heroImg from '../../assets/images/hero_medical_center_1794692046857.jpg';
-import aboutImg from '../../assets/images/about_care_team_1794928449849.jpg';
-import labImg from '../../assets/images/solution_lis_analyzer_1794929593711.jpg';
-import imagingImg from '../../assets/images/dept_diagnostics_imaging_1794692047908.jpg';
-import pacsImg from '../../assets/images/solution_ris_pacs_1794929595027.jpg';
-import pharmacyImg from '../../assets/images/solution_pharmacy_pos_1794929594686.jpg';
-import workstationImg from '../../assets/images/hero_diagnostic_workstation_1794929594389.jpg';
 import specialistImg from '../../assets/images/specialist_efua_boakye_1794928450732.jpg';
 
 interface MarketingSiteProps {
@@ -42,57 +37,6 @@ const NAV_LINKS = [
   { href: '#programmes', label: 'Health programmes' },
   { href: '#insights', label: 'Insights' },
   { href: '#contact', label: 'Contact' }
-];
-
-const SERVICES = [
-  {
-    category: 'Laboratory',
-    title: 'Laboratory Testing',
-    description:
-      'Haematology, chemistry, microbiology, serology and hormone testing with clear, verified reports.',
-    image: labImg,
-    icon: TestTubes
-  },
-  {
-    category: 'Imaging',
-    title: 'Diagnostic Imaging',
-    description:
-      'X-ray, CT, MRI and specialised imaging supported by careful reporting and secure image access.',
-    image: pacsImg,
-    icon: ScanLine
-  },
-  {
-    category: 'Ultrasound',
-    title: 'Ultrasound & Women’s Health',
-    description:
-      'Abdominal, pelvic, obstetric and soft-tissue ultrasound performed with privacy and care.',
-    image: imagingImg,
-    icon: HeartPulse
-  },
-  {
-    category: 'Pathology',
-    title: 'Pathology & Histology',
-    description:
-      'Specimen handling and pathology support with an auditable chain from collection to report.',
-    image: workstationImg,
-    icon: Microscope
-  },
-  {
-    category: 'Pharmacy',
-    title: 'Pharmacy Support',
-    description:
-      'Prescription review, dispensing and stock visibility connected to the diagnostic record.',
-    image: pharmacyImg,
-    icon: FlaskConical
-  },
-  {
-    category: 'Corporate',
-    title: 'Corporate Wellness',
-    description:
-      'Staff screening, executive health checks and workplace wellness programmes for organisations.',
-    image: aboutImg,
-    icon: Activity
-  }
 ];
 
 const PROCESS = [
@@ -113,30 +57,6 @@ const PROCESS = [
     title: 'Receive clear results',
     description:
       'Verified reports are released securely, with follow-up support and clinician access where authorised.'
-  }
-];
-
-const PROGRAMMES = [
-  {
-    tag: 'Preventive care',
-    title: 'Annual health screening',
-    description:
-      'A practical set of blood, urine and imaging checks designed to catch common health risks early.',
-    image: specialistImg
-  },
-  {
-    tag: 'Workplace health',
-    title: 'Corporate staff screening',
-    description:
-      'On-site and in-facility screening programmes that help employers support a healthier workforce.',
-    image: aboutImg
-  },
-  {
-    tag: 'Family health',
-    title: 'Women’s health checks',
-    description:
-      'Confidential consultations, ultrasound and laboratory testing across every stage of life.',
-    image: imagingImg
   }
 ];
 
@@ -161,19 +81,60 @@ const INSIGHTS = [
   }
 ];
 
-const TRUST_POINTS = [
-  'Qualified laboratory and imaging professionals',
-  'Secure, traceable diagnostic records',
-  'Clear reports written for patients and clinicians',
-  'Modern equipment and careful quality control'
-];
-
 export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) => {
+  const { systemBranding } = useApp();
+  const storedContent = systemBranding.websiteContent as Partial<WebsiteContent> | undefined;
+  const content: WebsiteContent = {
+    hero: { ...DEFAULT_WEBSITE_CONTENT.hero, ...(storedContent?.hero || {}) },
+    about: { ...DEFAULT_WEBSITE_CONTENT.about, ...(storedContent?.about || {}) },
+    services: { ...DEFAULT_WEBSITE_CONTENT.services, ...(storedContent?.services || {}) },
+    why: { ...DEFAULT_WEBSITE_CONTENT.why, ...(storedContent?.why || {}) },
+    programmes: { ...DEFAULT_WEBSITE_CONTENT.programmes, ...(storedContent?.programmes || {}) },
+    contact: { ...DEFAULT_WEBSITE_CONTENT.contact, ...(storedContent?.contact || {}) }
+  };
+  const hero = content.hero;
+  const about = content.about;
+  const services = content.services.items;
+  const why = content.why;
+  const programmes = content.programmes.items;
+  const contact = content.contact;
   const [mobileOpen, setMobileOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [siteStatus, setSiteStatus] = useState<'checking' | 'open' | 'maintenance'>('checking');
+  const [maintenanceMessage, setMaintenanceMessage] = useState('');
   const year = new Date().getFullYear();
 
   useEffect(() => {
+    let active = true;
+    fetch('/api/system/operating-mode', {
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'TeapCare-SPA' }
+    })
+      .then((response) => response.json())
+      .then((data: { operatingMode?: { mode?: string; message?: string } }) => {
+        if (!active) return;
+        if (data?.operatingMode?.mode === 'maintenance') {
+          setMaintenanceMessage(
+            data.operatingMode.message ||
+              'The website is temporarily under maintenance. Please try again shortly.'
+          );
+          setSiteStatus('maintenance');
+          return;
+        }
+        setSiteStatus('open');
+      })
+      .catch(() => {
+        if (active) setSiteStatus('open');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (siteStatus !== 'open') return;
     const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
     const target =
       path === '/about'
@@ -188,18 +149,98 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
         document.querySelector(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 60);
     }
-  }, []);
+  }, [siteStatus]);
 
   const goToContact = () => {
     setMobileOpen(false);
     document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const submitEnquiry = (event: React.FormEvent<HTMLFormElement>) => {
+  const submitEnquiry = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setSubmitted(true);
-    event.currentTarget.reset();
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      const response = await fetch('/api/public/callback-request', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'TeapCare-SPA'
+        },
+        body: JSON.stringify({
+          name: String(formData.get('name') || ''),
+          phone: String(formData.get('phone') || ''),
+          email: String(formData.get('email') || ''),
+          service: String(formData.get('service') || ''),
+          message: String(formData.get('message') || '')
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setSubmitError(
+          (data as { error?: string }).error || 'Your enquiry could not be sent. Please call the facility.'
+        );
+        setSubmitting(false);
+        return;
+      }
+      setSubmitted(true);
+      setSubmitting(false);
+      form.reset();
+    } catch {
+      setSubmitError('Unable to reach the facility. Please call us directly.');
+      setSubmitting(false);
+    }
   };
+
+  if (siteStatus === 'checking') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#06203f] px-4 text-white">
+        <div className="text-center">
+          <ScanLine className="mx-auto h-8 w-8 animate-pulse text-teal-300" />
+          <div className="mt-4 text-sm font-bold">Preparing Focus Medical Diagnostics…</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (siteStatus === 'maintenance') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#06203f] px-4 text-white">
+        <div className="w-full max-w-lg rounded-3xl border border-white/10 bg-white/[0.06] p-8 text-center shadow-2xl">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-300">
+            <ShieldCheck className="h-7 w-7" />
+          </span>
+          <div className="mt-5 text-[10px] font-extrabold uppercase tracking-[0.24em] text-teal-300">
+            System under maintenance
+          </div>
+          <h1 className="mt-3 text-2xl font-extrabold">We’ll be back shortly.</h1>
+          <p className="mt-3 text-sm leading-relaxed text-slate-300">{maintenanceMessage}</p>
+          <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
+            <a
+              href={`tel:${contact.phone.replace(/[^\d+]/g, '')}`}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-500 px-4 py-2.5 text-xs font-bold text-white"
+            >
+              <Phone className="h-4 w-4" /> {contact.phone}
+            </a>
+            <button
+              type="button"
+              onClick={onStaffLogin}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/20 px-4 py-2.5 text-xs font-bold text-white"
+            >
+              Staff Portal <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <p className="mt-5 text-[10px] text-slate-400">
+            The website is unavailable while maintenance mode is active. Existing facility operations resume when the
+            super administrator restores service.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen scroll-smooth bg-[#f7faf8] font-sans text-slate-800">
@@ -208,13 +249,13 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-2 text-[11px] font-medium sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-slate-300">
             <span className="inline-flex items-center gap-1.5">
-              <Phone className="h-3 w-3 text-teal-300" /> +233 57 036 4383
+              <Phone className="h-3 w-3 text-teal-300" /> {contact.phone}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <Mail className="h-3 w-3 text-teal-300" /> hello@focusmedicaldiagnostics.com
+              <Mail className="h-3 w-3 text-teal-300" /> {contact.email}
             </span>
             <span className="hidden items-center gap-1.5 sm:inline-flex">
-              <MapPin className="h-3 w-3 text-teal-300" /> Accra, Ghana
+              <MapPin className="h-3 w-3 text-teal-300" /> {contact.address}
             </span>
           </div>
           <button
@@ -311,7 +352,7 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
         {/* Hero */}
         <section id="home" className="relative isolate overflow-hidden bg-[#06203f]">
           <img
-            src={heroImg}
+            src={hero.image}
             alt="Focus Medical Diagnostics clinical facility"
             className="absolute inset-0 h-full w-full object-cover opacity-45"
           />
@@ -322,15 +363,14 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
           <div className="relative mx-auto grid max-w-7xl items-end gap-10 px-4 pb-16 pt-20 sm:px-6 sm:pb-20 sm:pt-28 lg:grid-cols-[1.2fr_0.8fr] lg:px-8 lg:pb-24 lg:pt-32">
             <div className="max-w-3xl">
               <div className="inline-flex items-center gap-2 rounded-full border border-teal-300/30 bg-teal-400/10 px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.22em] text-teal-200">
-                <Sparkles className="h-3.5 w-3.5" /> Welcome to Focus Medical Diagnostics
+                <Sparkles className="h-3.5 w-3.5" /> {hero.eyebrow}
               </div>
               <h1 className="mt-5 text-4xl font-extrabold leading-[1.05] tracking-tight text-white sm:text-5xl lg:text-6xl">
-                Accurate diagnostics.
-                <span className="block text-teal-300">Clear answers. Better care.</span>
+                {hero.title}
+                <span className="block text-teal-300">{hero.highlight}</span>
               </h1>
               <p className="mt-5 max-w-2xl text-sm leading-relaxed text-slate-200 sm:text-base">
-                Laboratory testing, diagnostic imaging and caring clinical support for individuals, families and
-                organisations across Ghana. One facility, one coordinated diagnostic record.
+                {hero.subtitle}
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <button
@@ -338,13 +378,13 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
                   onClick={goToContact}
                   className="inline-flex items-center gap-2 rounded-xl bg-teal-500 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-teal-950/30 transition hover:bg-teal-400"
                 >
-                  Book a test <ArrowRight className="h-4 w-4" />
+                  {hero.primaryCta} <ArrowRight className="h-4 w-4" />
                 </button>
                 <a
                   href="#services"
                   className="inline-flex items-center gap-2 rounded-xl border border-white/25 px-5 py-3 text-sm font-bold text-white transition hover:border-teal-300 hover:text-teal-200"
                 >
-                  Explore our services <ChevronDownIcon />
+                  {hero.secondaryCta} <ChevronDownIcon />
                 </a>
               </div>
               <div className="mt-9 flex flex-wrap gap-x-7 gap-y-3 text-[11px] font-semibold text-slate-300">
@@ -367,23 +407,23 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
                 Tell us what you need. Our team will confirm the right test, preparation and appointment time.
               </p>
               <div className="mt-5 space-y-3">
-                <a href="tel:+233570364383" className="flex items-center gap-3 rounded-xl bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15">
+                <a href={`tel:${contact.phone.replace(/[^\d+]/g, '')}`} className="flex items-center gap-3 rounded-xl bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15">
                   <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-500/20 text-teal-200">
                     <Phone className="h-4 w-4" />
                   </span>
-                  +233 57 036 4383
+                  {contact.phone}
                 </a>
-                <a href="mailto:hello@focusmedicaldiagnostics.com" className="flex items-center gap-3 rounded-xl bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15">
+                <a href={`mailto:${contact.email}`} className="flex items-center gap-3 rounded-xl bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15">
                   <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-500/20 text-teal-200">
                     <Mail className="h-4 w-4" />
                   </span>
-                  hello@focusmedicaldiagnostics.com
+                  {contact.email}
                 </a>
                 <div className="flex items-center gap-3 rounded-xl bg-white/10 px-3 py-2.5 text-xs font-semibold text-white">
                   <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-500/20 text-teal-200">
                     <Clock className="h-4 w-4" />
                   </span>
-                  Mon – Sat · 7:00 AM – 7:00 PM
+                  {contact.hours}
                 </div>
               </div>
             </div>
@@ -417,7 +457,7 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
             <div className="relative">
               <div className="absolute -left-4 -top-4 h-24 w-24 rounded-2xl border border-teal-200" />
               <img
-                src={aboutImg}
+                src={about.image}
                 alt="Focus Medical Diagnostics care team"
                 className="relative z-10 aspect-[4/3] w-full rounded-2xl object-cover shadow-2xl shadow-slate-900/15"
               />
@@ -428,24 +468,15 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
             </div>
 
             <div>
-              <SectionLabel>About Focus Medical Diagnostics</SectionLabel>
+              <SectionLabel>{about.label}</SectionLabel>
               <h2 className="mt-3 text-3xl font-extrabold leading-tight tracking-tight text-[#0b2545] sm:text-4xl">
-                We’ll ensure you always get the best results.
+                {about.title}
               </h2>
-              <p className="mt-5 text-sm leading-relaxed text-slate-600">
-                Diagnostics should not feel confusing. We combine accurate testing, careful clinical oversight and
-                plain-language communication so patients and referring clinicians know what happens next.
-              </p>
-              <p className="mt-3 text-sm leading-relaxed text-slate-600">
-                From sample collection to imaging and final verification, every step is recorded against the right
-                patient and the right request.
-              </p>
+              <p className="mt-5 text-sm leading-relaxed text-slate-600">{about.body}</p>
+              <p className="mt-3 text-sm leading-relaxed text-slate-600">{about.secondaryBody}</p>
 
               <div className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {[
-                  { title: 'Innovation', text: 'Modern workflows that reduce paperwork and delays.' },
-                  { title: 'Experience', text: 'Qualified people supported by clear operating standards.' }
-                ].map((item) => (
+                {about.values.map((item) => (
                   <div key={item.title} className="rounded-xl border border-slate-200 bg-[#f8fbfa] p-4">
                     <div className="flex items-center gap-2 text-xs font-extrabold text-[#0b2545]">
                       <BadgeCheck className="h-4 w-4 text-teal-700" /> {item.title}
@@ -478,48 +509,50 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
         <section id="services" className="bg-[#f7faf8] py-20 sm:py-24">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl">
-              <SectionLabel>Our main services</SectionLabel>
+              <SectionLabel>{content.services.label}</SectionLabel>
               <h2 className="mt-3 text-3xl font-extrabold leading-tight tracking-tight text-[#0b2545] sm:text-4xl">
-                Diagnostic services built around you.
+                {content.services.title}
               </h2>
-              <p className="mt-4 text-sm leading-relaxed text-slate-600">
-                Laboratory, imaging and health screening services in one coordinated facility — with clear pricing,
-                preparation guidance and secure results.
-              </p>
+              <p className="mt-4 text-sm leading-relaxed text-slate-600">{content.services.subtitle}</p>
             </div>
 
             <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {SERVICES.map((service) => (
-                <article
-                  key={service.title}
-                  className="group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:border-teal-200 hover:shadow-xl"
-                >
-                  <div className="relative h-44 overflow-hidden">
-                    <img
-                      src={service.image}
-                      alt={service.title}
-                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                    />
-                    <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[9px] font-extrabold uppercase tracking-[0.16em] text-teal-800 backdrop-blur">
-                      {service.category}
-                    </span>
-                    <span className="absolute bottom-3 right-3 flex h-9 w-9 items-center justify-center rounded-xl bg-[#0f766e] text-white shadow-lg">
-                      <service.icon className="h-4 w-4" />
-                    </span>
-                  </div>
-                  <div className="p-5">
-                    <h3 className="text-base font-extrabold text-[#0b2545]">{service.title}</h3>
-                    <p className="mt-2 text-xs leading-relaxed text-slate-600">{service.description}</p>
-                    <button
-                      type="button"
-                      onClick={goToContact}
-                      className="mt-4 inline-flex items-center gap-1.5 text-[11px] font-extrabold text-teal-700 transition group-hover:gap-2.5"
-                    >
-                      Ask about this service <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </article>
-              ))}
+              {services.map((service, index) => {
+                const ServiceIcon = [TestTubes, ScanLine, HeartPulse, Microscope, FlaskConical, Activity][
+                  index % 6
+                ];
+                return (
+                  <article
+                    key={service.title}
+                    className="group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:border-teal-200 hover:shadow-xl"
+                  >
+                    <div className="relative h-44 overflow-hidden">
+                      <img
+                        src={service.image}
+                        alt={service.title}
+                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                      />
+                      <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[9px] font-extrabold uppercase tracking-[0.16em] text-teal-800 backdrop-blur">
+                        {service.category}
+                      </span>
+                      <span className="absolute bottom-3 right-3 flex h-9 w-9 items-center justify-center rounded-xl bg-[#0f766e] text-white shadow-lg">
+                        <ServiceIcon className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <div className="p-5">
+                      <h3 className="text-base font-extrabold text-[#0b2545]">{service.title}</h3>
+                      <p className="mt-2 text-xs leading-relaxed text-slate-600">{service.description}</p>
+                      <button
+                        type="button"
+                        onClick={goToContact}
+                        className="mt-4 inline-flex items-center gap-1.5 text-[11px] font-extrabold text-teal-700 transition group-hover:gap-2.5"
+                      >
+                        Ask about this service <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -565,16 +598,13 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
         <section className="bg-white py-20 sm:py-24">
           <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-2 lg:px-8">
             <div>
-              <SectionLabel>Why patients choose us</SectionLabel>
+              <SectionLabel>{why.label}</SectionLabel>
               <h2 className="mt-3 text-3xl font-extrabold leading-tight tracking-tight text-[#0b2545] sm:text-4xl">
-                A calmer, clearer diagnostic experience.
+                {why.title}
               </h2>
-              <p className="mt-4 text-sm leading-relaxed text-slate-600">
-                We focus on the details that make a difference: correct identification, careful sample handling,
-                verified results, and a team that explains what comes next.
-              </p>
+              <p className="mt-4 text-sm leading-relaxed text-slate-600">{why.body}</p>
               <div className="mt-6 space-y-3">
-                {TRUST_POINTS.map((point) => (
+                {why.points.map((point) => (
                   <div key={point} className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-[#f8fbfa] p-3">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
                     <span className="text-xs font-semibold text-slate-700">{point}</span>
@@ -592,7 +622,7 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
 
             <div className="relative">
               <img
-                src={workstationImg}
+                src={why.image}
                 alt="Diagnostic workstation"
                 className="aspect-[5/4] w-full rounded-2xl object-cover shadow-2xl shadow-slate-900/15"
               />
@@ -616,9 +646,9 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div className="max-w-2xl">
-                <SectionLabel>Health programmes</SectionLabel>
+                <SectionLabel>{content.programmes.label}</SectionLabel>
                 <h2 className="mt-3 text-3xl font-extrabold leading-tight tracking-tight text-[#0b2545] sm:text-4xl">
-                  Care for every stage of life.
+                  {content.programmes.title}
                 </h2>
               </div>
               <button
@@ -631,7 +661,7 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
             </div>
 
             <div className="mt-10 grid gap-5 lg:grid-cols-3">
-              {PROGRAMMES.map((programme) => (
+              {programmes.map((programme) => (
                 <article
                   key={programme.title}
                   className="group relative overflow-hidden rounded-2xl bg-[#0b2545] shadow-lg"
@@ -731,30 +761,27 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
         {/* Contact */}
         <section id="contact" className="relative overflow-hidden bg-[#06203f] py-20 text-white sm:py-24">
           <div className="absolute inset-y-0 right-0 hidden w-1/2 lg:block">
-            <img src={heroImg} alt="" className="h-full w-full object-cover opacity-20" />
+            <img src={hero.image} alt="" className="h-full w-full object-cover opacity-20" />
             <div className="absolute inset-0 bg-gradient-to-r from-[#06203f] via-[#06203f]/80 to-transparent" />
           </div>
           <div className="relative mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:grid-cols-2 lg:px-8">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.24em] text-teal-300">Contact us</div>
               <h2 className="mt-3 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">
-                Tell us what you need. We’ll guide you.
+                {contact.title}
               </h2>
-              <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-300">
-                Send an enquiry for a test, imaging appointment, corporate screening or general question. Our team
-                will respond with the next steps.
-              </p>
+              <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-300">{contact.subtitle}</p>
 
               <div className="mt-8 space-y-3">
-                <ContactLine icon={Phone} label="Call us" value="+233 57 036 4383" href="tel:+233570364383" />
                 <ContactLine
-                  icon={Mail}
-                  label="Email"
-                  value="hello@focusmedicaldiagnostics.com"
-                  href="mailto:hello@focusmedicaldiagnostics.com"
+                  icon={Phone}
+                  label="Call us"
+                  value={contact.phone}
+                  href={`tel:${contact.phone.replace(/[^\d+]/g, '')}`}
                 />
-                <ContactLine icon={MapPin} label="Location" value="Accra, Ghana" />
-                <ContactLine icon={Clock} label="Opening hours" value="Monday – Saturday · 7:00 AM – 7:00 PM" />
+                <ContactLine icon={Mail} label="Email" value={contact.email} href={`mailto:${contact.email}`} />
+                <ContactLine icon={MapPin} label="Location" value={contact.address} />
+                <ContactLine icon={Clock} label="Opening hours" value={contact.hours} />
               </div>
 
               <div className="mt-8 rounded-2xl border border-white/10 bg-white/[0.06] p-4 text-xs leading-relaxed text-slate-300">
@@ -774,7 +801,12 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
               {submitted && (
                 <div className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                  Thank you. Your enquiry has been captured. Our team will contact you shortly.
+                  Thank you. Your callback request has been received by the facility team.
+                </div>
+              )}
+              {submitError && (
+                <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
+                  {submitError}
                 </div>
               )}
               <form onSubmit={submitEnquiry} className="mt-5 space-y-3">
@@ -822,9 +854,10 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
                 </label>
                 <button
                   type="submit"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0f766e] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-teal-800"
+                  disabled={submitting}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0f766e] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-teal-800 disabled:opacity-60"
                 >
-                  Send enquiry <ArrowRight className="h-4 w-4" />
+                  {submitting ? 'Sending…' : 'Send request'} <ArrowRight className="h-4 w-4" />
                 </button>
                 <p className="text-center text-[9px] leading-relaxed text-slate-400">
                   Do not include urgent medical information in this form. For urgent concerns, call the facility.
@@ -885,16 +918,16 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
             <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-white">Contact</div>
             <div className="mt-4 space-y-3 text-[11px] text-slate-400">
               <div className="flex items-start gap-2">
-                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-300" /> Accra, Ghana
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-300" /> {contact.address}
               </div>
-              <a href="tel:+233570364383" className="flex items-start gap-2 hover:text-white">
-                <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-300" /> +233 57 036 4383
+              <a href={`tel:${contact.phone.replace(/[^\d+]/g, '')}`} className="flex items-start gap-2 hover:text-white">
+                <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-300" /> {contact.phone}
               </a>
-              <a href="mailto:hello@focusmedicaldiagnostics.com" className="flex items-start gap-2 hover:text-white">
-                <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-300" /> hello@focusmedicaldiagnostics.com
+              <a href={`mailto:${contact.email}`} className="flex items-start gap-2 hover:text-white">
+                <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-300" /> {contact.email}
               </a>
               <div className="flex items-start gap-2">
-                <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-300" /> Mon – Sat · 7:00 AM – 7:00 PM
+                <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-300" /> {contact.hours}
               </div>
             </div>
           </div>

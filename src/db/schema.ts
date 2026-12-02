@@ -774,6 +774,30 @@ export const facilityMessages = pgTable(
   ]
 );
 
+export const websiteCallbackRequests = pgTable(
+  'website_callback_requests',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    tenantName: text('tenant_name').notNull(),
+    name: text('name').notNull(),
+    phone: text('phone').notNull(),
+    email: text('email'),
+    service: text('service'),
+    message: text('message'),
+    status: text('status').notNull().default('new'),
+    handledBy: text('handled_by'),
+    handledAt: text('handled_at'),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('idx_website_callback_tenant').on(table.tenantId),
+    index('idx_website_callback_status').on(table.status)
+  ]
+);
+
 export const localPacsNodes = pgTable(
   'local_pacs_nodes',
   {
