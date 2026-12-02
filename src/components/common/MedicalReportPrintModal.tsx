@@ -89,7 +89,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
   receiptData,
   onClose
 }) => {
-  const { availableUsers, authenticatedUser, currentUser } = useApp();
+  const { availableUsers, authenticatedUser, currentUser, systemBranding } = useApp();
   const [showVerifyTool, setShowVerifyTool] = useState(false);
 
   const staffPool = useMemo(
@@ -97,7 +97,14 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     [availableUsers, authenticatedUser, currentUser]
   );
 
-  const header = useMemo(() => getFacilityReportHeader(tenant), [tenant]);
+  const header = useMemo(() => {
+    const base = getFacilityReportHeader(tenant);
+    return {
+      ...base,
+      logoUrl: base.logoUrl || systemBranding.logoUrl || '',
+      logoText: base.logoText && base.logoText !== 'TR' ? base.logoText : 'FM'
+    };
+  }, [tenant, systemBranding.logoUrl]);
 
   const refNumber =
     labOrder?.orderNumber ||
@@ -310,26 +317,30 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             className="relative p-6 sm:p-10 text-slate-900 bg-white overflow-hidden"
           >
             {/* Subtle Anti-Forgery Diagonal Security Watermark */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none select-none absolute inset-0 flex items-center justify-center opacity-[0.035] rotate-[-28deg]"
-            >
-              <div className="text-center font-mono font-black tracking-[0.25em] text-4xl sm:text-6xl text-[#022759] uppercase leading-tight">
-                {header.name}
-                <div className="text-xl tracking-[0.35em] mt-2">
-                  VERIFIED · {verificationCode}
+            {type !== 'receipt' && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute inset-0 flex items-center justify-center opacity-[0.035] rotate-[-28deg]"
+              >
+                <div className="text-center font-mono font-black tracking-[0.25em] text-4xl sm:text-6xl text-[#022759] uppercase leading-tight">
+                  {header.name}
+                  <div className="text-xl tracking-[0.35em] mt-2">
+                    VERIFIED · {verificationCode}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Microprint Top Security Ribbon */}
-            <div className="relative z-10 mb-4 px-3 py-1 bg-[#022759] text-white rounded flex flex-wrap items-center justify-between gap-2 text-[9px] font-mono uppercase tracking-widest">
-              <span className="flex items-center gap-1.5">
-                <Lock className="w-3 h-3 text-teal-300" />
-                ANTI-TAMPER CERTIFIED MEDICAL RECORD
-              </span>
-              <span>VERIFY ID: {verificationCode}</span>
-            </div>
+            {type !== 'receipt' && (
+              <div className="relative z-10 mb-4 px-3 py-1 bg-[#022759] text-white rounded flex flex-wrap items-center justify-between gap-2 text-[9px] font-mono uppercase tracking-widest">
+                <span className="flex items-center gap-1.5">
+                  <Lock className="w-3 h-3 text-teal-300" />
+                  ANTI-TAMPER CERTIFIED MEDICAL RECORD
+                </span>
+                <span>VERIFY ID: {verificationCode}</span>
+              </div>
+            )}
 
             {/* Complete Facility Letterhead: Logo, Name, Address, Phone, Email, Accreditation */}
             <div className="relative z-10 flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-slate-900 pb-5 mb-6">
@@ -350,9 +361,11 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                   <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-950 uppercase font-sans leading-tight">
                     {header.name}
                   </h1>
-                  <p className="text-xs text-slate-600 font-medium tracking-wide mt-0.5">
-                    {header.tagline}
-                  </p>
+                  {type !== 'receipt' && (
+                    <p className="text-xs text-slate-600 font-medium tracking-wide mt-0.5">
+                      {header.tagline}
+                    </p>
+                  )}
                   <div className="text-[11px] text-slate-600 mt-2 space-y-0.5">
                     <div className="flex items-center gap-1.5">
                       <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
@@ -371,26 +384,30 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                         <span>{header.email}</span>
                       </span>
                     </div>
-                    <div className="text-[11px] text-teal-800 font-semibold pt-0.5">
-                      Accreditation: {header.accreditationNumber}
-                    </div>
+                    {type !== 'receipt' && (
+                      <div className="text-[11px] text-teal-800 font-semibold pt-0.5">
+                        Accreditation: {header.accreditationNumber}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
 
-              {/* Scannable QR Code + ISO Code-128 Barcode on EVERY Document Type */}
-              <div className="text-right flex flex-col sm:items-end gap-1.5 shrink-0">
-                <div className="flex items-center gap-2.5 p-2 rounded-lg border border-slate-200 bg-white">
-                  <QrCodeSvg value={verificationUrl} size={62} />
-                  <div className="flex flex-col items-end gap-1">
-                    <BarcodeSvg value={barcodeValue} width={156} height={40} showText />
+              {/* Scannable QR Code + ISO Code-128 Barcode on every non-receipt document */}
+              {type !== 'receipt' && (
+                <div className="text-right flex flex-col sm:items-end gap-1.5 shrink-0">
+                  <div className="flex items-center gap-2.5 p-2 rounded-lg border border-slate-200 bg-white">
+                    <QrCodeSvg value={verificationUrl} size={62} />
+                    <div className="flex flex-col items-end gap-1">
+                      <BarcodeSvg value={barcodeValue} width={156} height={40} showText />
+                    </div>
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-600">
+                    Ref: <strong className="text-slate-900">{refNumber}</strong> · Verify:{' '}
+                    <strong className="text-teal-800">{verificationCode}</strong>
                   </div>
                 </div>
-                <div className="text-[10px] font-mono text-slate-600">
-                  Ref: <strong className="text-slate-900">{refNumber}</strong> · Verify:{' '}
-                  <strong className="text-teal-800">{verificationCode}</strong>
-                </div>
-              </div>
+              )}
             </div>
 
             {/* Patient Demographics Strip */}
@@ -779,34 +796,45 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               </div>
             )}
 
-            {/* Clinician Digital Signatures (not shown on financial receipts) */}
-            <div className="relative z-10 border-t-2 border-slate-900 pt-5 mt-6 space-y-4">
-              {type !== 'receipt' && (
+            {type === 'receipt' ? (
+              <div className="relative z-10 mt-6 border-t border-slate-200 pt-5">
+                <div className="flex flex-col items-center gap-2 text-center">
+                  <QrCodeSvg value={verificationUrl} size={76} />
+                  <div className="font-mono text-[10px] text-slate-500">
+                    Scan to verify · {verificationCode}
+                  </div>
+                  <div className="text-[9px] text-slate-400">
+                    Issued by {header.name} · Tel: {header.phone} · Email: {header.email}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="relative z-10 border-t-2 border-slate-900 pt-5 mt-6 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <SignatureDisplay {...performer} />
                   <SignatureDisplay {...verifier} />
                 </div>
-              )}
 
-              <div className="rounded-xl border border-slate-200 bg-slate-900 text-white p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[11px]">
-                <div className="space-y-1 min-w-0">
-                  <div className="flex items-center gap-1.5 text-teal-300 font-bold">
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>CRYPTOGRAPHIC ANTI-TAMPER SEAL · SCAN QR OR BARCODE TO VERIFY</span>
+                <div className="rounded-xl border border-slate-200 bg-slate-900 text-white p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[11px]">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-1.5 text-teal-300 font-bold">
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span>CRYPTOGRAPHIC ANTI-TAMPER SEAL · SCAN QR OR BARCODE TO VERIFY</span>
+                    </div>
+                    <div className="font-mono text-[10px] text-slate-300 break-all">
+                      Verify Code: <strong className="text-white">{verificationCode}</strong> · SHA-256 Digest:{' '}
+                      <span className="text-teal-300">{securityHash}</span>
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      Issued by {header.name} · Tel: {header.phone} · Email: {header.email} · Ghana Data Protection Act (Act 843) Compliant
+                    </div>
                   </div>
-                  <div className="font-mono text-[10px] text-slate-300 break-all">
-                    Verify Code: <strong className="text-white">{verificationCode}</strong> · SHA-256 Digest:{' '}
-                    <span className="text-teal-300">{securityHash}</span>
+                  <div className="shrink-0 font-mono text-[10px] text-teal-300 sm:text-right">
+                    {verificationUrl}
                   </div>
-                  <div className="text-[10px] text-slate-400">
-                    Issued by {header.name} · Tel: {header.phone} · Email: {header.email} · Ghana Data Protection Act (Act 843) Compliant
-                  </div>
-                </div>
-                <div className="shrink-0 font-mono text-[10px] text-teal-300 sm:text-right">
-                  {verificationUrl}
                 </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </div>
