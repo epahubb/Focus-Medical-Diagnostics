@@ -6173,6 +6173,10 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
           .filter((item: { serviceCode: string; total: number }) => item.serviceCode && item.total > 0)
       : [];
     const invoiceRecord = invoiceRows[0];
+    if (!invoiceRecord) {
+      sendError(res, 404, 'Create the patient invoice before recording the referral commission.', 'invoice_not_found');
+      return;
+    }
     const invoiceItems = invoiceRecord
       ? (invoiceRecord.items as InvoiceItem[]).map((item) => ({
           module: item.module === 'lab' ? ('lab' as const) : ('radiology' as const),
@@ -10438,10 +10442,19 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
         ? req.body.commissionStatus
         : existing.commissionStatus || 'pending';
 
-    let linkedInvoice: Invoice | undefined;
-    if (existing.invoiceId) {
+    const linkedInvoice = await (async (): Promise<Invoice | undefined> => {
+      if (!existing.invoiceId) return undefined;
       const invRows = await db.select().from(invoices).where(eq(invoices.id, existing.invoiceId)).limit(1);
-      linkedInvoice = invRows[0] as Invoice | undefined;
+      return (invRows[0] as Invoice | undefined) || undefined;
+    })();
+    if (req.body?.commissionStatus === 'earned' && !linkedInvoice) {
+      sendError(
+        res,
+        409,
+        'A referral commission can only be marked earned after the patient invoice is created.',
+        'invoice_required'
+      );
+      return;
     }
     const commissionSourceItems: ReferralCommissionItem[] | undefined = linkedInvoice?.items?.map(
       (item) => ({
@@ -10923,6 +10936,13 @@ async function autoPayoutReferralCommission(
   actorName: string
 ): Promise<void> {
   if (referral.commissionStatus !== 'earned') return;
+  if (!referral.invoiceId) return;
+  const linkedInvoiceRows = await db
+    .select({ id: invoices.id })
+    .from(invoices)
+    .where(eq(invoices.id, referral.invoiceId))
+    .limit(1);
+  if (!linkedInvoiceRows[0]) return;
   const amount = Number(referral.commissionAmount || 0);
   if (!Number.isFinite(amount) || amount <= 0) return;
 

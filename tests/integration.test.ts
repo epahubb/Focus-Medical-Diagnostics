@@ -1200,6 +1200,22 @@ test('25 walk-in service requests record a referral commission', async () => {
   });
   assert.equal(duplicate.status, 409, 'the same invoice cannot create duplicate commissions');
 
+  const missingInvoice = await receptionist.post('/api/staff/referrals', {
+    physicianUserId: 'usr-test-physician',
+    patientId: 'pat-test-link',
+    invoiceId: `inv-missing-${Date.now()}`,
+    serviceSummary: 'Full Blood Count',
+    totalCost: 120,
+    items: [
+      { module: 'lab', serviceCode: 'HEM-FBC', description: 'Full Blood Count', total: 120 }
+    ]
+  });
+  assert.equal(
+    missingInvoice.status,
+    404,
+    'a commission cannot become earned before the patient invoice exists'
+  );
+
   const bootstrap = await receptionist.get('/api/bootstrap');
   const stored = bootstrap.body.physicianReferrals.find(
     (item: any) => item.id === referral.body.referral.id

@@ -327,6 +327,31 @@ test('facility geolocation validates coordinates and orders facilities by distan
   assert.equal(geo.formatDistanceKm(12.34), '12.3 km');
 });
 
+test('referral commission stays processing until the patient invoice exists', async () => {
+  const { resolveReferralCommissionStatus } = await import('../src/utils/referralCommission.ts');
+  const earnedWithoutInvoice = { invoiceId: 'inv-missing', commissionStatus: 'earned' as const };
+  assert.equal(resolveReferralCommissionStatus(earnedWithoutInvoice, []), 'processing');
+  assert.equal(
+    resolveReferralCommissionStatus(earnedWithoutInvoice, [{ id: 'inv-other' }]),
+    'processing',
+    'another patient invoice must not mark the commission earned'
+  );
+  assert.equal(
+    resolveReferralCommissionStatus(earnedWithoutInvoice, [{ id: 'inv-missing' }]),
+    'earned'
+  );
+  assert.equal(
+    resolveReferralCommissionStatus({ ...earnedWithoutInvoice, commissionStatus: 'paid' }, []),
+    'paid',
+    'an already settled commission remains paid'
+  );
+  assert.equal(
+    resolveReferralCommissionStatus({ ...earnedWithoutInvoice, commissionStatus: 'pending' }, [{ id: 'inv-missing' }]),
+    'processing',
+    'an invoice that is created before finance earns the commission is still processing'
+  );
+});
+
 test('uniform and per-procedure facility commissions calculate correctly', async () => {
   const { computeReferralCommission, sanitizeProcedureCommissions } = await import(
     '../src/server/commissions.ts'

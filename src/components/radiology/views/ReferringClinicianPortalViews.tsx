@@ -17,6 +17,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { useLaboratory } from '../../../context/LaboratoryContext';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { ReferringMyReferralsView } from './ReferringMyReferralsView';
+import { resolveReferralCommissionStatus } from '../../../utils/referralCommission';
 import type { RadiologyNavMenu } from '../../../types/radiology';
 
 export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }> = ({ menu }) => {
@@ -25,6 +26,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
     patients,
     radiologyOrders,
     labOrders,
+    invoices,
     physicianReferrals,
     physicianAffiliations,
     submitPhysicianReferral,
@@ -51,14 +53,20 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
       affiliation.status === 'approved'
   );
 
+  const commissionStatusFor = (referral: (typeof myReferrals)[number]) =>
+    resolveReferralCommissionStatus(referral, invoices);
+
   const commissionEarned = myReferrals
-    .filter((referral) => referral.commissionStatus === 'earned' || referral.commissionStatus === 'paid')
+    .filter((referral) => {
+      const status = commissionStatusFor(referral);
+      return status === 'earned' || status === 'paid';
+    })
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const commissionPending = myReferrals
-    .filter((referral) => (referral.commissionStatus || 'pending') === 'pending')
+  const commissionProcessing = myReferrals
+    .filter((referral) => commissionStatusFor(referral) === 'processing')
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
   const commissionPaid = myReferrals
-    .filter((referral) => referral.commissionStatus === 'paid')
+    .filter((referral) => commissionStatusFor(referral) === 'paid')
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
 
   const [existingPatientId, setExistingPatientId] = useState('');
@@ -255,7 +263,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
             <h3 className="text-sm font-bold text-slate-900">Commission position</h3>
             <div className="mt-3 space-y-2 text-xs">
               <div className="flex justify-between rounded-xl bg-emerald-50 px-3 py-2.5"><span className="text-emerald-800">Earned</span><span className="font-mono font-bold text-emerald-800">{currentTenant.currency} {commissionEarned.toFixed(2)}</span></div>
-              <div className="flex justify-between rounded-xl bg-amber-50 px-3 py-2.5"><span className="text-amber-800">Pending</span><span className="font-mono font-bold text-amber-800">{currentTenant.currency} {commissionPending.toFixed(2)}</span></div>
+              <div className="flex justify-between rounded-xl bg-amber-50 px-3 py-2.5"><span className="text-amber-800">Processing</span><span className="font-mono font-bold text-amber-800">{currentTenant.currency} {commissionProcessing.toFixed(2)}</span></div>
               <div className="flex justify-between rounded-xl bg-sky-50 px-3 py-2.5"><span className="text-sky-800">Paid</span><span className="font-mono font-bold text-sky-800">{currentTenant.currency} {commissionPaid.toFixed(2)}</span></div>
             </div>
             <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
@@ -278,7 +286,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs">
             Earned: <strong className="font-mono text-emerald-700">{currentTenant.currency} {commissionEarned.toFixed(2)}</strong>
             <span className="mx-2 text-slate-300">|</span>
-            Pending: <strong className="font-mono text-amber-700">{currentTenant.currency} {commissionPending.toFixed(2)}</strong>
+            Processing: <strong className="font-mono text-amber-700">{currentTenant.currency} {commissionProcessing.toFixed(2)}</strong>
           </div>
         </div>
         {!approvedAffiliation && (
