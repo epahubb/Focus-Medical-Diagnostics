@@ -28,6 +28,27 @@
     background: #99f6e4;
     color: #06182b;
   }
+  input,
+  select,
+  textarea {
+    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  }
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(37, 137, 255, 0.14);
+  }
+  button {
+    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease,
+      box-shadow 160ms ease, transform 160ms ease;
+  }
+  button:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+  table tbody tr {
+    transition: background-color 140ms ease;
+  }
 }
 
 .dicom-workstation {

@@ -123,6 +123,7 @@ async function createTablesIfMissing(): Promise<void> {
     `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS referral_commission_value DOUBLE PRECISION NOT NULL DEFAULT 10;`,
     `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS procedure_commissions JSONB NOT NULL DEFAULT '[]'::jsonb;`,
     `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS procedure_categories JSONB NOT NULL DEFAULT '[]'::jsonb;`,
+    `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS radiology_modalities JSONB NOT NULL DEFAULT '[]'::jsonb;`,
     `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS hubtel_api_id TEXT;`,
     `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS hubtel_api_key TEXT;`,
     `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS hubtel_disbursement_account TEXT;`,

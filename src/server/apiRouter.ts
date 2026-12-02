@@ -6406,6 +6406,18 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
           .filter((category) => category.length > 0)
       )
     ).slice(0, 80);
+    const nextRadiologyModalities = Array.from(
+      new Set(
+        (body.radiologyModalities !== undefined
+          ? Array.isArray(body.radiologyModalities)
+            ? body.radiologyModalities
+            : []
+          : existingTenant?.radiologyModalities ?? []
+        )
+          .map((modality) => asTrimmedString(modality, 24).toUpperCase())
+          .filter((modality) => modality.length > 0)
+      )
+    ).slice(0, 80);
 
     await db
       .insert(tenants)
@@ -6474,7 +6486,8 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
         referralCommissionType: nextCommissionType,
         referralCommissionValue: nextCommissionValue,
         procedureCommissions: nextProcedureCommissions,
-        procedureCategories: nextProcedureCategories
+        procedureCategories: nextProcedureCategories,
+        radiologyModalities: nextRadiologyModalities
       })
       .onConflictDoUpdate({
         target: tenants.id,
@@ -6541,6 +6554,7 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
           referralCommissionValue: nextCommissionValue,
           procedureCommissions: nextProcedureCommissions,
           procedureCategories: nextProcedureCategories,
+          radiologyModalities: nextRadiologyModalities,
           updatedAt: new Date()
         }
       });

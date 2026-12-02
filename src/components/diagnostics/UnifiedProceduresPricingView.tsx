@@ -17,6 +17,7 @@ import { useLaboratory, LAB_DEPARTMENTS } from '../../context/LaboratoryContext'
 import { TableSummaryCards } from '../common/TableSummaryCards';
 import { TableToolbar } from '../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../common/TablePagination';
+import { buildModalityOptions, modalityLabel } from '../../config/radiologyModalities';
 import { RowAction } from '../common/RowAction';
 import type { ProcedureCommissionRule, RadiologyExamItem, RadiologyModality } from '../../types';
 import type {
@@ -247,6 +248,9 @@ export const UnifiedProceduresPricingView: React.FC = () => {
   const [categoryInput, setCategoryInput] = useState('');
   const [categoryBusy, setCategoryBusy] = useState(false);
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [modalityInput, setModalityInput] = useState('');
+  const [modalityBusy, setModalityBusy] = useState(false);
+  const [modalityModalOpen, setModalityModalOpen] = useState(false);
 
   useEffect(() => {
     if (!dirty) return;
@@ -373,6 +377,10 @@ export const UnifiedProceduresPricingView: React.FC = () => {
     testCatalogue.filter((test) => test.enabled).length;
 
   const canManageCategories = ['super_admin', 'org_admin'].includes(activeUser.role);
+  const modalityOptions = useMemo(
+    () => buildModalityOptions(currentTenant.radiologyModalities),
+    [currentTenant.radiologyModalities]
+  );
   const availableCategories = useMemo(() => {
     const saved = currentTenant.procedureCategories || [];
     const fromCatalogue = [
@@ -420,6 +428,53 @@ export const UnifiedProceduresPricingView: React.FC = () => {
       return;
     }
     setSuccess(`Category "${name}" removed.`);
+  };
+
+  const addModality = async () => {
+    const code = modalityInput.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 24);
+    if (!code) {
+      setError('Enter a modality code, e.g. ECHO.');
+      return;
+    }
+    if (
+      modalityOptions.some(
+        (option) => option.code.toUpperCase() === code || option.name.toLowerCase() === modalityInput.trim().toLowerCase()
+      )
+    ) {
+      setError('That modality already exists.');
+      return;
+    }
+    setModalityBusy(true);
+    setError('');
+    const result = await saveFacilityProfile({
+      ...currentTenant,
+      radiologyModalities: [...(currentTenant.radiologyModalities || []), code]
+    });
+    setModalityBusy(false);
+    if (!result.ok) {
+      setError(result.error || 'Modality could not be saved.');
+      return;
+    }
+    setModalityInput('');
+    setModalityModalOpen(false);
+    setSuccess(`Modality "${code}" added.`);
+  };
+
+  const removeModality = async (code: string) => {
+    setModalityBusy(true);
+    setError('');
+    const result = await saveFacilityProfile({
+      ...currentTenant,
+      radiologyModalities: (currentTenant.radiologyModalities || []).filter(
+        (modality) => modality.toUpperCase() !== code.toUpperCase()
+      )
+    });
+    setModalityBusy(false);
+    if (!result.ok) {
+      setError(result.error || 'Modality could not be removed.');
+      return;
+    }
+    setSuccess(`Modality "${code}" removed.`);
   };
 
   const updateForm = (patch: Partial<ProcedureForm>) =>
@@ -588,23 +643,51 @@ export const UnifiedProceduresPricingView: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-            <Receipt className="h-5 w-5 text-[#2589FF]" /> Procedures &amp; Pricing
-          </h2>
-          <p className="text-xs text-slate-500">
-            One catalogue for every diagnostic procedure — imaging and laboratory — with one facility price list.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => openCreate('laboratory')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800"
-          >
-            <Plus className="h-3.5 w-3.5" /> New Procedure
-          </button>
+      <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#06182B] via-[#0B2A4A] to-[#0F766E] p-6 text-white shadow-[0_24px_60px_-30px_rgba(6,24,43,0.8)] sm:p-7">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-white/10 blur-3xl"
+        />
+        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-teal-100">
+              <Receipt className="h-3.5 w-3.5" /> Diagnostic catalogue
+            </div>
+            <h2 className="mt-3 text-2xl font-extrabold tracking-tight text-white">
+              Procedures &amp; Pricing
+            </h2>
+            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-300">
+              One facility-wide catalogue for imaging and laboratory services, with live pricing, categories,
+              modalities and commission rules.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canManageCategories && (
+              <button
+                type="button"
+                onClick={() => setCategoryModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-[11px] font-bold text-white transition hover:bg-white/20"
+              >
+                <Plus className="h-3.5 w-3.5" /> Category
+              </button>
+            )}
+            {canManageCategories && (
+              <button
+                type="button"
+                onClick={() => setModalityModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-[11px] font-bold text-white transition hover:bg-white/20"
+              >
+                <Plus className="h-3.5 w-3.5" /> Modality
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openCreate('laboratory')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-[11px] font-bold text-[#06182B] shadow-sm transition hover:bg-teal-50"
+            >
+              <Plus className="h-3.5 w-3.5" /> New procedure
+            </button>
+          </div>
         </div>
       </div>
 
@@ -617,52 +700,98 @@ export const UnifiedProceduresPricingView: React.FC = () => {
         ]}
       />
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <FlaskConical className="h-4 w-4 text-[#2589FF]" /> Service categories
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              Categories are defined by the facility administrator or platform super admin and are shared by
-              laboratory and imaging.
-            </p>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <FlaskConical className="h-4 w-4 text-[#2589FF]" /> Service categories
+              </h3>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                Group laboratory and imaging procedures into the categories your facility actually uses.
+              </p>
+            </div>
+            {canManageCategories && (
+              <button
+                type="button"
+                onClick={() => setCategoryModalOpen(true)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white shadow-sm transition hover:bg-blue-600"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add category
+              </button>
+            )}
           </div>
-          {canManageCategories && (
-            <button
-              type="button"
-              onClick={() => setCategoryModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white hover:bg-blue-600"
-            >
-              <Plus className="h-3.5 w-3.5" /> Add category
-            </button>
-          )}
-        </div>
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {availableCategories.map((category) => (
-            <span
-              key={category}
-              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-bold text-slate-700"
-            >
-              {category}
-              {canManageCategories && (currentTenant.procedureCategories || []).includes(category) && (
-                <button
-                  type="button"
-                  onClick={() => void removeCategory(category)}
-                  disabled={categoryBusy}
-                  className="text-slate-400 hover:text-rose-600"
-                  aria-label={`Remove ${category}`}
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-            </span>
-          ))}
-          {availableCategories.length === 0 && (
-            <span className="text-[11px] text-slate-400">No categories defined yet.</span>
-          )}
-        </div>
-      </section>
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {availableCategories.map((category) => (
+              <span
+                key={category}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-bold text-slate-700"
+              >
+                {category}
+                {canManageCategories && (currentTenant.procedureCategories || []).includes(category) && (
+                  <button
+                    type="button"
+                    onClick={() => void removeCategory(category)}
+                    disabled={categoryBusy}
+                    className="text-slate-400 hover:text-rose-600"
+                    aria-label={`Remove ${category}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </span>
+            ))}
+            {availableCategories.length === 0 && (
+              <span className="text-[11px] text-slate-400">No categories defined yet.</span>
+            )}
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <ScanLine className="h-4 w-4 text-teal-700" /> Imaging modalities
+              </h3>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                Define the imaging modalities your facility uses. These appear in procedure setup, device
+                registration and worklists.
+              </p>
+            </div>
+            {canManageCategories && (
+              <button
+                type="button"
+                onClick={() => setModalityModalOpen(true)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-[11px] font-bold text-white shadow-sm transition hover:bg-teal-800"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add modality
+              </button>
+            )}
+          </div>
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {modalityOptions.map((option) => (
+              <span
+                key={option.code}
+                className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[10px] font-bold text-teal-800"
+              >
+                <span className="font-mono">{option.code}</span>
+                <span className="font-medium text-teal-700">{option.name}</span>
+                {canManageCategories && (currentTenant.radiologyModalities || []).includes(option.code) && (
+                  <button
+                    type="button"
+                    onClick={() => void removeModality(option.code)}
+                    disabled={modalityBusy}
+                    className="text-teal-500 hover:text-rose-600"
+                    aria-label={`Remove ${option.code}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+        </section>
+      </div>
 
       {error && (
         <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
@@ -828,8 +957,8 @@ export const UnifiedProceduresPricingView: React.FC = () => {
                 <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                   Modality
                   <select value={form.modality} onChange={(event) => updateForm({ modality: event.target.value as RadiologyModality })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold">
-                    {['DX', 'DR', 'CR', 'CT', 'US', 'MR', 'MG', 'RF', 'DXA'].map((modality) => (
-                      <option key={modality} value={modality}>{modality}</option>
+                    {modalityOptions.map((modality) => (
+                      <option key={modality.code} value={modality.code}>{modality.code} — {modality.name}</option>
                     ))}
                   </select>
                 </label>
@@ -1131,6 +1260,63 @@ export const UnifiedProceduresPricingView: React.FC = () => {
                 className="rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white disabled:opacity-50"
               >
                 Add category
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {modalityModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/50 p-4">
+          <div className="mt-16 w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Add imaging modality</h3>
+                <p className="text-[11px] text-slate-500">
+                  Use a short DICOM style code, for example ECHO, DOPPLER or BONE.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalityModalOpen(false);
+                  setModalityInput('');
+                }}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Close modality form"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <label className="mt-4 block text-[11px] font-semibold text-slate-600">
+              Modality code
+              <input
+                value={modalityInput}
+                onChange={(event) => setModalityInput(event.target.value.toUpperCase())}
+                placeholder="e.g. ECHO"
+                maxLength={24}
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold uppercase"
+              />
+            </label>
+            {error && <div className="mt-2 text-[11px] font-semibold text-rose-700">{error}</div>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalityModalOpen(false);
+                  setModalityInput('');
+                }}
+                className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void addModality()}
+                disabled={modalityBusy || !modalityInput.trim()}
+                className="rounded-xl bg-teal-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-50"
+              >
+                Add modality
               </button>
             </div>
           </div>

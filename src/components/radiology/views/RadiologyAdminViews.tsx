@@ -18,6 +18,7 @@ import { RadiologyNavMenu } from '../../../types/radiology';
 import { RadiologyModality } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
+import { buildModalityOptions } from '../../../config/radiologyModalities';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { BrandingSettingsView } from './BrandingSettingsView';
 import { FacilityUserManagementView } from './FacilityUserManagementView';
@@ -75,6 +76,8 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
     examCatalogue,
     setActiveMenu
   } = useRadiology();
+
+  const modalityOptions = buildModalityOptions(currentTenant.radiologyModalities);
 
   // Department Modal State
   const [showDeptForm, setShowDeptForm] = useState(false);
@@ -181,21 +184,21 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
               <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
                 Modalities supported
               </span>
-              {(['DX', 'DR', 'CT', 'MR', 'US', 'MG', 'RF', 'DXA'] as RadiologyModality[]).map((modality) => (
-                <label key={modality} className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+              {modalityOptions.map((option) => (
+                <label key={option.code} className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
                   <input
                     type="checkbox"
-                    checked={deptModalities.includes(modality)}
+                    checked={deptModalities.includes(option.code as RadiologyModality)}
                     onChange={(event) =>
                       setDeptModalities((previous) =>
                         event.target.checked
-                          ? [...previous, modality]
-                          : previous.filter((item) => item !== modality)
+                          ? [...previous, option.code as RadiologyModality]
+                          : previous.filter((item) => item !== option.code)
                       )
                     }
                     className="accent-[#2589FF]"
                   />
-                  {modality}
+                  {option.code}
                 </label>
               ))}
             </div>
@@ -357,14 +360,11 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
               onChange={(e) => setDevModality(e.target.value as RadiologyModality)}
               className="border border-slate-200 rounded-xl px-3 py-2"
             >
-              <option value="DX">X-Ray (DX)</option>
-              <option value="DR">Digital Radiography (DR)</option>
-              <option value="CT">CT Scanner (CT)</option>
-              <option value="MR">MRI (MR)</option>
-              <option value="US">Ultrasound (US)</option>
-              <option value="MG">Mammography (MG)</option>
-              <option value="RF">Fluoroscopy (RF)</option>
-              <option value="DXA">DEXA Bone Density (DXA)</option>
+              {modalityOptions.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.name}
+                </option>
+              ))}
             </select>
             <input
               placeholder="AE Title (e.g. TEAP_CT_02)"

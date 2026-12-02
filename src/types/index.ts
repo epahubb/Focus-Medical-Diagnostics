@@ -147,6 +147,8 @@ export interface Tenant {
   procedureCommissions?: ProcedureCommissionRule[];
   /** Facility-defined service categories shared by laboratory and imaging. */
   procedureCategories?: string[];
+  /** Facility-defined imaging modality codes. */
+  radiologyModalities?: string[];
 }
 
 export type PortalType =

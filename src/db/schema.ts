@@ -110,6 +110,10 @@ export const tenants = pgTable('tenants', {
     .$type<string[]>()
     .notNull()
     .default([]),
+  radiologyModalities: jsonb('radiology_modalities')
+    .$type<string[]>()
+    .notNull()
+    .default([]),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 });
 
