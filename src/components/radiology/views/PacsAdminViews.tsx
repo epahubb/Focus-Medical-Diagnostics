@@ -185,15 +185,20 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   const archivePoolName =
     storagePools.find((p) => p.tier.toLowerCase().includes('s3') || p.tier.toLowerCase().includes('archive'))?.name ||
     `${currentTenant.code} S3 Archive Vault`;
+  const archiveReadyOrders = tenantOrders.filter(
+    (order) =>
+      Boolean(order.rawSizeMb && order.compressedSizeMb) &&
+      ['acquired', 'reported', 'verified'].includes(order.status)
+  );
   const estimatedArchiveGb = Number(
     (
-      tenantOrders.reduce((sum, order) => sum + (order.compressedSizeMb || order.rawSizeMb || 0), 0) /
+      archiveReadyOrders.reduce((sum, order) => sum + (order.compressedSizeMb || order.rawSizeMb || 0), 0) /
       1024
     ).toFixed(2)
   );
   const restorePreviewGb = Number(
     (
-      tenantOrders
+      archiveReadyOrders
         .slice(0, 4)
         .reduce((sum, order) => sum + (order.compressedSizeMb || order.rawSizeMb || 0), 0) / 1024
     ).toFixed(2)
@@ -353,7 +358,9 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                       <td className="py-3 px-4 font-mono text-[11px]">
                         <div className="text-emerald-700 font-semibold">{o.compressionSyntax || 'JPEG-LS Lossless'}</div>
                         <div className="text-slate-400">
-                          {o.rawSizeMb || 48}MB → {o.compressedSizeMb || 20}MB
+                          {o.rawSizeMb && o.compressedSizeMb
+                            ? `${o.rawSizeMb}MB → ${o.compressedSizeMb}MB`
+                            : 'No study uploaded'}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-center">
@@ -1279,12 +1286,12 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   }
 
   if (menu === 'pacs_compression') {
-    const totalRaw = tenantOrders.reduce((s, o) => s + (o.rawSizeMb || 0), 0);
-    const totalComp = tenantOrders.reduce((s, o) => s + (o.compressedSizeMb || 0), 0);
+    const totalRaw = archiveReadyOrders.reduce((s, o) => s + (o.rawSizeMb || 0), 0);
+    const totalComp = archiveReadyOrders.reduce((s, o) => s + (o.compressedSizeMb || 0), 0);
     const savingsPct = totalRaw > 0 && totalComp > 0 ? Math.round(((totalRaw - totalComp) / totalRaw) * 100) : null;
-    const compressionModalities = Array.from(new Set(tenantOrders.map((o) => o.modality))).sort();
+    const compressionModalities = Array.from(new Set(archiveReadyOrders.map((o) => o.modality))).sort();
     const compressionTerm = compressionSearch.trim().toLowerCase();
-    const filteredCompressionOrders = tenantOrders.filter((o) => {
+    const filteredCompressionOrders = archiveReadyOrders.filter((o) => {
       if (compressionModalityFilter !== 'all' && o.modality !== compressionModalityFilter) return false;
       if (!compressionTerm) return true;
       return [o.accessionNumber, o.modality, o.examName, o.compressionSyntax, o.status]
@@ -1397,7 +1404,9 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                         {o.compressionSyntax || 'JPEG-LS Lossless'}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
-                        {(o.rawSizeMb || 48).toFixed(1)} MB → {(o.compressedSizeMb || 20).toFixed(1)} MB
+                        {o.rawSizeMb && o.compressedSizeMb
+                          ? `${o.rawSizeMb.toFixed(1)} MB → ${o.compressedSizeMb.toFixed(1)} MB`
+                          : 'No study uploaded'}
                       </td>
                       <td className="py-3 px-4 text-right">
                         <RowAction

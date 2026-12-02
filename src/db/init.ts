@@ -381,6 +381,7 @@ async function createTablesIfMissing(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);`,
     `ALTER TABLE radiology_orders ADD COLUMN IF NOT EXISTS assigned_radiologist_id TEXT;`,
     `ALTER TABLE radiology_orders ADD COLUMN IF NOT EXISTS orthanc_study_id TEXT;`,
+    `UPDATE radiology_orders SET raw_size_mb = NULL, compressed_size_mb = NULL, dicom_series = '[]'::jsonb WHERE pacs_archived = FALSE AND status IN ('ordered','scheduled','checked_in','cancelled');`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS invited_facility_only BOOLEAN NOT NULL DEFAULT FALSE;`,
     `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS impersonator_user_id TEXT;`,
     // Session lifecycle hardening (idle + absolute expiry, rotation, MFA, forensics)

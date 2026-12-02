@@ -2828,6 +2828,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const sliceCount = preset === 'brain_ct' ? 8 : preset === 'spine_mri' ? 6 : preset === 'abdomen_us' || preset === 'mammogram' ? 4 : preset === 'fluoroscopy' ? 5 : 1;
     const rawSize = preset === 'spine_mri' ? 240.0 : preset === 'brain_ct' ? 165.0 : preset === 'mammogram' ? 88.0 : preset === 'abdomen_us' ? 38.0 : 26.0;
     const initialStatus = data.status || 'acquired';
+    const hasAcquiredStudy =
+      initialStatus === 'acquired' || initialStatus === 'reported' || initialStatus === 'verified';
 
     const newOrder: RadiologyOrder = {
       id: `ro-${Date.now()}`,
@@ -2846,10 +2848,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       scheduledDate: data.scheduledDate,
       acquiredAt: initialStatus === 'acquired' ? new Date().toISOString() : undefined,
       technologistName: initialStatus === 'acquired' ? (authenticatedUser?.name || currentUser.name) : undefined,
-      pacsArchived: initialStatus === 'acquired',
+      pacsArchived: hasAcquiredStudy,
       compressionSyntax: 'JPEG-LS Lossless',
-      rawSizeMb: rawSize,
-      compressedSizeMb: Number((rawSize * 0.42).toFixed(1)),
+      rawSizeMb: hasAcquiredStudy ? rawSize : undefined,
+      compressedSizeMb: hasAcquiredStudy ? Number((rawSize * 0.42).toFixed(1)) : undefined,
       interBranchAuthorized: true,
       insuranceProvider: data.insuranceProvider,
       insurancePolicyNo: data.insurancePolicyNo,
@@ -2860,24 +2862,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       laterality: data.laterality,
       pregnancyStatus: data.pregnancyStatus,
       contrastReadiness: data.contrastReadiness,
-      dicomSeries: [
-        {
-          seriesUid: `${studyUid}.1`,
-          seriesDescription: `${data.examName} Diagnostic Series`,
-          modality: data.modality,
-          slicesCount: sliceCount,
-          defaultWindowWidth: preset === 'brain_ct' ? 80 : preset === 'spine_mri' ? 900 : preset === 'mammogram' ? 2000 : 1500,
-          defaultWindowCenter: preset === 'brain_ct' ? 40 : preset === 'spine_mri' ? 420 : preset === 'mammogram' ? 1000 : -600,
-          slices: Array.from({ length: sliceCount }).map((_, i) => ({
-            sliceIndex: i + 1,
-            thickness: preset === 'brain_ct' || preset === 'spine_mri' ? '4.0 mm' : '1.0 mm',
-            description: `Image ${i + 1} · ${data.examName}`,
-            kvp: preset === 'mammogram' ? 28 : preset === 'abdomen_us' || preset === 'spine_mri' ? 0 : 120,
-            mas: preset === 'abdomen_us' || preset === 'spine_mri' ? 0 : preset === 'brain_ct' ? 240 : 4.0,
-            renderPreset: preset as any
-          }))
-        }
-      ],
+      dicomSeries: hasAcquiredStudy
+        ? [
+            {
+              seriesUid: `${studyUid}.1`,
+              seriesDescription: `${data.examName} Diagnostic Series`,
+              modality: data.modality,
+              slicesCount: sliceCount,
+              defaultWindowWidth: preset === 'brain_ct' ? 80 : preset === 'spine_mri' ? 900 : preset === 'mammogram' ? 2000 : 1500,
+              defaultWindowCenter: preset === 'brain_ct' ? 40 : preset === 'spine_mri' ? 420 : preset === 'mammogram' ? 1000 : -600,
+              slices: Array.from({ length: sliceCount }).map((_, i) => ({
+                sliceIndex: i + 1,
+                thickness: preset === 'brain_ct' || preset === 'spine_mri' ? '4.0 mm' : '1.0 mm',
+                description: `Image ${i + 1} · ${data.examName}`,
+                kvp: preset === 'mammogram' ? 28 : preset === 'abdomen_us' || preset === 'spine_mri' ? 0 : 120,
+                mas: preset === 'abdomen_us' || preset === 'spine_mri' ? 0 : preset === 'brain_ct' ? 240 : 4.0,
+                renderPreset: preset as any
+              }))
+            }
+          ]
+        : [],
       createdAt: new Date().toISOString()
     };
     setRadiologyOrders(prev => [newOrder, ...prev]);
