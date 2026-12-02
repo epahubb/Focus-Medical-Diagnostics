@@ -130,28 +130,41 @@ export const ReferralsCommissionsView: React.FC = () => {
   }, [physicianReferrals, currentTenant.id, statusFilter, search, dateFrom, dateTo]);
 
   const referralPagination = useTablePagination(filteredReferrals, 10);
+  const rulesPagination = useTablePagination(rules, 10);
 
-  const outstanding = physicianReferrals
-    .filter((referral) => referral.tenantId === currentTenant.id)
-    .reduce((sum, referral) => {
-      if ((referral.commissionStatus || 'pending') === 'paid') return sum;
-      return sum + (referral.commissionAmount || 0);
-    }, 0);
-  const paid = physicianReferrals
-    .filter((referral) => referral.tenantId === currentTenant.id && referral.commissionStatus === 'paid')
+  const procedureCountFor = (referral: (typeof physicianReferrals)[number]) => {
+    const summaryParts = (referral.serviceSummary || '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    return Math.max(1, referral.commissionBreakdown?.length || summaryParts.length);
+  };
+  const procedureCount = filteredReferrals.reduce(
+    (sum, referral) => sum + procedureCountFor(referral),
+    0
+  );
+  const outstanding = filteredReferrals.reduce((sum, referral) => {
+    if ((referral.commissionStatus || 'pending') === 'paid') return sum;
+    return sum + (referral.commissionAmount || 0);
+  }, 0);
+  const paid = filteredReferrals
+    .filter((referral) => referral.commissionStatus === 'paid')
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const referredValue = physicianReferrals
-    .filter((referral) => referral.tenantId === currentTenant.id)
-    .reduce((sum, referral) => sum + (referral.totalCost || 0), 0);
+  const commissionEarned = filteredReferrals
+    .filter(
+      (referral) =>
+        referral.commissionStatus === 'earned' || referral.commissionStatus === 'paid'
+    )
+    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+  const referredValue = filteredReferrals.reduce(
+    (sum, referral) => sum + (referral.totalCost || 0),
+    0
+  );
 
   const commissionStatusTotals = (['pending', 'earned', 'paid'] as const).map((status) => ({
     status,
-    amount: physicianReferrals
-      .filter(
-        (referral) =>
-          referral.tenantId === currentTenant.id &&
-          (referral.commissionStatus || 'pending') === status
-      )
+    amount: filteredReferrals
+      .filter((referral) => (referral.commissionStatus || 'pending') === status)
       .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0)
   }));
   const maxStatusAmount = Math.max(...commissionStatusTotals.map((item) => item.amount), 1);
@@ -159,11 +172,8 @@ export const ReferralsCommissionsView: React.FC = () => {
     const date = new Date();
     date.setMonth(date.getMonth() - (5 - index));
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-    const amount = physicianReferrals
-      .filter(
-        (referral) =>
-          referral.tenantId === currentTenant.id && referral.createdAt.slice(0, 7) === key
-      )
+    const amount = filteredReferrals
+      .filter((referral) => referral.createdAt.slice(0, 7) === key)
       .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
     return {
       key,
@@ -247,7 +257,7 @@ export const ReferralsCommissionsView: React.FC = () => {
     type === 'percentage' ? (total * Number(value || 0)) / 100 : Number(value || 0);
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
@@ -296,12 +306,28 @@ export const ReferralsCommissionsView: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="order-1 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          { label: 'Referrals', value: physicianReferrals.filter((r) => r.tenantId === currentTenant.id).length, hint: 'All referring clinicians' },
-          { label: 'Referred value', value: `${currentTenant.currency} ${referredValue.toFixed(2)}`, hint: 'Total quoted services' },
-          { label: 'Commission outstanding', value: `${currentTenant.currency} ${outstanding.toFixed(2)}`, hint: 'Earned but not paid' },
-          { label: 'Commission paid', value: `${currentTenant.currency} ${paid.toFixed(2)}`, hint: 'Settled to date' }
+          {
+            label: 'Procedures',
+            value: procedureCount,
+            hint: `${filteredReferrals.length} referral${filteredReferrals.length === 1 ? '' : 's'} in view`
+          },
+          {
+            label: 'Referred value',
+            value: `${currentTenant.currency} ${referredValue.toFixed(2)}`,
+            hint: 'Quoted services in view'
+          },
+          {
+            label: 'Commission earned',
+            value: `${currentTenant.currency} ${commissionEarned.toFixed(2)}`,
+            hint: `Outstanding ${currentTenant.currency} ${outstanding.toFixed(2)}`
+          },
+          {
+            label: 'Commission paid',
+            value: `${currentTenant.currency} ${paid.toFixed(2)}`,
+            hint: 'Settled within this view'
+          }
         ].map((stat) => (
           <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{stat.label}</div>
@@ -311,7 +337,7 @@ export const ReferralsCommissionsView: React.FC = () => {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <div className="order-3 grid grid-cols-1 gap-4 xl:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <h3 className="text-sm font-bold text-slate-900">Commission by status</h3>
           <p className="text-[11px] text-slate-500">Value currently pending, earned and paid.</p>
@@ -363,7 +389,7 @@ export const ReferralsCommissionsView: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex flex-col gap-4">
+      <div className="order-4 flex flex-col gap-4">
         <div className="order-2 space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
           <h3 className="border-b border-slate-100 pb-3 text-sm font-bold text-slate-900">Commission policy</h3>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -461,33 +487,42 @@ export const ReferralsCommissionsView: React.FC = () => {
                 </button>
               </div>
               {rules.length > 0 && (
-                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                  {rules.map((rule) => (
-                    <div key={rule.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs">
-                      <div className="min-w-0">
-                        <div className="truncate font-semibold text-slate-800">{rule.serviceName}</div>
-                        <div className="font-mono text-[10px] text-slate-400">
-                          {rule.module === 'lab' ? 'Laboratory' : 'Radiology'} · {rule.serviceCode}
+                <div className="overflow-hidden rounded-xl border border-slate-200">
+                  <div className="divide-y divide-slate-100">
+                    {rulesPagination.paged.map((rule) => (
+                      <div key={rule.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs">
+                        <div className="min-w-0">
+                          <div className="truncate font-semibold text-slate-800">{rule.serviceName}</div>
+                          <div className="font-mono text-[10px] text-slate-400">
+                            {rule.module === 'lab' ? 'Laboratory' : 'Radiology'} · {rule.serviceCode}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="rounded bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">
+                            {rule.commissionType === 'percentage'
+                              ? `${rule.commissionValue}%`
+                              : `${currentTenant.currency} ${rule.commissionValue}`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setRules((prev) => prev.filter((item) => item.id !== rule.id))}
+                            disabled={!canManage}
+                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                            aria-label="Remove rule"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="rounded bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">
-                          {rule.commissionType === 'percentage'
-                            ? `${rule.commissionValue}%`
-                            : `${currentTenant.currency} ${rule.commissionValue}`}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setRules((prev) => prev.filter((item) => item.id !== rule.id))}
-                          disabled={!canManage}
-                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                          aria-label="Remove rule"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
+                  <TablePagination
+                    page={rulesPagination.page}
+                    pageSize={rulesPagination.pageSize}
+                    total={rules.length}
+                    onPageChange={rulesPagination.setPage}
+                    onPageSizeChange={rulesPagination.setPageSize}
+                  />
                 </div>
               )}
             </div>
@@ -502,7 +537,7 @@ export const ReferralsCommissionsView: React.FC = () => {
                 <Users className="h-3.5 w-3.5" /> Referring clinicians
               </span>
               <span className="font-bold text-slate-900">
-                {new Set(physicianReferrals.filter((r) => r.tenantId === currentTenant.id).map((r) => r.physicianUserId)).size}
+                {new Set(filteredReferrals.map((r) => r.physicianUserId)).size}
               </span>
             </div>
             <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">
@@ -511,8 +546,8 @@ export const ReferralsCommissionsView: React.FC = () => {
               </span>
               <span className="font-bold text-slate-900">
                 {currentTenant.currency}{' '}
-                {physicianReferrals
-                  .filter((r) => r.tenantId === currentTenant.id && r.commissionStatus !== 'pending')
+                {filteredReferrals
+                  .filter((r) => r.commissionStatus !== 'pending')
                   .reduce((sum, r) => sum + (r.commissionAmount || 0), 0)
                   .toFixed(2)}
               </span>
@@ -525,35 +560,37 @@ export const ReferralsCommissionsView: React.FC = () => {
         </div>
       </div>
 
-      <TableToolbar
-        search={search}
-        onSearchChange={setSearch}
-        placeholder="Search referral, patient, clinician or service…"
-        filters={[
-          {
-            key: 'status',
-            label: 'Commission state',
-            value: statusFilter,
-            onChange: (value) => setStatusFilter(value as typeof statusFilter),
-            options: [
-              { value: 'all', label: 'All commission states' },
-              { value: 'pending', label: 'Pending' },
-              { value: 'earned', label: 'Earned' },
-              { value: 'paid', label: 'Paid' }
-            ]
-          }
-        ]}
-        resultCount={filteredReferrals.length}
-        resultLabel="referral"
-        onClear={() => {
-          setSearch('');
-          setStatusFilter('all');
-          setDateFrom('');
-          setDateTo('');
-        }}
-      />
+      <div className="order-2">
+        <TableToolbar
+          search={search}
+          onSearchChange={setSearch}
+          placeholder="Search referral, patient, clinician or service…"
+          filters={[
+            {
+              key: 'status',
+              label: 'Commission state',
+              value: statusFilter,
+              onChange: (value) => setStatusFilter(value as typeof statusFilter),
+              options: [
+                { value: 'all', label: 'All commission states' },
+                { value: 'pending', label: 'Pending' },
+                { value: 'earned', label: 'Earned' },
+                { value: 'paid', label: 'Paid' }
+              ]
+            }
+          ]}
+          resultCount={filteredReferrals.length}
+          resultLabel="referral"
+          onClear={() => {
+            setSearch('');
+            setStatusFilter('all');
+            setDateFrom('');
+            setDateTo('');
+          }}
+        />
+      </div>
 
-      <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
+      <div className="order-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
         <span>Referral date range</span>
         <label className="flex items-center gap-1.5">
           <span className="text-slate-400">From</span>
@@ -613,7 +650,7 @@ export const ReferralsCommissionsView: React.FC = () => {
         )}
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <div className="order-2 overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
