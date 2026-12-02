@@ -450,6 +450,18 @@ test('uniform and per-procedure facility commissions calculate correctly', async
   assert.equal(scaled.commissionAmount, 55, 'percentage lines scale with the quotation; fixed lines stay flat');
 });
 
+test('working day checks block off-day work until an override is supplied', async () => {
+  const { checkWorkingDay, weekdayForDate } = await import('../src/server/staffCompensation.ts');
+  assert.equal(weekdayForDate('2026-12-02'), 3, 'Wednesday maps to ISO weekday 3');
+  assert.equal(weekdayForDate('not-a-date'), null);
+  assert.equal(checkWorkingDay({ workingDays: [] }, '2026-12-02').ok, true);
+  const blocked = checkWorkingDay({ workingDays: [1, 5] }, '2026-12-02');
+  assert.equal(blocked.ok, false);
+  assert.equal(!blocked.ok && blocked.reason, 'outside_working_days');
+  assert.match(!blocked.ok ? blocked.message : '', /Wednesday/);
+  assert.equal(checkWorkingDay({ workingDays: [1, 3, 5] }, '2026-12-02').ok, true);
+});
+
 test('contract windows and payout cadence are deterministic', async () => {
   const { checkContractWindow, isPayoutDue, salaryPeriodFor } = await import(
     '../src/server/staffCompensation.ts'

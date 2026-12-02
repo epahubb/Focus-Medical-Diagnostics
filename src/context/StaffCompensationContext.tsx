@@ -35,7 +35,11 @@ interface StaffCompensationContextType {
   saveRate: (payload: Partial<StaffProcedureRate>) => Promise<ApiResult<StaffProcedureRate>>;
   deleteRate: (id: string) => Promise<ApiResult<null>>;
   createAssignment: (
-    payload: Partial<ProcedureAssignment>
+    payload: Partial<ProcedureAssignment> & {
+      serviceDate?: string;
+      overrideWorkingDay?: boolean;
+      overrideReason?: string;
+    }
   ) => Promise<ApiResult<ProcedureAssignment>>;
   updateAssignmentStatus: (
     id: string,

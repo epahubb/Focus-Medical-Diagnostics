@@ -19,6 +19,8 @@ export interface StaffCompensationProfile {
   salaryFrequency: 'monthly' | 'biweekly';
   /** How often procedure earnings are settled: daily, weekly or monthly. */
   payoutFrequency: PayFrequency;
+  /** ISO weekday numbers (1 = Monday … 7 = Sunday). Empty means no restriction. */
+  workingDays?: number[];
   /** Default gateway for this staff member's payouts. */
   payoutProvider: PayoutProvider;
   payoutNetwork?: string | null;

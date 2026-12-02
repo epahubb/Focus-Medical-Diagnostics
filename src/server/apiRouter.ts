@@ -173,7 +173,7 @@ import {
   sanitizeProcedureCommissions,
   type ReferralCommissionItem
 } from './commissions.ts';
-import { checkContractWindow, completedSalaryPeriodFor, isPayoutDue, resolveProcedureFee } from './staffCompensation.ts';
+import { checkContractWindow, checkWorkingDay, completedSalaryPeriodFor, isPayoutDue, resolveProcedureFee } from './staffCompensation.ts';
 import type { StaffSalaryPayment } from '../types/staffCompensation.ts';
 import { parseAgeEvidence } from './age.ts';
 import { buildReportVerificationCode } from '../utils/reportSecurity.ts';
@@ -13833,6 +13833,15 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
     const active = req.body?.active !== false;
     const contractStart = asTrimmedString(req.body?.contractStart, 40) || null;
     const contractEnd = asTrimmedString(req.body?.contractEnd, 40) || null;
+    const workingDays: number[] = Array.isArray(req.body?.workingDays)
+      ? Array.from(
+          new Set<number>(
+            req.body.workingDays
+              .map((day: unknown) => Number(day))
+              .filter((day: number) => Number.isInteger(day) && day >= 1 && day <= 7)
+          )
+        ).sort((a, b) => a - b)
+      : [];
     const notes = asTrimmedString(req.body?.notes, 1000) || null;
     if (employmentType === 'contract' && payBasis === 'salary') {
       sendError(
@@ -13868,6 +13877,7 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
       baseSalary: Number(baseSalary.toFixed(2)),
       salaryFrequency,
       payoutFrequency,
+      workingDays,
       payoutProvider,
       payoutNetwork,
       payoutAccount,
@@ -13891,6 +13901,7 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
           baseSalary: record.baseSalary,
           salaryFrequency: record.salaryFrequency,
           payoutFrequency: record.payoutFrequency,
+          workingDays: record.workingDays,
           payoutProvider: record.payoutProvider,
           payoutNetwork: record.payoutNetwork,
           payoutAccount: record.payoutAccount,
@@ -14039,6 +14050,10 @@ apiRouter.post('/staff-compensation/assignments', async (req: Request, res: Resp
     const patientId = asTrimmedString(req.body?.patientId, 120) || null;
     const invoiceId = asTrimmedString(req.body?.invoiceId, 120) || null;
     const notes = asTrimmedString(req.body?.notes, 1000) || null;
+    const serviceDate =
+      asTrimmedString(req.body?.serviceDate, 40) || new Date().toISOString().slice(0, 10);
+    const overrideWorkingDay = req.body?.overrideWorkingDay === true;
+    const overrideReason = asTrimmedString(req.body?.overrideReason, 500);
     if (!orderId || !serviceCode || !assignedUserId) {
       sendError(res, 400, 'Order, procedure code and assigned staff member are required.', 'invalid_request');
       return;
@@ -14076,6 +14091,16 @@ apiRouter.post('/staff-compensation/assignments', async (req: Request, res: Resp
         400,
         contractCheck.message,
         contractCheck.reason === 'not_started' ? 'contract_not_started' : 'contract_ended'
+      );
+      return;
+    }
+    const workingDayCheck = checkWorkingDay(profile, serviceDate);
+    if (!workingDayCheck.ok && (!overrideWorkingDay || overrideReason.length < 3)) {
+      sendError(
+        res,
+        400,
+        `${workingDayCheck.message} Tick the off-day override and provide a reason to continue.`,
+        'outside_working_days'
       );
       return;
     }
@@ -14153,7 +14178,10 @@ apiRouter.post('/staff-compensation/assignments', async (req: Request, res: Resp
       feeAmount: Number(feeAmount.toFixed(2)),
       rateId: resolved.rateId,
       invoiceId,
-      notes,
+      notes:
+        !workingDayCheck.ok && overrideWorkingDay
+          ? `${notes ? `${notes} · ` : ''}Off-day assignment override: ${overrideReason}`
+          : notes,
       createdAt: now,
       updatedAt: now
     };
@@ -14180,7 +14208,11 @@ apiRouter.post('/staff-compensation/assignments', async (req: Request, res: Resp
       role: authUser.designation || authUser.role,
       module: 'Staff Compensation',
       action: 'Procedure Assigned',
-      details: `${serviceName} (${serviceCode}) assigned to ${staff.name} as ${assignmentRole}; fee ${assignment.feeAmount}.`,
+      details: `${serviceName} (${serviceCode}) assigned to ${staff.name} as ${assignmentRole}; fee ${assignment.feeAmount}.${
+        !workingDayCheck.ok && overrideWorkingDay
+          ? ` Off-day override for ${serviceDate}: ${overrideReason}.`
+          : ''
+      }`,
       timestamp: now
     });
     res.status(201).json({ ok: true, assignment });

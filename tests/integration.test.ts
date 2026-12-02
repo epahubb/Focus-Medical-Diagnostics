@@ -1139,6 +1139,58 @@ test('21 staff compensation profiles gate assignment and procedure earnings', as
     (item: any) => item.assignmentId === autoAssignment.body.assignment.id
   );
   assert.equal(autoEarning.status, 'earned', 'verification earns the contract fee');
+
+  const workingDayProfile = await admin.put(
+    '/api/staff-compensation/profiles/usr-test-lab-scientist',
+    {
+      employmentType: 'contract',
+      payBasis: 'per_procedure',
+      baseSalary: 0,
+      salaryFrequency: 'monthly',
+      payoutFrequency: 'weekly',
+      payoutProvider: 'manual',
+      payoutNetwork: 'MTN',
+      payoutAccount: '0244000000',
+      defaultProcedureFee: 0,
+      active: true,
+      contractStart: '2026-01-01',
+      contractEnd: '2026-12-31',
+      workingDays: [1]
+    }
+  );
+  assert.equal(workingDayProfile.status, 200, JSON.stringify(workingDayProfile.body));
+  assert.deepEqual(workingDayProfile.body.profile.workingDays, [1]);
+
+  const offDayPayload = {
+    ...assignmentPayload,
+    orderId: `lo-comp-working-day-${Date.now()}`,
+    serviceDate: '2026-12-02'
+  };
+  const offDay = await admin.post('/api/staff-compensation/assignments', offDayPayload);
+  assert.equal(offDay.status, 400, JSON.stringify(offDay.body));
+  assert.equal(offDay.body.code, 'outside_working_days');
+
+  const override = await admin.post('/api/staff-compensation/assignments', {
+    ...offDayPayload,
+    overrideWorkingDay: true,
+    overrideReason: 'Emergency weekend cover approved by administrator'
+  });
+  assert.equal(override.status, 201, JSON.stringify(override.body));
+  assert.match(override.body.assignment.notes, /Off-day assignment override/);
+
+  await admin.put('/api/staff-compensation/profiles/usr-test-lab-scientist', {
+    employmentType: 'contract',
+    payBasis: 'per_procedure',
+    payoutFrequency: 'weekly',
+    payoutProvider: 'manual',
+    payoutNetwork: 'MTN',
+    payoutAccount: '0244000000',
+    defaultProcedureFee: 0,
+    active: true,
+    contractStart: '2026-01-01',
+    contractEnd: '2026-12-31',
+    workingDays: []
+  });
 });
 
 test('22 facility administrators can define shared service categories', async () => {

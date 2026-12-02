@@ -89,6 +89,53 @@ export type ContractWindowCheck =
   | { ok: true }
   | { ok: false; reason: 'not_started' | 'ended'; message: string };
 
+export const WORKING_DAY_LABELS: Record<number, string> = {
+  1: 'Monday',
+  2: 'Tuesday',
+  3: 'Wednesday',
+  4: 'Thursday',
+  5: 'Friday',
+  6: 'Saturday',
+  7: 'Sunday'
+};
+
+/** ISO weekday for a YYYY-MM-DD value: Monday = 1 … Sunday = 7. */
+export function weekdayForDate(value?: string | null): number | null {
+  const raw = (value || '').slice(0, 10);
+  if (!raw) return null;
+  const date = new Date(`${raw}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return null;
+  const day = date.getUTCDay();
+  return day === 0 ? 7 : day;
+}
+
+export type WorkingDayCheck =
+  | { ok: true; weekday: number | null }
+  | { ok: false; weekday: number; reason: 'outside_working_days'; message: string };
+
+export function checkWorkingDay(
+  profile: { workingDays?: number[] | null },
+  date?: string | null
+): WorkingDayCheck {
+  const workingDays = (profile.workingDays || [])
+    .filter((day) => Number.isInteger(day) && day >= 1 && day <= 7);
+  const weekday = weekdayForDate(date || new Date().toISOString().slice(0, 10));
+  if (workingDays.length === 0 || weekday === null || workingDays.includes(weekday)) {
+    return { ok: true, weekday };
+  }
+  const label = WORKING_DAY_LABELS[weekday] || 'that day';
+  const allowed = workingDays
+    .map((day) => WORKING_DAY_LABELS[day])
+    .filter(Boolean)
+    .join(', ');
+  return {
+    ok: false,
+    weekday,
+    reason: 'outside_working_days',
+    message: `This worker is not scheduled to work on ${label}. Configured working days: ${allowed}.`
+  };
+}
+
 /**
  * Contract dates are inclusive. A missing start or end means the contract is
  * open-ended in that direction, so existing profiles remain valid.
