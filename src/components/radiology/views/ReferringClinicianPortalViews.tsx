@@ -319,7 +319,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
                 <div><label className="mb-1 block text-xs font-semibold text-slate-700">Gender</label><select value={gender} onChange={(e) => setGender(e.target.value as typeof gender)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"><option value="Female">Female</option><option value="Male">Male</option><option value="Other">Other</option><option value="Not Recorded">Not recorded</option></select></div>
               </>
             )}
-            <div className="sm:col-span-2"><label className="mb-1 block text-xs font-semibold text-slate-700">Imaging examination (optional)</label><select value={examId} onChange={(e) => setExamId(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"><option value="">No imaging examination — laboratory referral</option>{examCatalogue.map((exam) => <option key={exam.id} value={exam.id}>{exam.code} — {exam.name} ({currentTenant.currency} {exam.price.toFixed(2)})</option>)}</select></div>
+            <div className="sm:col-span-2"><label className="mb-1 block text-xs font-semibold text-slate-700">Imaging examination (optional)</label><select value={examId} onChange={(e) => setExamId(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"><option value="">No imaging examination — laboratory referral</option>{examCatalogue.map((exam) => <option key={exam.id} value={exam.id}>{exam.code} — {exam.name}</option>)}</select></div>
             <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-slate-700">Laboratory tests (optional)</label>
@@ -340,7 +340,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
                         <input type="checkbox" checked={selected} onChange={() => setLabTestIds((current) => current.includes(test.id) ? current.filter((id) => id !== test.id) : [...current, test.id])} className="mt-0.5" />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-bold">{test.name}</span>
-                          <span className="block truncate text-[9px] text-slate-500">{test.department} · {currentTenant.currency} {test.price.toFixed(2)}</span>
+                          <span className="block truncate text-[9px] text-slate-500">{test.department}</span>
                         </span>
                       </label>
                     );

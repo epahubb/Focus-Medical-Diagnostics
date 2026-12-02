@@ -694,14 +694,6 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       ? selectedReferrer.value.slice(4)
       : affiliatedPhysician?.physicianUserId || '';
     if (selectedExams.length > 0) {
-      if (!eligibility) {
-        setFormError('Complete the request details so imaging eligibility can be assessed.');
-        return;
-      }
-      if (eligibility.status === 'not_eligible') {
-        setFormError('Resolve all blocking eligibility issues before creating this request.');
-        return;
-      }
       if (lateralityRequired && !laterality) {
         setFormError('Select the examination side (left, right or bilateral).');
         return;
@@ -716,12 +708,6 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       }
       if (!scheduledDate || new Date(scheduledDate).getTime() < Date.now() - 5 * 60 * 1000) {
         setFormError('Choose a future imaging appointment date and time.');
-        return;
-      }
-      if (eligibility.requiresDuplicateAcknowledgement && !duplicateAcknowledged) {
-        setFormError(
-          `Acknowledge the existing open request${eligibility.duplicateOrder ? ` (${eligibility.duplicateOrder.accessionNumber})` : ''} before creating another.`
-        );
         return;
       }
     }
@@ -1022,9 +1008,9 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       tone: 'border-teal-200 bg-teal-50 text-teal-800'
     },
     {
-      label: 'Needs eligibility review',
-      value: stats.needsReview,
-      tone: 'border-rose-200 bg-rose-50 text-rose-800'
+      label: 'Laboratory verified',
+      value: labStats.verified,
+      tone: 'border-sky-200 bg-sky-50 text-sky-800'
     }
   ];
 
@@ -1034,8 +1020,8 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         <div>
           <h2 className="text-lg font-bold text-slate-900">Service Requested</h2>
           <p className="text-xs text-slate-500">
-            Raise imaging and laboratory service requests on one invoice, verify eligibility and track every request
-            through its diagnostic workflow.
+            Raise imaging and laboratory service requests on one invoice and track every request through its
+            diagnostic workflow.
           </p>
         </div>
         {canCreate && (
@@ -1622,7 +1608,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
             </div>
           </section>
 
-          <section className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+          <section className="hidden space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#2589FF]" /> Eligibility check
@@ -1724,7 +1710,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
             </button>
             <button
               type="submit"
-              disabled={!selectedPatient || (selectedExams.length === 0 && selectedLabTests.length === 0) || eligibility?.status === 'not_eligible'}
+              disabled={!selectedPatient || (selectedExams.length === 0 && selectedLabTests.length === 0)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
             >
               <TestTubes className="h-3.5 w-3.5" /> Create Request, Invoice &amp; Worklist
