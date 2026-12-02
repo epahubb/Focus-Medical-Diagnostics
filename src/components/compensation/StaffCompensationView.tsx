@@ -9,6 +9,7 @@ import {
   Plus,
   Receipt,
   Trash2,
+  TrendingUp,
   UserCog,
   Users
 } from 'lucide-react';
@@ -28,7 +29,8 @@ import type {
   PayBasis,
   PayoutProvider,
   ProcedureAssignment,
-  StaffCompensationProfile
+  StaffCompensationProfile,
+  StaffSalaryPayment
 } from '../../types/staffCompensation';
 
 interface ProfileForm {
@@ -99,6 +101,7 @@ export const StaffCompensationView: React.FC = () => {
     rates,
     assignments,
     earnings,
+    salaryPayments,
     loading,
     error,
     saveProfile,
@@ -107,7 +110,13 @@ export const StaffCompensationView: React.FC = () => {
     createAssignment,
     updateAssignmentStatus,
     payoutEarning,
-    confirmPayout: confirmGatewayPayout
+    confirmPayout: confirmGatewayPayout,
+    runDuePayouts,
+    runSalaryPayroll,
+    createSalaryAdjustment,
+    payoutSalaryPayment,
+    confirmSalaryPayout,
+    voidSalaryPayment
   } = useStaffCompensation();
 
   const activeUser = authenticatedUser || currentUser;
@@ -139,9 +148,13 @@ export const StaffCompensationView: React.FC = () => {
         .sort((a, b) => a.name.localeCompare(b.name)),
     [availableUsers, currentTenant.id]
   );
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const profileContractActive = (profile: StaffCompensationProfile) =>
+    (!profile.contractStart || todayKey >= profile.contractStart.slice(0, 10)) &&
+    (!profile.contractEnd || todayKey <= profile.contractEnd.slice(0, 10));
 
   // Contract work may only be assigned to staff the facility has predefined
-  // with an active compensation profile.
+  // with an active compensation profile and whose contract is currently open.
   const eligibleStaffUsers = useMemo(
     () =>
       staffUsers.filter((user) =>
@@ -149,7 +162,8 @@ export const StaffCompensationView: React.FC = () => {
           (profile) =>
             profile.userId === user.id &&
             profile.active &&
-            profile.payBasis !== 'salary'
+            profile.payBasis !== 'salary' &&
+            profileContractActive(profile)
         )
       ),
     [staffUsers, profiles]
@@ -181,7 +195,17 @@ export const StaffCompensationView: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [formError, setFormError] = useState('');
-  const [payoutTarget, setPayoutTarget] = useState<string | null>(null);
+  const [payoutTarget, setPayoutTarget] = useState<{
+    kind: 'earning' | 'salary';
+    id: string;
+    userId: string;
+  } | null>(null);
+  const [adjustmentForm, setAdjustmentForm] = useState<{
+    userId: string;
+    kind: 'bonus' | 'deduction';
+    amount: string;
+    notes: string;
+  } | null>(null);
   const [payoutReference, setPayoutReference] = useState('');
   const [payoutProvider, setPayoutProvider] = useState<PayoutProvider>('manual');
   const [payoutNetwork, setPayoutNetwork] = useState('');
@@ -203,6 +227,7 @@ export const StaffCompensationView: React.FC = () => {
   const profilePagination = useTablePagination(visibleProfiles, 10);
   const ratePagination = useTablePagination(rates, 10);
   const assignmentPagination = useTablePagination(assignments, 10);
+  const salaryPagination = useTablePagination(salaryPayments, 10);
 
   const permanentCount = profiles.filter(
     (profile) => profile.employmentType === 'permanent' && profile.active
@@ -216,6 +241,12 @@ export const StaffCompensationView: React.FC = () => {
   const paidTotal = earnings
     .filter((earning) => earning.status === 'paid')
     .reduce((sum, earning) => sum + earning.amount, 0);
+  const salaryPendingTotal = salaryPayments
+    .filter((payment) => payment.status === 'pending' && payment.kind !== 'deduction')
+    .reduce((sum, payment) => sum + payment.amount, 0);
+  const salaryPaidTotal = salaryPayments
+    .filter((payment) => payment.status === 'paid')
+    .reduce((sum, payment) => sum + payment.amount, 0);
   const scheduleOutstanding = (frequency: 'daily' | 'weekly' | 'monthly') =>
     earnings
       .filter((earning) => {
@@ -420,7 +451,30 @@ export const StaffCompensationView: React.FC = () => {
     if (!payoutTarget) return;
     setBusy(true);
     setFormError('');
-    const result = await payoutEarning(payoutTarget, {
+    if (payoutTarget.kind === 'salary') {
+      const result = await payoutSalaryPayment(payoutTarget.id, {
+        reference: payoutReference.trim() || undefined,
+        provider: payoutProvider,
+        payoutNetwork: payoutNetwork.trim() || undefined,
+        payoutAccount: payoutAccount.trim() || undefined
+      });
+      setBusy(false);
+      if (!result.ok) {
+        setFormError(result.error || 'Salary payout could not be recorded.');
+        return;
+      }
+      setPayoutTarget(null);
+      setPayoutReference('');
+      setPayoutNetwork('');
+      setPayoutAccount('');
+      setMessage(
+        result.data?.payoutStatus === 'pending'
+          ? 'Salary payout accepted by the gateway and is awaiting confirmation.'
+          : 'Salary payment marked paid.'
+      );
+      return;
+    }
+    const result = await payoutEarning(payoutTarget.id, {
       reference: payoutReference.trim() || undefined,
       provider: payoutProvider,
       payoutNetwork: payoutNetwork.trim() || undefined,
@@ -454,13 +508,119 @@ export const StaffCompensationView: React.FC = () => {
     setMessage(outcome === 'paid' ? 'Gateway payout confirmed as paid.' : 'Failed payout returned to earned.');
   };
 
-  const openPayout = (earningId: string, userId: string) => {    const profile = profiles.find((item) => item.userId === userId);
-    setPayoutTarget(earningId);
+  const confirmPendingSalaryPayout = async (paymentId: string, outcome: 'paid' | 'failed') => {
+    setBusy(true);
+    setFormError('');
+    const result = await confirmSalaryPayout(paymentId, outcome);
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Salary payout could not be confirmed.');
+      return;
+    }
+    setMessage(
+      outcome === 'paid' ? 'Salary payout confirmed as paid.' : 'Failed salary payout returned to pending.'
+    );
+  };
+
+  const openPayout = (earningId: string, userId: string) => {
+    const profile = profiles.find((item) => item.userId === userId);
+    setPayoutTarget({ kind: 'earning', id: earningId, userId });
     setPayoutReference('');
     setPayoutProvider(profile?.payoutProvider || 'manual');
     setPayoutNetwork(profile?.payoutNetwork || '');
     setPayoutAccount(profile?.payoutAccount || '');
     setFormError('');
+  };
+
+  const openSalaryPayout = (paymentId: string, userId: string) => {
+    const profile = profiles.find((item) => item.userId === userId);
+    setPayoutTarget({ kind: 'salary', id: paymentId, userId });
+    setPayoutReference('');
+    setPayoutProvider(profile?.payoutProvider || 'manual');
+    setPayoutNetwork(profile?.payoutNetwork || '');
+    setPayoutAccount(profile?.payoutAccount || '');
+    setFormError('');
+  };
+
+  const runDueStaffPayouts = async () => {
+    setBusy(true);
+    setFormError('');
+    const result = await runDuePayouts();
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Due payouts could not be processed.');
+      return;
+    }
+    setMessage(
+      `Processed ${result.data?.procedurePayments || 0} procedure and ${
+        result.data?.salaryPayments || 0
+      } salary payment(s). Paid ${currentTenant.currency} ${(result.data?.paidAmount || 0).toFixed(2)}, pending ${currentTenant.currency} ${(result.data?.pendingAmount || 0).toFixed(2)}, manual due ${currentTenant.currency} ${(result.data?.manualDueAmount || 0).toFixed(2)}.`
+    );
+  };
+
+  const runSalaryPayrollNow = async () => {
+    setBusy(true);
+    setFormError('');
+    const result = await runSalaryPayroll();
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Salary payroll could not be run.');
+      return;
+    }
+    setMessage(
+      `${result.data?.created.length || 0} salary payment(s) created; ${
+        result.data?.skipped || 0
+      } already existed for the period.`
+    );
+  };
+
+  const openAdjustment = () => {
+    setFormError('');
+    setMessage('');
+    setAdjustmentForm({
+      userId: staffUsers[0]?.id || '',
+      kind: 'bonus',
+      amount: '0',
+      notes: ''
+    });
+  };
+
+  const saveAdjustment = async () => {
+    if (!adjustmentForm) return;
+    const amount = Number(adjustmentForm.amount);
+    if (!adjustmentForm.userId || !Number.isFinite(amount) || amount <= 0) {
+      setFormError('Select a staff member and enter a positive amount.');
+      return;
+    }
+    setBusy(true);
+    const result = await createSalaryAdjustment({
+      userId: adjustmentForm.userId,
+      kind: adjustmentForm.kind,
+      amount,
+      notes: adjustmentForm.notes.trim() || undefined
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Salary adjustment could not be saved.');
+      return;
+    }
+    setAdjustmentForm(null);
+    setMessage('Salary adjustment saved.');
+  };
+
+  const voidSalary = async (payment: StaffSalaryPayment) => {
+    if (!window.confirm(`Void this ${payment.kind} payment of ${currentTenant.currency} ${payment.amount.toFixed(2)}?`)) {
+      return;
+    }
+    setBusy(true);
+    setFormError('');
+    const result = await voidSalaryPayment(payment.id);
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Salary payment could not be voided.');
+      return;
+    }
+    setMessage('Salary payment voided.');
   };
 
   return (
@@ -472,6 +632,7 @@ export const StaffCompensationView: React.FC = () => {
           </h2>
           <p className="text-xs text-slate-500">
             Permanent salaries, contract procedure fees, assignments, earnings and payouts in one controlled ledger.
+            Gateway payouts run automatically on the configured cadence; manual profiles remain pending for finance.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -502,6 +663,35 @@ export const StaffCompensationView: React.FC = () => {
               <Plus className="h-3.5 w-3.5" /> Assign Procedure
             </button>
           )}
+          {canPayout && (
+            <button
+              type="button"
+              onClick={() => void runDueStaffPayouts()}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+            >
+              <TrendingUp className="h-3.5 w-3.5" /> Run due payouts
+            </button>
+          )}
+          {canManageProfiles && (
+            <button
+              type="button"
+              onClick={() => void runSalaryPayrollNow()}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF] disabled:opacity-60"
+            >
+              <Receipt className="h-3.5 w-3.5" /> Run salary payroll
+            </button>
+          )}
+          {canManageProfiles && (
+            <button
+              type="button"
+              onClick={openAdjustment}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF]"
+            >
+              <Plus className="h-3.5 w-3.5" /> Salary adjustment
+            </button>
+          )}
         </div>
       </div>
 
@@ -509,8 +699,8 @@ export const StaffCompensationView: React.FC = () => {
         cards={[
           { label: 'Permanent staff', value: permanentCount, hint: 'Salary-based profiles', tone: 'brand' },
           { label: 'Contract staff', value: contractCount, hint: 'Procedure-based profiles', tone: 'info' },
-          { label: 'Outstanding commission', value: `${currentTenant.currency} ${earnedOutstanding.toFixed(2)}`, hint: 'Earned, not yet paid', tone: 'warning' },
-          { label: 'Paid to date', value: `${currentTenant.currency} ${paidTotal.toFixed(2)}`, hint: 'Procedure earnings', tone: 'success' }
+          { label: 'Outstanding commission', value: `${currentTenant.currency} ${earnedOutstanding.toFixed(2)}`, hint: `Procedure paid ${currentTenant.currency} ${paidTotal.toFixed(2)}`, tone: 'warning' },
+          { label: 'Salary pending', value: `${currentTenant.currency} ${salaryPendingTotal.toFixed(2)}`, hint: `Paid to date ${currentTenant.currency} ${salaryPaidTotal.toFixed(2)}`, tone: 'success' }
         ]}
       />
 
@@ -591,6 +781,15 @@ export const StaffCompensationView: React.FC = () => {
                   </td>
                   <td className="px-4 py-3 text-[10px] text-slate-500">
                     {profile.contractStart || '—'} → {profile.contractEnd || '—'}
+                    <div
+                      className={`mt-1 inline-flex rounded-full px-1.5 py-0.5 text-[8px] font-bold uppercase ${
+                        profileContractActive(profile)
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-rose-50 text-rose-700'
+                      }`}
+                    >
+                      {profileContractActive(profile) ? 'In contract' : 'Outside contract'}
+                    </div>
                   </td>
                   <td className="px-4 py-3">
                     <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${profile.active ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-500'}`}>
@@ -777,6 +976,123 @@ export const StaffCompensationView: React.FC = () => {
         />
       </section>
 
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="flex items-center justify-between border-b border-slate-100 p-4">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Receipt className="h-4 w-4 text-sky-700" /> Salary payments &amp; adjustments
+          </h3>
+          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+            {salaryPayments.length} payment(s)
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[980px] text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Staff</th>
+                <th className="px-4 py-3">Type</th>
+                <th className="px-4 py-3">Period</th>
+                <th className="px-4 py-3 text-right">Amount</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Payout</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {salaryPagination.paged.map((payment) => (
+                <tr key={payment.id} className="hover:bg-slate-50/60">
+                  <td className="px-4 py-3 font-semibold text-slate-800">{userName(payment.userId)}</td>
+                  <td className="px-4 py-3 capitalize text-slate-600">{payment.kind}</td>
+                  <td className="px-4 py-3 font-mono text-[10px] text-slate-500">
+                    {payment.periodStart || '—'} → {payment.periodEnd || '—'}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono font-semibold text-slate-800">
+                    {currentTenant.currency} {payment.amount.toFixed(2)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase ${
+                        payment.status === 'paid'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : payment.status === 'applied'
+                          ? 'border-sky-200 bg-sky-50 text-sky-700'
+                          : payment.status === 'void'
+                          ? 'border-slate-200 bg-slate-100 text-slate-500'
+                          : 'border-amber-200 bg-amber-50 text-amber-800'
+                      }`}
+                    >
+                      {payment.status}
+                    </span>
+                    {payment.notes && (
+                      <div className="mt-1 max-w-[220px] truncate text-[9px] text-slate-400">{payment.notes}</div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-[10px] text-slate-500">
+                    {payment.payoutProvider ? (
+                      <>
+                        <div className="capitalize">{payment.payoutProvider}</div>
+                        <div className="font-mono text-[9px] text-slate-400">
+                          {payment.payoutReference || payment.payoutStatus || '—'}
+                        </div>
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                      {canPayout &&
+                        payment.kind !== 'deduction' &&
+                        payment.status === 'pending' &&
+                        payment.payoutStatus !== 'pending' && (
+                          <RowAction variant="primary" onClick={() => openSalaryPayout(payment.id, payment.userId)}>
+                            Pay
+                          </RowAction>
+                        )}
+                      {canPayout && payment.payoutStatus === 'pending' && (
+                        <>
+                          <RowAction
+                            variant="success"
+                            onClick={() => void confirmPendingSalaryPayout(payment.id, 'paid')}
+                          >
+                            Confirm paid
+                          </RowAction>
+                          <RowAction
+                            variant="danger"
+                            onClick={() => void confirmPendingSalaryPayout(payment.id, 'failed')}
+                          >
+                            Failed
+                          </RowAction>
+                        </>
+                      )}
+                      {canManageProfiles && payment.status === 'pending' && payment.payoutStatus !== 'pending' && (
+                        <RowAction variant="danger" onClick={() => void voidSalary(payment)}>
+                          Void
+                        </RowAction>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {salaryPayments.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-xs text-slate-400">
+                    No salary payments yet. Run salary payroll or add an adjustment.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <TablePagination
+          page={salaryPagination.page}
+          pageSize={salaryPagination.pageSize}
+          total={salaryPayments.length}
+          onPageChange={salaryPagination.setPage}
+          onPageSizeChange={salaryPagination.setPageSize}
+        />
+      </section>
+
       {profileForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
@@ -798,7 +1114,17 @@ export const StaffCompensationView: React.FC = () => {
               </label>
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Employment type
-                <select value={profileForm.employmentType} onChange={(event) => setProfileForm({ ...profileForm, employmentType: event.target.value as 'permanent' | 'contract' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                <select value={profileForm.employmentType} onChange={(event) => {
+                  const employmentType = event.target.value as 'permanent' | 'contract';
+                  setProfileForm({
+                    ...profileForm,
+                    employmentType,
+                    payBasis:
+                      employmentType === 'contract' && profileForm.payBasis === 'salary'
+                        ? 'per_procedure'
+                        : profileForm.payBasis
+                  });
+                }} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
                   <option value="permanent">Permanent</option>
                   <option value="contract">Contract</option>
                 </select>
@@ -806,10 +1132,15 @@ export const StaffCompensationView: React.FC = () => {
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Pay basis
                 <select value={profileForm.payBasis} onChange={(event) => setProfileForm({ ...profileForm, payBasis: event.target.value as PayBasis })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
-                  <option value="salary">Salary only</option>
+                  <option value="salary" disabled={profileForm.employmentType === 'contract'}>Salary only</option>
                   <option value="per_procedure">Per procedure only</option>
                   <option value="salary_plus_per_procedure">Salary + procedure fees</option>
                 </select>
+                {profileForm.employmentType === 'contract' && (
+                  <span className="block text-[10px] font-semibold text-amber-700">
+                    Contract profiles must include procedure pay so they can be assigned work.
+                  </span>
+                )}
               </label>
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Base salary
@@ -1033,10 +1364,81 @@ export const StaffCompensationView: React.FC = () => {
         </div>
       )}
 
+      {adjustmentForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-slate-900">Salary adjustment</h3>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Bonuses add to the next salary payout. Deductions reduce the salary payable immediately.
+            </p>
+            <div className="mt-4 grid grid-cols-1 gap-3">
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Staff member
+                <select
+                  value={adjustmentForm.userId}
+                  onChange={(event) => setAdjustmentForm({ ...adjustmentForm, userId: event.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="">Select staff…</option>
+                  {staffUsers.map((user) => (
+                    <option key={user.id} value={user.id}>{user.name} · {user.role}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Adjustment type
+                <select
+                  value={adjustmentForm.kind}
+                  onChange={(event) =>
+                    setAdjustmentForm({
+                      ...adjustmentForm,
+                      kind: event.target.value as 'bonus' | 'deduction'
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="bonus">Bonus / additional pay</option>
+                  <option value="deduction">Deduction</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Amount ({currentTenant.currency})
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={adjustmentForm.amount}
+                  onChange={(event) => setAdjustmentForm({ ...adjustmentForm, amount: event.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold"
+                />
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Notes
+                <input
+                  value={adjustmentForm.notes}
+                  onChange={(event) => setAdjustmentForm({ ...adjustmentForm, notes: event.target.value })}
+                  placeholder="Reason for the adjustment"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                />
+              </label>
+            </div>
+            {formError && <div className="mt-2 text-[11px] font-semibold text-rose-700">{formError}</div>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setAdjustmentForm(null)} className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">Cancel</button>
+              <button type="button" onClick={() => void saveAdjustment()} disabled={busy} className="rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60">
+                Save adjustment
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {payoutTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
-            <h3 className="text-sm font-bold text-slate-900">Pay staff earning</h3>
+            <h3 className="text-sm font-bold text-slate-900">
+              {payoutTarget.kind === 'salary' ? 'Pay salary payment' : 'Pay staff earning'}
+            </h3>
             <p className="mt-1 text-xs text-slate-500">
               Choose a gateway to disburse automatically, or record a manual payroll reference.
             </p>

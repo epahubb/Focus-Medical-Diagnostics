@@ -6,7 +6,8 @@ import type {
   StaffCompensationOverview,
   StaffCompensationProfile,
   StaffEarning,
-  StaffProcedureRate
+  StaffProcedureRate,
+  StaffSalaryPayment
 } from '../types/staffCompensation';
 
 interface ApiResult<T> {
@@ -21,6 +22,7 @@ interface StaffCompensationContextType {
   rates: StaffProcedureRate[];
   assignments: ProcedureAssignment[];
   earnings: StaffEarning[];
+  salaryPayments: StaffSalaryPayment[];
   loading: boolean;
   error: string;
   refresh: () => Promise<void>;
@@ -50,6 +52,38 @@ interface StaffCompensationContextType {
     id: string,
     outcome: 'paid' | 'failed'
   ) => Promise<ApiResult<StaffEarning>>;
+  runDuePayouts: () => Promise<
+    ApiResult<{
+      profilesDue: number;
+      procedurePayments: number;
+      salaryPayments: number;
+      paidAmount: number;
+      pendingAmount: number;
+      manualDueAmount: number;
+      skipped: number;
+    }>
+  >;
+  runSalaryPayroll: () => Promise<ApiResult<{ created: StaffSalaryPayment[]; skipped: number }>>;
+  createSalaryAdjustment: (payload: {
+    userId: string;
+    kind: 'bonus' | 'deduction';
+    amount: number;
+    notes?: string;
+  }) => Promise<ApiResult<StaffSalaryPayment>>;
+  payoutSalaryPayment: (
+    id: string,
+    payload?: {
+      reference?: string;
+      provider?: 'manual' | 'paystack' | 'hubtel';
+      payoutNetwork?: string;
+      payoutAccount?: string;
+    }
+  ) => Promise<ApiResult<StaffSalaryPayment>>;
+  confirmSalaryPayout: (
+    id: string,
+    outcome: 'paid' | 'failed'
+  ) => Promise<ApiResult<StaffSalaryPayment>>;
+  voidSalaryPayment: (id: string) => Promise<ApiResult<StaffSalaryPayment>>;
 }
 
 const StaffCompensationContext = createContext<StaffCompensationContextType | undefined>(undefined);
@@ -92,6 +126,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
   const [rates, setRates] = useState<StaffProcedureRate[]>([]);
   const [assignments, setAssignments] = useState<ProcedureAssignment[]>([]);
   const [earnings, setEarnings] = useState<StaffEarning[]>([]);
+  const [salaryPayments, setSalaryPayments] = useState<StaffSalaryPayment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -100,6 +135,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
     setRates(data?.rates || []);
     setAssignments(data?.assignments || []);
     setEarnings(data?.earnings || []);
+    setSalaryPayments(data?.salaryPayments || []);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -225,6 +261,94 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
     return { ok: true, data: earning };
   };
 
+  const runDuePayouts: StaffCompensationContextType['runDuePayouts'] = async () => {
+    const result = await request<{
+      ok: boolean;
+      profilesDue: number;
+      procedurePayments: number;
+      salaryPayments: number;
+      paidAmount: number;
+      pendingAmount: number;
+      manualDueAmount: number;
+      skipped: number;
+    }>('/api/staff-compensation/payouts/run-due', 'POST', {});
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Due payouts could not be processed.' };
+    }
+    await refresh();
+    return { ok: true, data: result.data };
+  };
+
+  const runSalaryPayroll: StaffCompensationContextType['runSalaryPayroll'] = async () => {
+    const result = await request<{ ok: boolean; created: StaffSalaryPayment[]; skipped: number }>(
+      '/api/staff-compensation/salary/run',
+      'POST',
+      {}
+    );
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Salary payroll could not be run.' };
+    }
+    await refresh();
+    return { ok: true, data: result.data };
+  };
+
+  const createSalaryAdjustment: StaffCompensationContextType['createSalaryAdjustment'] = async (payload) => {
+    const result = await request<{ ok: boolean; salaryPayment: StaffSalaryPayment }>(
+      '/api/staff-compensation/salary/adjustments',
+      'POST',
+      payload
+    );
+    if (!result.ok || !result.data?.salaryPayment) {
+      return { ok: false, error: result.error || 'Salary adjustment could not be saved.' };
+    }
+    const payment = result.data.salaryPayment;
+    setSalaryPayments((prev) => [payment, ...prev]);
+    return { ok: true, data: payment };
+  };
+
+  const payoutSalaryPayment: StaffCompensationContextType['payoutSalaryPayment'] = async (id, payload) => {
+    const result = await request<{
+      ok: boolean;
+      salaryPayment: StaffSalaryPayment;
+      pending?: boolean;
+      message?: string;
+    }>(`/api/staff-compensation/salary-payments/${encodeURIComponent(id)}/payout`, 'POST', payload || {});
+    if (!result.ok || !result.data?.salaryPayment) {
+      return { ok: false, error: result.error || 'Salary payment could not be paid.' };
+    }
+    const payment = result.data.salaryPayment;
+    setSalaryPayments((prev) => prev.map((item) => (item.id === payment.id ? payment : item)));
+    return { ok: true, data: payment };
+  };
+
+  const confirmSalaryPayout: StaffCompensationContextType['confirmSalaryPayout'] = async (id, outcome) => {
+    const result = await request<{ ok: boolean; salaryPayment: StaffSalaryPayment }>(
+      `/api/staff-compensation/salary-payments/${encodeURIComponent(id)}/confirm-payout`,
+      'POST',
+      { outcome }
+    );
+    if (!result.ok || !result.data?.salaryPayment) {
+      return { ok: false, error: result.error || 'Salary payout could not be confirmed.' };
+    }
+    const payment = result.data.salaryPayment;
+    setSalaryPayments((prev) => prev.map((item) => (item.id === payment.id ? payment : item)));
+    return { ok: true, data: payment };
+  };
+
+  const voidSalaryPayment: StaffCompensationContextType['voidSalaryPayment'] = async (id) => {
+    const result = await request<{ ok: boolean; salaryPayment: StaffSalaryPayment }>(
+      `/api/staff-compensation/salary-payments/${encodeURIComponent(id)}/void`,
+      'POST',
+      {}
+    );
+    if (!result.ok || !result.data?.salaryPayment) {
+      return { ok: false, error: result.error || 'Salary payment could not be voided.' };
+    }
+    const payment = result.data.salaryPayment;
+    setSalaryPayments((prev) => prev.map((item) => (item.id === payment.id ? payment : item)));
+    return { ok: true, data: payment };
+  };
+
   return (
     <StaffCompensationContext.Provider
       value={{
@@ -232,6 +356,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
         rates,
         assignments,
         earnings,
+        salaryPayments,
         loading,
         error,
         refresh,
@@ -241,7 +366,13 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
         createAssignment,
         updateAssignmentStatus,
         payoutEarning,
-        confirmPayout
+        confirmPayout,
+        runDuePayouts,
+        runSalaryPayroll,
+        createSalaryAdjustment,
+        payoutSalaryPayment,
+        confirmSalaryPayout,
+        voidSalaryPayment
       }}
     >
       {children}

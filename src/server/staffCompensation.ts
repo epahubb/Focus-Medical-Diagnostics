@@ -84,3 +84,112 @@ export function nextEarningStatus(
   if (assignmentStatus === 'cancelled') return 'void';
   return current === 'void' ? 'void' : 'accrued';
 }
+
+export type ContractWindowCheck =
+  | { ok: true }
+  | { ok: false; reason: 'not_started' | 'ended'; message: string };
+
+/**
+ * Contract dates are inclusive. A missing start or end means the contract is
+ * open-ended in that direction, so existing profiles remain valid.
+ */
+export function checkContractWindow(
+  profile: { contractStart?: string | null; contractEnd?: string | null },
+  today = new Date().toISOString().slice(0, 10)
+): ContractWindowCheck {
+  const start = (profile.contractStart || '').slice(0, 10);
+  const end = (profile.contractEnd || '').slice(0, 10);
+  if (start && today < start) {
+    return {
+      ok: false,
+      reason: 'not_started',
+      message: `This contract starts on ${start} and cannot be assigned work before that date.`
+    };
+  }
+  if (end && today > end) {
+    return {
+      ok: false,
+      reason: 'ended',
+      message: `This contract ended on ${end}. Renew it before assigning further work.`
+    };
+  }
+  return { ok: true };
+}
+
+export type PayoutCadence = 'daily' | 'weekly' | 'monthly';
+
+/** A comparable period key used to decide whether a payout is due. */
+export function payoutPeriodKey(
+  frequency: PayoutCadence,
+  value: Date | string = new Date()
+): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  if (frequency === 'daily') return `${year}-${month}-${day}`;
+  if (frequency === 'monthly') return `${year}-${month}`;
+  const monday = new Date(Date.UTC(year, date.getUTCMonth(), date.getUTCDate()));
+  const offset = (monday.getUTCDay() + 6) % 7;
+  monday.setUTCDate(monday.getUTCDate() - offset);
+  return monday.toISOString().slice(0, 10);
+}
+
+export function isPayoutDue(
+  frequency: PayoutCadence,
+  lastPaidAt?: string | null,
+  now: Date = new Date()
+): boolean {
+  if (!lastPaidAt) return true;
+  return payoutPeriodKey(frequency, lastPaidAt) !== payoutPeriodKey(frequency, now);
+}
+
+/** Salary period covered by a monthly or bi-weekly payroll run. */
+export function salaryPeriodFor(
+  frequency: 'monthly' | 'biweekly',
+  now: Date = new Date()
+): { start: string; end: string } {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  const monthStart = new Date(Date.UTC(year, month, 1));
+  const monthEnd = new Date(Date.UTC(year, month + 1, 0));
+  if (frequency === 'monthly') {
+    return { start: monthStart.toISOString().slice(0, 10), end: monthEnd.toISOString().slice(0, 10) };
+  }
+  if (now.getUTCDate() <= 15) {
+    return {
+      start: monthStart.toISOString().slice(0, 10),
+      end: new Date(Date.UTC(year, month, 15)).toISOString().slice(0, 10)
+    };
+  }
+  return {
+    start: new Date(Date.UTC(year, month, 16)).toISOString().slice(0, 10),
+    end: monthEnd.toISOString().slice(0, 10)
+  };
+}
+
+/**
+ * The most recently completed salary period. Automated payroll must never pay
+ * a period before it has finished.
+ */
+export function completedSalaryPeriodFor(
+  frequency: 'monthly' | 'biweekly',
+  now: Date = new Date()
+): { start: string; end: string } {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  if (frequency === 'monthly') {
+    const start = new Date(Date.UTC(year, month - 1, 1));
+    const end = new Date(Date.UTC(year, month, 0));
+    return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
+  }
+  if (now.getUTCDate() >= 16) {
+    const start = new Date(Date.UTC(year, month, 1));
+    const end = new Date(Date.UTC(year, month, 15));
+    return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
+  }
+  const start = new Date(Date.UTC(year, month - 1, 16));
+  const end = new Date(Date.UTC(year, month, 0));
+  return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
+}

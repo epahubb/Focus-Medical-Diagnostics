@@ -961,6 +961,35 @@ export const staffEarnings = pgTable(
   ]
 );
 
+export const staffSalaryPayments = pgTable(
+  'staff_salary_payments',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull().default('salary'),
+    amount: doublePrecision('amount').notNull().default(0),
+    periodStart: text('period_start'),
+    periodEnd: text('period_end'),
+    status: text('status').notNull().default('pending'),
+    payoutReference: text('payout_reference'),
+    payoutProvider: text('payout_provider'),
+    payoutStatus: text('payout_status'),
+    notes: text('notes'),
+    createdAt: text('created_at').notNull(),
+    paidAt: text('paid_at')
+  },
+  (table) => [
+    index('idx_staff_salary_tenant').on(table.tenantId),
+    index('idx_staff_salary_user').on(table.userId),
+    index('idx_staff_salary_status').on(table.status)
+  ]
+);
+
 export const ledgerAccounts = pgTable(
   'ledger_accounts',
   {

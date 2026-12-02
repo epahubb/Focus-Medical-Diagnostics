@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { apiRouter } from './src/server/apiRouter.ts';
+import { apiRouter, runScheduledStaffPayroll } from './src/server/apiRouter.ts';
 import { ensureDbReady } from './src/db/init.ts';
 import {
   bindRequestDb,
@@ -467,6 +467,15 @@ async function startServer() {
     });
   }, 15 * 60 * 1000);
   sessionSweeper.unref();
+
+  const staffPayrollScheduler = setInterval(() => {
+    runScheduledStaffPayroll().catch((err) => {
+      logEvent('warn', 'staff_payroll.sweep_failed', {
+        message: err instanceof Error ? err.message : 'unknown'
+      });
+    });
+  }, 30 * 60 * 1000);
+  staffPayrollScheduler.unref();
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {

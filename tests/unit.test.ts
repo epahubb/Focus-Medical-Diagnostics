@@ -450,6 +450,46 @@ test('uniform and per-procedure facility commissions calculate correctly', async
   assert.equal(scaled.commissionAmount, 55, 'percentage lines scale with the quotation; fixed lines stay flat');
 });
 
+test('contract windows and payout cadence are deterministic', async () => {
+  const { checkContractWindow, isPayoutDue, salaryPeriodFor } = await import(
+    '../src/server/staffCompensation.ts'
+  );
+
+  assert.equal(
+    checkContractWindow({ contractStart: '2026-01-01', contractEnd: '2026-12-31' }, '2026-06-01').ok,
+    true
+  );
+  const before = checkContractWindow(
+    { contractStart: '2026-06-01', contractEnd: '2026-12-31' },
+    '2026-05-31'
+  );
+  assert.equal(before.ok, false);
+  assert.equal(!before.ok && before.reason, 'not_started');
+  const after = checkContractWindow(
+    { contractStart: '2026-01-01', contractEnd: '2026-05-31' },
+    '2026-06-01'
+  );
+  assert.equal(after.ok, false);
+  assert.equal(!after.ok && after.reason, 'ended');
+  assert.equal(checkContractWindow({ contractStart: null, contractEnd: null }, '2026-06-01').ok, true);
+
+  assert.equal(isPayoutDue('daily', null, new Date('2026-06-01T10:00:00Z')), true);
+  assert.equal(
+    isPayoutDue('duration' as never, '2026-06-01', new Date('2026-06-01T23:00:00Z')),
+    false,
+    'invalid cadence is treated as a same-period payout'
+  );
+  assert.equal(isPayoutDue('monthly', '2026-06-10', new Date('2026-06-28T10:00:00Z')), false);
+  assert.equal(isPayoutDue('monthly', '2026-05-31', new Date('2026-06-01T10:00:00Z')), true);
+
+  const secondHalf = salaryPeriodFor('biweekly', new Date('2026-06-20T10:00:00Z'));
+  assert.equal(secondHalf.start, '2026-06-16');
+  assert.equal(secondHalf.end, '2026-06-30');
+  const firstHalf = salaryPeriodFor('biweekly', new Date('2026-06-05T10:00:00Z'));
+  assert.equal(firstHalf.start, '2026-06-01');
+  assert.equal(firstHalf.end, '2026-06-15');
+});
+
 test('contract staff fees resolve by staff, then role, then profile default', async () => {
   const { resolveProcedureFee, nextEarningStatus } = await import(
     '../src/server/staffCompensation.ts'

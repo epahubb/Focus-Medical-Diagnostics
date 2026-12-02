@@ -944,6 +944,58 @@ test('21 staff compensation profiles gate assignment and procedure earnings', as
   assert.equal(salaryAssignment.status, 400, 'salary-only staff cannot earn procedure fees');
   assert.equal(salaryAssignment.body.code, 'not_eligible_for_procedure_pay');
 
+  const invalidContractProfile = await admin.put(
+    '/api/staff-compensation/profiles/usr-test-radiology',
+    {
+      employmentType: 'contract',
+      payBasis: 'salary',
+      baseSalary: 1000,
+      active: true
+    }
+  );
+  assert.equal(invalidContractProfile.status, 400);
+  assert.equal(invalidContractProfile.body.code, 'contract_requires_procedure_pay');
+
+  const expiredProfile = await admin.put(
+    '/api/staff-compensation/profiles/usr-test-lab-scientist',
+    {
+      employmentType: 'contract',
+      payBasis: 'per_procedure',
+      baseSalary: 0,
+      salaryFrequency: 'monthly',
+      payoutFrequency: 'weekly',
+      payoutProvider: 'manual',
+      payoutNetwork: 'MTN',
+      payoutAccount: '0244000000',
+      defaultProcedureFee: 0,
+      active: true,
+      contractStart: '2020-01-01',
+      contractEnd: '2020-12-31'
+    }
+  );
+  assert.equal(expiredProfile.status, 200, JSON.stringify(expiredProfile.body));
+  const expiredAssignment = await admin.post('/api/staff-compensation/assignments', {
+    ...assignmentPayload,
+    orderId: `lo-comp-expired-${Date.now()}`
+  });
+  assert.equal(expiredAssignment.status, 400);
+  assert.equal(expiredAssignment.body.code, 'contract_ended');
+
+  await admin.put('/api/staff-compensation/profiles/usr-test-lab-scientist', {
+    employmentType: 'contract',
+    payBasis: 'per_procedure',
+    baseSalary: 0,
+    salaryFrequency: 'monthly',
+    payoutFrequency: 'weekly',
+    payoutProvider: 'manual',
+    payoutNetwork: 'MTN',
+    payoutAccount: '0244000000',
+    defaultProcedureFee: 0,
+    active: true,
+    contractStart: '2026-01-01',
+    contractEnd: '2026-12-31'
+  });
+
   const scientist = await login('labscientist@teapcare.test');
   const own = await scientist.get('/api/staff-compensation');
   assert.equal(own.status, 200);
@@ -979,6 +1031,52 @@ test('21 staff compensation profiles gate assignment and procedure earnings', as
   assert.equal(earning.amount, 12);
 
   const finance = await login('finance@teapcare.test');
+
+  const salaryRun = await admin.post('/api/staff-compensation/salary/run', {});
+  assert.equal(salaryRun.status, 201, JSON.stringify(salaryRun.body));
+  const salaryOverview = await admin.get('/api/staff-compensation');
+  const salaryPayment = salaryOverview.body.salaryPayments.find(
+    (item: any) => item.userId === 'usr-test-reception' && item.kind === 'salary'
+  );
+  assert.ok(salaryPayment, 'salary payroll creates a pending salary payment');
+  assert.equal(salaryPayment.status, 'pending');
+
+  const bonus = await admin.post('/api/staff-compensation/salary/adjustments', {
+    userId: 'usr-test-reception',
+    kind: 'bonus',
+    amount: 50,
+    notes: 'Integration bonus'
+  });
+  assert.equal(bonus.status, 201, JSON.stringify(bonus.body));
+  assert.equal(bonus.body.salaryPayment.kind, 'bonus');
+  assert.equal(bonus.body.salaryPayment.status, 'pending');
+
+  const deduction = await admin.post('/api/staff-compensation/salary/adjustments', {
+    userId: 'usr-test-reception',
+    kind: 'deduction',
+    amount: 20,
+    notes: 'Integration deduction'
+  });
+  assert.equal(deduction.status, 201, JSON.stringify(deduction.body));
+  assert.equal(deduction.body.salaryPayment.status, 'applied');
+
+  const salaryPayout = await finance.post(
+    `/api/staff-compensation/salary-payments/${salaryPayment.id}/payout`,
+    { reference: 'IT-SALARY-1' }
+  );
+  assert.equal(salaryPayout.status, 200, JSON.stringify(salaryPayout.body));
+  assert.equal(salaryPayout.body.salaryPayment.status, 'paid');
+  assert.equal(salaryPayout.body.salaryPayment.payoutReference, 'IT-SALARY-1');
+
+  const duplicateSalaryPayout = await finance.post(
+    `/api/staff-compensation/salary-payments/${salaryPayment.id}/payout`,
+    { reference: 'IT-SALARY-2' }
+  );
+  assert.equal(duplicateSalaryPayout.status, 409, 'a salary payment can only be paid once');
+
+  const runDue = await finance.post('/api/staff-compensation/payouts/run-due', {});
+  assert.equal(runDue.status, 200, JSON.stringify(runDue.body));
+
   const unconfiguredGateway = await finance.post(
     `/api/staff-compensation/earnings/${earning.id}/payout`,
     { provider: 'paystack' }

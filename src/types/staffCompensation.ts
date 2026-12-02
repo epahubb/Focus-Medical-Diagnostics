@@ -6,6 +6,8 @@ export type EarningStatus = 'accrued' | 'earned' | 'paid' | 'void';
 export type PayFrequency = 'daily' | 'weekly' | 'monthly';
 export type PayoutProvider = 'manual' | 'paystack' | 'hubtel';
 export type PayoutStatus = 'pending' | 'paid' | 'failed';
+export type SalaryPaymentKind = 'salary' | 'bonus' | 'deduction';
+export type SalaryPaymentStatus = 'pending' | 'paid' | 'applied' | 'void';
 
 export interface StaffCompensationProfile {
   id: string;
@@ -88,9 +90,27 @@ export interface StaffEarning {
   createdAt: string;
 }
 
+export interface StaffSalaryPayment {
+  id: string;
+  tenantId: string;
+  userId: string;
+  kind: SalaryPaymentKind;
+  amount: number;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  status: SalaryPaymentStatus;
+  payoutReference?: string | null;
+  payoutProvider?: PayoutProvider | null;
+  payoutStatus?: PayoutStatus | null;
+  notes?: string | null;
+  createdAt: string;
+  paidAt?: string | null;
+}
+
 export interface StaffCompensationOverview {
   profiles: StaffCompensationProfile[];
   rates: StaffProcedureRate[];
   assignments: ProcedureAssignment[];
   earnings: StaffEarning[];
+  salaryPayments: StaffSalaryPayment[];
 }

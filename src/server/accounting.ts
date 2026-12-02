@@ -35,6 +35,7 @@ export const DEFAULT_LEDGER_ACCOUNTS: AccountSeed[] = [
   { code: '2000', name: 'Accounts Payable', type: 'liability', normalBalance: 'credit' },
   { code: '2100', name: 'Commission Payable', type: 'liability', normalBalance: 'credit' },
   { code: '2110', name: 'Staff Earnings Payable', type: 'liability', normalBalance: 'credit' },
+  { code: '2120', name: 'Salaries Payable', type: 'liability', normalBalance: 'credit' },
   { code: '2200', name: 'Tax Payable', type: 'liability', normalBalance: 'credit' },
   { code: '3000', name: 'Owner\'s Equity', type: 'equity', normalBalance: 'credit' },
   { code: '3100', name: 'Retained Earnings', type: 'equity', normalBalance: 'credit' },
@@ -44,6 +45,7 @@ export const DEFAULT_LEDGER_ACCOUNTS: AccountSeed[] = [
   { code: '5000', name: 'Physician Commission Expense', type: 'expense', normalBalance: 'debit' },
   { code: '5100', name: 'Staff Procedure Cost', type: 'expense', normalBalance: 'debit' },
   { code: '5200', name: 'Operating Expenses', type: 'expense', normalBalance: 'debit' },
+  { code: '5210', name: 'Salaries & Wages Expense', type: 'expense', normalBalance: 'debit' },
   { code: '5300', name: 'Payment Gateway Fees', type: 'expense', normalBalance: 'debit' }
 ];
 
@@ -376,6 +378,94 @@ export async function postStaffEarningReversed(params: {
       { accountCode: '2110', debit: params.amount, memo: 'Staff earnings payable reversed' },
       { accountCode: '5100', credit: params.amount, memo: 'Staff procedure cost reversed' }
     ]
+  });
+}
+
+export async function postSalaryPaymentAccrued(params: {
+  tenantId: string;
+  salaryPaymentId: string;
+  staffName: string;
+  amount: number;
+  kind: 'salary' | 'bonus' | 'deduction';
+  createdBy: string;
+  entryDate?: string;
+}) {
+  if (params.amount <= 0) return null;
+  const isDeduction = params.kind === 'deduction';
+  return postJournalEntry({
+    tenantId: params.tenantId,
+    description: `Salary ${params.kind} ${params.salaryPaymentId} for ${params.staffName}`,
+    sourceType: `salary_${params.kind}`,
+    sourceId: params.salaryPaymentId,
+    createdBy: params.createdBy,
+    entryDate: params.entryDate,
+    lines: isDeduction
+      ? [
+          { accountCode: '2120', debit: params.amount, memo: 'Salary deduction applied' },
+          { accountCode: '5210', credit: params.amount, memo: 'Salary deduction' }
+        ]
+      : [
+          { accountCode: '5210', debit: params.amount, memo: 'Salaries and wages' },
+          { accountCode: '2120', credit: params.amount, memo: 'Salaries payable' }
+        ]
+  });
+}
+
+export async function postSalaryPaymentPaid(params: {
+  tenantId: string;
+  salaryPaymentId: string;
+  staffName: string;
+  amount: number;
+  method: string;
+  paidBy: string;
+  entryDate?: string;
+}) {
+  if (params.amount <= 0) return null;
+  return postJournalEntry({
+    tenantId: params.tenantId,
+    description: `Salary payment ${params.salaryPaymentId} paid to ${params.staffName}`,
+    sourceType: 'salary_paid',
+    sourceId: params.salaryPaymentId,
+    createdBy: params.paidBy,
+    entryDate: params.entryDate,
+    lines: [
+      { accountCode: '2120', debit: params.amount, memo: 'Salaries payable settled' },
+      {
+        accountCode: paymentAccount(params.method),
+        credit: params.amount,
+        memo: `Salary payment (${params.method})`
+      }
+    ]
+  });
+}
+
+export async function postSalaryPaymentReversed(params: {
+  tenantId: string;
+  salaryPaymentId: string;
+  staffName: string;
+  amount: number;
+  kind: 'salary' | 'bonus' | 'deduction';
+  createdBy: string;
+  entryDate?: string;
+}) {
+  if (params.amount <= 0) return null;
+  const isDeduction = params.kind === 'deduction';
+  return postJournalEntry({
+    tenantId: params.tenantId,
+    description: `Salary ${params.kind} ${params.salaryPaymentId} reversed for ${params.staffName}`,
+    sourceType: 'salary_reversed',
+    sourceId: params.salaryPaymentId,
+    createdBy: params.createdBy,
+    entryDate: params.entryDate,
+    lines: isDeduction
+      ? [
+          { accountCode: '5210', debit: params.amount, memo: 'Salary deduction reversed' },
+          { accountCode: '2120', credit: params.amount, memo: 'Salary deduction reversed' }
+        ]
+      : [
+          { accountCode: '2120', debit: params.amount, memo: 'Salaries payable reversed' },
+          { accountCode: '5210', credit: params.amount, memo: 'Salaries and wages reversed' }
+        ]
   });
 }
 
