@@ -6,6 +6,7 @@ import { ReportVerificationModal } from './components/common/ReportVerificationM
 import { CookieConsent } from './components/common/CookieConsent';
 import { StepUpModal } from './components/common/StepUpModal';
 import { FacilityInviteModal } from './components/common/FacilityInviteModal';
+import { MarketingSite } from './components/marketing/MarketingSite';
 
 const DiagnosticsPortal = React.lazy(() =>
   import('./components/portals/DiagnosticsPortal').then((m) => ({ default: m.DiagnosticsPortal }))
@@ -32,8 +33,16 @@ const PortalLoading: React.FC = () => (
 );
 
 const AppContent: React.FC = () => {
-  const { authenticatedUser, authLoading, startupError, retryStartup, systemBranding, currentTenant } =
-    useApp();
+  const {
+    authenticatedUser,
+    authLoading,
+    startupError,
+    retryStartup,
+    systemBranding,
+    currentTenant,
+    currentPortal,
+    setCurrentPortal
+  } = useApp();
   const brandName = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
   const [verifyCodeParam, setVerifyCodeParam] = useState<string | null>(null);
   const [inviteTokenParam, setInviteTokenParam] = useState<string | null>(null);
@@ -72,13 +81,30 @@ const AppContent: React.FC = () => {
     }
   };
 
+  const openStaffLogin = () => {
+    if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+      window.history.replaceState({}, '', '/login');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    setCurrentPortal('login');
+  };
+
+  const hasPortalIntent =
+    typeof window !== 'undefined' &&
+    ['verify', 'invite', 'facility'].some((key) =>
+      new URLSearchParams(window.location.search).has(key)
+    );
+
   const inviteModal = inviteTokenParam ? (
     <FacilityInviteModal token={inviteTokenParam} onClose={closeInviteModal} />
   ) : null;
 
   useEffect(() => {
-    document.title = `${brandName} · Integrated Diagnostic Services`;
-  }, [brandName]);
+    document.title =
+      !authenticatedUser && currentPortal === 'website'
+        ? `${brandName} | Laboratory, Imaging & Diagnostic Care`
+        : `${brandName} · Integrated Diagnostic Services`;
+  }, [brandName, authenticatedUser, currentPortal]);
 
   const handleCloseVerifyModal = () => {
     setVerifyCodeParam(null);
@@ -139,6 +165,10 @@ const AppContent: React.FC = () => {
         </div>
       </div>
     );
+  }
+
+  if (!authenticatedUser && currentPortal === 'website' && !hasPortalIntent) {
+    return <MarketingSite onStaffLogin={openStaffLogin} />;
   }
 
   if (!authenticatedUser) {
