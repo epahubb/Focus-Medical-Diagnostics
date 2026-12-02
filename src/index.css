@@ -13,12 +13,49 @@
     font-size: calc(16px * var(--app-font-scale, 1));
   }
   html, body {
-    font-family: var(--app-font-family, 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+    font-family: var(--app-font-family, 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    font-size: 14px;
+    font-weight: 400;
   }
-  h1, h2, h3, h4 {
-    font-family: var(--app-font-display, 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif);
+  h1, h2 {
+    font-family: var(--app-font-display, 'Inter', system-ui, sans-serif);
+    font-size: 24px !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.02em;
+  }
+  h3 {
+    font-family: var(--app-font-display, 'Inter', system-ui, sans-serif);
+    font-size: 18px !important;
+    font-weight: 600 !important;
+  }
+  h4 {
+    font-family: var(--app-font-display, 'Inter', system-ui, sans-serif);
+    font-size: 14px !important;
+    font-weight: 600 !important;
+  }
+  th {
+    font-size: 13px !important;
+    font-weight: 500 !important;
+  }
+  td {
+    font-size: 13px !important;
+    font-weight: 400 !important;
+  }
+  label {
+    font-size: 13px !important;
+    font-weight: 500 !important;
+  }
+  button {
+    font-weight: 500 !important;
+  }
+  aside nav a,
+  aside nav button,
+  aside a,
+  aside button {
+    font-weight: 500 !important;
+    font-size: 14px !important;
   }
   .font-mono, .tabular-nums {
     font-family: 'IBM Plex Mono', monospace;

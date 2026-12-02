@@ -20,6 +20,7 @@ import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
+import { TablePagination } from '../../common/TablePagination';
 import { TableToolbar } from '../../common/TableToolbar';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 
@@ -96,6 +97,11 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   const [receiptChannelFilter, setReceiptChannelFilter] = useState('all');
   const [receiptDateFrom, setReceiptDateFrom] = useState('');
   const [receiptDateTo, setReceiptDateTo] = useState('');
+  const [receiptPage, setReceiptPage] = useState(1);
+
+  useEffect(() => {
+    setReceiptPage(1);
+  }, [receiptSearch, receiptChannelFilter, receiptDateFrom, receiptDateTo]);
   const [refundSearch, setRefundSearch] = useState('');
   const [refundStatusFilter, setRefundStatusFilter] = useState('all');
   const [refundChannelFilter, setRefundChannelFilter] = useState('all');
@@ -501,6 +507,13 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
         label: PAYMENT_LABELS[method]
       }))
     ];
+    const receiptPageSize = 10;
+    const receiptPageCount = Math.max(1, Math.ceil(filteredReceipts.length / receiptPageSize));
+    const safeReceiptPage = Math.min(receiptPage, receiptPageCount);
+    const pagedReceipts = filteredReceipts.slice(
+      (safeReceiptPage - 1) * receiptPageSize,
+      safeReceiptPage * receiptPageSize
+    );
     const totalReceipted = allReceipts.reduce((sum, receipt) => sum + receipt.amount, 0);
     const todayKey = new Date().toISOString().slice(0, 10);
     const receiptsToday = allReceipts.filter((receipt) => receipt.paidAt.slice(0, 10) === todayKey);
@@ -712,7 +725,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                       </td>
                     </tr>
                   ) : (
-                    filteredReceipts.map((r) => {
+                    pagedReceipts.map((r) => {
                       const parentInv = radInvoices.find((i) => i.id === r.invoiceId);
                       return (
                         <tr key={r.id} className="hover:bg-slate-50/60">
@@ -743,6 +756,12 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={safeReceiptPage}
+              pageSize={receiptPageSize}
+              total={filteredReceipts.length}
+              onPageChange={setReceiptPage}
+            />
           </div>
         </div>
 

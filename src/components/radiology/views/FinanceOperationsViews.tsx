@@ -263,6 +263,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
       matchesDateFilter(invoice.createdAt, pendingDateFilter)
     );
   });
+  const pendingPagination = useTablePagination(filteredPendingInvoices, 10);
 
   const receiptSearchText = receiptSearch.trim().toLowerCase();
   const filteredTenantPayments = tenantPayments.filter(({ payment, invoice }) => {
@@ -282,6 +283,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
       matchesDateFilter(payment.paidAt, receiptDateFilter)
     );
   });
+  const receiptPagination = useTablePagination(filteredTenantPayments, 10);
   const receiptChannelOptions = [
     { value: 'all', label: 'All channels' },
     ...Array.from(new Set(tenantPayments.map((item) => item.payment.method))).map((paymentMethod) => ({
@@ -933,7 +935,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Invoice</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 text-right font-semibold">Total</th><th className="px-4 py-3 text-right font-semibold">Balance</th><th className="px-4 py-3 text-right font-semibold">Collect</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredPendingInvoices.length === 0 ? <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-400">{pendingInvoices.length === 0 ? 'No pending payments.' : 'No pending payments match the current search or filters.'}</td></tr> : filteredPendingInvoices.map((invoice) => (
+                {filteredPendingInvoices.length === 0 ? <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-400">{pendingInvoices.length === 0 ? 'No pending payments.' : 'No pending payments match the current search or filters.'}</td></tr> : pendingPagination.paged.map((invoice) => (
                   <tr key={invoice.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3"><div className="font-mono font-bold text-slate-900">{invoice.invoiceNumber}</div><div className="text-[10px] text-slate-400">{new Date(invoice.createdAt).toLocaleDateString()}</div></td>
                     <td className="px-4 py-3 font-semibold text-slate-700">{invoice.patientName}</td>
@@ -945,6 +947,13 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={pendingPagination.page}
+            pageSize={pendingPagination.pageSize}
+            total={filteredPendingInvoices.length}
+            onPageChange={pendingPagination.setPage}
+            onPageSizeChange={pendingPagination.setPageSize}
+          />
         </div>
         {selectedInvoice && (
           <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
@@ -1041,7 +1050,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Receipt</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 font-semibold">Channel</th><th className="px-4 py-3 text-right font-semibold">Amount</th><th className="px-4 py-3 text-right font-semibold">Paid</th><th className="px-4 py-3 text-right font-semibold">Print</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredTenantPayments.length === 0 ? <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">{tenantPayments.length === 0 ? 'No receipts recorded.' : 'No receipts match the current search or filters.'}</td></tr> : filteredTenantPayments.map(({ payment, invoice }) => (
+                {filteredTenantPayments.length === 0 ? <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">{tenantPayments.length === 0 ? 'No receipts recorded.' : 'No receipts match the current search or filters.'}</td></tr> : receiptPagination.paged.map(({ payment, invoice }) => (
                   <tr key={payment.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3 font-mono font-bold text-slate-900">{payment.receiptNumber}</td>
                     <td className="px-4 py-3"><div className="font-semibold text-slate-800">{invoice.patientName}</div><div className="font-mono text-[10px] text-slate-400">{invoice.invoiceNumber}</div></td>
@@ -1054,6 +1063,13 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={receiptPagination.page}
+            pageSize={receiptPagination.pageSize}
+            total={filteredTenantPayments.length}
+            onPageChange={receiptPagination.setPage}
+            onPageSizeChange={receiptPagination.setPageSize}
+          />
         </div>
         {receiptModal && <MedicalReportPrintModal type="receipt" tenant={currentTenant} patient={patients.find((p) => p.id === receiptModal.invoice.patientId)} receiptData={{ ...receiptModal.receipt, invoice: receiptModal.invoice }} onClose={() => setReceiptModal(null)} />}
       </div>

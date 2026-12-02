@@ -11,9 +11,9 @@ const SIZE_OPTIONS: Array<{ id: FontScale; label: string; hint: string }> = [
 ];
 
 const FAMILY_OPTIONS: Array<{ id: FontFamily; label: string; sample: string }> = [
-  { id: 'dm', label: 'DM Sans (default)', sample: 'Diagnostic clarity' },
+  { id: 'inter', label: 'Inter (default)', sample: 'World-class clinical interface' },
+  { id: 'dm', label: 'DM Sans', sample: 'Diagnostic clarity' },
   { id: 'jakarta', label: 'Plus Jakarta Sans', sample: 'Modern clinical' },
-  { id: 'inter', label: 'Inter', sample: 'Neutral interface' },
   { id: 'system', label: 'System font', sample: 'Fastest rendering' },
   { id: 'serif', label: 'Serif', sample: 'Traditional document' }
 ];
@@ -36,7 +36,7 @@ export const TypographySettingsCard: React.FC = () => {
           type="button"
           onClick={() => {
             setFontScale('standard');
-            setFontFamily('dm');
+            setFontFamily('inter');
           }}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600 hover:border-slate-300"
         >

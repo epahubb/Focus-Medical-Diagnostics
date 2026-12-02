@@ -845,14 +845,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [fontFamily, setFontFamilyState] = useState<FontFamily>(() => {
     try {
-      const saved = localStorage.getItem('focus_font_family');
+      const saved = localStorage.getItem('focus_font_family_v2');
       if (saved === 'dm' || saved === 'jakarta' || saved === 'inter' || saved === 'system' || saved === 'serif') {
         return saved;
       }
     } catch {
       // ignore
     }
-    return 'dm';
+    return 'inter';
   });
 
   const setFontScale = (next: FontScale) => {
@@ -867,7 +867,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setFontFamily = (next: FontFamily) => {
     setFontFamilyState(next);
     try {
-      localStorage.setItem('focus_font_family', next);
+      localStorage.setItem('focus_font_family_v2', next);
     } catch {
       // ignore
     }
