@@ -802,15 +802,15 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                   <div className="text-[11px] font-semibold text-slate-700">
                     Thank you for choosing {header.name}
                   </div>
-                  <div className="text-[9px] font-semibold uppercase tracking-wide text-slate-400">
-                    Developed by Epahubb Consult
-                  </div>
                   <QrCodeSvg value={verificationUrl} size={82} />
                   <div className="font-mono text-[10px] text-slate-500">
                     Scan to verify · {verificationCode}
                   </div>
                   <div className="text-[9px] text-slate-400">
                     {header.name} · Tel: {header.phone} · Email: {header.email}
+                  </div>
+                  <div className="mt-1 border-t border-slate-100 pt-2 text-center text-[9px] font-semibold text-slate-400">
+                    Developed by Epahubb Consult · epahubb.com · +233570364383
                   </div>
                 </div>
               </div>
@@ -842,8 +842,8 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               </div>
             )}
             {type !== 'receipt' && (
-              <div className="relative z-10 mt-4 border-t border-slate-200 pt-2 text-center text-[9px] font-semibold uppercase tracking-wide text-slate-400">
-                Developed by Epahubb Consult
+              <div className="relative z-10 mt-4 border-t border-slate-200 pt-2 text-center text-[9px] font-semibold text-slate-400">
+                Developed by Epahubb Consult · epahubb.com · +233570364383
               </div>
             )}
           </div>

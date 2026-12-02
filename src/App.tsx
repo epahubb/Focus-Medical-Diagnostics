@@ -180,7 +180,7 @@ const AppContent: React.FC = () => {
             RIS/PACS
           </span>
           <span className="font-mono">
-            Developed by Epahubb Consult · {currentTenant?.code || 'RADIOLOGY'} · Ghana Data Protection Act (Act 843) aligned
+            Developed by Epahubb Consult · epahubb.com · +233570364383 · {currentTenant?.code || 'RADIOLOGY'}
           </span>
         </div>
       </footer>

@@ -269,6 +269,9 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     <strong>AUTHENTICITY VERIFICATION:</strong> Code ${verificationCode} · SHA-256 Digest: ${securityHash}<br/>
     Verify online: <a href="${verificationUrl}" style="color:#5eead4;">${verificationUrl}</a>
   </div>
+  <div style="margin-top:20px;border-top:1px solid #e2e8f0;padding-top:8px;text-align:center;font-size:9px;color:#94a3b8;font-weight:600;">
+    Developed by Epahubb Consult · epahubb.com · +233570364383
+  </div>
 </body>
 </html>`;
 

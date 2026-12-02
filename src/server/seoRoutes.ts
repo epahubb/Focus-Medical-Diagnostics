@@ -411,6 +411,13 @@ export const PUBLIC_PAGES: PublicPage[] = [
       'Tell us about your facility, the modules you need and your current systems. We will respond with implementation options and a quotation.',
     sections: [
       {
+        heading: 'Contact Epahubb Consult',
+        body: [
+          'Website: epahubb.com',
+          'Phone: +233570364383'
+        ]
+      },
+      {
         heading: 'Implementation enquiries',
         body: [
           'Include your facility type, location, number of branches, expected user count and whether you need PACS integration or data migration from an existing system.'
