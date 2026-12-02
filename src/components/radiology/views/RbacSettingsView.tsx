@@ -235,7 +235,7 @@ export const RbacSettingsView: React.FC = () => {
                         active ? 'bg-[#2589FF] text-white' : 'text-slate-700 hover:bg-slate-50'
                       }`}
                     >
-                      <span className="truncate">{FACILITY_ROLE_LABELS[role.role] || role.role}</span>
+                      <span className="truncate">{FACILITY_ROLE_LABELS[role.role] || role.role.replace(/_/g, ' ')}</span>
                       <span
                         className={`shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase ${
                           active
@@ -267,7 +267,7 @@ export const RbacSettingsView: React.FC = () => {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="text-sm font-bold text-slate-900">
-                    {FACILITY_ROLE_LABELS[selectedRole] || selectedRole}
+                    {FACILITY_ROLE_LABELS[selectedRole] || selectedRole.replace(/_/g, ' ')}
                   </div>
                   <div className="text-[11px] text-slate-500">
                     {selectedPermissions.length} of {PERMISSION_GROUPS.flatMap((group) => group.permissions).length}{' '}

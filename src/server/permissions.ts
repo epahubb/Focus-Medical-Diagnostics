@@ -226,7 +226,15 @@ const PERMISSION_SET = new Set<string>(ALL);
 export function sanitizeRolePermissions(raw: unknown): Record<string, Permission[]> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const result: Record<string, Permission[]> = {};
-  for (const role of CONFIGURABLE_FACILITY_ROLES) {
+  const reserved = new Set(['super_admin', 'org_admin', 'platform_support', 'patient']);
+  for (const role of Object.keys(raw as Record<string, unknown>)) {
+    if (
+      !/^[a-z][a-z0-9_]{1,39}$/.test(role) ||
+      reserved.has(role) ||
+      role.startsWith('platform_')
+    ) {
+      continue;
+    }
     const value = (raw as Record<string, unknown>)[role];
     if (!Array.isArray(value)) continue;
     const permissions = Array.from(

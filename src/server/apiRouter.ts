@@ -4137,6 +4137,7 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
     const name = asTrimmedString(req.body?.name, 140);
     const email = asTrimmedString(req.body?.email, 160).toLowerCase();
     const role = asTrimmedString(req.body?.role || 'lab_scientist', 40);
+    const baseRole = asTrimmedString(req.body?.baseRole, 40);
     const designation = asTrimmedString(req.body?.designation || 'Clinical Specialist', 140);
     const licenseNumber = asTrimmedString(req.body?.licenseNumber || '', 80) || null;
     const phone = asTrimmedString(req.body?.phone || '', 40) || null;
@@ -4147,7 +4148,19 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
       'lab_quality_officer', 'radiographer', 'sonographer', 'radiologist', 'pharmacist',
       'pharmacy_manager', 'cashier', 'finance_officer', 'physician'
     ]);
-    if (!STAFF_ROLES.has(role) && !(authUser.role === 'super_admin' && ['super_admin', 'platform_support'].includes(role))) {
+    const isCustomRole =
+      !STAFF_ROLES.has(role) &&
+      /^[a-z][a-z0-9_]{1,39}$/.test(role) &&
+      !role.startsWith('platform_') &&
+      !['super_admin', 'platform_support', 'org_admin', 'patient'].includes(role) &&
+      Boolean(baseRole) &&
+      CONFIGURABLE_FACILITY_ROLES.includes(baseRole as (typeof CONFIGURABLE_FACILITY_ROLES)[number]) &&
+      (authUser.role === 'super_admin' || authUser.role === 'org_admin');
+    if (
+      !STAFF_ROLES.has(role) &&
+      !isCustomRole &&
+      !(authUser.role === 'super_admin' && ['super_admin', 'platform_support'].includes(role))
+    ) {
       sendError(res, 400, 'Unknown or unauthorised staff role.', 'invalid_role');
       return;
     }
@@ -4167,6 +4180,23 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
         ? requestedTenantId || authUser.tenantId
         : authUser.tenantId;
     const branchId = asTrimmedString(req.body?.branchId || authUser.branchId || 'br-main', 120);
+    if (isCustomRole) {
+      const tenantRows = await db
+        .select({ rolePermissions: tenants.rolePermissions })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+      const overrides = {
+        ...((tenantRows[0]?.rolePermissions as Record<string, string[]> | undefined) ?? {})
+      };
+      if (!Array.isArray(overrides[role])) {
+        overrides[role] = permissionsForRole(baseRole);
+        await db
+          .update(tenants)
+          .set({ rolePermissions: overrides, updatedAt: new Date() })
+          .where(eq(tenants.id, tenantId));
+      }
+    }
     const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
     const staffPasswordError = passwordPolicyError(rawPassword, { email, name });
     if (staffPasswordError) {
@@ -4447,12 +4477,21 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
       req.body?.phone !== undefined ? asTrimmedString(req.body.phone, 40) || null : cur.phone;
     const nextStatus = req.body?.status === 'suspended' ? 'suspended' : req.body?.status === 'active' ? 'active' : cur.status;
     const requestedRole = req.body?.role ? asTrimmedString(req.body.role, 40) : cur.role;
+    const tenantRowsForRoles = await db
+      .select({ rolePermissions: tenants.rolePermissions })
+      .from(tenants)
+      .where(eq(tenants.id, cur.tenantId))
+      .limit(1);
+    const tenantOverrides =
+      (tenantRowsForRoles[0]?.rolePermissions as Record<string, string[]> | undefined) ?? {};
     const validRoles = new Set([
       'super_admin', 'platform_support', 'org_admin', 'branch_admin', 'receptionist',
       'lab_scientist', 'lab_manager', 'lab_quality_officer', 'radiographer', 'sonographer',
       'radiologist', 'pharmacist', 'pharmacy_manager', 'cashier', 'finance_officer',
       'physician', 'patient'
     ]);
+    const isExistingCustomRole =
+      /^[a-z][a-z0-9_]{1,39}$/.test(requestedRole) && Array.isArray(tenantOverrides[requestedRole]);
     if (nextName.length < 2) {
       sendError(res, 400, 'Full name is required.', 'invalid_request');
       return;
@@ -4461,7 +4500,7 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
       sendError(res, 400, 'A valid email address is required.', 'invalid_email');
       return;
     }
-    if (!validRoles.has(requestedRole)) {
+    if (!validRoles.has(requestedRole) && !isExistingCustomRole) {
       sendError(res, 400, 'Unknown role.', 'invalid_role');
       return;
     }
@@ -6650,13 +6689,20 @@ apiRouter.get('/facility/role-permissions', async (req: Request, res: Response) 
       .from(tenants)
       .where(eq(tenants.id, authz.user.tenantId))
       .limit(1);
+    const overrides = (rows[0]?.rolePermissions as Record<string, string[]> | undefined) ?? {};
+    const customRoles = Object.keys(overrides)
+      .filter((role) => !CONFIGURABLE_FACILITY_ROLES.includes(role as (typeof CONFIGURABLE_FACILITY_ROLES)[number]))
+      .map((role) => ({ role, defaultPermissions: overrides[role] || [] }));
     res.json({
       ok: true,
-      roles: CONFIGURABLE_FACILITY_ROLES.map((role) => ({
-        role,
-        defaultPermissions: permissionsForRole(role)
-      })),
-      overrides: rows[0]?.rolePermissions ?? {}
+      roles: [
+        ...CONFIGURABLE_FACILITY_ROLES.map((role) => ({
+          role,
+          defaultPermissions: permissionsForRole(role)
+        })),
+        ...customRoles
+      ],
+      overrides
     });
   } catch (err) {
     handleRouteError(res, 'read facility role permissions', err);

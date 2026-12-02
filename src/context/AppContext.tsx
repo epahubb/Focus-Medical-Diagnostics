@@ -176,6 +176,7 @@ interface AppContextType {
     name: string;
     email: string;
     role: UserRole;
+    baseRole?: UserRole;
     designation: string;
     licenseNumber?: string;
     phone?: string;

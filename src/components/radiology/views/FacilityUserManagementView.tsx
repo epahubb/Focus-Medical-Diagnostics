@@ -31,6 +31,11 @@ const STAFF_ROLES: Array<{ value: UserRole; label: string; description: string }
   { value: 'radiologist', label: 'Radiologist', description: 'DICOM viewing, reporting and report verification.' },
   { value: 'radiographer', label: 'Radiographer', description: 'Worklist, acquisition and study uploads.' },
   { value: 'sonographer', label: 'Sonographer', description: 'Ultrasound worklist, capture and measurements.' },
+  { value: 'lab_scientist', label: 'Laboratory Scientist / Technician', description: 'Laboratory requests, results and bench work.' },
+  { value: 'lab_manager', label: 'Laboratory Manager', description: 'Laboratory validation, QC, catalogue and worklists.' },
+  { value: 'lab_quality_officer', label: 'Laboratory Quality Officer', description: 'Quality control, verification and critical alerts.' },
+  { value: 'pharmacist', label: 'Pharmacist', description: 'Prescription verification, dispensing and stock viewing.' },
+  { value: 'pharmacy_manager', label: 'Pharmacy Manager', description: 'Pharmacy stock, procurement, pricing and dispensing.' },
   { value: 'receptionist', label: 'Receptionist', description: 'Patients, requests, appointments and check-ins.' },
   { value: 'finance_officer', label: 'Finance Officer', description: 'Invoices, payments, refunds and revenue reports.' },
   { value: 'cashier', label: 'Cashier', description: 'Payments, receipts and daily settlement.' },
@@ -38,6 +43,15 @@ const STAFF_ROLES: Array<{ value: UserRole; label: string; description: string }
 ];
 
 const STAFF_ROLE_VALUES = new Set<string>(STAFF_ROLES.map((role) => role.value));
+const CUSTOM_ROLE_OPTION = '__custom__';
+
+const slugifyRole = (value: string) =>
+  value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
 
 const ROLE_LABELS: Record<string, string> = {
   super_admin: 'Platform Super Administrator',
@@ -101,7 +115,9 @@ interface FormState {
   branchId: string;
   name: string;
   email: string;
-  role: UserRole;
+  role: UserRole | typeof CUSTOM_ROLE_OPTION;
+  customRoleName: string;
+  baseRole: UserRole;
   designation: string;
   phone: string;
   password: string;
@@ -116,6 +132,8 @@ const emptyForm = (tenant: Tenant): FormState => ({
   name: '',
   email: '',
   role: 'org_admin',
+  customRoleName: '',
+  baseRole: 'branch_admin',
   designation: DEFAULT_DESIGNATIONS.org_admin || 'Facility Administrator',
   phone: '',
   password: '',
@@ -185,7 +203,8 @@ export const FacilityUserManagementView: React.FC = () => {
       .filter(
         (user) =>
           user.status !== 'deleted' &&
-          (STAFF_ROLE_VALUES.has(user.role) || user.role === 'platform_support')
+          user.role !== 'patient' &&
+          user.role !== 'super_admin'
       )
       .filter((user) => isSuperAdmin || user.tenantId === activeUser.tenantId)
       .sort((a, b) => {
@@ -244,7 +263,9 @@ export const FacilityUserManagementView: React.FC = () => {
       branchId: user.branchId,
       name: user.name,
       email: user.email,
-      role: user.role,
+      role: user.role as UserRole,
+      customRoleName: '',
+      baseRole: 'branch_admin',
       designation: user.designation || DEFAULT_DESIGNATIONS[user.role] || '',
       phone: user.phone || '',
       password: '',
@@ -282,12 +303,42 @@ export const FacilityUserManagementView: React.FC = () => {
       }
     }
 
+    let roleForSubmit: UserRole = form.role as UserRole;
+    let baseRoleForSubmit: UserRole | undefined;
+    if (form.mode === 'create' && form.role === CUSTOM_ROLE_OPTION) {
+      const customName = form.customRoleName.trim();
+      const customKey = slugifyRole(customName);
+      if (customName.length < 2 || customKey.length < 2) {
+        setError('Enter a custom role name with at least two letters.');
+        return;
+      }
+      if (
+        ['super_admin', 'platform_support', 'org_admin', 'patient'].includes(customKey) ||
+        customKey.startsWith('platform_')
+      ) {
+        setError('That custom role name is reserved. Choose another name.');
+        return;
+      }
+      if (!STAFF_ROLE_VALUES.has(form.baseRole)) {
+        setError('Select the base role whose permissions the custom role should inherit.');
+        return;
+      }
+      roleForSubmit = customKey as UserRole;
+      baseRoleForSubmit = form.baseRole;
+    }
+
     setBusy(true);
     const payload = {
       name: form.name.trim(),
       email: form.email.trim().toLowerCase(),
-      role: form.role,
-      designation: form.designation.trim() || DEFAULT_DESIGNATIONS[form.role] || 'Clinical Specialist',
+      role: roleForSubmit,
+      ...(baseRoleForSubmit ? { baseRole: baseRoleForSubmit } : {}),
+      designation:
+        form.designation.trim() ||
+        (form.role === CUSTOM_ROLE_OPTION
+          ? form.customRoleName.trim()
+          : DEFAULT_DESIGNATIONS[form.role as UserRole]) ||
+        'Clinical Specialist',
       phone: form.phone.trim(),
       branchId: form.branchId,
       ...(form.password ? { password: form.password } : {})
@@ -997,20 +1048,68 @@ export const FacilityUserManagementView: React.FC = () => {
                     value={form.role}
                     disabled={editingSelf}
                     onChange={(e) => {
-                      const role = e.target.value as UserRole;
-                      update({ role, designation: DEFAULT_DESIGNATIONS[role] || form.designation });
+                      const role = e.target.value as UserRole | typeof CUSTOM_ROLE_OPTION;
+                      update({
+                        role,
+                        designation:
+                          role === CUSTOM_ROLE_OPTION
+                            ? form.designation
+                            : DEFAULT_DESIGNATIONS[role as UserRole] || form.designation
+                      });
                     }}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
                   >
+                    {!STAFF_ROLES.some((role) => role.value === form.role) &&
+                      form.role !== CUSTOM_ROLE_OPTION && (
+                        <option value={form.role}>
+                          {ROLE_LABELS[form.role] || String(form.role).replace(/_/g, ' ')}
+                        </option>
+                      )}
                     {STAFF_ROLES.map((role) => (
                       <option key={role.value} value={role.value}>
                         {role.label}
                       </option>
                     ))}
+                    {form.mode === 'create' && (
+                      <option value={CUSTOM_ROLE_OPTION}>Add a custom role…</option>
+                    )}
                   </select>
+                  {form.mode === 'create' && form.role === CUSTOM_ROLE_OPTION && (
+                    <div className="mt-2 space-y-2 rounded-xl border border-sky-200 bg-sky-50 p-2.5">
+                      <label className="block text-[10px] font-semibold text-sky-900">
+                        Custom role name
+                        <input
+                          value={form.customRoleName}
+                          onChange={(e) => update({ customRoleName: e.target.value })}
+                          placeholder="e.g. Radiology Assistant"
+                          className="mt-1 w-full rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-900"
+                        />
+                      </label>
+                      <label className="block text-[10px] font-semibold text-sky-900">
+                        Inherit permissions from
+                        <select
+                          value={form.baseRole}
+                          onChange={(e) => update({ baseRole: e.target.value as UserRole })}
+                          className="mt-1 w-full rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-900"
+                        >
+                          {STAFF_ROLES.filter((role) => role.value !== 'org_admin').map((role) => (
+                            <option key={role.value} value={role.value}>
+                              {role.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <p className="text-[9px] text-sky-800">
+                        The role starts with the selected role&apos;s permissions. You can adjust them later in
+                        Access Control (RBAC).
+                      </p>
+                    </div>
+                  )}
                   <p className="mt-1 text-[10px] text-slate-400">
                     {editingSelf
                       ? 'You cannot change your own role or suspend your own account.'
+                      : form.role === CUSTOM_ROLE_OPTION
+                      ? 'Custom roles use the permissions of the selected base role.'
                       : STAFF_ROLES.find((role) => role.value === form.role)?.description}
                   </p>
                 </div>

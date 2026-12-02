@@ -606,6 +606,31 @@ test('15 super admin provisions and rotates facility administrator credentials',
   assert.ok(reopened);
 });
 
+test('15b facility admin can create a custom staff role from a base role', async () => {
+  const admin = await login('orgadmin@teapcare.test');
+  const email = `custom.role.${Date.now()}@example.com`;
+  const created = await admin.post('/api/users', {
+    name: 'Radiology Assistant Test',
+    email,
+    role: 'radiology_assistant',
+    baseRole: 'radiographer',
+    designation: 'Radiology Assistant',
+    password: 'CustomRole!23456',
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.user.role, 'radiology_assistant');
+
+  const roles = await admin.get('/api/facility/role-permissions');
+  assert.equal(roles.status, 200, JSON.stringify(roles.body));
+  const customRole = roles.body.roles.find((item: any) => item.role === 'radiology_assistant');
+  assert.ok(customRole, 'custom role must appear in access control');
+  assert.ok(
+    customRole.defaultPermissions.includes('radiology.study.acquire'),
+    'custom role inherits the base role permissions'
+  );
+});
+
 test('16 RBAC role permissions can be updated and reverted', async () => {
   const before = await superClient.get('/api/facility/role-permissions');
   assert.equal(before.status, 200, JSON.stringify(before.body));
