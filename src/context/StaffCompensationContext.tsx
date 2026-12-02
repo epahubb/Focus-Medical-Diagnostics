@@ -33,13 +33,12 @@ interface StaffCompensationContextType {
     payload: Partial<StaffCompensationProfile>
   ) => Promise<ApiResult<StaffCompensationProfile>>;
   saveRate: (payload: Partial<StaffProcedureRate>) => Promise<ApiResult<StaffProcedureRate>>;
+  saveRates: (
+    payloads: Partial<StaffProcedureRate>[]
+  ) => Promise<ApiResult<StaffProcedureRate[]>>;
   deleteRate: (id: string) => Promise<ApiResult<null>>;
   createAssignment: (
-    payload: Partial<ProcedureAssignment> & {
-      serviceDate?: string;
-      overrideWorkingDay?: boolean;
-      overrideReason?: string;
-    }
+    payload: Partial<ProcedureAssignment>
   ) => Promise<ApiResult<ProcedureAssignment>>;
   updateAssignmentStatus: (
     id: string,
@@ -206,6 +205,24 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
       return exists ? prev.map((item) => (item.id === rate.id ? rate : item)) : [rate, ...prev];
     });
     return { ok: true, data: rate };
+  };
+
+  const saveRates: StaffCompensationContextType['saveRates'] = async (payloads) => {
+    const result = await request<{ ok: boolean; rates: StaffProcedureRate[] }>(
+      '/api/staff-compensation/rates/bulk',
+      'POST',
+      { rates: payloads }
+    );
+    if (!result.ok || !Array.isArray(result.data?.rates)) {
+      return { ok: false, error: result.error || 'Procedure rates could not be saved.' };
+    }
+    const saved = result.data.rates;
+    setRates((prev) => {
+      const byId = new Map(prev.map((rate) => [rate.id, rate]));
+      saved.forEach((rate) => byId.set(rate.id, rate));
+      return Array.from(byId.values());
+    });
+    return { ok: true, data: saved };
   };
 
   const deleteRate: StaffCompensationContextType['deleteRate'] = async (id) => {
@@ -377,6 +394,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
         refresh,
         saveProfile,
         saveRate,
+        saveRates,
         deleteRate,
         createAssignment,
         updateAssignmentStatus,

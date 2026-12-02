@@ -850,7 +850,6 @@ export const staffCompensationProfiles = pgTable(
     baseSalary: doublePrecision('base_salary').notNull().default(0),
     salaryFrequency: text('salary_frequency').notNull().default('monthly'),
     payoutFrequency: text('payout_frequency').notNull().default('monthly'),
-    workingDays: jsonb('working_days').$type<number[]>().notNull().default([]),
     payoutProvider: text('payout_provider').notNull().default('manual'),
     payoutNetwork: text('payout_network'),
     payoutAccount: text('payout_account'),

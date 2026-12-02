@@ -56,27 +56,6 @@ export const StaffWorkerDetailModal: React.FC<StaffWorkerDetailModalProps> = ({
   onAssignWork
 }) => {
   const today = new Date().toISOString().slice(0, 10);
-  const dayLabels: Record<number, string> = {
-    1: 'Mon',
-    2: 'Tue',
-    3: 'Wed',
-    4: 'Thu',
-    5: 'Fri',
-    6: 'Sat',
-    7: 'Sun'
-  };
-  const scheduleLabel =
-    profile.workingDays && profile.workingDays.length > 0
-      ? profile.workingDays.map((day) => dayLabels[day] || String(day)).join(', ')
-      : 'No restriction';
-  const todayWeekday = (() => {
-    const day = new Date(`${today}T00:00:00.000Z`).getUTCDay();
-    return day === 0 ? 7 : day;
-  })();
-  const worksToday =
-    !profile.workingDays ||
-    profile.workingDays.length === 0 ||
-    profile.workingDays.includes(todayWeekday);
   const contractActive =
     (!profile.contractStart || today >= profile.contractStart.slice(0, 10)) &&
     (!profile.contractEnd || today <= profile.contractEnd.slice(0, 10));
@@ -151,8 +130,7 @@ export const StaffWorkerDetailModal: React.FC<StaffWorkerDetailModalProps> = ({
             </div>
             <h3 className="mt-0.5 text-lg font-bold text-slate-900">{staffName}</h3>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              {staffRole.replace(/_/g, ' ')} · {profile.employmentType} · {profile.payBasis.replace(/_/g, ' ')} ·{' '}
-              {scheduleLabel} · {worksToday ? 'available today' : 'off today'}
+              {staffRole.replace(/_/g, ' ')} · {profile.employmentType} · {profile.payBasis.replace(/_/g, ' ')}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 self-start">

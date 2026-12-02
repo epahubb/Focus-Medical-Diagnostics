@@ -42,7 +42,6 @@ interface ProfileForm {
   baseSalary: string;
   salaryFrequency: 'monthly' | 'biweekly';
   payoutFrequency: PayFrequency;
-  workingDays: number[];
   payoutProvider: PayoutProvider;
   payoutNetwork: string;
   payoutAccount: string;
@@ -56,24 +55,6 @@ interface ProfileForm {
 type CompensationTab = 'workers' | 'work' | 'payroll';
 type WorkerFilter = 'all' | 'active' | 'needs_setup' | 'ended';
 
-const WORKING_DAYS: Array<{ value: number; label: string }> = [
-  { value: 1, label: 'Mon' },
-  { value: 2, label: 'Tue' },
-  { value: 3, label: 'Wed' },
-  { value: 4, label: 'Thu' },
-  { value: 5, label: 'Fri' },
-  { value: 6, label: 'Sat' },
-  { value: 7, label: 'Sun' }
-];
-
-const workingDayLabel = (days?: number[]) =>
-  days && days.length > 0
-    ? days
-        .map((day) => WORKING_DAYS.find((item) => item.value === day)?.label)
-        .filter(Boolean)
-        .join(', ')
-    : 'No restriction';
-
 const emptyProfile = (userId = ''): ProfileForm => ({
   userId,
   employmentType: 'permanent',
@@ -81,7 +62,6 @@ const emptyProfile = (userId = ''): ProfileForm => ({
   baseSalary: '0',
   salaryFrequency: 'monthly',
   payoutFrequency: 'monthly',
-  workingDays: [],
   payoutProvider: 'manual',
   payoutNetwork: '',
   payoutAccount: '',
@@ -99,7 +79,6 @@ const profileToForm = (profile: StaffCompensationProfile): ProfileForm => ({
   baseSalary: String(profile.baseSalary),
   salaryFrequency: profile.salaryFrequency,
   payoutFrequency: profile.payoutFrequency || 'monthly',
-  workingDays: profile.workingDays || [],
   payoutProvider: profile.payoutProvider || 'manual',
   payoutNetwork: profile.payoutNetwork || '',
   payoutAccount: profile.payoutAccount || '',
@@ -133,7 +112,7 @@ export const StaffCompensationView: React.FC = () => {
     error,
     refresh,
     saveProfile,
-    saveRate,
+    saveRates,
     deleteRate,
     createAssignment,
     updateAssignmentStatus,
@@ -221,15 +200,18 @@ export const StaffCompensationView: React.FC = () => {
   const [profileForm, setProfileForm] = useState<ProfileForm | null>(null);
   const [profileEditingUserId, setProfileEditingUserId] = useState<string | null>(null);
   const [rateForm, setRateForm] = useState<{
-    id?: string;
     userId: string;
     role: string;
-    module: CompensationModule;
-    serviceCode: string;
-    serviceName: string;
-    feeAmount: string;
     effectiveFrom: string;
     effectiveTo: string;
+    rows: Array<{
+      key: string;
+      id?: string;
+      module: CompensationModule;
+      serviceCode: string;
+      serviceName: string;
+      feeAmount: string;
+    }>;
   } | null>(null);
   const [assignmentForm, setAssignmentForm] = useState<{
     module: CompensationModule;
@@ -239,9 +221,6 @@ export const StaffCompensationView: React.FC = () => {
     patientId: string;
     assignedUserId: string;
     assignmentRole: string;
-    serviceDate: string;
-    overrideWorkingDay: boolean;
-    overrideReason: string;
     notes: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -391,7 +370,6 @@ export const StaffCompensationView: React.FC = () => {
       baseSalary: Number(profileForm.baseSalary) || 0,
       salaryFrequency: profileForm.salaryFrequency,
       payoutFrequency: profileForm.payoutFrequency,
-      workingDays: profileForm.workingDays,
       payoutProvider: profileForm.payoutProvider,
       payoutNetwork: profileForm.payoutNetwork || null,
       payoutAccount: profileForm.payoutAccount || null,
@@ -411,6 +389,14 @@ export const StaffCompensationView: React.FC = () => {
     setMessage('Staff compensation profile saved.');
   };
 
+  const newRateRow = (module: CompensationModule = 'radiology') => ({
+    key: `rate-row-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    module,
+    serviceCode: '',
+    serviceName: '',
+    feeAmount: '0'
+  });
+
   const openRate = (rate?: {
     id?: string;
     userId?: string | null;
@@ -425,28 +411,64 @@ export const StaffCompensationView: React.FC = () => {
     setFormError('');
     setMessage('');
     setRateForm({
-      id: rate?.id,
       userId: rate?.userId || staffUsers[0]?.id || '',
       role: rate?.role || '',
-      module: rate?.module || 'radiology',
-      serviceCode: rate?.serviceCode || '',
-      serviceName: rate?.serviceName || '',
-      feeAmount: rate ? String(rate.feeAmount) : '0',
       effectiveFrom: rate?.effectiveFrom || new Date().toISOString().slice(0, 10),
-      effectiveTo: rate?.effectiveTo || ''
+      effectiveTo: rate?.effectiveTo || '',
+      rows: rate
+        ? [
+            {
+              key: `rate-row-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              id: rate.id,
+              module: rate.module,
+              serviceCode: rate.serviceCode,
+              serviceName: rate.serviceName,
+              feeAmount: String(rate.feeAmount)
+            }
+          ]
+        : [newRateRow('radiology')]
     });
   };
 
-  const rateProcedures = useMemo(() => {
-    if (!rateForm) return [];
-    return rateForm.module === 'radiology'
+  const proceduresForModule = (module: CompensationModule) =>
+    module === 'radiology'
       ? examCatalogue
           .filter((exam) => (exam.status || 'active') === 'active')
           .map((exam) => ({ code: exam.code, name: exam.name }))
       : testCatalogue
           .filter((test) => test.enabled)
           .map((test) => ({ code: test.code, name: test.name }));
-  }, [rateForm, examCatalogue, testCatalogue]);
+
+  const addRateRow = () => {
+    setRateForm((prev) =>
+      prev ? { ...prev, rows: [...prev.rows, newRateRow('radiology')] } : prev
+    );
+  };
+
+  const removeRateRow = (key: string) => {
+    setRateForm((prev) =>
+      prev ? { ...prev, rows: prev.rows.filter((row) => row.key !== key) } : prev
+    );
+  };
+
+  const updateRateRow = (
+    key: string,
+    patch: Partial<{
+      module: CompensationModule;
+      serviceCode: string;
+      serviceName: string;
+      feeAmount: string;
+    }>
+  ) => {
+    setRateForm((prev) =>
+      prev
+        ? {
+            ...prev,
+            rows: prev.rows.map((row) => (row.key === key ? { ...row, ...patch } : row))
+          }
+        : prev
+    );
+  };
 
   const saveRateForm = async () => {
     if (!rateForm) return;
@@ -454,30 +476,39 @@ export const StaffCompensationView: React.FC = () => {
       setFormError('Select a staff member or role.');
       return;
     }
-    if (!rateForm.serviceCode) {
-      setFormError('Select a procedure.');
+    if (rateForm.rows.length === 0) {
+      setFormError('Add at least one procedure rate.');
+      return;
+    }
+    const invalidRow = rateForm.rows.find(
+      (row) => !row.serviceCode || !Number.isFinite(Number(row.feeAmount)) || Number(row.feeAmount) < 0
+    );
+    if (invalidRow) {
+      setFormError('Select a procedure and enter a valid fee for every row.');
       return;
     }
     setBusy(true);
-    const result = await saveRate({
-      id: rateForm.id,
-      userId: rateForm.userId || null,
-      role: rateForm.role || null,
-      module: rateForm.module,
-      serviceCode: rateForm.serviceCode,
-      serviceName: rateForm.serviceName,
-      feeAmount: Number(rateForm.feeAmount) || 0,
-      effectiveFrom: rateForm.effectiveFrom || null,
-      effectiveTo: rateForm.effectiveTo || null,
-      active: true
-    });
+    const result = await saveRates(
+      rateForm.rows.map((row) => ({
+        id: row.id,
+        userId: rateForm.userId || null,
+        role: rateForm.role || null,
+        module: row.module,
+        serviceCode: row.serviceCode,
+        serviceName: row.serviceName,
+        feeAmount: Number(row.feeAmount) || 0,
+        effectiveFrom: rateForm.effectiveFrom || null,
+        effectiveTo: rateForm.effectiveTo || null,
+        active: true
+      }))
+    );
     setBusy(false);
     if (!result.ok) {
-      setFormError(result.error || 'Rate could not be saved.');
+      setFormError(result.error || 'Rates could not be saved.');
       return;
     }
     setRateForm(null);
-    setMessage('Procedure rate saved.');
+    setMessage(`${result.data?.length || 0} procedure rate(s) saved.`);
   };
 
   const moduleOrders = useMemo(() => {
@@ -510,28 +541,6 @@ export const StaffCompensationView: React.FC = () => {
     });
   }, [assignmentForm, selectedOrder, examCatalogue, testCatalogue]);
 
-  const assignmentProfile = assignmentForm
-    ? profiles.find((profile) => profile.userId === assignmentForm.assignedUserId)
-    : undefined;
-  const assignmentWeekday = (() => {
-    const raw = assignmentForm?.serviceDate;
-    if (!raw) return null;
-    const date = new Date(`${raw.slice(0, 10)}T00:00:00.000Z`);
-    if (Number.isNaN(date.getTime())) return null;
-    const day = date.getUTCDay();
-    return day === 0 ? 7 : day;
-  })();
-  const assignmentOutsideWorkingDays = Boolean(
-    assignmentProfile &&
-      assignmentWeekday &&
-      assignmentProfile.workingDays &&
-      assignmentProfile.workingDays.length > 0 &&
-      !assignmentProfile.workingDays.includes(assignmentWeekday)
-  );
-  const assignmentDayLabel = assignmentWeekday
-    ? WORKING_DAYS.find((day) => day.value === assignmentWeekday)?.label || ''
-    : '';
-
   const openAssignment = (assignedUserId?: string) => {
     setFormError('');
     setMessage('');
@@ -543,9 +552,6 @@ export const StaffCompensationView: React.FC = () => {
       patientId: '',
       assignedUserId: assignedUserId || eligibleStaffUsers[0]?.id || '',
       assignmentRole: 'Performer',
-      serviceDate: todayKey,
-      overrideWorkingDay: false,
-      overrideReason: '',
       notes: ''
     });
   };
@@ -554,15 +560,6 @@ export const StaffCompensationView: React.FC = () => {
     if (!assignmentForm) return;
     if (!assignmentForm.orderId || !assignmentForm.serviceCode || !assignmentForm.assignedUserId) {
       setFormError('Select an order, procedure and staff member.');
-      return;
-    }
-    if (
-      assignmentOutsideWorkingDays &&
-      (!assignmentForm.overrideWorkingDay || assignmentForm.overrideReason.trim().length < 3)
-    ) {
-      setFormError(
-        `This worker is not scheduled to work on ${assignmentDayLabel}. Tick the override and enter a reason.`
-      );
       return;
     }
     setBusy(true);
@@ -576,9 +573,6 @@ export const StaffCompensationView: React.FC = () => {
       patientId: assignmentForm.patientId || null,
       assignedUserId: assignmentForm.assignedUserId,
       assignmentRole: assignmentForm.assignmentRole,
-      serviceDate: assignmentForm.serviceDate,
-      overrideWorkingDay: assignmentForm.overrideWorkingDay,
-      overrideReason: assignmentForm.overrideReason,
       notes: assignmentForm.notes
     });
     setBusy(false);
@@ -976,7 +970,6 @@ export const StaffCompensationView: React.FC = () => {
                 <th className="px-4 py-3">Default procedure fee</th>
                 <th className="px-4 py-3">Payout</th>
                 <th className="px-4 py-3">Contract</th>
-                <th className="px-4 py-3">Working days</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Action</th>
               </tr>
@@ -1020,9 +1013,6 @@ export const StaffCompensationView: React.FC = () => {
                       {profileContractActive(profile) ? 'In contract' : 'Outside contract'}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-[10px] font-semibold text-slate-600">
-                    {workingDayLabel(profile.workingDays)}
-                  </td>
                   <td className="px-4 py-3">
                     <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${profile.active ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-500'}`}>
                       {profile.active ? 'Active' : 'Inactive'}
@@ -1047,7 +1037,7 @@ export const StaffCompensationView: React.FC = () => {
                 </tr>
               ))}
               {visibleProfiles.length === 0 && (
-                <tr><td colSpan={10} className="px-4 py-10 text-center text-xs text-slate-400">No compensation profiles match.</td></tr>
+                <tr><td colSpan={9} className="px-4 py-10 text-center text-xs text-slate-400">No compensation profiles match.</td></tr>
               )}
             </tbody>
           </table>
@@ -1491,51 +1481,6 @@ export const StaffCompensationView: React.FC = () => {
                 Contract end
                 <input type="date" value={profileForm.contractEnd} onChange={(event) => setProfileForm({ ...profileForm, contractEnd: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
               </label>
-              <div className="space-y-2 rounded-xl border border-slate-200 p-3 sm:col-span-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-600">Working days</span>
-                  <button
-                    type="button"
-                    onClick={() => setProfileForm({ ...profileForm, workingDays: [] })}
-                    className="text-[10px] font-bold text-[#2589FF] hover:underline"
-                  >
-                    No restriction
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {WORKING_DAYS.map((day) => {
-                    const selected = profileForm.workingDays.includes(day.value);
-                    return (
-                      <label
-                        key={day.value}
-                        className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold ${
-                          selected
-                            ? 'border-[#2589FF] bg-blue-50 text-blue-800'
-                            : 'border-slate-200 bg-white text-slate-600'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selected}
-                          onChange={() =>
-                            setProfileForm({
-                              ...profileForm,
-                              workingDays: selected
-                                ? profileForm.workingDays.filter((value) => value !== day.value)
-                                : [...profileForm.workingDays, day.value].sort((a, b) => a - b)
-                            })
-                          }
-                          className="h-3 w-3"
-                        />
-                        {day.label}
-                      </label>
-                    );
-                  })}
-                </div>
-                <p className="text-[10px] text-slate-400">
-                  Leave all unchecked for no restriction. Off-day assignments require an override reason.
-                </p>
-              </div>
               <label className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-600 sm:col-span-2">
                 <input type="checkbox" checked={profileForm.active} onChange={(event) => setProfileForm({ ...profileForm, active: event.target.checked })} />
                 Active compensation profile
@@ -1558,8 +1503,11 @@ export const StaffCompensationView: React.FC = () => {
 
       {rateForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl">
-            <h3 className="text-sm font-bold text-slate-900">Procedure rate</h3>
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-slate-900">Procedure rates</h3>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Add one or more procedures for the same staff member or role. All rows share the effective dates.
+            </p>
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Staff member
@@ -1576,31 +1524,6 @@ export const StaffCompensationView: React.FC = () => {
                 </select>
               </label>
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
-                Module
-                <select value={rateForm.module} onChange={(event) => setRateForm({ ...rateForm, module: event.target.value as CompensationModule, serviceCode: '', serviceName: '' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
-                  <option value="radiology">Radiology</option>
-                  <option value="lab">Laboratory</option>
-                </select>
-              </label>
-              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
-                Procedure
-                <select
-                  value={rateForm.serviceCode}
-                  onChange={(event) => {
-                    const procedure = rateProcedures.find((item) => item.code === event.target.value);
-                    setRateForm({ ...rateForm, serviceCode: event.target.value, serviceName: procedure?.name || event.target.value });
-                  }}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
-                >
-                  <option value="">Select procedure…</option>
-                  {rateProcedures.map((procedure) => <option key={procedure.code} value={procedure.code}>{procedure.code} — {procedure.name}</option>)}
-                </select>
-              </label>
-              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
-                Fee
-                <input type="number" min={0} value={rateForm.feeAmount} onChange={(event) => setRateForm({ ...rateForm, feeAmount: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
-              </label>
-              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Effective from
                 <input type="date" value={rateForm.effectiveFrom} onChange={(event) => setRateForm({ ...rateForm, effectiveFrom: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
               </label>
@@ -1609,10 +1532,82 @@ export const StaffCompensationView: React.FC = () => {
                 <input type="date" value={rateForm.effectiveTo} onChange={(event) => setRateForm({ ...rateForm, effectiveTo: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
               </label>
             </div>
+            <div className="mt-4 space-y-3">
+              {rateForm.rows.map((row, index) => {
+                const procedures = proceduresForModule(row.module);
+                return (
+                  <div key={row.key} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                        Procedure {index + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeRateRow(row.key)}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3 w-3" /> Remove
+                      </button>
+                    </div>
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[120px_minmax(0,1fr)_120px]">
+                      <select
+                        value={row.module}
+                        onChange={(event) =>
+                          updateRateRow(row.key, {
+                            module: event.target.value as CompensationModule,
+                            serviceCode: '',
+                            serviceName: ''
+                          })
+                        }
+                        className="rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-semibold"
+                      >
+                        <option value="radiology">Radiology</option>
+                        <option value="lab">Laboratory</option>
+                      </select>
+                      <select
+                        value={row.serviceCode}
+                        onChange={(event) => {
+                          const procedure = procedures.find((item) => item.code === event.target.value);
+                          updateRateRow(row.key, {
+                            serviceCode: event.target.value,
+                            serviceName: procedure?.name || event.target.value
+                          });
+                        }}
+                        className="rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-semibold"
+                      >
+                        <option value="">Select procedure…</option>
+                        {procedures.map((procedure) => (
+                          <option key={procedure.code} value={procedure.code}>
+                            {procedure.code} — {procedure.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min={0}
+                        value={row.feeAmount}
+                        onChange={(event) => updateRateRow(row.key, { feeAmount: event.target.value })}
+                        placeholder="Fee"
+                        className="rounded-xl border border-slate-200 px-2.5 py-2 font-mono text-xs font-semibold"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={addRateRow}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-teal-300 bg-teal-50 px-3 py-2 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add procedure
+              </button>
+            </div>
             {formError && <div className="mt-2 text-[11px] font-semibold text-rose-700">{formError}</div>}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setRateForm(null)} className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">Cancel</button>
-              <button type="button" onClick={() => void saveRateForm()} disabled={busy} className="rounded-xl bg-teal-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60">Save rate</button>
+              <button type="button" onClick={() => void saveRateForm()} disabled={busy || rateForm.rows.length === 0} className="rounded-xl bg-teal-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60">
+                Save {rateForm.rows.length} rate{rateForm.rows.length === 1 ? '' : 's'}
+              </button>
             </div>
           </div>
         </div>
@@ -1636,43 +1631,13 @@ export const StaffCompensationView: React.FC = () => {
               </label>
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Staff member
-                <select value={assignmentForm.assignedUserId} onChange={(event) => setAssignmentForm({ ...assignmentForm, assignedUserId: event.target.value, overrideWorkingDay: false, overrideReason: '' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                <select value={assignmentForm.assignedUserId} onChange={(event) => setAssignmentForm({ ...assignmentForm, assignedUserId: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
                   <option value="">Select staff…</option>
                   {eligibleStaffUsers.map((user) => <option key={user.id} value={user.id}>{staffOptionLabel(user)}</option>)}
                 </select>
                 {eligibleStaffUsers.length === 0 && (
                   <div className="text-[10px] font-semibold text-amber-700">
                     Predefine a per-procedure or mixed compensation profile before assigning procedures.
-                  </div>
-                )}
-                {assignmentOutsideWorkingDays && (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-[10px] font-semibold text-amber-900">
-                    This worker is not scheduled to work on {assignmentDayLabel}. Their working days are{' '}
-                    {workingDayLabel(assignmentProfile?.workingDays)}.
-                    <label className="mt-1 flex items-center gap-1.5 font-bold">
-                      <input
-                        type="checkbox"
-                        checked={assignmentForm.overrideWorkingDay}
-                        onChange={(event) =>
-                          setAssignmentForm({
-                            ...assignmentForm,
-                            overrideWorkingDay: event.target.checked,
-                            overrideReason: event.target.checked ? assignmentForm.overrideReason : ''
-                          })
-                        }
-                      />
-                      Assign outside working days
-                    </label>
-                    {assignmentForm.overrideWorkingDay && (
-                      <input
-                        value={assignmentForm.overrideReason}
-                        onChange={(event) =>
-                          setAssignmentForm({ ...assignmentForm, overrideReason: event.target.value })
-                        }
-                        placeholder="Reason for off-day assignment"
-                        className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-800"
-                      />
-                    )}
                   </div>
                 )}
               </label>
@@ -1682,16 +1647,12 @@ export const StaffCompensationView: React.FC = () => {
                   value={assignmentForm.orderId}
                   onChange={(event) => {
                     const order = moduleOrders.find((item) => item.id === event.target.value);
-                    const rawDate = (order as any)?.scheduledDate || (order as any)?.createdAt;
                     setAssignmentForm({
                       ...assignmentForm,
                       orderId: event.target.value,
                       serviceCode: '',
                       serviceName: '',
-                      patientId: order?.patientId || '',
-                      serviceDate: rawDate ? String(rawDate).slice(0, 10) : todayKey,
-                      overrideWorkingDay: false,
-                      overrideReason: ''
+                      patientId: order?.patientId || ''
                     });
                   }}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
@@ -1705,25 +1666,6 @@ export const StaffCompensationView: React.FC = () => {
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="space-y-1 text-[11px] font-semibold text-slate-600 sm:col-span-2">
-                Service / appointment date
-                <input
-                  type="date"
-                  value={assignmentForm.serviceDate}
-                  onChange={(event) =>
-                    setAssignmentForm({
-                      ...assignmentForm,
-                      serviceDate: event.target.value,
-                      overrideWorkingDay: false,
-                      overrideReason: ''
-                    })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold"
-                />
-                <span className="block text-[10px] font-medium text-slate-400">
-                  Used to check the worker&apos;s working days.
-                </span>
               </label>
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Procedure

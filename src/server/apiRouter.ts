@@ -173,7 +173,7 @@ import {
   sanitizeProcedureCommissions,
   type ReferralCommissionItem
 } from './commissions.ts';
-import { checkContractWindow, checkWorkingDay, completedSalaryPeriodFor, isPayoutDue, resolveProcedureFee } from './staffCompensation.ts';
+import { checkContractWindow, completedSalaryPeriodFor, isPayoutDue, resolveProcedureFee } from './staffCompensation.ts';
 import type { StaffSalaryPayment } from '../types/staffCompensation.ts';
 import { parseAgeEvidence } from './age.ts';
 import { buildReportVerificationCode } from '../utils/reportSecurity.ts';
@@ -1755,7 +1755,7 @@ apiRouter.put('/system-branding', async (req: Request, res: Response) => {
       role: authUser.role,
       module: 'White-Label Branding',
       action: 'Updated System Branding',
-      details: `Updated system name to "${systemName}"${logoUrl ? ' Â· Custom logo' : ''}${faviconUrl ? ' Â· Custom favicon' : ''}${loginBgUrl ? ' Â· Custom login backdrop' : ''}${websiteMediaCount > 0 ? ` Â· ${websiteMediaCount} custom website picture(s)` : ''}.`,
+      details: `Updated system name to "${systemName}"${logoUrl ? ' · Custom logo' : ''}${faviconUrl ? ' · Custom favicon' : ''}${loginBgUrl ? ' · Custom login backdrop' : ''}${websiteMediaCount > 0 ? ` · ${websiteMediaCount} custom website picture(s)` : ''}.`,
       timestamp: nowIso
     });
 
@@ -2137,7 +2137,7 @@ apiRouter.put('/subscription-plans', async (req: Request, res: Response) => {
       role: 'Platform Super Admin',
       module: 'SaaS Pricing & Plans',
       action: 'Updated Subscription Plan Pricing',
-      details: normalized.map((p) => `${p.name}: GHS ${p.monthlyGHS}/mo (GHS ${p.annualGHS}/yr)`).join(' Â· '),
+      details: normalized.map((p) => `${p.name}: GHS ${p.monthlyGHS}/mo (GHS ${p.annualGHS}/yr)`).join(' · '),
       timestamp: new Date().toISOString()
     });
 
@@ -4561,7 +4561,7 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
       role: authUser.role,
       module: 'User Administration',
       action: passwordChanged ? 'Reset User Password' : 'Update User Account',
-      details: `Updated ${cur.email} â†’ ${nextEmail}; role ${cur.role} â†’ ${nextRole}; status ${cur.status} â†’ ${nextStatus}${
+      details: `Updated ${cur.email} → ${nextEmail}; role ${cur.role} → ${nextRole}; status ${cur.status} → ${nextStatus}${
         passwordChanged ? '; password reset' : ''
       }.`,
       timestamp: nowIso
@@ -4774,7 +4774,7 @@ apiRouter.post('/tenants', async (req: Request, res: Response) => {
       id,
       name,
       code,
-      tagline: asTrimmedString(body.tagline || `${facilityType} Â· Precision Care & Diagnostics`, 300),
+      tagline: asTrimmedString(body.tagline || `${facilityType} · Precision Care & Diagnostics`, 300),
       phone,
       email,
       address,
@@ -4876,7 +4876,7 @@ apiRouter.post('/tenants', async (req: Request, res: Response) => {
         role: 'Platform Super Admin',
         module: 'Super Admin Governance',
         action: 'Secure Facility Registration',
-        details: `Onboarded ${name} (${code}) Â· ${licensingBody} ${accreditationNumber} Â· Org Admin ${adminEmail} Â· MFA ${mfaEnforced ? 'Enforced' : 'Optional'}`,
+        details: `Onboarded ${name} (${code}) · ${licensingBody} ${accreditationNumber} · Org Admin ${adminEmail} · MFA ${mfaEnforced ? 'Enforced' : 'Optional'}`,
         timestamp: nowIso
       });
     });
@@ -4934,7 +4934,7 @@ apiRouter.post('/public/register-facility', async (req: Request, res: Response) 
       return;
     }
     if (!TENANT_CODE_RE.test(code)) {
-      res.status(400).json({ error: 'Facility code must be 2â€“20 uppercase letters, numbers, or hyphens.' });
+      res.status(400).json({ error: 'Facility code must be 2–20 uppercase letters, numbers, or hyphens.' });
       return;
     }
     if (phone.length < 7 || !EMAIL_RE.test(email)) {
@@ -5044,7 +5044,7 @@ apiRouter.post('/public/register-facility', async (req: Request, res: Response) 
       id,
       name,
       code,
-      tagline: `${facilityType} Â· Integrated Diagnostic Operations`,
+      tagline: `${facilityType} · Integrated Diagnostic Operations`,
       phone,
       email,
       address,
@@ -5146,7 +5146,7 @@ apiRouter.post('/public/register-facility', async (req: Request, res: Response) 
         role: 'Facility Director',
         module: 'Self-Serve Facility Onboarding',
         action: 'Facility Application Submitted (Pending Review)',
-        details: `Submitted ${name} (${code}) on ${plan} plan for Super Admin verification Â· Modules: ${subscribedModules.join(', ')}`,
+        details: `Submitted ${name} (${code}) on ${plan} plan for Super Admin verification · Modules: ${subscribedModules.join(', ')}`,
         timestamp: nowIso
       });
     });
@@ -5188,7 +5188,7 @@ apiRouter.post('/public/sales-inquiry', async (req: Request, res: Response) => {
       type: 'email',
       recipient: workEmail,
       title: `TeapCare ${inquiryType === 'sales' ? 'Sales Enquiry' : 'Product Demo Request'} (${ref})`,
-      message: `${contactName} (${facilityName}) Â· Modules: ${modules.join(', ')} Â· Phone: ${phone}${message ? ` Â· Notes: ${message}` : ''}`,
+      message: `${contactName} (${facilityName}) · Modules: ${modules.join(', ')} · Phone: ${phone}${message ? ` · Notes: ${message}` : ''}`,
       timestamp: nowIso,
       status: 'logged'
     });
@@ -5455,7 +5455,7 @@ apiRouter.patch('/physician/affiliations/:id', async (req: Request, res: Respons
       role: authz.user.designation || authz.user.role,
       module: 'Physician Network',
       action: 'Physician Affiliation Decision',
-      details: `${affiliation.physicianName} (${affiliation.licenseNumber || 'licence not supplied'}): ${affiliation.status} â†’ ${status}.`,
+      details: `${affiliation.physicianName} (${affiliation.licenseNumber || 'licence not supplied'}): ${affiliation.status} → ${status}.`,
       timestamp: nowIso
     });
     res.json({ ok: true, status });
@@ -5519,7 +5519,7 @@ async function syncReferralCommission(referral: typeof physicianReferrals.$infer
     role: 'System',
     module: 'Referral Commissions',
     action: 'Referral Commission Eligibility Updated',
-    details: `${referral.referralNumber}: ${referral.commissionStatus} â†’ ${nextStatus}; invoice ${
+    details: `${referral.referralNumber}: ${referral.commissionStatus} → ${nextStatus}; invoice ${
       invoice?.invoiceNumber || 'not linked'
     }; amount ${referral.commissionAmount || 0}; procedure ${
       radiologyOrder?.status || labOrder?.status || 'not started'
@@ -5913,7 +5913,7 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
                   {
                     sliceIndex: 1,
                     thickness: '1.0 mm',
-                    description: `Image 1 Â· ${exam.name}`,
+                    description: `Image 1 · ${exam.name}`,
                     kvp: 120,
                     mas: 3.2,
                     renderPreset:
@@ -8644,7 +8644,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
       }
       const qty = Number(rawItem.quantity);
       if (!Number.isInteger(qty) || qty <= 0 || qty > 100) {
-        res.status(400).json({ error: 'Item quantity must be a positive whole number (1â€“100).' });
+        res.status(400).json({ error: 'Item quantity must be a positive whole number (1–100).' });
         return;
       }
 
@@ -8732,7 +8732,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
       if (payload.fulfilmentMode === 'delivery') {
         res.status(400).json({
           error:
-            'Regulatory restriction: Prescription (Rx) medications cannot be delivered. Only Over-the-Counter (OTC) medications qualify for courier delivery â€” please select Facility Pickup.'
+            'Regulatory restriction: Prescription (Rx) medications cannot be delivered. Only Over-the-Counter (OTC) medications qualify for courier delivery — please select Facility Pickup.'
         });
         return;
       }
@@ -8932,7 +8932,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
             rxNumber: rxNum,
             patientId: customerPatientId,
             doctorName: 'Uploaded Client Prescription Form',
-            diagnosis: 'Online Rx Pickup â€” Pharmacist Verification Required',
+            diagnosis: 'Online Rx Pickup — Pharmacist Verification Required',
             items: tenantMedItems.map((it) => {
               const medMeta = catalogMedById.get(it.catalogId);
               return {
@@ -8970,7 +8970,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
         if (labItems.length > 0) {
           const matchedTest = MASTER_LAB_CATALOGUE.find((t) => t.id === labItems[0].catalogId);
           const scheduledSlot = labItems.find((it) => it.scheduledDate)?.scheduledDate;
-          const slotNote = scheduledSlot ? ` Â· Appt: ${scheduledSlot.replace('T', ' ')}` : '';
+          const slotNote = scheduledSlot ? ` · Appt: ${scheduledSlot.replace('T', ' ')}` : '';
           const orderNum = `LIS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
           const labOrder: LabOrder = {
             id: `lo-mkt-${Date.now()}-${idx}`,
@@ -9035,7 +9035,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
                   {
                     sliceIndex: 1,
                     thickness: '1.0 mm',
-                    description: `Image 1 Â· ${it.name}`,
+                    description: `Image 1 · ${it.name}`,
                     kvp: 120,
                     mas: 3.2,
                     renderPreset: modality === 'US' ? 'abdomen_us' : modality === 'CT' ? 'brain_ct' : 'chest_xray'
@@ -9095,11 +9095,11 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
           estimatedEta:
             payload.fulfilmentMode === 'pickup'
               ? tenantHasRx
-                ? 'Pharmacist Verification & Pickup in 15â€“20 mins'
-                : 'Ready in 15â€“20 mins'
+                ? 'Pharmacist Verification & Pickup in 15–20 mins'
+                : 'Ready in 15–20 mins'
               : hasOnlyServices
               ? 'Phlebotomist / Appointment within 2 hrs'
-              : '35â€“50 mins Express Dispatch',
+              : '35–50 mins Express Dispatch',
           riderName: payload.fulfilmentMode === 'delivery' ? assignedRider.name : undefined,
           riderPhone: payload.fulfilmentMode === 'delivery' ? assignedRider.phone : undefined,
           createdAt: nowIso,
@@ -9237,7 +9237,7 @@ apiRouter.post('/delivery-orders/:id/advance', async (req: Request, res: Respons
       nextStep.status === 'delivered'
         ? 'Delivered'
         : nextStep.status === 'in_transit'
-        ? '10â€“15 mins away'
+        ? '10–15 mins away'
         : existing.estimatedEta;
     const nextTimeline = [
       ...existing.statusTimeline,
@@ -9890,7 +9890,7 @@ apiRouter.post('/appointments', async (req: Request, res: Response) => {
                   {
                     sliceIndex: 1,
                     thickness: '1.0 mm',
-                    description: `Image 1 Â· ${exam.name}`,
+                    description: `Image 1 · ${exam.name}`,
                     kvp: 120,
                     mas: 3.2,
                     renderPreset:
@@ -11005,7 +11005,7 @@ async function autoPayoutReferralCommission(
       role: 'System',
       module: 'Referral Commissions',
       action: 'Automatic Commission Payout Failed',
-      details: `${referral.referralNumber} Â· ${physician.name} Â· ${provider} could not pay ${formatCurrency(amount, tenant.currency)}: ${result.message}. The commission remains earned for manual settlement.`,
+      details: `${referral.referralNumber} · ${physician.name} · ${provider} could not pay ${formatCurrency(amount, tenant.currency)}: ${result.message}. The commission remains earned for manual settlement.`,
       timestamp: nowIso
     });
     return;
@@ -11785,7 +11785,7 @@ apiRouter.post('/payments/paystack/verify', async (req: Request, res: Response) 
       role: authUser.designation || authUser.role,
       module: 'Paystack Billing',
       action: 'Paystack Settlement Verified',
-      details: `Receipt ${applied.receipt.receiptNumber} Â· ${formatCurrency(applied.receipt.amount, facility?.currency)} for ${invoice.invoiceNumber} (Ref: ${reference}). Gateway verified: ${verifiedViaGateway}.`,
+      details: `Receipt ${applied.receipt.receiptNumber} · ${formatCurrency(applied.receipt.amount, facility?.currency)} for ${invoice.invoiceNumber} (Ref: ${reference}). Gateway verified: ${verifiedViaGateway}.`,
       timestamp: new Date().toISOString()
     });
 
@@ -13101,7 +13101,7 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
           phone,
           email,
           nationalId: '',
-          address: `Invited Patient Â· ${facility.name}`,
+          address: `Invited Patient · ${facility.name}`,
           bloodGroup: 'Unknown',
           genotype: 'Not Recorded',
           allergies: [],
@@ -13833,15 +13833,6 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
     const active = req.body?.active !== false;
     const contractStart = asTrimmedString(req.body?.contractStart, 40) || null;
     const contractEnd = asTrimmedString(req.body?.contractEnd, 40) || null;
-    const workingDays: number[] = Array.isArray(req.body?.workingDays)
-      ? Array.from(
-          new Set<number>(
-            req.body.workingDays
-              .map((day: unknown) => Number(day))
-              .filter((day: number) => Number.isInteger(day) && day >= 1 && day <= 7)
-          )
-        ).sort((a, b) => a - b)
-      : [];
     const notes = asTrimmedString(req.body?.notes, 1000) || null;
     if (employmentType === 'contract' && payBasis === 'salary') {
       sendError(
@@ -13877,7 +13868,6 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
       baseSalary: Number(baseSalary.toFixed(2)),
       salaryFrequency,
       payoutFrequency,
-      workingDays,
       payoutProvider,
       payoutNetwork,
       payoutAccount,
@@ -13901,7 +13891,6 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
           baseSalary: record.baseSalary,
           salaryFrequency: record.salaryFrequency,
           payoutFrequency: record.payoutFrequency,
-          workingDays: record.workingDays,
           payoutProvider: record.payoutProvider,
           payoutNetwork: record.payoutNetwork,
           payoutAccount: record.payoutAccount,
@@ -13921,7 +13910,7 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
       role: authUser.designation || authUser.role,
       module: 'Staff Compensation',
       action: 'Compensation Profile Saved',
-      details: `${targetRows[0].name}: ${employmentType} Â· ${payBasis} Â· salary ${baseSalary} Â· default procedure fee ${defaultProcedureFee}.`,
+      details: `${targetRows[0].name}: ${employmentType} · ${payBasis} · salary ${baseSalary} · default procedure fee ${defaultProcedureFee}.`,
       timestamp: now
     });
     res.json({ ok: true, profile: record });
@@ -14003,6 +13992,116 @@ apiRouter.post('/staff-compensation/rates', async (req: Request, res: Response) 
   }
 });
 
+apiRouter.post('/staff-compensation/rates/bulk', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!(await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.compensation.manage'))) {
+      sendError(res, 403, 'Only a facility administrator may change procedure rates.', 'permission_denied');
+      return;
+    }
+    const input = Array.isArray(req.body?.rates) ? req.body.rates.slice(0, 100) : [];
+    if (input.length === 0) {
+      sendError(res, 400, 'Add at least one procedure rate.', 'invalid_request');
+      return;
+    }
+    const existing = await db
+      .select()
+      .from(staffProcedureRates)
+      .where(eq(staffProcedureRates.tenantId, authUser.tenantId));
+    const now = new Date().toISOString();
+    const saved: Array<typeof staffProcedureRates.$inferSelect> = [];
+
+    for (const raw of input) {
+      const module = raw?.module === 'radiology' ? 'radiology' : 'lab';
+      const serviceCode = asTrimmedString(raw?.serviceCode, 60).toUpperCase();
+      const serviceName = asTrimmedString(raw?.serviceName, 160) || serviceCode;
+      const feeAmount = Math.max(0, Number(raw?.feeAmount) || 0);
+      const userId = asTrimmedString(raw?.userId, 120) || null;
+      const role = asTrimmedString(raw?.role, 60) || null;
+      const requestedId = asTrimmedString(raw?.id, 120);
+      if (!serviceCode || (!userId && !role)) {
+        sendError(res, 400, 'Select a staff member or role and provide a procedure code.', 'invalid_request');
+        return;
+      }
+      if (userId) {
+        const staffRows = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.id, userId), eq(users.tenantId, authUser.tenantId)))
+          .limit(1);
+        if (!staffRows[0]) {
+          sendError(res, 404, 'Staff account not found in this facility.', 'not_found');
+          return;
+        }
+      }
+      const matched = requestedId
+        ? existing.find((rate) => rate.id === requestedId)
+        : existing.find(
+            (rate) =>
+              rate.module === module &&
+              rate.serviceCode === serviceCode &&
+              ((userId && rate.userId === userId) || (!userId && role && rate.role === role))
+          );
+      const record = {
+        id: matched?.id || `rate-${crypto.randomUUID()}`,
+        tenantId: authUser.tenantId,
+        userId,
+        role,
+        module,
+        serviceCode,
+        serviceName,
+        feeAmount: Number(feeAmount.toFixed(2)),
+        effectiveFrom: asTrimmedString(raw?.effectiveFrom, 40) || now.slice(0, 10),
+        effectiveTo: asTrimmedString(raw?.effectiveTo, 40) || null,
+        active: raw?.active !== false,
+        createdAt: matched?.createdAt || now,
+        updatedAt: now
+      };
+      await db
+        .insert(staffProcedureRates)
+        .values(record)
+        .onConflictDoUpdate({
+          target: staffProcedureRates.id,
+          set: {
+            userId: record.userId,
+            role: record.role,
+            module: record.module,
+            serviceCode: record.serviceCode,
+            serviceName: record.serviceName,
+            feeAmount: record.feeAmount,
+            effectiveFrom: record.effectiveFrom,
+            effectiveTo: record.effectiveTo,
+            active: record.active,
+            updatedAt: record.updatedAt
+          }
+        });
+      const idx = existing.findIndex((rate) => rate.id === record.id);
+      if (idx >= 0) existing[idx] = record;
+      else existing.push(record);
+      saved.push(record);
+    }
+
+    await db.insert(auditLogs).values({
+      id: `log-rates-bulk-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Staff Compensation',
+      action: 'Procedure Rates Saved',
+      details: `${saved.length} procedure rate(s) saved.`,
+      timestamp: now
+    });
+    res.status(201).json({ ok: true, rates: saved });
+  } catch (err) {
+    handleRouteError(res, 'save staff procedure rates', err);
+  }
+});
+
 apiRouter.delete('/staff-compensation/rates/:id', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -14050,10 +14149,6 @@ apiRouter.post('/staff-compensation/assignments', async (req: Request, res: Resp
     const patientId = asTrimmedString(req.body?.patientId, 120) || null;
     const invoiceId = asTrimmedString(req.body?.invoiceId, 120) || null;
     const notes = asTrimmedString(req.body?.notes, 1000) || null;
-    const serviceDate =
-      asTrimmedString(req.body?.serviceDate, 40) || new Date().toISOString().slice(0, 10);
-    const overrideWorkingDay = req.body?.overrideWorkingDay === true;
-    const overrideReason = asTrimmedString(req.body?.overrideReason, 500);
     if (!orderId || !serviceCode || !assignedUserId) {
       sendError(res, 400, 'Order, procedure code and assigned staff member are required.', 'invalid_request');
       return;
@@ -14091,16 +14186,6 @@ apiRouter.post('/staff-compensation/assignments', async (req: Request, res: Resp
         400,
         contractCheck.message,
         contractCheck.reason === 'not_started' ? 'contract_not_started' : 'contract_ended'
-      );
-      return;
-    }
-    const workingDayCheck = checkWorkingDay(profile, serviceDate);
-    if (!workingDayCheck.ok && (!overrideWorkingDay || overrideReason.length < 3)) {
-      sendError(
-        res,
-        400,
-        `${workingDayCheck.message} Tick the off-day override and provide a reason to continue.`,
-        'outside_working_days'
       );
       return;
     }
@@ -14178,10 +14263,7 @@ apiRouter.post('/staff-compensation/assignments', async (req: Request, res: Resp
       feeAmount: Number(feeAmount.toFixed(2)),
       rateId: resolved.rateId,
       invoiceId,
-      notes:
-        !workingDayCheck.ok && overrideWorkingDay
-          ? `${notes ? `${notes} · ` : ''}Off-day assignment override: ${overrideReason}`
-          : notes,
+      notes,
       createdAt: now,
       updatedAt: now
     };
@@ -14208,11 +14290,7 @@ apiRouter.post('/staff-compensation/assignments', async (req: Request, res: Resp
       role: authUser.designation || authUser.role,
       module: 'Staff Compensation',
       action: 'Procedure Assigned',
-      details: `${serviceName} (${serviceCode}) assigned to ${staff.name} as ${assignmentRole}; fee ${assignment.feeAmount}.${
-        !workingDayCheck.ok && overrideWorkingDay
-          ? ` Off-day override for ${serviceDate}: ${overrideReason}.`
-          : ''
-      }`,
+      details: `${serviceName} (${serviceCode}) assigned to ${staff.name} as ${assignmentRole}; fee ${assignment.feeAmount}.`,
       timestamp: now
     });
     res.status(201).json({ ok: true, assignment });
@@ -14337,7 +14415,7 @@ apiRouter.patch('/staff-compensation/assignments/:id/status', async (req: Reques
       role: authUser.designation || authUser.role,
       module: 'Staff Compensation',
       action: 'Procedure Assignment Updated',
-      details: `${assignment.serviceName} (${assignment.serviceCode}) â†’ ${nextStatus}.`,
+      details: `${assignment.serviceName} (${assignment.serviceCode}) → ${nextStatus}.`,
       timestamp: now
     });
     res.json({ ok: true });
@@ -14454,7 +14532,7 @@ apiRouter.post('/staff-compensation/earnings/:id/payout', async (req: Request, r
         sendError(
           res,
           400,
-          'Add the staff memberâ€™s payout network and account number before using Paystack.',
+          'Add the staff member’s payout network and account number before using Paystack.',
           'payout_details_required'
         );
         return;
@@ -14490,7 +14568,7 @@ apiRouter.post('/staff-compensation/earnings/:id/payout', async (req: Request, r
         sendError(
           res,
           400,
-          'Add the staff memberâ€™s payout network and account number before using Hubtel.',
+          'Add the staff member’s payout network and account number before using Hubtel.',
           'payout_details_required'
         );
         return;
@@ -14892,7 +14970,7 @@ apiRouter.post('/staff-compensation/salary-payments/:id/payout', async (req: Req
         return;
       }
       if (!payoutNetwork || !payoutAccount) {
-        sendError(res, 400, 'Add the staff memberâ€™s payout network and account before using Paystack.', 'payout_details_required');
+        sendError(res, 400, 'Add the staff member’s payout network and account before using Paystack.', 'payout_details_required');
         return;
       }
       const result = await paystackTransferPayout({
@@ -14923,7 +15001,7 @@ apiRouter.post('/staff-compensation/salary-payments/:id/payout', async (req: Req
         return;
       }
       if (!payoutNetwork || !payoutAccount) {
-        sendError(res, 400, 'Add the staff memberâ€™s payout network and account before using Hubtel.', 'payout_details_required');
+        sendError(res, 400, 'Add the staff member’s payout network and account before using Hubtel.', 'payout_details_required');
         return;
       }
       const result = await hubtelTransferPayout({

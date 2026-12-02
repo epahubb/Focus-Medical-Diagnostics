@@ -608,7 +608,7 @@ async function createTablesIfMissing(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_staff_salary_user ON staff_salary_payments(user_id);`,
     `CREATE INDEX IF NOT EXISTS idx_staff_salary_status ON staff_salary_payments(status);`,
     `ALTER TABLE staff_compensation_profiles ADD COLUMN IF NOT EXISTS payout_frequency TEXT NOT NULL DEFAULT 'monthly';`,
-    `ALTER TABLE staff_compensation_profiles ADD COLUMN IF NOT EXISTS working_days JSONB NOT NULL DEFAULT '[]'::jsonb;`,
+    `ALTER TABLE staff_compensation_profiles DROP COLUMN IF EXISTS working_days;`,
     `ALTER TABLE staff_compensation_profiles ADD COLUMN IF NOT EXISTS payout_provider TEXT NOT NULL DEFAULT 'manual';`,
     `ALTER TABLE staff_compensation_profiles ADD COLUMN IF NOT EXISTS payout_network TEXT;`,
     `ALTER TABLE staff_compensation_profiles ADD COLUMN IF NOT EXISTS payout_account TEXT;`,
