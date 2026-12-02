@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Loader2, Power, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, KeyRound, Loader2, Power, ShieldAlert, Trash2 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { getAuthToken } from '../../../utils/authTokenStore';
 import type { SystemOperatingMode } from '../../../types';
@@ -31,7 +31,7 @@ async function request<T>(method: 'GET' | 'PUT', body?: unknown): Promise<
 }
 
 export const SystemMaintenanceView: React.FC = () => {
-  const { authenticatedUser, currentUser, setSystemOperatingMode } = useApp();
+  const { authenticatedUser, currentUser, setSystemOperatingMode, logout } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const [status, setStatus] = useState<SystemOperatingMode>(DEFAULT_STATUS);
   const [message, setMessage] = useState('');
@@ -39,6 +39,13 @@ export const SystemMaintenanceView: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [resetConfirmation, setResetConfirmation] = useState('');
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetMfaCode, setResetMfaCode] = useState('');
+  const [resetAcknowledged, setResetAcknowledged] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetSuccess, setResetSuccess] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -87,6 +94,62 @@ export const SystemMaintenanceView: React.FC = () => {
         ? 'Maintenance mode enabled. Non-administrator operations are paused and the notice is live on the login screen.'
         : 'Maintenance mode disabled. Normal operations have resumed.'
     );
+  };
+
+  const performFactoryReset = async () => {
+    if (
+      resetConfirmation !== 'DELETE ALL DATA' ||
+      !resetPassword ||
+      !resetMfaCode.trim() ||
+      !resetAcknowledged
+    ) {
+      setResetError('Complete the confirmation phrase, password, MFA code and acknowledgement.');
+      return;
+    }
+    if (
+      !window.confirm(
+        'This permanently deletes every clinical, financial, staff, configuration and audit record. The administrator account and facility are preserved. Continue?'
+      )
+    ) {
+      return;
+    }
+    setResetting(true);
+    setResetError('');
+    setResetSuccess('');
+    try {
+      const token = getAuthToken();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'TeapCare-SPA'
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const response = await fetch('/api/system/reset-data', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          confirmation: resetConfirmation,
+          password: resetPassword,
+          mfaCode: resetMfaCode.trim()
+        })
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setResetError((json as { error?: string }).error || 'The database reset failed.');
+        setResetting(false);
+        return;
+      }
+      setResetSuccess('All database data has been deleted. You will be signed out.');
+      setResetting(false);
+      window.setTimeout(() => {
+        void logout().finally(() => {
+          window.location.assign('/login');
+        });
+      }, 1600);
+    } catch {
+      setResetError('Unable to reach the platform service.');
+      setResetting(false);
+    }
   };
 
   return (
@@ -206,6 +269,90 @@ export const SystemMaintenanceView: React.FC = () => {
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> {success}
             </div>
           )}
+
+          <div className="rounded-2xl border border-rose-300 bg-rose-50 p-5">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-rose-900">
+              <Trash2 className="h-4 w-4" /> Delete all database data
+            </h3>
+            <div className="mt-3 space-y-2 rounded-xl border border-rose-200 bg-white/70 p-3 text-[11px] leading-relaxed text-rose-900">
+              <p className="font-bold">This is a permanent factory reset.</p>
+              <p>
+                Every patient, order, report, invoice, payment, staff, compensation, ledger, configuration and audit
+                record will be deleted. The signed-in super administrator account and the facility record are kept so
+                you can sign in again.
+              </p>
+              <p>This action cannot be undone.</p>
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-[11px] font-semibold text-rose-900 sm:col-span-2">
+                Type <span className="font-mono">DELETE ALL DATA</span> to confirm
+                <input
+                  value={resetConfirmation}
+                  onChange={(event) => setResetConfirmation(event.target.value)}
+                  placeholder="DELETE ALL DATA"
+                  autoComplete="off"
+                  className="w-full rounded-xl border border-rose-300 bg-white px-3 py-2 font-mono text-xs font-bold text-rose-900 focus:border-rose-500 focus:outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-rose-900">
+                Administrator password
+                <input
+                  type="password"
+                  value={resetPassword}
+                  onChange={(event) => setResetPassword(event.target.value)}
+                  autoComplete="current-password"
+                  className="w-full rounded-xl border border-rose-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-rose-500 focus:outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-rose-900">
+                Authenticator or recovery code
+                <div className="relative">
+                  <KeyRound className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-rose-400" />
+                  <input
+                    value={resetMfaCode}
+                    onChange={(event) => setResetMfaCode(event.target.value)}
+                    placeholder="6-digit code or recovery code"
+                    autoComplete="one-time-code"
+                    className="w-full rounded-xl border border-rose-300 bg-white py-2 pl-9 pr-3 font-mono text-xs font-semibold text-slate-900 focus:border-rose-500 focus:outline-none"
+                  />
+                </div>
+              </label>
+              <label className="flex items-start gap-2 rounded-xl border border-rose-200 bg-white/70 p-3 text-[11px] font-semibold text-rose-900 sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={resetAcknowledged}
+                  onChange={(event) => setResetAcknowledged(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-rose-400"
+                />
+                I understand that this permanently deletes all database records and cannot be undone.
+              </label>
+            </div>
+            {resetError && (
+              <div className="mt-3 flex items-start gap-2 rounded-xl border border-rose-300 bg-white p-3 text-[11px] font-semibold text-rose-800">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {resetError}
+              </div>
+            )}
+            {resetSuccess && (
+              <div className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] font-semibold text-emerald-800">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> {resetSuccess}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => void performFactoryReset()}
+              disabled={
+                resetting ||
+                resetConfirmation !== 'DELETE ALL DATA' ||
+                !resetPassword ||
+                !resetMfaCode.trim() ||
+                !resetAcknowledged
+              }
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-4 py-2 text-xs font-bold text-white hover:bg-rose-800 disabled:cursor-not-allowed disabled:bg-rose-200 disabled:text-rose-500"
+            >
+              {resetting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+              Permanently delete all data
+            </button>
+          </div>
         </>
       )}
     </div>

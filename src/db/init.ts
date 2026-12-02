@@ -1127,6 +1127,68 @@ export async function resetDatabaseToSeed(): Promise<void> {
   await seedLocalPacsNodesIfMissing();
 }
 
+/**
+ * Factory reset: removes every operational, clinical, financial, staff and
+ * configuration record while preserving only the signed-in administrator and
+ * their facility, so the platform remains usable after the reset.
+ */
+export async function resetDatabaseToClean(params: {
+  tenantId: string;
+  userId: string;
+  actorName: string;
+}): Promise<void> {
+  await ensureDbReady();
+  const tables = [
+    'journal_lines',
+    'journal_entries',
+    'ledger_accounts',
+    'payment_events',
+    'staff_salary_payments',
+    'staff_earnings',
+    'procedure_assignments',
+    'staff_procedure_rates',
+    'staff_compensation_profiles',
+    'report_versions',
+    'data_consents',
+    'file_objects',
+    'otp_challenges',
+    'sessions',
+    'facility_invitations',
+    'local_pacs_nodes',
+    'facility_messages',
+    'patient_appointments',
+    'physician_referrals',
+    'physician_affiliations',
+    'delivery_orders',
+    'module_state',
+    'lis_state',
+    'notifications',
+    'audit_logs',
+    'invoices',
+    'prescriptions',
+    'radiology_orders',
+    'lab_orders',
+    'medicines',
+    'patients'
+  ];
+  for (const table of tables) {
+    await db.execute(sql.raw(`DELETE FROM ${table}`));
+  }
+  await db.execute(sql`DELETE FROM users WHERE id <> ${params.userId}`);
+  await db.execute(sql`DELETE FROM tenants WHERE id <> ${params.tenantId}`);
+  await db.insert(auditLogs).values({
+    id: `log-factory-reset-${Date.now()}`,
+    tenantId: params.tenantId,
+    userName: params.actorName,
+    role: 'Platform Super Administrator',
+    module: 'System Maintenance',
+    action: 'Factory Data Reset',
+    details:
+      'All clinical, financial, staff, configuration and audit data was deleted. The acting administrator account and facility were preserved.',
+    timestamp: new Date().toISOString()
+  });
+}
+
 async function backfillMedicineLeafletsIfMissing(): Promise<void> {
   const catalogById = new Map<string, typeof MASTER_MEDICINE_CATALOGUE[number]>();
   [...MASTER_MEDICINE_CATALOGUE, ...PARTNER_FACILITY_MEDICINES].forEach((m) => {

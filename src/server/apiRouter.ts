@@ -3,7 +3,7 @@ import express, { type Request, type Response } from 'express';
 import dicomParser from 'dicom-parser';
 import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import { adminDb, db, databaseHealthCheck } from '../db/index.ts';
-import { ensureDbReady, resetDatabaseToSeed } from '../db/init.ts';
+import { ensureDbReady, resetDatabaseToClean, resetDatabaseToSeed } from '../db/init.ts';
 import {
   auditLogs,
   deliveryOrders,
@@ -15253,6 +15253,86 @@ apiRouter.get('/accounting/overview', async (req: Request, res: Response) => {
     res.json({ ok: true, ...overview });
   } catch (err) {
     handleRouteError(res, 'load accounting overview', err);
+  }
+});
+
+apiRouter.post('/system/reset-data', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (authUser.role !== 'super_admin') {
+      sendError(
+        res,
+        403,
+        'Only the platform super administrator may delete all database data.',
+        'permission_denied'
+      );
+      return;
+    }
+    const userRows = await db.select().from(users).where(eq(users.id, authUser.id)).limit(1);
+    const userRow = userRows[0];
+    if (!userRow) {
+      sendError(res, 404, 'Administrator account not found.', 'not_found');
+      return;
+    }
+    if (!userRow.mfaEnabled || !userRow.mfaSecretEncrypted) {
+      sendError(
+        res,
+        400,
+        'Enable multi-factor authentication before using the destructive reset.',
+        'mfa_required'
+      );
+      return;
+    }
+    const confirmation = asTrimmedString(req.body?.confirmation, 80);
+    const password = String(req.body?.password || '');
+    const mfaCode = asTrimmedString(req.body?.mfaCode, 40).replace(/\s+/g, '');
+    if (confirmation !== 'DELETE ALL DATA') {
+      sendError(res, 400, 'Type DELETE ALL DATA to confirm the reset.', 'confirmation_required');
+      return;
+    }
+    if (!password || !verifyPassword(password, userRow.passwordHash)) {
+      sendError(res, 403, 'The administrator password is incorrect.', 'invalid_password');
+      return;
+    }
+    let mfaVerified = false;
+    let remainingRecoveryCodes = userRow.mfaRecoveryCodeHashes || [];
+    const secret = decryptSecret(userRow.mfaSecretEncrypted);
+    if (secret && verifyTotp(secret, mfaCode)) {
+      mfaVerified = true;
+    } else {
+      const recovery = consumeRecoveryCode(mfaCode, userRow.mfaRecoveryCodeHashes);
+      if (recovery.ok) {
+        mfaVerified = true;
+        remainingRecoveryCodes = recovery.remainingHashes;
+      }
+    }
+    if (!mfaVerified) {
+      sendError(res, 403, 'The authenticator or recovery code is invalid.', 'invalid_mfa');
+      return;
+    }
+    if (remainingRecoveryCodes !== userRow.mfaRecoveryCodeHashes) {
+      await db
+        .update(users)
+        .set({ mfaRecoveryCodeHashes: remainingRecoveryCodes })
+        .where(eq(users.id, userRow.id));
+    }
+    logEvent('warn', 'database.factory_reset', {
+      actorUserId: authUser.id,
+      tenantId: authUser.tenantId
+    });
+    await resetDatabaseToClean({
+      tenantId: authUser.tenantId,
+      userId: authUser.id,
+      actorName: authUser.name
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    handleRouteError(res, 'factory reset database', err);
   }
 });
 
