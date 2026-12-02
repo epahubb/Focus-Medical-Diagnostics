@@ -32,7 +32,7 @@ export const RowAction = React.forwardRef<HTMLButtonElement, RowActionProps>(
     <button
       ref={ref}
       type={type}
-      className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2589FF]/40 disabled:cursor-not-allowed disabled:opacity-40 ${variantStyles[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2589FF]/40 disabled:cursor-not-allowed disabled:opacity-40 ${variantStyles[variant]} ${className}`}
       {...props}
     >
       {icon}
