@@ -6,6 +6,7 @@ export const FACILITY_ROLE_LABELS: Record<string, string> = {
   lab_quality_officer: 'Laboratory Quality Officer',
   radiographer: 'Radiographer',
   sonographer: 'Sonographer',
+  sonography_technician: 'Sonography Technician',
   radiologist: 'Radiologist',
   pharmacist: 'Pharmacist',
   pharmacy_manager: 'Pharmacy Manager',
@@ -167,6 +168,7 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'staff.earnings.view',
     'staff.earnings.payout',
     'facility.invitation.create',
+    'radiology.study.assign',
     'own.payment.make'
   ],
   lab_scientist: [
@@ -216,6 +218,20 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'patient.view',
     'patient.view.clinical',
     'radiology.study.acquire',
+    'radiology.study.assign',
+    'radiology.order.create',
+    'radiology.report.draft',
+    'radiology.report.verify',
+    'radiology.report.amend',
+    'radiology.export',
+    'report.verify',
+    'message.send'
+  ],
+  sonography_technician: [
+    'patient.view',
+    'patient.view.clinical',
+    'radiology.study.acquire',
+    'radiology.study.assign',
     'radiology.order.create',
     'message.send'
   ],

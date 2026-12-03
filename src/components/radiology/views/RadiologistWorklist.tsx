@@ -27,7 +27,17 @@ import {
 
 type SortKey = 'priority' | 'accession' | 'patient' | 'examination' | 'assigned' | 'status' | 'waiting';
 
-export const RadiologistWorklist: React.FC = () => {
+interface RadiologistWorklistProps {
+  modalityScope?: string;
+  title?: string;
+  description?: string;
+}
+
+export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
+  modalityScope,
+  title = 'Radiology Interpretation Worklist',
+  description = 'Studies assigned to you, prioritised by clinical urgency and interpretation waiting time.'
+}) => {
   const {
     currentTenant,
     authenticatedUser,
@@ -62,9 +72,10 @@ export const RadiologistWorklist: React.FC = () => {
       radiologyOrders.filter(
         (order) =>
           order.tenantId === currentTenant.id &&
+          (!modalityScope || order.modality === modalityScope) &&
           (canReviewAll || isStudyAssignedToClinician(order, activeUser))
       ),
-    [radiologyOrders, currentTenant.id, canReviewAll, activeUser]
+    [radiologyOrders, currentTenant.id, canReviewAll, activeUser, modalityScope]
   );
 
   const radiologistOptions = useMemo(
@@ -247,10 +258,8 @@ export const RadiologistWorklist: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Radiology Interpretation Worklist</h2>
-          <p className="text-xs text-slate-500">
-            Studies assigned to you, prioritised by clinical urgency and interpretation waiting time.
-          </p>
+          <h2 className="text-lg font-bold text-slate-900">{title}</h2>
+          <p className="text-xs text-slate-500">{description}</p>
         </div>
         <button
           type="button"

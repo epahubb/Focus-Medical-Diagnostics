@@ -11,6 +11,7 @@ import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
+import { StudyAssignmentView } from './StudyAssignmentView';
 import {
   getReportingStatus,
   REPORTING_STATUS_LABELS,
@@ -21,7 +22,7 @@ interface Props {
   menu: RadiologyNavMenu;
 }
 
-export const SonographerViews: React.FC<Props> = ({ menu }) => {
+export const SonographyTechnicianViews: React.FC<Props> = ({ menu }) => {
   const { currentTenant, authenticatedUser, currentUser, patients, radiologyOrders, updateRadiologyOrder, availableUsers } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const { acquireAndPushToPacs, setActiveMenu, pushToast } = useRadiology();
@@ -100,7 +101,7 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
       (user) =>
         user.tenantId === currentTenant.id &&
         user.status !== 'suspended' &&
-        (user.role === 'radiologist' || user.role === 'org_admin')
+        user.role === 'sonographer'
     )
     .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -116,10 +117,20 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
   };
 
   if (menu === 'sono_notifications') {
-    return <PortalNotificationsView title="Sonographer Notifications" />;
+    return <PortalNotificationsView title="Sonography Technician Notifications" />;
   }
   if (menu === 'sono_profile') {
-    return <PortalProfileView title="Sonographer Profile" />;
+    return <PortalProfileView title="Sonography Technician Profile" />;
+  }
+  if (menu === 'sono_assignment') {
+    return (
+      <StudyAssignmentView
+        title="Assign Ultrasound Studies"
+        description="Assign ultrasound studies to a sonographer. Only ultrasound studies can be assigned here."
+        scope="ultrasound"
+        technicianRestricted
+      />
+    );
   }
 
   if (menu === 'sono_images') {
@@ -255,7 +266,7 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
   if (menu === 'sono_dashboard') {
     return (
       <RadiologyOverviewDashboard
-        title="Sonographer Ultrasound Console"
+        title="Sonography Technician Ultrasound Console"
         subtitle="Manage ultrasound appointments, capture grayscale & Color Doppler images, record biometry, and submit preliminary findings."
       />
     );
@@ -428,7 +439,7 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
               ? 'Ultrasound Image Capture & Study Assignment'
               : menu === 'sono_measurements'
               ? 'Sonographic Biometry & Organ Measurements'
-              : 'Preliminary Sonographer Findings'}
+              : 'Preliminary Sonography Technician Findings'}
           </h2>
           <p className="text-xs text-slate-500">
             Measurements and preliminary findings transfer directly into the Radiologist reporting workstation.
@@ -572,7 +583,7 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Reporting Radiologist</label>
+              <label className="block font-semibold text-slate-700 mb-1">Reporting Sonographer</label>
               <select
                 value={assignedRadiologistName}
                 disabled={Boolean(selectedOrder.assignedRadiologist)}
@@ -589,12 +600,12 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
               <p className="mt-1 text-[10px] text-slate-500">
                 {selectedOrder.assignedRadiologist
                   ? `Already assigned to ${selectedOrder.assignedRadiologist}. Reassignment is managed by the Radiology Administrator.`
-                  : 'Choose a radiologist for this ultrasound study, or leave automatic assignment enabled.'}
+                  : 'Choose a sonographer for this ultrasound study, or leave automatic assignment enabled.'}
               </p>
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Preliminary Sonographer Findings</label>
+              <label className="block font-semibold text-slate-700 mb-1">Preliminary Sonography Technician Findings</label>
               <textarea
                 rows={5}
                 value={preliminaryNotes}

@@ -175,6 +175,7 @@ export type UserRole =
   | 'lab_quality_officer'
   | 'radiographer'
   | 'sonographer'
+  | 'sonography_technician'
   | 'radiologist'
   | 'pharmacist'
   | 'pharmacy_manager'

@@ -50,7 +50,17 @@ function historyStatus(order: RadiologyOrder): HistoryStatus {
 const radiologistOf = (order: RadiologyOrder) =>
   order.verifiedBy || order.reportedBy || order.assignedRadiologist || 'Radiologist';
 
-export const RadiologistReportHistory: React.FC = () => {
+interface RadiologistReportHistoryProps {
+  modalityScope?: string;
+  title?: string;
+  description?: string;
+}
+
+export const RadiologistReportHistory: React.FC<RadiologistReportHistoryProps> = ({
+  modalityScope,
+  title = 'Report History',
+  description = 'Signed, released and amended radiology reports with complete version traceability.'
+}) => {
   const {
     currentTenant,
     authenticatedUser,
@@ -80,9 +90,12 @@ export const RadiologistReportHistory: React.FC = () => {
   const verifiedOrders = useMemo(
     () =>
       radiologyOrders.filter(
-        (order) => order.tenantId === currentTenant.id && order.status === 'verified'
+        (order) =>
+          order.tenantId === currentTenant.id &&
+          order.status === 'verified' &&
+          (!modalityScope || order.modality === modalityScope)
       ),
-    [radiologyOrders, currentTenant.id]
+    [radiologyOrders, currentTenant.id, modalityScope]
   );
 
   const radiologistOptions = useMemo(
@@ -226,10 +239,8 @@ export const RadiologistReportHistory: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Report History</h2>
-          <p className="text-xs text-slate-500">
-            Signed, released and amended radiology reports with complete version traceability.
-          </p>
+          <h2 className="text-lg font-bold text-slate-900">{title}</h2>
+          <p className="text-xs text-slate-500">{description}</p>
         </div>
         <button
           type="button"

@@ -18,7 +18,8 @@ import { getRadiologyMenuLabel } from '../../config/radiologyNavigation';
 import { RadiologyAdminViews } from '../radiology/views/RadiologyAdminViews';
 import { RadiologistViews } from '../radiology/views/RadiologistViews';
 import { RadiographerViews } from '../radiology/views/RadiographerViews';
-import { SonographerViews } from '../radiology/views/SonographerViews';
+import { SonographyTechnicianViews } from '../radiology/views/SonographerViews';
+import { SonographerReportingViews } from '../radiology/views/SonographerReportingViews';
 import { RadReceptionViews } from '../radiology/views/RadReceptionViews';
 import { PacsAdminViews } from '../radiology/views/PacsAdminViews';
 import { ReferringClinicianViews } from '../radiology/views/ReferringClinicianViews';
@@ -240,7 +241,8 @@ export const RadiologyWorkspace: React.FC<{
             <RadiologistViews menu={activeMenu} searchQuery={globalSearch} />
           )}
           {activeRole === 'radiographer' && <RadiographerViews menu={activeMenu} />}
-          {activeRole === 'sonographer' && <SonographerViews menu={activeMenu} />}
+          {activeRole === 'sonographer' && <SonographerReportingViews menu={activeMenu} />}
+          {activeRole === 'sono_technician' && <SonographyTechnicianViews menu={activeMenu} />}
           {activeRole === 'rad_reception' && (
             <RadReceptionViews menu={activeMenu} searchQuery={globalSearch} />
           )}

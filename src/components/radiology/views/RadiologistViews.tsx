@@ -379,7 +379,11 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Structured Radiology Reporting Station</h2>
+            <h2 className="text-lg font-bold text-slate-900">
+              {activeUser.role === 'sonographer'
+                ? 'Structured Ultrasound Reporting Station'
+                : 'Structured Radiology Reporting Station'}
+            </h2>
             <p className="text-xs text-slate-500">
               Modality templates, clinical voice dictation, critical finding alerts, sign-off verification, and versioned amendments.
             </p>

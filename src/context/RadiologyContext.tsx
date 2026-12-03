@@ -52,7 +52,8 @@ export const RADIOLOGY_ROLE_TABS: Array<{
   { id: 'radiologist', label: 'Radiologist', shortDesc: 'DICOM Viewer & Reporting' },
   { id: 'rad_admin', label: 'Radiology Admin', shortDesc: 'Departments, Modalities & RBAC' },
   { id: 'radiographer', label: 'Radiographer', shortDesc: 'Worklist & Image Acquisition' },
-  { id: 'sonographer', label: 'Sonographer', shortDesc: 'Ultrasound Capture & Biometry' },
+  { id: 'sonographer', label: 'Sonographer', shortDesc: 'Ultrasound Interpretation & Reporting' },
+  { id: 'sono_technician', label: 'Sonography Technician', shortDesc: 'Ultrasound Capture & Biometry' },
   { id: 'rad_reception', label: 'Reception & Scheduling', shortDesc: 'Requests, Slots & Check-ins' },
   { id: 'pacs_admin', label: 'PACS Administrator', shortDesc: 'Orthanc, Storage & Compression' },
   { id: 'referring_clinician', label: 'Referring Clinician', shortDesc: 'Orders, Reports & Images' },
@@ -80,6 +81,8 @@ export function getPrimaryRadiologyRole(userRole?: UserRole): RadiologyPortalRol
       return 'radiographer';
     case 'sonographer':
       return 'sonographer';
+    case 'sonography_technician':
+      return 'sono_technician';
     case 'receptionist':
       return 'rad_reception';
     case 'cashier':
@@ -112,6 +115,8 @@ export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRo
       'pacs_admin',
       'rad_management',
       'radiologist',
+      'sonographer',
+      'sono_technician',
       'rad_reception',
       'rad_cashier'
     ];
@@ -120,8 +125,19 @@ export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRo
     // Facility leaders can inspect the PACS operations and management
     // analytics workspaces without creating a second account. Clinical
     // reporting remains protected by the server-side RBAC matrix.
-    return ['rad_admin', 'pacs_admin', 'rad_management', 'radiologist', 'rad_reception', 'rad_cashier'];
+    return [
+      'rad_admin',
+      'pacs_admin',
+      'rad_management',
+      'radiologist',
+      'sonographer',
+      'sono_technician',
+      'rad_reception',
+      'rad_cashier'
+    ];
   }
+  if (userRole === 'sonographer') return ['sonographer', 'sono_technician'];
+  if (userRole === 'sonography_technician') return ['sono_technician'];
   if (userRole === 'platform_support') return ['rad_management'];
   if (userRole === 'receptionist') {
     // Front desk can also cover the cashier desk: payments, receipts and the
@@ -146,7 +162,8 @@ export const RADIOLOGY_DEFAULT_MENU: Record<RadiologyPortalRole, RadiologyNavMen
   rad_admin: 'admin_dashboard',
   radiologist: 'rad_dashboard',
   radiographer: 'tech_dashboard',
-  sonographer: 'sono_dashboard',
+  sonographer: 'rad_dashboard',
+  sono_technician: 'sono_dashboard',
   rad_reception: 'rec_dashboard',
   pacs_admin: 'pacs_dashboard',
   referring_clinician: 'ref_dashboard',
@@ -1155,11 +1172,28 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       staffUsers.find((u) => u.status === 'active' && u.permissions.verifyReports)?.name ||
       currentTenant.adminName ||
       activeUser.name;
+    const facilitySonographer = availableUsers.find(
+      (u) =>
+        u.tenantId === activeTenantId &&
+        u.status !== 'suspended' &&
+        u.role === 'sonographer'
+    )?.name;
+    const isUltrasoundWorkflow = order.modality === 'US';
+    const requiresSonographer =
+      isUltrasoundWorkflow && ['sonography_technician', 'sonographer'].includes(activeUser.role);
     const assignedRad =
       order.assignedRadiologist ||
       payload.assignedRadiologistName ||
-      matchedWorkflow?.autoAssignRadiologist ||
-      facilityRadiologist;
+      (requiresSonographer
+        ? facilitySonographer
+        : matchedWorkflow?.autoAssignRadiologist || facilityRadiologist);
+    if (!assignedRad) {
+      pushToast(
+        'error',
+        'No sonographer is available for assignment. Ask the administrator to add an active sonographer.'
+      );
+      return;
+    }
     const matchedRadUser =
       availableUsers.find(
         (u) => u.tenantId === activeTenantId && u.name.trim().toLowerCase() === assignedRad.trim().toLowerCase()

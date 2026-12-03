@@ -6,6 +6,7 @@ export type RadiologyPortalRole =
   | 'radiologist'
   | 'radiographer'
   | 'sonographer'
+  | 'sono_technician'
   | 'rad_reception'
   | 'pacs_admin'
   | 'referring_clinician'
@@ -62,6 +63,7 @@ export type RadiologyNavMenu =
   | 'sono_measurements'
   | 'sono_reports'
   | 'sono_images'
+  | 'sono_assignment'
   | 'sono_notifications'
   | 'sono_profile'
   // Reception: Dashboard, Patient Registration, Patient Directory, Appointments, Service Requests, Check-ins
@@ -70,6 +72,7 @@ export type RadiologyNavMenu =
   | 'rec_patients'
   | 'rec_requests'
   | 'rec_appointments'
+  | 'rec_assignment'
   | 'rec_checkins'
   | 'rec_website_requests'
   | 'rec_notifications'

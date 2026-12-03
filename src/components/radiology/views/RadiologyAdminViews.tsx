@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import {
   Building2,
   Cpu,
@@ -23,6 +23,7 @@ import { buildModalityOptions } from '../../../config/radiologyModalities';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { BrandingSettingsView } from './BrandingSettingsView';
 import { FacilityUserManagementView } from './FacilityUserManagementView';
+import { StudyAssignmentView } from './StudyAssignmentView';
 import { RbacSettingsView } from './RbacSettingsView';
 import { UnifiedProceduresPricingView } from '../../diagnostics/UnifiedProceduresPricingView';
 import { StaffCompensationView } from '../../compensation/StaffCompensationView';
@@ -48,7 +49,7 @@ interface Props {
 }
 
 export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
-  const { currentTenant, currentUser, authenticatedUser, availableUsers, radiologyOrders, patients } = useApp();
+  const { currentTenant, currentUser, authenticatedUser } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const canCollectPayments = roleHasPermission(
     activeUser.role,
@@ -73,7 +74,6 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
     addModalityDevice,
     updateModalityStatus,
     deleteModalityDevice,
-    assignStudyToRadiologist,
     runDicomEcho,
     recordEquipmentQa,
     workflows,
@@ -91,7 +91,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   const [deptName, setDeptName] = useState('');
   const [deptCode, setDeptCode] = useState('');
   const [deptHead, setDeptHead] = useState('');
-  const [deptHours, setDeptHours] = useState('08:00 – 18:00 Daily');
+  const [deptHours, setDeptHours] = useState('08:00 â€“ 18:00 Daily');
   const [deptTat, setDeptTat] = useState(4);
   const [deptModalities, setDeptModalities] = useState<RadiologyModality[]>(['DX', 'US']);
 
@@ -119,7 +119,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
     return (
       <RadiologyOverviewDashboard
         title="Radiology Admin Portal"
-        subtitle="Manage radiology departments, imaging modalities, clinical staff permissions, and automated RIS–PACS workflows."
+        subtitle="Manage radiology departments, imaging modalities, clinical staff permissions, and automated RISâ€“PACS workflows."
       />
     );
   }
@@ -243,7 +243,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                     <div>
                       <div className="text-sm font-bold text-slate-900">{d.name}</div>
                       <div className="text-[11px] text-slate-500">
-                        <span className="font-mono">{d.code}</span> · {branch?.name || 'Main Branch'}
+                        <span className="font-mono">{d.code}</span> Â· {branch?.name || 'Main Branch'}
                       </div>
                     </div>
                   </div>
@@ -270,7 +270,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                   <div>
                     <div className="text-[11px] text-slate-400">Modalities &amp; SLA</div>
                     <div className="font-mono text-slate-800 font-semibold">
-                      {d.modalitiesSupported.join('/')} · {d.tatSlaHours}h
+                      {d.modalitiesSupported.join('/')} Â· {d.tatSlaHours}h
                     </div>
                   </div>
                 </div>
@@ -442,7 +442,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
         <TableToolbar
           search={modalitySearch}
           onSearchChange={setModalitySearch}
-          placeholder="Search modality, device, AE title, IP address or room…"
+          placeholder="Search modality, device, AE title, IP address or roomâ€¦"
           resultCount={filteredModalities.length}
           resultLabel="device"
           onClear={() => {
@@ -497,13 +497,13 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                         {m.name}
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        {m.manufacturer} · {m.roomLocation}
+                        {m.manufacturer} Â· {m.roomLocation}
                       </div>
                     </td>
                     <td className="py-3 px-4 font-mono text-[11px]">
                       <div className="font-semibold text-slate-800">{m.aeTitle}</div>
                       <div className="text-slate-400">
-                        {m.ipAddress}:{m.port} · MWL {m.mwlEnabled ? 'ON' : 'OFF'}
+                        {m.ipAddress}:{m.port} Â· MWL {m.mwlEnabled ? 'ON' : 'OFF'}
                       </div>
                     </td>
                     <td className="py-3 px-4">
@@ -572,131 +572,11 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   }
 
   if (menu === 'admin_study_assignment') {
-    const canAssign = roleHasPermission(
-      activeUser.role,
-      'radiology.study.assign',
-      currentTenant.rolePermissions
-    );
-    const candidates = availableUsers
-      .filter(
-        (user) =>
-          user.tenantId === currentTenant.id &&
-          user.status !== 'suspended' &&
-          (user.role === 'radiologist' || user.role === 'org_admin')
-      )
-      .sort((a, b) => a.name.localeCompare(b.name));
-    const assignmentOrders = radiologyOrders
-      .filter((order) => order.tenantId === currentTenant.id && order.status !== 'verified')
-      .sort((a, b) => {
-        const priority = { stat: 0, urgent: 1, routine: 2 };
-        return (
-          priority[a.priority] - priority[b.priority] ||
-          new Date(a.scheduledDate).getTime() - new Date(b.scheduledDate).getTime()
-        );
-      });
-
     return (
-      <div className="space-y-5">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-            <UserCheck className="h-5 w-5 text-[#2589FF]" /> Radiologist Assignment
-          </h2>
-          <p className="text-xs text-slate-500">
-            Assign or reassign studies to reporting radiologists. This control is restricted to
-            administrators with the study-assignment permission.
-          </p>
-        </div>
-
-        {!canAssign && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
-            Your role does not include radiology study assignment.
-          </div>
-        )}
-
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-left text-xs">
-              <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">Accession</th>
-                  <th className="px-4 py-3 font-semibold">Patient / Examination</th>
-                  <th className="px-4 py-3 font-semibold">Priority</th>
-                  <th className="px-4 py-3 font-semibold">Workflow</th>
-                  <th className="px-4 py-3 font-semibold">Assigned Radiologist</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {assignmentOrders.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
-                      No active studies require radiologist assignment.
-                    </td>
-                  </tr>
-                ) : (
-                  assignmentOrders.map((order) => {
-                    const patient = patients.find((item) => item.id === order.patientId);
-                    return (
-                      <tr key={order.id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-3">
-                          <div className="font-mono font-bold text-slate-900">
-                            {order.accessionNumber}
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            {new Date(order.scheduledDate).toLocaleString()}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-slate-800">{order.examName}</div>
-                          <div className="text-[10px] text-slate-500">
-                            {patient ? `${patient.firstName} ${patient.lastName}` : 'Patient'} ·{' '}
-                            {patient?.mrn}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase ${
-                              order.priority === 'stat'
-                                ? 'border-rose-200 bg-rose-50 text-rose-700'
-                                : order.priority === 'urgent'
-                                ? 'border-amber-200 bg-amber-50 text-amber-800'
-                                : 'border-slate-200 bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            {order.priority}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 capitalize text-slate-600">
-                          {order.status.replace('_', ' ')}
-                        </td>
-                        <td className="px-4 py-3">
-                          <select
-                            value={order.assignedRadiologist || ''}
-                            disabled={!canAssign}
-                            onChange={(event) => {
-                              const name = event.target.value;
-                              const clinician = candidates.find((item) => item.name === name);
-                              assignStudyToRadiologist(order.id, name, clinician?.id);
-                            }}
-                            aria-label={`Assign radiologist for ${order.accessionNumber}`}
-                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 disabled:opacity-50"
-                          >
-                            <option value="">Unassigned</option>
-                            {candidates.map((candidate) => (
-                              <option key={candidate.id} value={candidate.name}>
-                                {candidate.name}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
+      <StudyAssignmentView
+        title="Radiologist Assignment"
+        description="Assign or reassign imaging studies to the appropriate reporting radiologist or sonographer."
+      />
     );
   }
 
@@ -708,7 +588,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
     return (
       <div className="space-y-5">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Automated RIS–PACS Routing &amp; SLA Workflows</h2>
+          <h2 className="text-lg font-bold text-slate-900">Automated RISâ€“PACS Routing &amp; SLA Workflows</h2>
           <p className="text-xs text-slate-500">
             Configure automatic DICOM C-STORE routing, STAT study escalation, radiologist auto-assignment, and critical alert SMS triggers.
           </p>
@@ -730,7 +610,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                     <div>
                       <div className="text-sm font-bold text-slate-900">{wf.name}</div>
                       <div className="text-[11px] font-mono text-slate-500">
-                        Modality: {wf.modality} · Trigger: {wf.priorityTrigger.toUpperCase()} · SLA: {wf.slaMinutes}m
+                        Modality: {wf.modality} Â· Trigger: {wf.priorityTrigger.toUpperCase()} Â· SLA: {wf.slaMinutes}m
                       </div>
                     </div>
                   </div>
@@ -809,7 +689,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
       return (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
           You do not have permission to view pending payments. Ask the Facility Administrator to grant
-          “View pending payments” and “Record payments”.
+          â€œView pending paymentsâ€ and â€œRecord paymentsâ€.
         </div>
       );
     }
@@ -821,7 +701,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
       return (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
           You do not have permission to view payments and receipts. Ask the Facility Administrator to grant
-          “View payments and receipts”.
+          â€œView payments and receiptsâ€.
         </div>
       );
     }

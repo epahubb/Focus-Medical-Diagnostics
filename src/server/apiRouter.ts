@@ -4382,7 +4382,7 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
 
     const STAFF_ROLES = new Set([
       'org_admin', 'branch_admin', 'receptionist', 'lab_scientist', 'lab_manager',
-      'lab_quality_officer', 'radiographer', 'sonographer', 'radiologist', 'pharmacist',
+      'lab_quality_officer', 'radiographer', 'sonographer', 'sonography_technician', 'radiologist', 'pharmacist',
       'pharmacy_manager', 'cashier', 'finance_officer', 'physician'
     ]);
     const isCustomRole =
@@ -4720,7 +4720,7 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
     const validRoles = new Set([
       'super_admin', 'platform_support', 'org_admin', 'branch_admin', 'receptionist',
       'lab_scientist', 'lab_manager', 'lab_quality_officer', 'radiographer', 'sonographer',
-      'radiologist', 'pharmacist', 'pharmacy_manager', 'cashier', 'finance_officer',
+      'sonography_technician', 'radiologist', 'pharmacist', 'pharmacy_manager', 'cashier', 'finance_officer',
       'physician', 'patient'
     ]);
     const isExistingCustomRole =
@@ -7676,6 +7676,7 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
       'radiologist',
       'radiographer',
       'sonographer',
+      'sonography_technician',
       'receptionist'
     ]);
     if (!authUser) return;
@@ -7696,7 +7697,7 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
         (o.assignedRadiologistId || null) !== (existing[0].assignedRadiologistId || null) ||
         (o.assignedRadiologist || null) !== (existing[0].assignedRadiologist || null);
       const canAssignOnAcquisition =
-        ['radiographer', 'sonographer'].includes(authUser.role) &&
+        ['radiographer', 'sonographer', 'sonography_technician'].includes(authUser.role) &&
         !existing[0].assignedRadiologistId &&
         !existing[0].assignedRadiologist &&
         o.status === 'acquired' &&
@@ -7710,7 +7711,7 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
       }
     }
 
-    const canWriteRadReport = ['super_admin', 'org_admin', 'radiologist'].includes(authUser.role);
+    const canWriteRadReport = ['super_admin', 'org_admin', 'radiologist', 'sonographer'].includes(authUser.role);
     if ((o.status === 'reported' || o.status === 'verified') && !canWriteRadReport) {
       res.status(403).json({ error: 'Only authorised Radiologists or Facility Admins may submit or verify imaging reports.' });
       return;
@@ -7962,6 +7963,7 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       'radiologist',
       'radiographer',
       'sonographer',
+      'sonography_technician',
       'receptionist'
     ]);
     if (!authUser) return;
@@ -7992,7 +7994,7 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       return;
     }
 
-    const canWriteRadReport = ['super_admin', 'org_admin', 'radiologist'].includes(authUser.role);
+    const canWriteRadReport = ['super_admin', 'org_admin', 'radiologist', 'sonographer'].includes(authUser.role);
     if ((o.status === 'reported' || o.status === 'verified') && !canWriteRadReport) {
       res.status(403).json({ error: 'Only authorised Radiologists or Facility Admins may submit or verify imaging reports.' });
       return;
@@ -8064,7 +8066,7 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
     }
 
     const acquisitionAssignmentAllowed =
-      ['radiographer', 'sonographer'].includes(authUser.role) &&
+      ['radiographer', 'sonographer', 'sonography_technician'].includes(authUser.role) &&
       !existing[0].assignedRadiologistId &&
       !existing[0].assignedRadiologist &&
       o.status === 'acquired' &&
@@ -8080,6 +8082,37 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
         ? o.assignedRadiologist
         : existing[0].assignedRadiologist
       : existing[0].assignedRadiologist;
+
+    if (
+      canSetAssignment &&
+      ['sonography_technician', 'sonographer'].includes(authUser.role) &&
+      (nextAssignedId || nextAssignedName)
+    ) {
+      if (existing[0].modality !== 'US') {
+        res.status(403).json({
+          error: 'Sonography staff may only assign ultrasound studies to a sonographer.'
+        });
+        return;
+      }
+      const assignedTargetRows = nextAssignedId
+        ? await db.select().from(users).where(eq(users.id, nextAssignedId)).limit(1)
+        : await db
+            .select()
+            .from(users)
+            .where(
+              and(
+                eq(users.tenantId, existing[0].tenantId),
+                eq(users.name, nextAssignedName || '')
+              )
+            )
+            .limit(1);
+      if (assignedTargetRows[0]?.role !== 'sonographer') {
+        res.status(403).json({
+          error: 'Ultrasound studies must be assigned to a sonographer.'
+        });
+        return;
+      }
+    }
 
     const newlyReported = o.status === 'reported' && existing[0].status !== 'reported';
     const newlyVerified = o.status === 'verified' && existing[0].status !== 'verified';
@@ -8190,7 +8223,7 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       // the reporting radiologist is only paid once the report is issued.
       const completeRoles =
         o.status === 'acquired'
-          ? ['Radiographer', 'Sonographer']
+          ? ['Radiographer', 'Sonographer', 'Sonography Technician']
           : undefined;
       await syncProcedureAssignmentsForOrder({
         tenantId: existing[0].tenantId,
@@ -12579,7 +12612,8 @@ const DICOMWEB_CLINICAL_ROLES = [
   'branch_admin',
   'radiologist',
   'radiographer',
-  'sonographer'
+  'sonographer',
+  'sonography_technician'
 ];
 
 async function authorizeDicomStudy(

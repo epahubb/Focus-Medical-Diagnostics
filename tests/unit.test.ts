@@ -711,10 +711,14 @@ test('radiology workspace routing grants leaders PACS and management access', as
     'pacs_admin',
     'rad_management',
     'radiologist',
+    'sonographer',
+    'sono_technician',
     'rad_reception',
     'rad_cashier'
   ]);
   assert.deepEqual(getAllowedRadiologyRoles('receptionist'), ['rad_reception', 'rad_cashier']);
+  assert.deepEqual(getAllowedRadiologyRoles('sonographer'), ['sonographer', 'sono_technician']);
+  assert.deepEqual(getAllowedRadiologyRoles('sonography_technician'), ['sono_technician']);
   assert.deepEqual(getAllowedRadiologyRoles('lab_scientist'), []);
   assert.deepEqual(getAllowedRadiologyRoles('pharmacist'), []);
 });

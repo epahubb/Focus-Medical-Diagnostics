@@ -121,7 +121,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
     'lab.order.create','radiology.order.create','finance.invoice.create','finance.payment.record',
     'finance.payment.pending.view','finance.receipt.view','finance.receipt.print','referral.create',
     'finance.report.view','finance.accounting.view','staff.earnings.view','staff.earnings.payout',
-    'facility.invitation.create','own.payment.make'
+    'facility.invitation.create','radiology.study.assign','own.payment.make'
   ],
   lab_scientist: [
     'patient.view','patient.view.clinical','lab.order.create','lab.result.enter','lab.qc.manage',
@@ -140,7 +140,13 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
     'patient.view','patient.view.clinical','radiology.study.acquire','radiology.order.create','message.send'
   ],
   sonographer: [
-    'patient.view','patient.view.clinical','radiology.study.acquire','radiology.order.create','message.send'
+    'patient.view','patient.view.clinical','radiology.study.acquire','radiology.study.assign',
+    'radiology.order.create','radiology.report.draft','radiology.report.verify','radiology.report.amend',
+    'radiology.export','report.verify','message.send'
+  ],
+  sonography_technician: [
+    'patient.view','patient.view.clinical','radiology.study.acquire','radiology.study.assign',
+    'radiology.order.create','message.send'
   ],
   radiologist: [
     'patient.view','patient.view.clinical','radiology.study.assign','radiology.catalog.manage','radiology.report.draft',
@@ -217,6 +223,7 @@ export const CONFIGURABLE_FACILITY_ROLES = [
   'lab_quality_officer',
   'radiographer',
   'sonographer',
+  'sonography_technician',
   'radiologist',
   'pharmacist',
   'pharmacy_manager',

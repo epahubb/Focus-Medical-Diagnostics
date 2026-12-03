@@ -131,10 +131,20 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'tech_profile', label: 'My Profile', icon: Users }
   ],
   sonographer: [
+    { id: 'rad_dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'rad_worklist', label: 'Ultrasound Worklist', icon: ClipboardList },
+    { id: 'rad_viewer', label: 'DICOM Viewer', icon: MonitorPlay },
+    { id: 'rad_reporting', label: 'Ultrasound Reporting', icon: FileText },
+    { id: 'rad_history', label: 'Report History', icon: History },
+    { id: 'rad_notifications', label: 'Notifications', icon: Bell },
+    { id: 'rad_profile', label: 'My Profile', icon: Users }
+  ],
+  sono_technician: [
     { id: 'sono_dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'sono_worklist', label: 'Ultrasound Worklist', icon: ClipboardList },
     { id: 'sono_appointments', label: 'Patient Queue', icon: Calendar },
     { id: 'sono_capture', label: 'Capture & Measurements', icon: Camera },
+    { id: 'sono_assignment', label: 'Assign Ultrasound Studies', icon: UserCheck, permission: 'radiology.study.assign' },
     { id: 'sono_images', label: 'Image Management', icon: MonitorPlay },
     { id: 'sono_notifications', label: 'Notifications', icon: Bell },
     { id: 'sono_profile', label: 'My Profile', icon: Users }
@@ -144,6 +154,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'rec_register', label: 'Patients & Registration', icon: UserPlus },
     { id: 'rec_appointments', label: 'Appointments', icon: CalendarClock },
     { id: 'rec_requests', label: 'Service Requested', icon: FilePlus2 },
+    { id: 'rec_assignment', label: 'Study Assignment', icon: UserCheck, permission: 'radiology.study.assign' },
     { id: 'rec_checkins', label: 'Patient Check-in', icon: UserCheck },
     { id: 'rec_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
     { id: 'cash_pending', label: 'Pending Payments', icon: Clock, permission: 'finance.payment.pending.view' },

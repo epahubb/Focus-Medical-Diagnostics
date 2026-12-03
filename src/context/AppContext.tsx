@@ -688,6 +688,7 @@ export function getDefaultPortalForRole(role: UserRole): PortalType {
     case 'radiologist':
     case 'radiographer':
     case 'sonographer':
+    case 'sonography_technician':
       return 'radiology';
     case 'pharmacist':
     case 'pharmacy_manager':
@@ -2970,7 +2971,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const existingOrder = radiologyOrders.find(o => o.id === orderId);
     const tenant = tenants.find((t) => t.id === (existingOrder?.tenantId || currentTenant.id)) || currentTenant;
     const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
-    const radProfile = resolveStaffProfile(radiologist, staffPool, tenant.id, ['radiologist', 'org_admin']);
+    const radProfile = resolveStaffProfile(radiologist, staffPool, tenant.id, [
+      'radiologist',
+      'sonographer',
+      'org_admin'
+    ]);
     const techProfile = resolveStaffProfile(
       existingOrder?.technologistName || 'Imaging Technologist',
       staffPool,

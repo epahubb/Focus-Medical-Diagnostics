@@ -8,6 +8,7 @@ import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { ReceptionPatientRegistryView } from './ReceptionPatientRegistryView';
 import { ReceptionServiceRequestsView } from './ReceptionServiceRequestsView';
+import { StudyAssignmentView } from './StudyAssignmentView';
 import { WebsiteCallbackRequestsView } from './WebsiteCallbackRequestsView';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { TableToolbar } from '../../common/TableToolbar';
@@ -260,6 +261,14 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
 
   if (menu === 'rec_website_requests') {
     return <WebsiteCallbackRequestsView />;
+  }
+  if (menu === 'rec_assignment') {
+    return (
+      <StudyAssignmentView
+        title="Study Assignment"
+        description="Assign imaging studies to the appropriate reporting radiologist or sonographer."
+      />
+    );
   }
   if (menu === 'rec_notifications') {
     return <PortalNotificationsView title="Reception Notifications" />;
