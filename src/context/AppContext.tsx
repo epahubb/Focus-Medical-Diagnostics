@@ -48,6 +48,52 @@ import { getAuthToken, setAuthToken } from '../utils/authTokenStore';
 import { formatCurrency } from '../utils/currency';
 import type { LisTestDefinition } from '../types/laboratory';
 
+const BRANDING_PREVIEW_KEY = 'teapcare.branding-preview.v1';
+
+/** Last-known public branding so the very first paint (splash screen) can use
+ * the configured logo before the network bootstrap finishes. Only non-secret
+ * display fields are cached. */
+function readCachedBrandingPreview(): Partial<SystemBranding> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(BRANDING_PREVIEW_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<SystemBranding> | null;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const preview: Partial<SystemBranding> = {};
+    if (typeof parsed.systemName === 'string') preview.systemName = parsed.systemName;
+    if (typeof parsed.systemTagline === 'string') preview.systemTagline = parsed.systemTagline;
+    if (typeof parsed.brandColor === 'string') preview.brandColor = parsed.brandColor;
+    if (typeof parsed.brandColorContrast === 'string') {
+      preview.brandColorContrast = parsed.brandColorContrast;
+    }
+    if (typeof parsed.logoUrl === 'string') preview.logoUrl = parsed.logoUrl;
+    if (typeof parsed.faviconUrl === 'string') preview.faviconUrl = parsed.faviconUrl;
+    return preview;
+  } catch {
+    return {};
+  }
+}
+
+function writeCachedBrandingPreview(branding: SystemBranding): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      BRANDING_PREVIEW_KEY,
+      JSON.stringify({
+        systemName: branding.systemName,
+        systemTagline: branding.systemTagline,
+        brandColor: branding.brandColor,
+        brandColorContrast: branding.brandColorContrast,
+        logoUrl: branding.logoUrl,
+        faviconUrl: branding.faviconUrl
+      })
+    );
+  } catch {
+    // A very large logo can exceed the browser quota; the live state still works.
+  }
+}
+
 const GUEST_USER_FALLBACK: User = {
   id: 'usr-guest',
   tenantId: 'tenant-epahubb',
@@ -762,7 +808,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [supportSessionTenant, setSupportSessionTenant] = useState<Tenant | null>(null);
   const [moduleState, setModuleState] = useState<Record<string, unknown>>({});
   const [lisStateMap, setLisStateMap] = useState<Record<string, unknown>>({});
-  const [systemBranding, setSystemBranding] = useState<SystemBranding>({
+  const [systemBranding, setSystemBranding] = useState<SystemBranding>(() => ({
     systemName: 'Focus Medical Diagnostics',
     systemTagline: 'Integrated Diagnostic Management Platform',
     brandColor: '#0F766E',
@@ -777,8 +823,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     heroImageUrl: '',
     lisImageUrl: '',
     risImageUrl: '',
-    pharmacyImageUrl: ''
-  });
+    pharmacyImageUrl: '',
+    ...readCachedBrandingPreview()
+  }));
   const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlanConfig[]>(
     DEFAULT_SUBSCRIPTION_PLANS
   );
@@ -1315,6 +1362,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
   }, [authLoading, authenticatedUser, facilityTarget?.tenant?.id, facilityTarget?.portalMode]);
+
+  // Keep a small branding preview so the splash and public site can paint the
+  // configured logo before the bootstrap request completes.
+  useEffect(() => {
+    writeCachedBrandingPreview(systemBranding);
+  }, [systemBranding]);
 
   // Purge any legacy client caches on boot and sync document title/favicon from branding
   useEffect(() => {

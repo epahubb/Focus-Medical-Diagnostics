@@ -171,6 +171,9 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
   const why = content.why;
   const programmes = content.programmes.items;
   const contact = content.contact;
+  const brandName = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
+  const brandTagline = systemBranding.systemTagline?.trim() || 'Diagnostics';
+  const brandLogoUrl = systemBranding.logoUrl?.trim() || '';
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -377,9 +380,18 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#031b4e] px-4 text-white">
         <div className="text-center">
-          <FlaskConical className="mx-auto h-9 w-9 animate-pulse text-white/80" />
+          {brandLogoUrl ? (
+            <img
+              src={brandLogoUrl}
+              alt={`${brandName} logo`}
+              referrerPolicy="no-referrer"
+              className="mx-auto h-16 w-auto max-w-[240px] rounded-xl bg-white/95 object-contain p-2"
+            />
+          ) : (
+            <FlaskConical className="mx-auto h-9 w-9 animate-pulse text-white/80" />
+          )}
           <div className="mt-4 text-xs font-semibold uppercase tracking-[0.28em]">
-            Preparing Focus Medical…
+            Preparing {brandName}…
           </div>
         </div>
       </div>
@@ -390,6 +402,14 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#031b4e] px-4 text-white">
         <div className="w-full max-w-lg border border-white/15 bg-white/[0.04] p-8 text-center shadow-2xl">
+          {brandLogoUrl && (
+            <img
+              src={brandLogoUrl}
+              alt={`${brandName} logo`}
+              referrerPolicy="no-referrer"
+              className="mx-auto mb-4 h-14 w-auto max-w-[220px] rounded-lg bg-white/95 object-contain p-2"
+            />
+          )}
           <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-white/25 text-amber-300">
             <ShieldCheck className="h-7 w-7" />
           </span>
@@ -442,17 +462,7 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
       >
         <div className="mx-auto flex max-w-[1280px] items-center justify-between px-5 sm:px-8">
           <button type="button" onClick={() => scrollToId('home')} className="flex items-center gap-3 text-left">
-            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-white/35 text-white">
-              <FlaskConical className="h-5 w-5" />
-            </span>
-            <span className="text-white">
-              <span className="ms-display block text-[25px] font-light leading-none tracking-tight">
-                Focus<span className="font-semibold">Medical</span>
-              </span>
-              <span className="mt-1 block text-[8px] font-semibold uppercase tracking-[0.42em] text-white/70">
-                Diagnostics
-              </span>
-            </span>
+            <BrandIdentity logoUrl={brandLogoUrl} name={brandName} tagline={brandTagline} />
           </button>
 
           <div className="flex items-center gap-6">
@@ -486,19 +496,7 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
       {mobileOpen && (
         <div className="fixed inset-0 z-[70] flex flex-col bg-[#041f4f] text-white">
           <div className="mx-auto flex w-full max-w-[1280px] items-center justify-between px-5 py-5 sm:px-8 sm:py-7">
-            <div className="flex items-center gap-3">
-              <span className="flex h-11 w-11 items-center justify-center rounded-full border border-white/35">
-                <FlaskConical className="h-5 w-5" />
-              </span>
-              <span>
-                <span className="ms-display block text-[25px] font-light leading-none">
-                  Focus<span className="font-semibold">Medical</span>
-                </span>
-                <span className="mt-1 block text-[8px] font-semibold uppercase tracking-[0.42em] text-white/60">
-                  Diagnostics
-                </span>
-              </span>
-            </div>
+            <BrandIdentity logoUrl={brandLogoUrl} name={brandName} tagline={brandTagline} />
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
@@ -1214,19 +1212,7 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
         <div className="relative mx-auto max-w-[1280px] px-5 sm:px-8">
           <div className="grid gap-12 py-16 md:grid-cols-[1.2fr_0.6fr_0.6fr_auto] md:gap-8">
             <div>
-              <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 items-center justify-center rounded-full border border-white/30">
-                  <FlaskConical className="h-5 w-5" />
-                </span>
-                <span>
-                  <span className="ms-display block text-[25px] font-light leading-none">
-                    Focus<span className="font-semibold">Medical</span>
-                  </span>
-                  <span className="mt-1 block text-[8px] font-semibold uppercase tracking-[0.42em] text-white/60">
-                    Diagnostics
-                  </span>
-                </span>
-              </div>
+              <BrandIdentity logoUrl={brandLogoUrl} name={brandName} tagline={brandTagline} />
               <p className="mt-5 max-w-sm text-[12px] leading-6 text-white/60">
                 Laboratory testing, diagnostic imaging and caring clinical support for individuals, families and
                 organisations across Ghana.
@@ -1380,6 +1366,36 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
         <ArrowUp className="h-5 w-5" />
       </button>
     </div>
+  );
+};
+
+const BrandIdentity: React.FC<{ logoUrl?: string; name: string; tagline?: string }> = ({
+  logoUrl,
+  name,
+  tagline
+}) => {
+  if (logoUrl) {
+    return (
+      <img
+        src={logoUrl}
+        alt={`${name} logo`}
+        referrerPolicy="no-referrer"
+        className="h-11 w-auto max-w-[190px] rounded-lg bg-white/95 object-contain p-1.5 shadow-sm sm:h-12 sm:max-w-[240px]"
+      />
+    );
+  }
+  return (
+    <span className="flex items-center gap-3 text-white">
+      <span className="flex h-11 w-11 items-center justify-center rounded-full border border-white/35">
+        <FlaskConical className="h-5 w-5" />
+      </span>
+      <span>
+        <span className="ms-display block text-[25px] font-light leading-none">{name}</span>
+        <span className="mt-1 block text-[8px] font-semibold uppercase tracking-[0.42em] text-white/65">
+          {tagline || 'Diagnostics'}
+        </span>
+      </span>
+    </span>
   );
 };
 

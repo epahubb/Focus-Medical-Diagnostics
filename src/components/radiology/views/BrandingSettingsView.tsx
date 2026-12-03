@@ -371,7 +371,7 @@ export const BrandingSettingsView: React.FC = () => {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <ImageField
               label="Logo"
-              hint="Square or wide PNG/JPEG/WebP. Shown in the sidebar and sign-in card."
+              hint="Square or wide PNG/JPEG/WebP. Shown in the sidebar, sign-in card, splash screen and public website."
               value={draft.logoUrl || ''}
               onChange={(logoUrl) => setDraft({ ...draft, logoUrl })}
               onError={(text) => setMessage({ tone: 'error', text })}

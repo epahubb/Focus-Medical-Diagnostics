@@ -12,12 +12,21 @@ const DiagnosticsPortal = React.lazy(() =>
   import('./components/portals/DiagnosticsPortal').then((m) => ({ default: m.DiagnosticsPortal }))
 );
 
-const PortalLoading: React.FC = () => (
+const PortalLoading: React.FC<{ logoUrl?: string; brandName?: string }> = ({ logoUrl, brandName }) => (
   <div className="flex min-h-[60vh] items-center justify-center px-4">
     <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-[#111827] p-7 text-center shadow-2xl">
-      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-teal-500/30 bg-teal-500/10 text-teal-300">
-        <ScanLine className="h-6 w-6" />
-      </div>
+      {logoUrl ? (
+        <img
+          src={logoUrl}
+          alt={`${brandName || 'Facility'} logo`}
+          referrerPolicy="no-referrer"
+          className="mx-auto h-14 w-auto max-w-[200px] rounded-xl bg-white object-contain p-1.5"
+        />
+      ) : (
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-teal-500/30 bg-teal-500/10 text-teal-300">
+          <ScanLine className="h-6 w-6" />
+        </div>
+      )}
       <div className="mt-4 flex items-center justify-center gap-2 text-sm font-bold text-slate-200">
         <Loader2 className="h-4 w-4 animate-spin text-teal-400" />
         Preparing secure workspace
@@ -122,9 +131,18 @@ const AppContent: React.FC = () => {
       <>
         <div className="flex min-h-screen items-center justify-center bg-[#0B0F17] px-4 font-sans text-slate-200">
           <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-[#111827] p-7 text-center shadow-2xl">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-teal-500/30 bg-teal-500/10 text-teal-300">
-              <ScanLine className="h-6 w-6" />
-            </div>
+            {systemBranding.logoUrl ? (
+              <img
+                src={systemBranding.logoUrl}
+                alt={`${brandName} logo`}
+                referrerPolicy="no-referrer"
+                className="mx-auto h-16 w-auto max-w-[220px] rounded-xl bg-white object-contain p-2"
+              />
+            ) : (
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-teal-500/30 bg-teal-500/10 text-teal-300">
+                <ScanLine className="h-6 w-6" />
+              </div>
+            )}
             <div className="mt-4 text-sm font-bold text-white">{brandName}</div>
             <div className="mt-2 flex items-center justify-center gap-2 text-xs font-semibold text-slate-400">
               <Loader2 className="h-4 w-4 animate-spin text-teal-400" />
@@ -198,7 +216,9 @@ const AppContent: React.FC = () => {
         </div>
       )}
       <main id="workspace-main" tabIndex={-1} className="flex-1 w-full px-1.5 py-2 sm:px-3 lg:px-4 focus:outline-none">
-        <Suspense fallback={<PortalLoading />}>
+        <Suspense
+          fallback={<PortalLoading logoUrl={systemBranding.logoUrl} brandName={brandName} />}
+        >
           <DiagnosticsPortal />
         </Suspense>
       </main>
