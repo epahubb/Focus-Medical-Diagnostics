@@ -7695,7 +7695,13 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
       const assignmentChanged =
         (o.assignedRadiologistId || null) !== (existing[0].assignedRadiologistId || null) ||
         (o.assignedRadiologist || null) !== (existing[0].assignedRadiologist || null);
-      if (assignmentChanged && !isAdminAssigner) {
+      const canAssignOnAcquisition =
+        ['radiographer', 'sonographer'].includes(authUser.role) &&
+        !existing[0].assignedRadiologistId &&
+        !existing[0].assignedRadiologist &&
+        o.status === 'acquired' &&
+        Boolean(o.assignedRadiologist);
+      if (assignmentChanged && !isAdminAssigner && !canAssignOnAcquisition) {
         res.status(403).json({
           error:
             'Your role does not permit radiology study assignment. Ask a Facility Administrator to grant the assignment permission.'
@@ -8057,12 +8063,19 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       }
     }
 
-    const nextAssignedId = isAdminAssigner
+    const acquisitionAssignmentAllowed =
+      ['radiographer', 'sonographer'].includes(authUser.role) &&
+      !existing[0].assignedRadiologistId &&
+      !existing[0].assignedRadiologist &&
+      o.status === 'acquired' &&
+      Boolean(o.assignedRadiologist);
+    const canSetAssignment = isAdminAssigner || acquisitionAssignmentAllowed;
+    const nextAssignedId = canSetAssignment
       ? o.assignedRadiologistId !== undefined
         ? o.assignedRadiologistId
         : existing[0].assignedRadiologistId
       : existing[0].assignedRadiologistId;
-    const nextAssignedName = isAdminAssigner
+    const nextAssignedName = canSetAssignment
       ? o.assignedRadiologist !== undefined
         ? o.assignedRadiologist
         : existing[0].assignedRadiologist

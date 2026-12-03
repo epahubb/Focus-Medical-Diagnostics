@@ -27,7 +27,7 @@ interface Props {
 }
 
 export const RadiographerViews: React.FC<Props> = ({ menu }) => {
-  const { currentTenant, authenticatedUser, currentUser, patients, radiologyOrders } = useApp();
+  const { currentTenant, authenticatedUser, currentUser, patients, radiologyOrders, availableUsers } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const { acquireAndPushToPacs, setActiveMenu, settings } = useRadiology();
 
@@ -47,6 +47,7 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
   const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string>('');
   const [uploadedFileName, setUploadedFileName] = useState<string>('');
   const [techNotes, setTechNotes] = useState('');
+  const [assignedRadiologistName, setAssignedRadiologistName] = useState('');
   const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
   const [tableSearch, setTableSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -64,6 +65,19 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
 
   const selectedOrder = nonUsOrders.find((o) => o.id === selectedOrderId) || pendingOrders[0] || nonUsOrders[0];
   const previewOrder = nonUsOrders.find((order) => order.id === previewOrderId) || null;
+
+  useEffect(() => {
+    setAssignedRadiologistName(selectedOrder?.assignedRadiologist || '');
+  }, [selectedOrderId, selectedOrder?.assignedRadiologist]);
+
+  const radiologistOptions = availableUsers
+    .filter(
+      (user) =>
+        user.tenantId === currentTenant.id &&
+        user.status !== 'suspended' &&
+        (user.role === 'radiologist' || user.role === 'org_admin')
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -224,6 +238,28 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
               </div>
 
               <div>
+                <label className="block font-semibold text-slate-700 mb-1">Reporting Radiologist</label>
+                <select
+                  value={assignedRadiologistName}
+                  disabled={Boolean(selectedOrder.assignedRadiologist)}
+                  onChange={(event) => setAssignedRadiologistName(event.target.value)}
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 disabled:bg-slate-50 disabled:text-slate-500"
+                >
+                  <option value="">Auto-assign using workflow / consultant fallback</option>
+                  {radiologistOptions.map((radiologist) => (
+                    <option key={radiologist.id} value={radiologist.name}>
+                      {radiologist.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[10px] text-slate-500">
+                  {selectedOrder.assignedRadiologist
+                    ? `Already assigned to ${selectedOrder.assignedRadiologist}. Reassignment is managed by the Radiology Administrator.`
+                    : 'Choose a radiologist for this acquisition, or leave automatic assignment enabled.'}
+                </p>
+              </div>
+
+              <div>
                 <label className="block font-semibold text-slate-700 mb-1">Radiographer Positioning &amp; Contrast Notes</label>
                 <textarea
                   rows={2}
@@ -250,7 +286,11 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
                       seriesDescription: seriesDesc,
                       uploadedImageDataUrl: uploadedPreviewUrl || undefined,
                       preliminaryNotes: techNotes || undefined,
-                      compressionSyntax: syntax
+                      compressionSyntax: syntax,
+                      assignedRadiologistName: assignedRadiologistName || undefined,
+                      assignedRadiologistId: radiologistOptions.find(
+                        (radiologist) => radiologist.name === assignedRadiologistName
+                      )?.id
                     });
                     setUploadedPreviewUrl('');
                     setUploadedFileName('');

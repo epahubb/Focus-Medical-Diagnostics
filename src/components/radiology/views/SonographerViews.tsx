@@ -22,7 +22,7 @@ interface Props {
 }
 
 export const SonographerViews: React.FC<Props> = ({ menu }) => {
-  const { currentTenant, authenticatedUser, currentUser, patients, radiologyOrders, updateRadiologyOrder } = useApp();
+  const { currentTenant, authenticatedUser, currentUser, patients, radiologyOrders, updateRadiologyOrder, availableUsers } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const { acquireAndPushToPacs, setActiveMenu, pushToast } = useRadiology();
 
@@ -60,6 +60,9 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
     selectedOrder?.ultrasoundMeasurements || []
   );
   const [preliminaryNotes, setPreliminaryNotes] = useState<string>(selectedOrder?.preliminaryNotes || '');
+  const [assignedRadiologistName, setAssignedRadiologistName] = useState(
+    selectedOrder?.assignedRadiologist || ''
+  );
   const [probeFreq, setProbeFreq] = useState('3.5 MHz Curvilinear');
   const [capturedImageUrl, setCapturedImageUrl] = useState('');
 
@@ -79,11 +82,27 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
     if (selectedOrder) {
       setMeasurements(selectedOrder.ultrasoundMeasurements || []);
       setPreliminaryNotes(selectedOrder.preliminaryNotes || '');
+      setAssignedRadiologistName(selectedOrder.assignedRadiologist || '');
     } else {
       setMeasurements([]);
       setPreliminaryNotes('');
+      setAssignedRadiologistName('');
     }
-  }, [selectedOrder?.id, selectedOrder?.ultrasoundMeasurements, selectedOrder?.preliminaryNotes]);
+  }, [
+    selectedOrder?.id,
+    selectedOrder?.ultrasoundMeasurements,
+    selectedOrder?.preliminaryNotes,
+    selectedOrder?.assignedRadiologist
+  ]);
+
+  const radiologistOptions = availableUsers
+    .filter(
+      (user) =>
+        user.tenantId === currentTenant.id &&
+        user.status !== 'suspended' &&
+        (user.role === 'radiologist' || user.role === 'org_admin')
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   const handleUploadFrame = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -553,6 +572,28 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
             </div>
 
             <div>
+              <label className="block font-semibold text-slate-700 mb-1">Reporting Radiologist</label>
+              <select
+                value={assignedRadiologistName}
+                disabled={Boolean(selectedOrder.assignedRadiologist)}
+                onChange={(event) => setAssignedRadiologistName(event.target.value)}
+                className="w-full border border-slate-200 rounded-xl px-3 py-2 disabled:bg-slate-50 disabled:text-slate-500"
+              >
+                <option value="">Auto-assign using workflow / consultant fallback</option>
+                {radiologistOptions.map((radiologist) => (
+                  <option key={radiologist.id} value={radiologist.name}>
+                    {radiologist.name}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[10px] text-slate-500">
+                {selectedOrder.assignedRadiologist
+                  ? `Already assigned to ${selectedOrder.assignedRadiologist}. Reassignment is managed by the Radiology Administrator.`
+                  : 'Choose a radiologist for this ultrasound study, or leave automatic assignment enabled.'}
+              </p>
+            </div>
+
+            <div>
               <label className="block font-semibold text-slate-700 mb-1">Preliminary Sonographer Findings</label>
               <textarea
                 rows={5}
@@ -592,7 +633,11 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
                     seriesDescription: `Ultrasound (${probeFreq})`,
                     uploadedImageDataUrl: capturedImageUrl || undefined,
                     ultrasoundMeasurements: measurements,
-                    preliminaryNotes
+                    preliminaryNotes,
+                    assignedRadiologistName: assignedRadiologistName || undefined,
+                    assignedRadiologistId: radiologistOptions.find(
+                      (radiologist) => radiologist.name === assignedRadiologistName
+                    )?.id
                   });
                   setCapturedImageUrl('');
                 }}

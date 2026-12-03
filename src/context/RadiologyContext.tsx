@@ -243,6 +243,8 @@ interface RadiologyContextType {
       ultrasoundMeasurements?: UltrasoundMeasurement[];
       preliminaryNotes?: string;
       compressionSyntax?: NonNullable<RadiologyOrder['compressionSyntax']>;
+      assignedRadiologistName?: string;
+      assignedRadiologistId?: string;
     }
   ) => void;
   assignStudyToRadiologist: (orderId: string, radiologistName: string, radiologistUserId?: string) => void;
@@ -1138,6 +1140,8 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ultrasoundMeasurements?: UltrasoundMeasurement[];
       preliminaryNotes?: string;
       compressionSyntax?: NonNullable<RadiologyOrder['compressionSyntax']>;
+      assignedRadiologistName?: string;
+      assignedRadiologistId?: string;
     }
   ) => {
     const order = radiologyOrders.find((o) => o.id === orderId);
@@ -1151,12 +1155,17 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       staffUsers.find((u) => u.status === 'active' && u.permissions.verifyReports)?.name ||
       currentTenant.adminName ||
       activeUser.name;
-    const assignedRad = order.assignedRadiologist || matchedWorkflow?.autoAssignRadiologist || facilityRadiologist;
+    const assignedRad =
+      order.assignedRadiologist ||
+      payload.assignedRadiologistName ||
+      matchedWorkflow?.autoAssignRadiologist ||
+      facilityRadiologist;
     const matchedRadUser =
       availableUsers.find(
         (u) => u.tenantId === activeTenantId && u.name.trim().toLowerCase() === assignedRad.trim().toLowerCase()
       ) || availableUsers.find((u) => u.name.trim().toLowerCase() === assignedRad.trim().toLowerCase());
-    const assignedRadId = order.assignedRadiologistId || matchedRadUser?.id;
+    const assignedRadId =
+      order.assignedRadiologistId || payload.assignedRadiologistId || matchedRadUser?.id;
 
     const existingSeries = order.dicomSeries || [];
     const newSeries = payload.uploadedImageDataUrl
