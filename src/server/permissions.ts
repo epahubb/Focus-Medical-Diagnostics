@@ -282,6 +282,13 @@ export function hasPermissionWithOverrides(
   overrides?: Record<string, string[]> | null
 ): boolean {
   if (role === 'super_admin') return true;
+  // Core assignment workflow must survive older tenant permission overrides.
+  if (
+    permission === 'radiology.study.assign' &&
+    ['receptionist', 'sonographer', 'sonography_technician'].includes(role)
+  ) {
+    return true;
+  }
   const custom = overrides?.[role];
   if (Array.isArray(custom)) {
     return custom.includes(permission);

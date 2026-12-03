@@ -321,6 +321,12 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
   patient: ['own.records.view', 'own.payment.make', 'own.consent.manage', 'message.send']
 };
 
+const CORE_ASSIGNMENT_ROLES = new Set([
+  'receptionist',
+  'sonographer',
+  'sonography_technician'
+]);
+
 export function roleHasPermission(
   role: string | undefined,
   permission: string,
@@ -328,6 +334,12 @@ export function roleHasPermission(
 ): boolean {
   if (!role) return false;
   if (role === 'super_admin') return true;
+  // Assignment is a core reception/ultrasound workflow permission. Older
+  // tenant overrides may predate this capability, so it must not disappear
+  // silently from the workspace.
+  if (permission === 'radiology.study.assign' && CORE_ASSIGNMENT_ROLES.has(role)) {
+    return true;
+  }
   const custom = overrides?.[role];
   if (Array.isArray(custom)) return custom.includes(permission);
   const base = BASE_ROLE_PERMISSIONS[role];
