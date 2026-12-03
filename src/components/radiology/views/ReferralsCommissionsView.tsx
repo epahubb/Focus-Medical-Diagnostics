@@ -313,10 +313,21 @@ export const ReferralsCommissionsView: React.FC = () => {
     pushToast('success', `Commission marked ${status}`);
   };
 
-  const deleteReferral = async (referralId: string, label: string) => {
+  const deleteReferral = async (
+    referralId: string,
+    label: string,
+    status: string,
+    commissionAmount: number
+  ) => {
+    const financialWarning =
+      status === 'earned' || status === 'paid'
+        ? ` This referral has ${status} commission of ${currentTenant.currency} ${commissionAmount.toFixed(
+            2
+          )}; removing it will also remove that commission from reports.`
+        : '';
     if (
       !window.confirm(
-        `Delete referral ${label}? Only referrals whose commission has not been earned can be deleted.`
+        `Delete referral ${label}?${financialWarning} The deletion is recorded in the audit log and cannot be undone.`
       )
     ) {
       return;
@@ -846,17 +857,18 @@ export const ReferralsCommissionsView: React.FC = () => {
                           ) : status === 'paid' ? (
                             <span className="text-[10px] text-slate-400">Settled</span>
                           ) : null}
-                          {status === 'pending' && (
-                            <SuperAdminDeleteButton
-                              disabled={deletingReferral === referral.id}
-                              onClick={() =>
-                                void deleteReferral(
-                                  referral.id,
-                                  referral.referralNumber || referral.patientName
-                                )
-                              }
-                            />
-                          )}
+                          <SuperAdminDeleteButton
+                            disabled={deletingReferral === referral.id}
+                            title="Permanently delete this referral"
+                            onClick={() =>
+                              void deleteReferral(
+                                referral.id,
+                                referral.referralNumber || referral.patientName,
+                                status,
+                                referral.commissionAmount || 0
+                              )
+                            }
+                          />
                         </div>
                       </td>
                     </tr>

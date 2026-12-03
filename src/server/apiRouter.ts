@@ -10731,15 +10731,6 @@ apiRouter.delete('/physician/referrals/:id', async (req: Request, res: Response)
       sendError(res, 404, 'Referral not found.', 'not_found');
       return;
     }
-    if ((existing.commissionStatus || 'pending') !== 'pending') {
-      sendError(
-        res,
-        409,
-        'Referrals that have earned or paid commission cannot be deleted. Void the commission instead.',
-        'referral_has_commission'
-      );
-      return;
-    }
     await db.delete(physicianReferrals).where(eq(physicianReferrals.id, id));
     await db.insert(auditLogs).values({
       id: `log-referral-delete-${crypto.randomUUID()}`,
@@ -10748,7 +10739,7 @@ apiRouter.delete('/physician/referrals/:id', async (req: Request, res: Response)
       role: authz.user.designation || authz.user.role,
       module: 'Referrals & Commissions',
       action: 'Deleted Referral',
-      details: `Deleted referral ${existing.referralNumber} for ${existing.patientName} before commission was earned.`,
+      details: `Deleted referral ${existing.referralNumber} for ${existing.patientName} (commission ${existing.commissionStatus || 'pending'}, ${existing.commissionAmount || 0}).`,
       timestamp: new Date().toISOString()
     });
     res.json({ ok: true });

@@ -1354,6 +1354,31 @@ test('25 walk-in service requests record a referral commission', async () => {
   );
   assert.ok(stored, 'commission must be visible in the referral commission table');
   assert.equal(stored.invoiceId, invoiceId);
+
+  const deniedDelete = await receptionist.request(
+    'DELETE',
+    `/api/physician/referrals/${encodeURIComponent(referral.body.referral.id)}`
+  );
+  assert.equal(
+    deniedDelete.status,
+    403,
+    'referral deletion is exclusive to the platform super administrator'
+  );
+
+  const deleted = await superClient.request(
+    'DELETE',
+    `/api/physician/referrals/${encodeURIComponent(referral.body.referral.id)}`
+  );
+  assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
+
+  const afterDelete = await superClient.get('/api/bootstrap');
+  assert.equal(
+    afterDelete.body.physicianReferrals.some(
+      (item: any) => item.id === referral.body.referral.id
+    ),
+    false,
+    'deleted referral must no longer appear in commission tables'
+  );
 });
 
 test('26 accounting ledger records invoices, payments and commissions', async () => {
