@@ -1919,12 +1919,8 @@ apiRouter.get('/website-callback-requests', async (req: Request, res: Response) 
 apiRouter.delete('/website-callback-requests/:id', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
-    const authz = await requirePermission(req, res, 'platform.record.delete');
+    const authz = await requirePermission(req, res, 'facility.record.delete');
     if (!authz) return;
-    if (authz.user.role !== 'super_admin') {
-      sendError(res, 403, 'Only the Platform Super Administrator may delete records.', 'role_forbidden');
-      return;
-    }
     const id = req.params.id;
     if (!assertValidId(id)) {
       sendError(res, 400, 'Invalid request ID.', 'invalid_request');
@@ -4599,8 +4595,8 @@ apiRouter.delete('/users/:id', async (req: Request, res: Response) => {
       sendError(res, 401, 'Authentication required to delete a user account.', 'unauthenticated');
       return;
     }
-    if (authUser.role !== 'super_admin') {
-      sendError(res, 403, 'Only the Platform Super Administrator may delete user accounts.', 'role_forbidden');
+    if (authUser.role !== 'super_admin' && authUser.role !== 'org_admin') {
+      sendError(res, 403, 'Only a Facility Administrator or the Platform Super Administrator may delete user accounts.', 'role_forbidden');
       return;
     }
     const id = req.params.id;
@@ -4616,6 +4612,10 @@ apiRouter.delete('/users/:id', async (req: Request, res: Response) => {
     }
     if (target.role === 'super_admin') {
       sendError(res, 403, 'The Platform Super Administrator account is permanent and cannot be deleted.', 'super_admin_permanent');
+      return;
+    }
+    if (authUser.role !== 'super_admin' && target.tenantId !== authUser.tenantId) {
+      sendError(res, 403, 'Cannot delete a user belonging to another facility.', 'tenant_forbidden');
       return;
     }
     if (target.id === authUser.id) {
@@ -7298,12 +7298,8 @@ apiRouter.put('/patients/:id', async (req: Request, res: Response) => {
 apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
-    const authz = await requirePermission(req, res, 'platform.record.delete');
+    const authz = await requirePermission(req, res, 'facility.record.delete');
     if (!authz) return;
-    if (authz.user.role !== 'super_admin') {
-      sendError(res, 403, 'Only the Platform Super Administrator may delete patient records.', 'role_forbidden');
-      return;
-    }
     const id = req.params.id;
     if (!assertValidId(id)) {
       sendError(res, 400, 'Invalid patient ID.', 'invalid_request');
@@ -7313,6 +7309,10 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
     const patient = rows[0];
     if (!patient) {
       sendError(res, 404, 'Patient not found.', 'not_found');
+      return;
+    }
+    if (authz.user.role !== 'super_admin' && patient.tenantId !== authz.user.tenantId) {
+      sendError(res, 403, 'Access denied: patient belongs to another facility.', 'tenant_forbidden');
       return;
     }
 
@@ -10714,12 +10714,8 @@ apiRouter.put('/physician/patients/:id', async (req: Request, res: Response) => 
 apiRouter.delete('/physician/referrals/:id', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
-    const authz = await requirePermission(req, res, 'platform.record.delete');
+    const authz = await requirePermission(req, res, 'facility.record.delete');
     if (!authz) return;
-    if (authz.user.role !== 'super_admin') {
-      sendError(res, 403, 'Only the Platform Super Administrator may delete referral records.', 'role_forbidden');
-      return;
-    }
     const id = req.params.id;
     if (!assertValidId(id)) {
       sendError(res, 400, 'Invalid referral ID.', 'invalid_request');
@@ -10729,6 +10725,10 @@ apiRouter.delete('/physician/referrals/:id', async (req: Request, res: Response)
     const existing = rows[0];
     if (!existing) {
       sendError(res, 404, 'Referral not found.', 'not_found');
+      return;
+    }
+    if (authz.user.role !== 'super_admin' && existing.tenantId !== authz.user.tenantId) {
+      sendError(res, 403, 'Cannot delete a referral belonging to another facility.', 'tenant_forbidden');
       return;
     }
     await db.delete(physicianReferrals).where(eq(physicianReferrals.id, id));
@@ -13238,8 +13238,8 @@ apiRouter.delete('/facility-invitations/:id', async (req: Request, res: Response
       res.status(401).json({ error: 'Authentication required.' });
       return;
     }
-    if (authUser.role !== 'super_admin') {
-      res.status(403).json({ error: 'Only the Platform Super Administrator may delete facility invitations.' });
+    if (authUser.role !== 'super_admin' && authUser.role !== 'org_admin') {
+      res.status(403).json({ error: 'Only a Facility Administrator or the Platform Super Administrator may delete facility invitations.' });
       return;
     }
 
@@ -14496,11 +14496,11 @@ apiRouter.delete('/staff-compensation/rates/:id', async (req: Request, res: Resp
       sendError(res, 401, 'Authentication required.', 'unauthenticated');
       return;
     }
-    if (authUser.role !== 'super_admin') {
+    if (authUser.role !== 'super_admin' && authUser.role !== 'org_admin') {
       sendError(
         res,
         403,
-        'Only the Platform Super Administrator may delete procedure rates.',
+        'Only a Facility Administrator or the Platform Super Administrator may delete procedure rates.',
         'role_forbidden'
       );
       return;

@@ -37,6 +37,7 @@ import { ComplianceLicenseView } from './ComplianceLicenseView';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
+import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { RadFinanceViews } from './RadFinanceViews';
 import { roleHasPermission } from '../../../config/rbacCatalog';
@@ -66,9 +67,11 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   const {
     departments,
     addDepartment,
+    deleteDepartment,
     modalities,
     addModalityDevice,
     updateModalityStatus,
+    deleteModalityDevice,
     runDicomEcho,
     recordEquipmentQa,
     workflows,
@@ -242,7 +245,16 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                       </div>
                     </div>
                   </div>
-                  <span className="text-[11px] font-semibold text-emerald-700 capitalize">{d.status}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-semibold text-emerald-700 capitalize">{d.status}</span>
+                    <SuperAdminDeleteButton
+                      onClick={() => {
+                        if (window.confirm(`Remove department ${d.name} (${d.code})?`)) {
+                          deleteDepartment(d.id);
+                        }
+                      }}
+                    />
+                  </div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-xs">
                   <div>
@@ -534,6 +546,17 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                       >
                         Log QA pass
                       </RowAction>
+                      <SuperAdminDeleteButton
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Remove ${m.modality} ${m.name} (${m.aeTitle}) from this facility?`
+                            )
+                          ) {
+                            deleteModalityDevice(m.id);
+                          }
+                        }}
+                      />
                     </td>
                   </tr>
                   ))

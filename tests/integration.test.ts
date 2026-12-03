@@ -1365,11 +1365,16 @@ test('25 walk-in service requests record a referral commission', async () => {
     'referral deletion is exclusive to the platform super administrator'
   );
 
-  const deleted = await superClient.request(
+  const facilityAdmin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const deleted = await facilityAdmin.request(
     'DELETE',
     `/api/physician/referrals/${encodeURIComponent(referral.body.referral.id)}`
   );
-  assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
+  assert.equal(
+    deleted.status,
+    200,
+    `facility admins must be able to delete referrals: ${JSON.stringify(deleted.body)}`
+  );
 
   const afterDelete = await superClient.get('/api/bootstrap');
   assert.equal(
@@ -1579,19 +1584,21 @@ test('29 superadmin website content and public callback requests work end to end
     'DELETE',
     `/api/website-callback-requests/${callback.body.request.id}`
   );
-  assert.equal(receptionDelete.status, 403, 'only the super admin may delete records');
+  assert.equal(
+    receptionDelete.status,
+    403,
+    'receptionists must not receive the delete capability'
+  );
 
   const adminDelete = await admin.request(
     'DELETE',
     `/api/website-callback-requests/${callback.body.request.id}`
   );
-  assert.equal(adminDelete.status, 403, 'facility admins must not receive the delete capability');
-
-  const superDelete = await superClient.request(
-    'DELETE',
-    `/api/website-callback-requests/${callback.body.request.id}`
+  assert.equal(
+    adminDelete.status,
+    200,
+    `facility admins must be able to delete callback requests: ${JSON.stringify(adminDelete.body)}`
   );
-  assert.equal(superDelete.status, 200, JSON.stringify(superDelete.body));
 
   const afterDelete = await admin.get('/api/website-callback-requests');
   assert.equal(afterDelete.status, 200);
@@ -1601,7 +1608,7 @@ test('29 superadmin website content and public callback requests work end to end
   );
 });
 
-test('30 superadmin-only deletes are protected and audit friendly', async () => {
+test('30 administrator deletes are protected and audit friendly', async () => {
   const patientId = `pat-delete-${Date.now()}`;
   const created = await superClient.post('/api/patients', {
     id: patientId,
@@ -1626,12 +1633,17 @@ test('30 superadmin-only deletes are protected and audit friendly', async () => 
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
 
-  const facilityAdmin = await login('orgadmin@teapcare.test', ADMIN_PASS);
-  const denied = await facilityAdmin.request('DELETE', `/api/patients/${patientId}`);
-  assert.equal(denied.status, 403, 'facility admins must not receive delete access');
+  const receptionist = await login('reception@teapcare.test', ADMIN_PASS);
+  const denied = await receptionist.request('DELETE', `/api/patients/${patientId}`);
+  assert.equal(denied.status, 403, 'receptionists must not receive delete access');
 
-  const removed = await superClient.request('DELETE', `/api/patients/${patientId}`);
-  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  const facilityAdmin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const removed = await facilityAdmin.request('DELETE', `/api/patients/${patientId}`);
+  assert.equal(
+    removed.status,
+    200,
+    `facility admins must be able to delete master records: ${JSON.stringify(removed.body)}`
+  );
 
   const bootstrap = await superClient.get('/api/bootstrap');
   assert.ok(

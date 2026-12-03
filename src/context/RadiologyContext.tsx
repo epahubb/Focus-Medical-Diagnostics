@@ -183,9 +183,11 @@ interface RadiologyContextType {
   // Admin: Departments, Modalities, Staff, Workflows, Settings
   departments: RadiologyDepartment[];
   addDepartment: (dept: Omit<RadiologyDepartment, 'id'>) => void;
+  deleteDepartment: (id: string) => { ok: boolean; error?: string };
   modalities: ModalityDevice[];
   addModalityDevice: (dev: Omit<ModalityDevice, 'id' | 'lastEchoStatus'>) => ModalityDevice;
   updateModalityStatus: (id: string, status: ModalityDevice['status']) => void;
+  deleteModalityDevice: (id: string) => { ok: boolean; error?: string };
   runDicomEcho: (deviceId: string) => void;
   recordEquipmentQa: (deviceId: string, qaStatus: ModalityDevice['qaStatus']) => void;
   staffUsers: RadiologyStaffUser[];
@@ -787,6 +789,19 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     pushToast('success', `Department ${dept.name} created`);
   };
 
+  const deleteDepartment = (id: string) => {
+    const department = departments.find((item) => item.id === id);
+    if (!department) return { ok: false, error: 'Department not found.' };
+    setDepartments((prev) => prev.filter((item) => item.id !== id));
+    logAudit(
+      'Delete Radiology Department',
+      'Radiology Administration',
+      `Removed department ${department.name} (${department.code}).`
+    );
+    pushToast('success', `Department ${department.name} removed.`);
+    return { ok: true };
+  };
+
   const addModalityDevice = (dev: Omit<ModalityDevice, 'id' | 'lastEchoStatus'>): ModalityDevice => {
     const newDev: ModalityDevice = { ...dev, id: `mod-${Date.now()}`, lastEchoStatus: 'ok', lastEchoAt: new Date().toISOString() };
     setModalities((prev) => [newDev, ...prev]);
@@ -798,6 +813,19 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const updateModalityStatus = (id: string, status: ModalityDevice['status']) => {
     setModalities((prev) => prev.map((m) => (m.id === id ? { ...m, status } : m)));
     pushToast('info', `Equipment status updated to ${status}`);
+  };
+
+  const deleteModalityDevice = (id: string) => {
+    const device = modalities.find((item) => item.id === id);
+    if (!device) return { ok: false, error: 'Modality not found.' };
+    setModalities((prev) => prev.filter((item) => item.id !== id));
+    logAudit(
+      'Delete Modality Device',
+      'Radiology Equipment',
+      `Removed ${device.modality} ${device.name} (${device.aeTitle}) from the facility.`
+    );
+    pushToast('success', `Removed ${device.name}.`);
+    return { ok: true };
   };
 
   const runDicomEcho = async (deviceId: string) => {
@@ -1531,9 +1559,11 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         deleteExamItem,
         departments,
         addDepartment,
+        deleteDepartment,
         modalities,
         addModalityDevice,
         updateModalityStatus,
+        deleteModalityDevice,
         runDicomEcho,
         recordEquipmentQa,
         staffUsers,

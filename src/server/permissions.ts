@@ -21,6 +21,7 @@ export type Permission =
   | 'platform.destructive.reset'
   | 'platform.maintenance.manage'
   | 'platform.record.delete'
+  | 'facility.record.delete'
   | 'facility.user.manage'
   | 'facility.invitation.create'
   | 'facility.settings.manage'
@@ -84,7 +85,7 @@ export type Permission =
 
 const ALL: Permission[] = [
   'platform.facility.manage','platform.plan.manage','platform.branding.manage','platform.billing.manage',
-  'platform.support.view','platform.destructive.reset','platform.maintenance.manage','platform.record.delete','facility.user.manage','facility.invitation.create','facility.settings.manage',
+  'platform.support.view','platform.destructive.reset','platform.maintenance.manage','platform.record.delete','facility.record.delete','facility.user.manage','facility.invitation.create','facility.settings.manage',
   'facility.branding.manage','facility.branch.manage','facility.integration.manage','facility.audit.view',
   'staff.compensation.manage','staff.assignment.manage','staff.earnings.view','staff.earnings.payout','patient.view',
   'patient.view.clinical','patient.create','patient.edit','patient.export','patient.delete','patient.link',
@@ -186,6 +187,7 @@ const STEP_UP_PERMISSIONS = new Set<Permission>([
   'platform.destructive.reset',
   'platform.maintenance.manage',
   'platform.record.delete',
+  'facility.record.delete',
   'facility.user.manage',
   'facility.branding.manage',
   'facility.payments.manage',
@@ -409,10 +411,10 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'PUT', test: /^\/tenants\/[^/]+$/, permission: 'facility.settings.manage' },
   { method: 'POST', test: /^\/users$/, permission: 'facility.user.manage' },
   { method: 'PATCH', test: /^\/users\/[^/]+$/, permission: 'facility.user.manage' },
-  { method: 'DELETE', test: /^\/users\/[^/]+$/, permission: 'platform.record.delete' },
+  { method: 'DELETE', test: /^\/users\/[^/]+$/, permission: 'facility.record.delete' },
   { method: 'POST', test: /^\/patients$/, permission: 'patient.create' },
   { method: 'PUT', test: /^\/patients\/[^/]+$/, permission: 'patient.edit' },
-  { method: 'DELETE', test: /^\/patients\/[^/]+$/, permission: 'platform.record.delete' },
+  { method: 'DELETE', test: /^\/patients\/[^/]+$/, permission: 'facility.record.delete' },
   { method: 'PUT', test: /^\/subscription-plans$/, permission: 'platform.plan.manage' },
   { method: 'PUT', test: /^\/facility\/role-permissions$/, permission: 'facility.user.manage' },
   { method: 'PUT', test: /^\/facility\/payment-settings$/, permission: 'facility.payments.manage' },
@@ -424,11 +426,11 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'POST', test: /^\/reset-demo$/, permission: 'platform.destructive.reset' },
   { method: 'PUT', test: /^\/system\/operating-mode$/, permission: 'platform.maintenance.manage' },
   { method: 'POST', test: /^\/staff\/referrals$/, permission: 'referral.create' },
-  { method: 'DELETE', test: /^\/physician\/referrals\/[^/]+$/, permission: 'platform.record.delete' },
-  { method: 'DELETE', test: /^\/staff-compensation\/rates\/[^/]+$/, permission: 'platform.record.delete' },
+  { method: 'DELETE', test: /^\/physician\/referrals\/[^/]+$/, permission: 'facility.record.delete' },
+  { method: 'DELETE', test: /^\/staff-compensation\/rates\/[^/]+$/, permission: 'facility.record.delete' },
   { method: 'POST', test: /^\/facility-invitations$/, permission: 'facility.invitation.create' },
-  { method: 'DELETE', test: /^\/facility-invitations\/[^/]+$/, permission: 'platform.record.delete' },
-  { method: 'DELETE', test: /^\/website-callback-requests\/[^/]+$/, permission: 'platform.record.delete' }
+  { method: 'DELETE', test: /^\/facility-invitations\/[^/]+$/, permission: 'facility.record.delete' },
+  { method: 'DELETE', test: /^\/website-callback-requests\/[^/]+$/, permission: 'facility.record.delete' }
 ];
 
 export function permissionGuardMiddleware() {
