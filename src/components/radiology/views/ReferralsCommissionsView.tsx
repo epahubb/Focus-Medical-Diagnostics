@@ -19,6 +19,8 @@ import type { ProcedureCommissionRule, ReferralCommissionMode } from '../../../t
 import { TableToolbar } from '../../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
+import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
+import { superAdminDelete } from '../../../utils/superAdminDelete';
 import { countReferralProcedures } from '../../../utils/referralCommission';
 import { ClinicianCommissionDetailModal } from './ClinicianCommissionDetailModal';
 import type { ClinicianCommissionSummary } from './ClinicianCommissionDetailModal';
@@ -66,6 +68,7 @@ export const ReferralsCommissionsView: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyReferral, setBusyReferral] = useState<string | null>(null);
+  const [deletingReferral, setDeletingReferral] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -308,6 +311,29 @@ export const ReferralsCommissionsView: React.FC = () => {
       return;
     }
     pushToast('success', `Commission marked ${status}`);
+  };
+
+  const deleteReferral = async (referralId: string, label: string) => {
+    if (
+      !window.confirm(
+        `Delete referral ${label}? Only referrals whose commission has not been earned can be deleted.`
+      )
+    ) {
+      return;
+    }
+    setDeletingReferral(referralId);
+    setError('');
+    setSuccess('');
+    const result = await superAdminDelete(
+      `/api/physician/referrals/${encodeURIComponent(referralId)}`
+    );
+    setDeletingReferral(null);
+    if (!result.ok) {
+      setError(result.error || 'The referral could not be deleted.');
+      return;
+    }
+    await refreshBootstrap();
+    setSuccess(`Referral ${label} deleted.`);
   };
 
   const commissionPreview = (total: number) =>
@@ -795,30 +821,43 @@ export const ReferralsCommissionsView: React.FC = () => {
                           {status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        {canManage && status !== 'paid' ? (
-                          <RowAction
-                            variant="success"
-                            disabled={busyReferral === referral.id}
-                            onClick={() =>
-                              void markCommission(
-                                referral.id,
-                                status === 'pending' ? 'earned' : 'paid'
-                              )
-                            }
-                            icon={
-                              busyReferral === referral.id ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <CheckCircle2 className="h-3 w-3" />
-                              )
-                            }
-                          >
-                            {status === 'pending' ? 'Mark earned' : 'Mark paid'}
-                          </RowAction>
-                        ) : (
-                          <span className="text-[10px] text-slate-400">Settled</span>
-                        )}
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {canManage && status !== 'paid' ? (
+                            <RowAction
+                              variant="success"
+                              disabled={busyReferral === referral.id}
+                              onClick={() =>
+                                void markCommission(
+                                  referral.id,
+                                  status === 'pending' ? 'earned' : 'paid'
+                                )
+                              }
+                              icon={
+                                busyReferral === referral.id ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="h-3 w-3" />
+                                )
+                              }
+                            >
+                              {status === 'pending' ? 'Mark earned' : 'Mark paid'}
+                            </RowAction>
+                          ) : status === 'paid' ? (
+                            <span className="text-[10px] text-slate-400">Settled</span>
+                          ) : null}
+                          {status === 'pending' && (
+                            <SuperAdminDeleteButton
+                              disabled={deletingReferral === referral.id}
+                              onClick={() =>
+                                void deleteReferral(
+                                  referral.id,
+                                  referral.referralNumber || referral.patientName
+                                )
+                              }
+                            />
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

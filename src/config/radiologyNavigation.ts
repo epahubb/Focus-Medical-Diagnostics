@@ -62,6 +62,22 @@ export interface RadiologyMenuItem {
  * been consolidated into one clear entry.
  */
 export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem[]> = {
+  /**
+   * The Platform Super Administrator console. This workspace is reserved for
+   * the super admin account and hosts the public website editor plus the
+   * facility-wide controls that must not be delegated to facility admins.
+   */
+  platform_admin: [
+    { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'admin_website', label: 'Website Content', icon: Globe, permission: 'platform.branding.manage' },
+    { id: 'admin_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
+    { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage' },
+    { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette },
+    { id: 'admin_facility', label: 'Facility Settings', icon: Building },
+    { id: 'admin_users', label: 'Users & Impersonation', icon: Users },
+    { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog },
+    { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText }
+  ],
   rad_admin: [
     { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'admin_departments', label: 'Departments', icon: Building2 },

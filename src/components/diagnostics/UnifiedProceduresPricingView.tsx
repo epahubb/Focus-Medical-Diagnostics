@@ -19,6 +19,7 @@ import { TableToolbar } from '../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../common/TablePagination';
 import { buildModalityOptions, modalityLabel } from '../../config/radiologyModalities';
 import { RowAction } from '../common/RowAction';
+import { SuperAdminDeleteButton } from '../common/SuperAdminDeleteButton';
 import type { ProcedureCommissionRule, RadiologyExamItem, RadiologyModality } from '../../types';
 import type {
   LabDepartmentName,
@@ -231,9 +232,10 @@ export const UnifiedProceduresPricingView: React.FC = () => {
     addExamItem,
     updateExamItem,
     updateExamPrice,
+    deleteExamItem,
     pushToast
   } = useRadiology();
-  const { testCatalogue, addOrUpdateTest, toggleTestEnabled } = useLaboratory();
+  const { testCatalogue, addOrUpdateTest, toggleTestEnabled, deleteTest } = useLaboratory();
   const activeUser = authenticatedUser || currentUser;
   const canManageCommissions = ['super_admin', 'org_admin'].includes(activeUser.role);
 
@@ -639,6 +641,25 @@ export const UnifiedProceduresPricingView: React.FC = () => {
     } else {
       toggleTestEnabled(row.id);
     }
+  };
+
+  const deleteRow = (row: (typeof rows)[number]) => {
+    if (
+      !window.confirm(
+        `Permanently delete ${row.name} (${row.code})? Procedures already used on requests cannot be deleted.`
+      )
+    ) {
+      return;
+    }
+    setError('');
+    setSuccess('');
+    const result = row.type === 'imaging' ? deleteExamItem(row.id) : deleteTest(row.id);
+    if (!result.ok) {
+      setError(result.error || 'This procedure could not be deleted.');
+      return;
+    }
+    if (row.type === 'imaging') setDirty(true);
+    setSuccess(`Deleted ${row.name}.`);
   };
 
   return (
@@ -1183,6 +1204,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
                       <RowAction variant={row.active ? 'warning' : 'success'} onClick={() => toggleRow(row)}>
                         {row.active ? 'Disable' : 'Enable'}
                       </RowAction>
+                      <SuperAdminDeleteButton onClick={() => deleteRow(row)} />
                     </div>
                   </td>
                 </tr>

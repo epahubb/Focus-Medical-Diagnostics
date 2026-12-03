@@ -22,6 +22,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import type { Tenant, User, UserRole } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
+import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 
@@ -414,18 +415,18 @@ export const FacilityUserManagementView: React.FC = () => {
     }
   };
 
-  const confirmDeletePhysician = async () => {
+  const confirmDeleteUser = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
     setDeleteError('');
     const result = await deleteReferralPhysician(deleteTarget.id);
     setDeleting(false);
     if (!result.ok) {
-      setDeleteError(result.error || 'The referring physician could not be deleted.');
+      setDeleteError(result.error || 'The user account could not be deleted.');
       return;
     }
     setDeleteTarget(null);
-    setSuccess(`${deleteTarget.name} was removed. Clinical referral history is retained for audit.`);
+    setSuccess(`${deleteTarget.name} was removed. Clinical and audit history is retained.`);
   };
 
   const setAffiliationStatus = async (
@@ -684,17 +685,13 @@ export const FacilityUserManagementView: React.FC = () => {
                                 {user.status === 'suspended' ? 'Activate' : 'Suspend'}
                               </RowAction>
                             )}
-                            {user.role === 'physician' && !isSelf && (
-                              <RowAction
-                                variant="danger"
+                            {!isSelf && user.role !== 'super_admin' && (
+                              <SuperAdminDeleteButton
                                 onClick={() => {
                                   setDeleteTarget(user);
                                   setDeleteError('');
                                 }}
-                                icon={<Trash2 className="h-3 w-3" />}
-                              >
-                                Delete
-                              </RowAction>
+                              />
                             )}
                           </div>
                         ) : (
@@ -821,13 +818,15 @@ export const FacilityUserManagementView: React.FC = () => {
                         >
                           Copy
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void revokeFacilityInvitation(invitation.id)}
-                          className="rounded-lg bg-rose-50 px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
-                        >
-                          Delete
-                        </button>
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => void revokeFacilityInvitation(invitation.id)}
+                            className="rounded-lg bg-rose-50 px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
+                          >
+                            Delete
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -918,10 +917,11 @@ export const FacilityUserManagementView: React.FC = () => {
                 <Trash2 className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">Delete referring physician?</h3>
+                <h3 className="text-base font-bold text-slate-900">Delete user account?</h3>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  {deleteTarget.name} ({deleteTarget.email}) will lose access immediately. Referral and commission
-                  records remain available for audit, but the account and facility affiliation will be removed.
+                  {deleteTarget.name} ({deleteTarget.email}) will lose access immediately. Clinical, referral and
+                  audit history remains available, but the account and its facility affiliation will be removed. Only
+                  the Platform Super Administrator can delete accounts.
                 </p>
               </div>
             </div>
@@ -941,11 +941,11 @@ export const FacilityUserManagementView: React.FC = () => {
               <button
                 type="button"
                 disabled={deleting}
-                onClick={() => void confirmDeletePhysician()}
+                onClick={() => void confirmDeleteUser()}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-700 px-4 py-2 text-xs font-bold text-white hover:bg-rose-800 disabled:opacity-60"
               >
                 {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                Delete physician
+                Delete account
               </button>
             </div>
           </div>

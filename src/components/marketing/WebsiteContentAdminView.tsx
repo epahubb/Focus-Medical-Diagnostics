@@ -165,12 +165,15 @@ export const WebsiteContentAdminView: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+          <h2 className="flex flex-wrap items-center gap-2 text-lg font-bold text-slate-900">
             <ImagePlus className="h-5 w-5 text-[#2589FF]" /> Website Content
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-800">
+              Super Admin only
+            </span>
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="max-w-2xl text-xs text-slate-500">
             Control the public website hero, images, about section, services, patient promise, health programmes and
-            contact details.
+            contact details. Saved changes publish to the live website immediately.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

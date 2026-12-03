@@ -697,7 +697,16 @@ test('17 self-service profile and secure registration invitations', async () => 
     'DELETE',
     `/api/facility-invitations/${encodeURIComponent(frontDeskInvite.body.invitation.id)}`
   );
-  assert.equal(frontDeskRevoke.status, 200, JSON.stringify(frontDeskRevoke.body));
+  assert.equal(
+    frontDeskRevoke.status,
+    403,
+    'invitation deletion is exclusive to the platform super administrator'
+  );
+  const superRevoke = await superClient.request(
+    'DELETE',
+    `/api/facility-invitations/${encodeURIComponent(frontDeskInvite.body.invitation.id)}`
+  );
+  assert.equal(superRevoke.status, 200, JSON.stringify(superRevoke.body));
 });
 
 test('18 superadmin is permanent and referring physicians can be deleted', async () => {
@@ -1512,6 +1521,15 @@ test('29 superadmin website content and public callback requests work end to end
   assert.equal(callback.body.request.status, 'new');
 
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const deniedWebsiteSave = await admin.put('/api/website-content', {
+    websiteContent: { hero: { eyebrow: 'Facility admin must not publish this' } }
+  });
+  assert.equal(
+    deniedWebsiteSave.status,
+    403,
+    'website publishing must remain exclusive to the platform super administrator'
+  );
+
   const requests = await admin.get('/api/website-callback-requests');
   assert.equal(requests.status, 200, JSON.stringify(requests.body));
   const found = requests.body.requests.find((item: any) => item.id === callback.body.request.id);
@@ -1531,6 +1549,70 @@ test('29 superadmin website content and public callback requests work end to end
     { status: 'contacted' }
   );
   assert.equal(updated.status, 200, JSON.stringify(updated.body));
+
+  const receptionDelete = await receptionist.request(
+    'DELETE',
+    `/api/website-callback-requests/${callback.body.request.id}`
+  );
+  assert.equal(receptionDelete.status, 403, 'only the super admin may delete records');
+
+  const adminDelete = await admin.request(
+    'DELETE',
+    `/api/website-callback-requests/${callback.body.request.id}`
+  );
+  assert.equal(adminDelete.status, 403, 'facility admins must not receive the delete capability');
+
+  const superDelete = await superClient.request(
+    'DELETE',
+    `/api/website-callback-requests/${callback.body.request.id}`
+  );
+  assert.equal(superDelete.status, 200, JSON.stringify(superDelete.body));
+
+  const afterDelete = await admin.get('/api/website-callback-requests');
+  assert.equal(afterDelete.status, 200);
+  assert.ok(
+    !afterDelete.body.requests.some((item: any) => item.id === callback.body.request.id),
+    'deleted callback request must no longer appear'
+  );
+});
+
+test('30 superadmin-only deletes are protected and audit friendly', async () => {
+  const patientId = `pat-delete-${Date.now()}`;
+  const created = await superClient.post('/api/patients', {
+    id: patientId,
+    tenantId: 'tenant-epahubb',
+    mrn: `TPC-DEL-${Date.now()}`,
+    firstName: 'Delete',
+    lastName: 'Candidate',
+    dateOfBirth: '1990-01-01',
+    age: 36,
+    gender: 'Female',
+    phone: '+233240000111',
+    email: 'delete.candidate@patient.invalid',
+    nationalId: '',
+    address: 'Accra',
+    city: 'Accra',
+    region: 'Greater Accra',
+    bloodGroup: 'Unknown',
+    genotype: 'Not Recorded',
+    allergies: [],
+    emergencyContact: { name: 'Delete Candidate', relationship: 'Self', phone: '+233240000111' },
+    identityVerificationStatus: 'unverified'
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const facilityAdmin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const denied = await facilityAdmin.request('DELETE', `/api/patients/${patientId}`);
+  assert.equal(denied.status, 403, 'facility admins must not receive delete access');
+
+  const removed = await superClient.request('DELETE', `/api/patients/${patientId}`);
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+
+  const bootstrap = await superClient.get('/api/bootstrap');
+  assert.ok(
+    !bootstrap.body.patients.some((patient: any) => patient.id === patientId),
+    'deleted patient must no longer be listed'
+  );
 });
 
 

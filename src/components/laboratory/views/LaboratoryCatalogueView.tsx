@@ -16,6 +16,7 @@ import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
+import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
 import type {
   LabDepartmentName,
   LisTestDefinition,
@@ -147,7 +148,7 @@ const numberOrUndefined = (value: string): number | undefined => {
 
 export const LaboratoryCatalogueView: React.FC<Props> = ({ searchQuery = '', embedded = false }) => {
   const { currentTenant, currentUser, authenticatedUser } = useApp();
-  const { testCatalogue, addOrUpdateTest, toggleTestEnabled } = useLaboratory();
+  const { testCatalogue, addOrUpdateTest, toggleTestEnabled, deleteTest } = useLaboratory();
   const activeUser = authenticatedUser || currentUser;
   const canManage = roleHasPermission(
     activeUser.role,
@@ -603,6 +604,7 @@ export const LaboratoryCatalogueView: React.FC<Props> = ({ searchQuery = '', emb
                           >
                             {test.enabled ? 'Disable' : 'Enable'}
                           </RowAction>
+                          <SuperAdminDeleteButton onClick={() => deleteTest(test.id)} />
                         </>
                       ) : (
                         <span className="text-[10px] text-slate-400">Read only</span>

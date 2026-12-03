@@ -23,6 +23,7 @@ import { TableSummaryCards } from '../common/TableSummaryCards';
 import { TableToolbar } from '../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../common/TablePagination';
 import { RowAction } from '../common/RowAction';
+import { SuperAdminDeleteButton } from '../common/SuperAdminDeleteButton';
 import { StaffWorkerDetailModal } from './StaffWorkerDetailModal';
 import type { User } from '../../types';
 import type {
@@ -1092,9 +1093,10 @@ export const StaffCompensationView: React.FC = () => {
                         <RowAction variant="secondary" icon={<Pencil className="h-3 w-3" />} onClick={() => openRate(rate)}>
                           Edit
                         </RowAction>
-                        <RowAction variant="danger" icon={<Trash2 className="h-3 w-3" />} onClick={() => void deleteRate(rate.id)}>
-                          Delete
-                        </RowAction>
+                        <SuperAdminDeleteButton
+                          onClick={() => void deleteRate(rate.id)}
+                          title="Permanently delete this procedure rate"
+                        />
                       </div>
                     )}
                   </td>

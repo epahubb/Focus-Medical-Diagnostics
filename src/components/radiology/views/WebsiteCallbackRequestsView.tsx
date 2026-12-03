@@ -5,9 +5,10 @@ import { TablePagination, useTablePagination } from '../../common/TablePaginatio
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
+import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
 import type { WebsiteCallbackRequest } from '../../../types';
 
-async function request<T>(path: string, method: 'GET' | 'PATCH', body?: unknown): Promise<
+async function request<T>(path: string, method: 'GET' | 'PATCH' | 'DELETE', body?: unknown): Promise<
   { ok: true; data: T } | { ok: false; error: string }
 > {
   try {
@@ -35,6 +36,7 @@ export const WebsiteCallbackRequestsView: React.FC = () => {
   const [requests, setRequests] = useState<WebsiteCallbackRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
@@ -94,6 +96,30 @@ export const WebsiteCallbackRequestsView: React.FC = () => {
       )
     );
     setSuccess(`Request marked ${status}.`);
+  };
+
+  const deleteRequest = async (entry: WebsiteCallbackRequest) => {
+    if (
+      !window.confirm(
+        `Permanently delete the callback request from ${entry.name}? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setDeletingId(entry.id);
+    setError('');
+    setSuccess('');
+    const result = await request<{ ok: boolean }>(
+      `/api/website-callback-requests/${encodeURIComponent(entry.id)}`,
+      'DELETE'
+    );
+    setDeletingId(null);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setRequests((previous) => previous.filter((item) => item.id !== entry.id));
+    setSuccess(`Deleted the callback request from ${entry.name}.`);
   };
 
   return (
@@ -249,6 +275,10 @@ export const WebsiteCallbackRequestsView: React.FC = () => {
                             Close
                           </RowAction>
                         )}
+                        <SuperAdminDeleteButton
+                          disabled={deletingId === item.id}
+                          onClick={() => void deleteRequest(item)}
+                        />
                       </div>
                     </td>
                   </tr>

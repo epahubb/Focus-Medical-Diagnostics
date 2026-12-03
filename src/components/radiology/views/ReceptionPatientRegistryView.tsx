@@ -17,7 +17,9 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { RowAction } from '../../common/RowAction';
+import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
+import { superAdminDelete } from '../../../utils/superAdminDelete';
 import type { Patient } from '../../../types';
 
 const GHANA_REGIONS = [
@@ -53,6 +55,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     patients,
     addPatient,
     updatePatient,
+    refreshBootstrap,
     authenticatedUser,
     currentUser
   } = useApp();
@@ -83,6 +86,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [page, setPage] = useState(1);
+  const [deletingPatientId, setDeletingPatientId] = useState<string | null>(null);
 
   const calculatedAge = useMemo(() => {
     if (!dateOfBirth) return 0;
@@ -321,6 +325,27 @@ export const ReceptionPatientRegistryView: React.FC = () => {
       setShowForm(false);
       resetForm();
     }
+  };
+
+  const removePatient = async (patient: Patient) => {
+    if (
+      !window.confirm(
+        `Delete ${patient.firstName} ${patient.lastName} (${patient.mrn})? Patients with any clinical or billing history cannot be deleted.`
+      )
+    ) {
+      return;
+    }
+    setDeletingPatientId(patient.id);
+    setError('');
+    setSuccess('');
+    const result = await superAdminDelete(`/api/patients/${encodeURIComponent(patient.id)}`);
+    setDeletingPatientId(null);
+    if (!result.ok) {
+      setError(result.error || 'The patient could not be deleted.');
+      return;
+    }
+    await refreshBootstrap();
+    setSuccess(`${patient.firstName} ${patient.lastName} was deleted.`);
   };
 
   return (
@@ -577,6 +602,10 @@ export const ReceptionPatientRegistryView: React.FC = () => {
                             Edit
                           </RowAction>
                         )}
+                        <SuperAdminDeleteButton
+                          disabled={deletingPatientId === patient.id}
+                          onClick={() => void removePatient(patient)}
+                        />
                       </div>
                     </td>
                   </tr>

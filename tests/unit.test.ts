@@ -599,7 +599,15 @@ test('pending payments and receipt visibility are granular finance permissions',
 });
 
 test('radiology workspace routing grants leaders PACS and management access', async () => {
-  const { getAllowedRadiologyRoles } = await import('../src/context/RadiologyContext.tsx');
+  const { getAllowedRadiologyRoles, RADIOLOGY_DEFAULT_MENU } = await import(
+    '../src/context/RadiologyContext.tsx'
+  );
+  assert.equal(
+    getAllowedRadiologyRoles('super_admin')[0],
+    'platform_admin',
+    'the super admin must land in the dedicated Super Admin console'
+  );
+  assert.equal(RADIOLOGY_DEFAULT_MENU.platform_admin, 'admin_website');
   assert.deepEqual(getAllowedRadiologyRoles('org_admin'), [
     'rad_admin',
     'pacs_admin',

@@ -48,6 +48,7 @@ export const RADIOLOGY_ROLE_TABS: Array<{
   label: string;
   shortDesc: string;
 }> = [
+  { id: 'platform_admin', label: 'Super Admin', shortDesc: 'Website, platform & facility controls' },
   { id: 'radiologist', label: 'Radiologist', shortDesc: 'DICOM Viewer & Reporting' },
   { id: 'rad_admin', label: 'Radiology Admin', shortDesc: 'Departments, Modalities & RBAC' },
   { id: 'radiographer', label: 'Radiographer', shortDesc: 'Worklist & Image Acquisition' },
@@ -69,6 +70,7 @@ export const RADIOLOGY_ROLE_TABS: Array<{
 export function getPrimaryRadiologyRole(userRole?: UserRole): RadiologyPortalRole {
   switch (userRole) {
     case 'super_admin':
+      return 'platform_admin';
     case 'org_admin':
     case 'branch_admin':
       return 'rad_admin';
@@ -101,7 +103,20 @@ export function getPrimaryRadiologyRole(userRole?: UserRole): RadiologyPortalRol
 }
 
 export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRole[] {
-  if (userRole === 'super_admin' || userRole === 'org_admin' || userRole === 'branch_admin') {
+  if (userRole === 'super_admin') {
+    // The platform owner gets a dedicated Super Admin console first, then the
+    // facility workspaces needed to operate and audit the site.
+    return [
+      'platform_admin',
+      'rad_admin',
+      'pacs_admin',
+      'rad_management',
+      'radiologist',
+      'rad_reception',
+      'rad_cashier'
+    ];
+  }
+  if (userRole === 'org_admin' || userRole === 'branch_admin') {
     // Facility leaders can inspect the PACS operations and management
     // analytics workspaces without creating a second account. Clinical
     // reporting remains protected by the server-side RBAC matrix.
@@ -127,6 +142,7 @@ export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRo
 }
 
 export const RADIOLOGY_DEFAULT_MENU: Record<RadiologyPortalRole, RadiologyNavMenu> = {
+  platform_admin: 'admin_website',
   rad_admin: 'admin_dashboard',
   radiologist: 'rad_dashboard',
   radiographer: 'tech_dashboard',
@@ -162,6 +178,7 @@ interface RadiologyContextType {
   addExamItem: (exam: Omit<RadiologyExamItem, 'id'>) => RadiologyExamItem;
   updateExamItem: (examId: string, patch: Partial<Omit<RadiologyExamItem, 'id'>>) => void;
   updateExamPrice: (examId: string, newPrice: number) => void;
+  deleteExamItem: (examId: string) => { ok: boolean; error?: string };
 
   // Admin: Departments, Modalities, Staff, Workflows, Settings
   departments: RadiologyDepartment[];
@@ -738,6 +755,31 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     );
     logAudit('Update Imaging Exam', 'Radiology Catalogue', `Updated ${patch.code || patch.name || examId}`);
     pushToast('success', 'Procedure details updated');
+  };
+
+  const deleteExamItem = (examId: string) => {
+    const inUse = radiologyOrders.some(
+      (order) => order.tenantId === activeTenantId && order.examId === examId
+    );
+    if (inUse) {
+      pushToast(
+        'warning',
+        'This procedure appears on existing imaging requests. Disable it instead of deleting it.'
+      );
+      return {
+        ok: false,
+        error: 'This procedure is used by existing imaging requests. Disable it instead.'
+      };
+    }
+    const exam = examCatalogue.find((item) => item.id === examId);
+    setExamCatalogue((prev) => prev.filter((item) => item.id !== examId));
+    logAudit(
+      'Delete Imaging Exam',
+      'Radiology Catalogue',
+      `Deleted ${exam?.code || examId} (${exam?.name || 'unknown procedure'}).`
+    );
+    pushToast('success', `Deleted procedure ${exam?.code || examId}.`);
+    return { ok: true };
   };
 
   const addDepartment = (dept: Omit<RadiologyDepartment, 'id'>) => {
@@ -1486,6 +1528,7 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         addExamItem,
         updateExamItem,
         updateExamPrice,
+        deleteExamItem,
         departments,
         addDepartment,
         modalities,

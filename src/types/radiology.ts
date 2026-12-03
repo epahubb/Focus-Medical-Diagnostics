@@ -1,6 +1,7 @@
 import { PaymentMethod, RadiologyModality } from './index';
 
 export type RadiologyPortalRole =
+  | 'platform_admin'
   | 'rad_admin'
   | 'radiologist'
   | 'radiographer'

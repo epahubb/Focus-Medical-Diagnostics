@@ -160,6 +160,7 @@ interface LaboratoryContextType {
   testCatalogue: LisTestDefinition[];
   addOrUpdateTest: (test: LisTestDefinition) => void;
   toggleTestEnabled: (testId: string) => void;
+  deleteTest: (testId: string) => { ok: boolean; error?: string };
   testPackages: LabTestPackage[];
   addTestPackage: (pkg: Omit<LabTestPackage, 'id'>) => void;
 
@@ -531,6 +532,31 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setTestCatalogue((prev) =>
       prev.map((t) => (t.id === testId ? { ...t, enabled: !t.enabled } : t))
     );
+  };
+
+  const deleteTest = (testId: string) => {
+    const inUse = labOrders.some(
+      (order) => order.tenantId === activeTenantId && order.testIds.includes(testId)
+    );
+    if (inUse) {
+      pushToast(
+        'warning',
+        'This test appears on existing laboratory requests. Disable it instead of deleting it.'
+      );
+      return {
+        ok: false,
+        error: 'This test is used by existing laboratory requests. Disable it instead.'
+      };
+    }
+    const test = testCatalogue.find((item) => item.id === testId);
+    setTestCatalogue((prev) => prev.filter((item) => item.id !== testId));
+    logAudit(
+      'Delete Laboratory Test',
+      'Laboratory Catalogue',
+      `Deleted ${test?.code || testId} (${test?.name || 'unknown test'}).`
+    );
+    pushToast('success', `Deleted test ${test?.code || testId}.`);
+    return { ok: true };
   };
 
   const addTestPackage = (pkg: Omit<LabTestPackage, 'id'>) => {
@@ -1502,6 +1528,7 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         testCatalogue,
         addOrUpdateTest,
         toggleTestEnabled,
+        deleteTest,
         testPackages,
         addTestPackage,
         orderMetaMap,
