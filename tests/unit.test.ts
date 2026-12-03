@@ -44,6 +44,70 @@ test('step-up bridge retries sensitive requests after authenticator verification
   }
 });
 
+test('radiology reporting status derives from acquisition and report history', async () => {
+  const { getReportingStatus } = await import('../src/utils/radiologyReporting.ts');
+  const base = {
+    status: 'scheduled',
+    priority: 'routine',
+    scheduledDate: '2026-01-01T08:00:00.000Z',
+    dicomSeries: []
+  } as unknown as RadiologyOrder;
+  assert.equal(getReportingStatus(base), 'awaiting_images');
+  assert.equal(
+    getReportingStatus({ ...base, status: 'acquired', acquiredAt: '2026-01-01T09:00:00.000Z' }),
+    'ready_to_report'
+  );
+  assert.equal(
+    getReportingStatus({
+      ...base,
+      status: 'reported',
+      reportVersions: [
+        {
+          version: 1,
+          findings: 'f',
+          impression: 'i',
+          recommendations: 'r',
+          author: 'Dr A',
+          timestamp: '2026-01-01T10:00:00.000Z',
+          status: 'draft'
+        }
+      ]
+    }),
+    'draft'
+  );
+  assert.equal(
+    getReportingStatus({
+      ...base,
+      status: 'reported',
+      reportVersions: [
+        {
+          version: 1,
+          findings: 'f',
+          impression: 'i',
+          recommendations: 'r',
+          author: 'Dr A',
+          timestamp: '2026-01-01T10:00:00.000Z',
+          status: 'pending_verification'
+        }
+      ]
+    }),
+    'pending_verification'
+  );
+  assert.equal(
+    getReportingStatus({ ...base, status: 'verified', verifiedAt: '2026-01-01T11:00:00.000Z' }),
+    'signed'
+  );
+  assert.equal(
+    getReportingStatus({
+      ...base,
+      status: 'verified',
+      verifiedAt: '2026-01-01T11:00:00.000Z',
+      releasedAt: '2026-01-01T12:00:00.000Z'
+    }),
+    'released'
+  );
+});
+
 test('password hashing uses scrypt and verifies correctly', async () => {
   const auth = await import('../src/server/auth.ts');
   const hash = auth.hashPassword('Correct-Horse!2026');

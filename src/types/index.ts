@@ -350,6 +350,14 @@ export interface LabOrder {
 
 export type RadiologyModality = 'DX' | 'DR' | 'CR' | 'CT' | 'US' | 'MR' | 'MG' | 'RF' | 'DXA';
 export type RadiologyOrderStatus = 'scheduled' | 'checked_in' | 'acquired' | 'reported' | 'verified';
+export type RadiologyReportingStatus =
+  | 'awaiting_images'
+  | 'ready_to_report'
+  | 'draft'
+  | 'pending_verification'
+  | 'signed'
+  | 'released'
+  | 'addendum';
 export type RadiologyEligibilityStatus = 'eligible' | 'review' | 'not_eligible';
 export type RadiologyEligibilityCheckStatus = 'pass' | 'warning' | 'fail';
 export type RadiologyLaterality = 'left' | 'right' | 'bilateral';
@@ -448,7 +456,7 @@ export interface RadiologyReportVersion {
   recommendations: string;
   author: string;
   timestamp: string;
-  status: 'draft' | 'verified' | 'amended';
+  status: 'draft' | 'pending_verification' | 'verified' | 'released' | 'amended';
   amendmentReason?: string;
 }
 
@@ -589,6 +597,10 @@ export interface RadiologyOrder {
   criticalNotifiedAt?: string;
   reportedBy?: string;
   reportedAt?: string;
+  reportStatus?: RadiologyReportingStatus;
+  submittedAt?: string;
+  releasedAt?: string;
+  lastAmendedAt?: string;
   verifiedBy?: string;
   verifiedByLicense?: string;
   verifiedBySignature?: string;

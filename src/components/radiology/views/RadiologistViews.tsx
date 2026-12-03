@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import {
   MonitorPlay,
   FileText,
@@ -8,7 +8,6 @@ import {
   MicOff,
   AlertTriangle,
   History,
-  UserPlus,
   CheckCircle2,
   Edit3,
   Lock
@@ -17,17 +16,21 @@ import { RadiologyNavMenu } from '../../../types/radiology';
 import { RadiologyOrder } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { isStudyAssignedToClinician, useRadiology } from '../../../context/RadiologyContext';
-import { roleHasPermission } from '../../../config/rbacCatalog';
 
 const DiagnosticDicomViewer = React.lazy(() =>
   import('../../dicom/DiagnosticDicomViewer').then((m) => ({ default: m.DiagnosticDicomViewer }))
 );
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
-import { TableToolbar } from '../../common/TableToolbar';
-import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
+import { RadiologistWorklist } from './RadiologistWorklist';
+import { RadiologistReportHistory } from './RadiologistReportHistory';
+import {
+  getReportingStatus,
+  REPORTING_STATUS_LABELS,
+  REPORTING_STATUS_STYLES
+} from '../../../utils/radiologyReporting';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -76,22 +79,22 @@ const STRUCTURED_TEMPLATES: Record<
   dexa: {
     label: 'DEXA Bone Density',
     findings:
-      'Lumbar Spine (L1-L4) BMD: 1.084 g/cm² (T-score: -0.4).\nLeft Femoral Neck BMD: 0.912 g/cm² (T-score: -0.6).\nTotal Hip BMD: 0.965 g/cm² (T-score: -0.3).',
+      'Lumbar Spine (L1-L4) BMD: 1.084 g/cmÂ² (T-score: -0.4).\nLeft Femoral Neck BMD: 0.912 g/cmÂ² (T-score: -0.6).\nTotal Hip BMD: 0.965 g/cmÂ² (T-score: -0.3).',
     impression: 'Normal bone mineral density per WHO classification criteria (T-score > -1.0).',
     recommendations: 'Maintain adequate dietary calcium/vitamin D intake and weight-bearing exercise.'
   }
 };
 
 export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
-  const { currentTenant, authenticatedUser, currentUser, availableUsers, patients, radiologyOrders, verifyRadiologyOrder } = useApp();
+  const { currentTenant, authenticatedUser, currentUser, patients, radiologyOrders, verifyRadiologyOrder } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const {
     selectedViewerOrderId,
     setSelectedViewerOrderId,
     setActiveMenu,
-    staffUsers,
-    assignStudyToRadiologist,
     saveDraftReport,
+    submitReportForVerification,
+    releaseReport,
     saveDicomMeasurement,
     deleteDicomMeasurement,
     appendMeasurementsToReport,
@@ -99,19 +102,19 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
   } = useRadiology();
 
   const tenantOrders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
+  const canAccessAllStudies = ['super_admin', 'org_admin'].includes(activeUser.role);
+  const accessibleOrders = tenantOrders.filter(
+    (o) => canAccessAllStudies || isStudyAssignedToClinician(o, activeUser)
+  );
   const myAssignedOrders = tenantOrders.filter((o) => isStudyAssignedToClinician(o, activeUser));
   const selectedOrder =
-    tenantOrders.find((o) => o.id === selectedViewerOrderId) ||
+    accessibleOrders.find((o) => o.id === selectedViewerOrderId) ||
     myAssignedOrders.find((o) => o.status === 'acquired' || o.status === 'reported') ||
     myAssignedOrders[0] ||
-    tenantOrders.find((o) => o.status === 'acquired' || o.status === 'reported') ||
-    tenantOrders[0] ||
+    accessibleOrders.find((o) => o.status === 'acquired' || o.status === 'reported') ||
+    accessibleOrders[0] ||
     null;
 
-  const [modalityFilter, setModalityFilter] = useState<string>('all');
-  const [tableSearch, setTableSearch] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
   const [findings, setFindings] = useState('');
   const [impression, setImpression] = useState('');
   const [recommendations, setRecommendations] = useState('');
@@ -205,57 +208,6 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
     }
   };
 
-  const filteredOrders = tenantOrders.filter((o) => {
-    const pat = patients.find((p) => p.id === o.patientId);
-    const haystack = [
-      o.accessionNumber,
-      o.examName,
-      o.modality,
-      o.priority,
-      o.status,
-      o.referringDoctor,
-      o.assignedRadiologist || '',
-      pat?.firstName,
-      pat?.lastName,
-      pat?.mrn,
-      pat?.phone
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-    const q = `${searchQuery} ${tableSearch}`.trim().toLowerCase();
-    const matchSearch = !q || haystack.includes(q);
-    const matchMod = modalityFilter === 'all' || o.modality === modalityFilter;
-    const matchPriority = priorityFilter === 'all' || o.priority === priorityFilter;
-    const matchStatus = statusFilter === 'all' || o.status === statusFilter;
-    return matchSearch && matchMod && matchPriority && matchStatus;
-  });
-
-  const radiologistStaff = staffUsers.filter((u) => u.role === 'Consultant Radiologist' || u.role === 'Radiology Admin');
-  const assignableClinicians = React.useMemo(() => {
-    const map = new Map<string, { id?: string; name: string }>();
-    availableUsers
-      .filter(
-        (u) =>
-          u.tenantId === currentTenant.id &&
-          u.status !== 'suspended' &&
-          (u.role === 'radiologist' || u.role === 'org_admin')
-      )
-      .forEach((u) => {
-        map.set(u.name.trim().toLowerCase(), { id: u.id, name: u.name });
-      });
-    radiologistStaff.forEach((r) => {
-      const key = r.name.trim().toLowerCase();
-      if (!map.has(key)) {
-        map.set(key, { name: r.name });
-      }
-    });
-    if (activeUser?.name && !map.has(activeUser.name.trim().toLowerCase())) {
-      map.set(activeUser.name.trim().toLowerCase(), { id: activeUser.id, name: activeUser.name });
-    }
-    return Array.from(map.values());
-  }, [availableUsers, currentTenant.id, radiologistStaff, activeUser]);
-
   if (menu === 'rad_dashboard') {
     return (
       <RadiologyOverviewDashboard
@@ -279,13 +231,13 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
               onChange={(e) => setSelectedViewerOrderId(e.target.value)}
               className="max-w-md rounded-xl border border-slate-700 bg-[#0A0F14] px-3 py-1.5 text-xs font-semibold text-slate-100"
             >
-              {tenantOrders.map((o) => {
+              {accessibleOrders.map((o) => {
                 const pat = patients.find((p) => p.id === o.patientId);
                 const assigned = isStudyAssignedToClinician(o, activeUser);
                 return (
                   <option key={o.id} value={o.id}>
-                    {assigned ? '✓ ' : '🔒 '}
-                    {o.accessionNumber} · {o.modality} · {pat ? `${pat.firstName} ${pat.lastName}` : 'Patient'} — {o.examName}
+                    {assigned ? 'âœ“ ' : 'ðŸ”’ '}
+                    {o.accessionNumber} Â· {o.modality} Â· {pat ? `${pat.firstName} ${pat.lastName}` : 'Patient'} â€” {o.examName}
                   </option>
                 );
               })}
@@ -315,7 +267,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
               <React.Suspense
                 fallback={
                   <div className="rounded-2xl border border-slate-800 bg-[#0B0F12] min-h-[480px] flex items-center justify-center text-sm text-slate-300">
-                    Loading DICOM engine…
+                    Loading DICOM engineâ€¦
                   </div>
                 }
               >
@@ -413,7 +365,15 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
   if (menu === 'rad_reporting') {
     const activePatient = selectedOrder ? patients.find((p) => p.id === selectedOrder.patientId) : null;
     const isAssignedReporter = selectedOrder ? isStudyAssignedToClinician(selectedOrder, activeUser) : false;
+    const reportingStatus = selectedOrder ? getReportingStatus(selectedOrder) : null;
     const canEdit = selectedOrder ? isAssignedReporter && (selectedOrder.status !== 'verified' || isAmending) : false;
+    const canSubmitForVerification =
+      canEdit && reportingStatus !== null && ['ready_to_report', 'draft'].includes(reportingStatus);
+    const canRelease =
+      Boolean(selectedOrder) &&
+      isAssignedReporter &&
+      !isAmending &&
+      (reportingStatus === 'signed' || reportingStatus === 'addendum');
 
     return (
       <div className="space-y-5">
@@ -430,17 +390,24 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
               onChange={(e) => setSelectedViewerOrderId(e.target.value)}
               className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 max-w-xs"
             >
-              {tenantOrders.map((o) => {
+              {accessibleOrders.map((o) => {
                 const pat = patients.find((p) => p.id === o.patientId);
                 const assigned = isStudyAssignedToClinician(o, activeUser);
                 return (
                   <option key={o.id} value={o.id}>
-                    {assigned ? '✓ ' : '🔒 '}
-                    {o.accessionNumber} · {pat ? `${pat.firstName} ${pat.lastName}` : 'Patient'} ({o.status})
+                    {assigned ? 'âœ“ ' : 'ðŸ”’ '}
+                    {o.accessionNumber} Â· {pat ? `${pat.firstName} ${pat.lastName}` : 'Patient'} ({o.status})
                   </option>
                 );
               })}
             </select>
+            {selectedOrder && reportingStatus && (
+              <span
+                className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-bold ${REPORTING_STATUS_STYLES[reportingStatus]}`}
+              >
+                {REPORTING_STATUS_LABELS[reportingStatus]}
+              </span>
+            )}
             {selectedOrder && isAssignedReporter && (
               <button
                 onClick={() => setActiveMenu('rad_viewer')}
@@ -457,7 +424,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
             <div className="flex items-start gap-2.5">
               <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <div>
-                <div className="font-bold">Reporting Locked — Study Not Assigned to You</div>
+                <div className="font-bold">Reporting Locked â€” Study Not Assigned to You</div>
                 <div className="text-amber-800 mt-0.5">
                   Study <span className="font-mono font-semibold">{selectedOrder.accessionNumber}</span> is currently assigned to{' '}
                   <strong>{selectedOrder.assignedRadiologist || 'Unassigned'}</strong>. Only the assigned clinician can write, save drafts, verify, or amend this report.
@@ -483,18 +450,18 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
               <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-3 text-xs">
                 <div className="border-b border-slate-100 pb-2.5">
                   <div className="font-mono text-[11px] text-[#2589FF] font-bold">
-                    {selectedOrder.accessionNumber} · {selectedOrder.modality}
+                    {selectedOrder.accessionNumber} Â· {selectedOrder.modality}
                   </div>
                   <div className="text-sm font-bold text-slate-900 mt-0.5">{selectedOrder.examName}</div>
                 </div>
                 <div>
                   <div className="text-[11px] text-slate-400">Patient</div>
                   <div className="font-bold text-slate-900">
-                    {activePatient ? `${activePatient.firstName} ${activePatient.lastName}` : 'Patient'} ·{' '}
+                    {activePatient ? `${activePatient.firstName} ${activePatient.lastName}` : 'Patient'} Â·{' '}
                     <span className="font-mono font-normal text-slate-500">{activePatient?.mrn}</span>
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    {activePatient?.gender} · {activePatient?.age} yrs · Referring: {selectedOrder.referringDoctor}
+                    {activePatient?.gender} Â· {activePatient?.age} yrs Â· Referring: {selectedOrder.referringDoctor}
                   </div>
                 </div>
                 <div>
@@ -567,7 +534,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                             .map((a) => {
                               const cat = (a.category || 'finding').toUpperCase();
                               const site = a.anatomicalSite ? ` @ ${a.anatomicalSite}` : '';
-                              const det = a.details ? ` — ${a.details}` : '';
+                              const det = a.details ? ` â€” ${a.details}` : '';
                               return `- [${cat}${site}] (Slice ${a.sliceIndex + 1}): ${a.text || a.annotationType || 'Annotation'}${det}`;
                             })
                             .join('\n');
@@ -671,7 +638,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                       <div key={v.version} className="p-2.5 rounded-xl bg-[#F8FAFD] border border-slate-100">
                         <div className="flex items-center justify-between font-mono text-[11px]">
                           <span className="font-bold text-slate-800">
-                            v{v.version} · {v.status.toUpperCase()}
+                            v{v.version} Â· {v.status.toUpperCase()}
                           </span>
                           <span className="text-slate-400">{new Date(v.timestamp).toLocaleString()}</span>
                         </div>
@@ -717,8 +684,8 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                     onChange={(e) => setDictationTarget(e.target.value as any)}
                     className="border border-slate-200 rounded-lg px-2 py-1 text-[11px]"
                   >
-                    <option value="findings">Dictate → Findings</option>
-                    <option value="impression">Dictate → Impression</option>
+                    <option value="findings">Dictate â†’ Findings</option>
+                    <option value="impression">Dictate â†’ Impression</option>
                   </select>
                   <button
                     disabled={!canEdit}
@@ -802,7 +769,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                   {selectedOrder.status === 'verified' ? (
                     <span className="flex items-center gap-1.5 text-emerald-700 font-semibold">
                       <CheckCircle2 className="w-4 h-4" />
-                      Signed by {selectedOrder.verifiedBy} ·{' '}
+                      Signed by {selectedOrder.verifiedBy} Â·{' '}
                       {selectedOrder.verifiedAt
                         ? new Date(selectedOrder.verifiedAt).toLocaleString()
                         : 'verification time not recorded'}
@@ -842,6 +809,28 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                       >
                         Save Draft
                       </button>
+                      {canSubmitForVerification && (
+                        <button
+                          onClick={() => {
+                            submitReportForVerification(
+                              selectedOrder.id,
+                              findings,
+                              impression,
+                              recommendations,
+                              isCriticalFinding
+                            );
+                          }}
+                          disabled={!findings.trim() || !impression.trim()}
+                          title={
+                            !findings.trim() || !impression.trim()
+                              ? 'Enter findings and impression before submitting for verification'
+                              : 'Submit this draft for verification'
+                          }
+                          className="px-4 py-2 border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 rounded-xl text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Submit for Verification
+                        </button>
+                      )}
                       <button
                         onClick={() => {
                           if (isAmending && amendmentReason.trim().length < 3) {
@@ -865,9 +854,25 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                         className="px-5 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
                       >
                         <ShieldCheck className="w-4 h-4" />
-                        {isAmending ? 'Sign Amended Report' : 'Approve & Verify Report'}
+                        {isAmending
+                          ? 'Sign Amended Report'
+                          : reportingStatus === 'pending_verification'
+                          ? 'Verify & Sign Report'
+                          : 'Sign & Verify Report'}
                       </button>
                     </>
+                  )}
+                  {canRelease && (
+                    <button
+                      onClick={() => {
+                        if (releaseReport(selectedOrder.id)) {
+                          pushToast('success', `Report ${selectedOrder.accessionNumber} released.`);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                    >
+                      Release Report
+                    </button>
                   )}
                 </div>
               </div>
@@ -898,296 +903,11 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
   if (menu === 'rad_profile') {
     return <PortalProfileView title="Radiologist Profile" />;
   }
+  if (menu === 'rad_worklist' || menu === 'rad_assigned') {
+    return <RadiologistWorklist />;
+  }
+  if (menu === 'rad_history' || menu === 'rad_verified') {
+    return <RadiologistReportHistory />;
+  }
 
-  // Worklist, Assigned Studies, Report History
-  const listOrders = filteredOrders.filter((o) => {
-    if (menu === 'rad_assigned') return Boolean(o.assignedRadiologist) && o.status !== 'verified';
-    if (menu === 'rad_verified' || menu === 'rad_history') return o.status === 'verified';
-    return o.status !== 'verified';
-  });
-  const canAssignStudies = roleHasPermission(
-    activeUser.role,
-    'radiology.study.assign',
-    currentTenant.rolePermissions
-  );
-  const unassignedStudyCount = listOrders.filter((o) => !o.assignedRadiologist).length;
-
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            {menu === 'rad_assigned'
-              ? 'Assigned Reading Studies'
-              : menu === 'rad_verified' || menu === 'rad_history'
-              ? 'Report History & Verified Radiology Reports'
-              : 'Radiologist Interpretation Worklist'}
-          </h2>
-          <p className="text-xs text-slate-500">
-            Click any study to launch the Web DICOM Viewer or open the Structured Reporting console.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto">
-          {['all', 'CT', 'MR', 'DX', 'US', 'MG', 'RF', 'DXA'].map((mod) => (
-            <button
-              key={mod}
-              onClick={() => setModalityFilter(mod)}
-              className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                modalityFilter === mod ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {mod === 'all' ? 'All' : mod}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {canAssignStudies && unassignedStudyCount > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <span>
-            <strong>{unassignedStudyCount}</strong> study{unassignedStudyCount === 1 ? '' : 'ies'} still
-            need a radiologist. Use the <strong>Assigned Radiologist</strong> column below to assign each
-            study before reporting.
-          </span>
-          <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wide text-[10px] text-amber-700">
-            <UserPlus className="w-3.5 h-3.5" /> Assign Study
-          </span>
-        </div>
-      )}
-
-      <TableSummaryCards
-        cards={[
-          { label: 'Studies in view', value: listOrders.length, hint: 'Current reading queue', tone: 'brand' },
-          {
-            label: 'Unassigned',
-            value: listOrders.filter((order) => !order.assignedRadiologist).length,
-            hint: 'Need a reporting radiologist',
-            tone: 'warning'
-          },
-          {
-            label: 'STAT priority',
-            value: listOrders.filter((order) => order.priority === 'stat').length,
-            hint: 'Immediate review required',
-            tone: 'danger'
-          },
-          {
-            label: 'Verified reports',
-            value: listOrders.filter((order) => order.status === 'verified').length,
-            hint: 'Signed and released',
-            tone: 'success'
-          }
-        ]}
-      />
-
-      <TableToolbar
-        search={tableSearch}
-        onSearchChange={setTableSearch}
-        placeholder="Search accession, patient, MRN, examination or clinician…"
-        resultCount={listOrders.length}
-        resultLabel="study"
-        onClear={() => {
-          setTableSearch('');
-          setModalityFilter('all');
-          setPriorityFilter('all');
-          setStatusFilter('all');
-        }}
-        filters={[
-          {
-            key: 'priority',
-            label: 'Filter by priority',
-            value: priorityFilter,
-            onChange: setPriorityFilter,
-            options: [
-              { value: 'all', label: 'All priorities' },
-              { value: 'stat', label: 'STAT' },
-              { value: 'urgent', label: 'Urgent' },
-              { value: 'routine', label: 'Routine' }
-            ]
-          },
-          {
-            key: 'status',
-            label: 'Filter by status',
-            value: statusFilter,
-            onChange: setStatusFilter,
-            options: [
-              { value: 'all', label: 'All statuses' },
-              { value: 'scheduled', label: 'Scheduled' },
-              { value: 'checked_in', label: 'Checked in' },
-              { value: 'acquired', label: 'Acquired' },
-              { value: 'reported', label: 'Reported' },
-              { value: 'verified', label: 'Verified' }
-            ]
-          }
-        ]}
-      />
-
-      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
-              <tr>
-                <th className="py-3 px-4 font-semibold">Accession &amp; Priority</th>
-                <th className="py-3 px-4 font-semibold">Patient</th>
-                <th className="py-3 px-4 font-semibold">Examination</th>
-                <th className="py-3 px-4 font-semibold">Assigned Radiologist</th>
-                <th className="py-3 px-4 font-semibold">Status</th>
-                <th className="py-3 px-4 font-semibold text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {listOrders.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-400">
-                    No studies found in this queue.
-                  </td>
-                </tr>
-              ) : (
-                listOrders.map((o) => {
-                  const pat = patients.find((p) => p.id === o.patientId);
-                  const assignedToMe = isStudyAssignedToClinician(o, activeUser);
-                  return (
-                    <tr key={o.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-4">
-                        <div className="font-mono font-bold text-slate-900">{o.accessionNumber}</div>
-                        <div
-                          className={`text-[11px] font-mono font-bold uppercase ${
-                            o.priority === 'stat'
-                              ? 'text-rose-600'
-                              : o.priority === 'urgent'
-                              ? 'text-amber-600'
-                              : 'text-slate-400'
-                          }`}
-                        >
-                          {o.priority} · {o.modality}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-bold text-slate-900">
-                          {pat ? `${pat.firstName} ${pat.lastName}` : 'Patient'}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-400">{pat?.mrn}</div>
-                      </td>
-                      <td className="py-3 px-4 max-w-xs">
-                        <div className="font-semibold text-slate-800">{o.examName}</div>
-                        <div className="text-[11px] text-slate-500 truncate">{o.clinicalHistory}</div>
-                      </td>
-                      <td className="py-3 px-4 space-y-1">
-                        {roleHasPermission(
-                          activeUser.role,
-                          'radiology.study.assign',
-                          currentTenant.rolePermissions
-                        ) ? (
-                          <select
-                            value={o.assignedRadiologist || ''}
-                            onChange={(e) => {
-                              const selectedName = e.target.value;
-                              const clinician = assignableClinicians.find((c) => c.name === selectedName);
-                              assignStudyToRadiologist(o.id, selectedName, clinician?.id);
-                            }}
-                            className="border border-slate-200 rounded-lg px-2 py-1 text-[11px] bg-white"
-                          >
-                            <option value="">Unassigned</option>
-                            {assignableClinicians.map((r) => (
-                              <option key={r.id || r.name} value={r.name}>
-                                {r.name}
-                                {r.name.trim().toLowerCase() === activeUser.name.trim().toLowerCase() ? ' (You)' : ''}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <div className="text-[11px] font-semibold text-slate-700">
-                            {o.assignedRadiologist || 'Unassigned'}
-                          </div>
-                        )}
-                        <div
-                          className={`text-[10px] font-semibold flex items-center gap-1 ${
-                            assignedToMe ? 'text-emerald-700' : 'text-amber-700'
-                          }`}
-                        >
-                          {assignedToMe ? (
-                            <>
-                              <CheckCircle2 className="w-3 h-3" /> Assigned to you
-                            </>
-                          ) : (
-                            <>
-                              <Lock className="w-3 h-3" /> {o.assignedRadiologist ? `Locked to ${o.assignedRadiologist}` : 'Unassigned'}
-                            </>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`font-semibold capitalize ${
-                            o.status === 'verified'
-                              ? 'text-emerald-700'
-                              : o.status === 'acquired' || o.status === 'reported'
-                              ? 'text-[#2589FF]'
-                              : 'text-amber-700'
-                          }`}
-                        >
-                          {o.status.replace('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                        <RowAction
-                          disabled={!assignedToMe}
-                          title={
-                            assignedToMe
-                              ? 'Open DICOM Viewer'
-                              : `Locked: only ${o.assignedRadiologist || 'the assigned clinician'} can access DICOM`
-                          }
-                          onClick={() => {
-                            setSelectedViewerOrderId(o.id);
-                            setActiveMenu('rad_viewer');
-                          }}
-                          icon={assignedToMe ? <MonitorPlay className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-                        >
-                          DICOM
-                        </RowAction>
-                        <RowAction
-                          variant="primary"
-                          disabled={!assignedToMe}
-                          title={
-                            assignedToMe
-                              ? 'Open Reporting Station'
-                              : `Locked: only ${o.assignedRadiologist || 'the assigned clinician'} can write/edit this report`
-                          }
-                          onClick={() => {
-                            setSelectedViewerOrderId(o.id);
-                            setActiveMenu('rad_reporting');
-                          }}
-                          icon={assignedToMe ? <FileText className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-                        >
-                          {o.status === 'verified' ? 'View/Amend' : 'Report'}
-                        </RowAction>
-                        {o.status === 'verified' && (
-                          <RowAction
-                            icon={<Printer className="h-3 w-3" />}
-                            onClick={() => setPrintOrder(o)}
-                          >
-                            PDF
-                          </RowAction>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {printOrder && (
-        <MedicalReportPrintModal
-          type="radiology"
-          tenant={currentTenant}
-          patient={patients.find((p) => p.id === printOrder.patientId)}
-          radiologyOrder={printOrder}
-          onClose={() => setPrintOrder(null)}
-        />
-      )}
-    </div>
-  );
 };

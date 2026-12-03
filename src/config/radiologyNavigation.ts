@@ -83,6 +83,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'admin_departments', label: 'Departments', icon: Building2 },
     { id: 'admin_modalities', label: 'Modalities & Equipment', icon: Cpu },
+    { id: 'admin_study_assignment', label: 'Radiologist Assignment', icon: UserCheck, permission: 'radiology.study.assign' },
     { id: 'admin_users', label: 'Users & Impersonation', icon: Users },
     { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog },
     { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt },

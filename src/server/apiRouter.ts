@@ -7709,6 +7709,23 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
       res.status(403).json({ error: 'Only authorised Radiologists or Facility Admins may submit or verify imaging reports.' });
       return;
     }
+    const allowedReportStatuses = [
+      'awaiting_images',
+      'ready_to_report',
+      'draft',
+      'pending_verification',
+      'signed',
+      'released',
+      'addendum'
+    ];
+    if (o.reportStatus && !allowedReportStatuses.includes(o.reportStatus)) {
+      res.status(400).json({ error: 'Invalid radiology reporting status.' });
+      return;
+    }
+    if (o.reportStatus === 'released' && existing[0]?.status !== 'verified') {
+      res.status(400).json({ error: 'Only a signed report can be released.' });
+      return;
+    }
 
     if (existing[0]) {
       const reportFieldsChanged =
@@ -7974,6 +7991,23 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       res.status(403).json({ error: 'Only authorised Radiologists or Facility Admins may submit or verify imaging reports.' });
       return;
     }
+    const allowedReportStatuses = [
+      'awaiting_images',
+      'ready_to_report',
+      'draft',
+      'pending_verification',
+      'signed',
+      'released',
+      'addendum'
+    ];
+    if (o.reportStatus && !allowedReportStatuses.includes(o.reportStatus)) {
+      res.status(400).json({ error: 'Invalid radiology reporting status.' });
+      return;
+    }
+    if (o.reportStatus === 'released' && existing[0]?.status !== 'verified') {
+      res.status(400).json({ error: 'Only a signed report can be released.' });
+      return;
+    }
 
     // Strict Radiology Assignment Access Control: only the clinician assigned to this study may write/verify reports or save DICOM annotations
     const reportFieldsChanged =
@@ -7988,7 +8022,13 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       JSON.stringify(o.keyImages || []) !== JSON.stringify(existing[0].keyImages || []) ||
       JSON.stringify(o.voiceNotes || []) !== JSON.stringify(existing[0].voiceNotes || []);
 
-    if ((reportFieldsChanged || dicomInterpretationChanged) && !isRadiologyStudyAssignedToUser(existing[0], authUser)) {
+    const reportingWorkflowChanged = Boolean(
+      o.reportStatus && o.reportStatus !== existing[0].reportStatus
+    );
+    if (
+      (reportFieldsChanged || dicomInterpretationChanged || reportingWorkflowChanged) &&
+      !isRadiologyStudyAssignedToUser(existing[0], authUser)
+    ) {
       res.status(403).json({
         error: `Access denied: only the assigned radiologist (${existing[0].assignedRadiologist || 'Unassigned'}) may access DICOM interpretation or author/verify reports for this study.`
       });
@@ -8089,6 +8129,18 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
         criticalNotifiedAt: o.criticalNotifiedAt,
         reportedBy,
         reportedAt: newlyReported ? new Date().toISOString() : existing[0].reportedAt ?? o.reportedAt,
+        reportStatus: o.reportStatus ?? existing[0].reportStatus,
+        submittedAt:
+          o.reportStatus === 'pending_verification'
+            ? o.submittedAt || new Date().toISOString()
+            : o.submittedAt ?? existing[0].submittedAt,
+        releasedAt:
+          o.reportStatus === 'released'
+            ? o.releasedAt || existing[0].releasedAt || new Date().toISOString()
+            : o.reportStatus
+            ? null
+            : o.releasedAt ?? existing[0].releasedAt,
+        lastAmendedAt: o.lastAmendedAt ?? existing[0].lastAmendedAt,
         verifiedBy,
         verifiedByLicense,
         verifiedBySignature,

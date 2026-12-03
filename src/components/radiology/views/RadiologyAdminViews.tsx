@@ -3,6 +3,7 @@ import {
   Building2,
   Cpu,
   Users,
+  UserCheck,
   GitBranch,
   Settings,
   Plus,
@@ -47,7 +48,7 @@ interface Props {
 }
 
 export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
-  const { currentTenant, currentUser, authenticatedUser } = useApp();
+  const { currentTenant, currentUser, authenticatedUser, availableUsers, radiologyOrders, patients } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const canCollectPayments = roleHasPermission(
     activeUser.role,
@@ -72,6 +73,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
     addModalityDevice,
     updateModalityStatus,
     deleteModalityDevice,
+    assignStudyToRadiologist,
     runDicomEcho,
     recordEquipmentQa,
     workflows,
@@ -560,6 +562,135 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                     </td>
                   </tr>
                   ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (menu === 'admin_study_assignment') {
+    const canAssign = roleHasPermission(
+      activeUser.role,
+      'radiology.study.assign',
+      currentTenant.rolePermissions
+    );
+    const candidates = availableUsers
+      .filter(
+        (user) =>
+          user.tenantId === currentTenant.id &&
+          user.status !== 'suspended' &&
+          (user.role === 'radiologist' || user.role === 'org_admin')
+      )
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const assignmentOrders = radiologyOrders
+      .filter((order) => order.tenantId === currentTenant.id && order.status !== 'verified')
+      .sort((a, b) => {
+        const priority = { stat: 0, urgent: 1, routine: 2 };
+        return (
+          priority[a.priority] - priority[b.priority] ||
+          new Date(a.scheduledDate).getTime() - new Date(b.scheduledDate).getTime()
+        );
+      });
+
+    return (
+      <div className="space-y-5">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <UserCheck className="h-5 w-5 text-[#2589FF]" /> Radiologist Assignment
+          </h2>
+          <p className="text-xs text-slate-500">
+            Assign or reassign studies to reporting radiologists. This control is restricted to
+            administrators with the study-assignment permission.
+          </p>
+        </div>
+
+        {!canAssign && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
+            Your role does not include radiology study assignment.
+          </div>
+        )}
+
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[980px] text-left text-xs">
+              <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Accession</th>
+                  <th className="px-4 py-3 font-semibold">Patient / Examination</th>
+                  <th className="px-4 py-3 font-semibold">Priority</th>
+                  <th className="px-4 py-3 font-semibold">Workflow</th>
+                  <th className="px-4 py-3 font-semibold">Assigned Radiologist</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {assignmentOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
+                      No active studies require radiologist assignment.
+                    </td>
+                  </tr>
+                ) : (
+                  assignmentOrders.map((order) => {
+                    const patient = patients.find((item) => item.id === order.patientId);
+                    return (
+                      <tr key={order.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3">
+                          <div className="font-mono font-bold text-slate-900">
+                            {order.accessionNumber}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {new Date(order.scheduledDate).toLocaleString()}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-800">{order.examName}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {patient ? `${patient.firstName} ${patient.lastName}` : 'Patient'} ·{' '}
+                            {patient?.mrn}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase ${
+                              order.priority === 'stat'
+                                ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                : order.priority === 'urgent'
+                                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                : 'border-slate-200 bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {order.priority}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 capitalize text-slate-600">
+                          {order.status.replace('_', ' ')}
+                        </td>
+                        <td className="px-4 py-3">
+                          <select
+                            value={order.assignedRadiologist || ''}
+                            disabled={!canAssign}
+                            onChange={(event) => {
+                              const name = event.target.value;
+                              const clinician = candidates.find((item) => item.name === name);
+                              assignStudyToRadiologist(order.id, name, clinician?.id);
+                            }}
+                            aria-label={`Assign radiologist for ${order.accessionNumber}`}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 disabled:opacity-50"
+                          >
+                            <option value="">Unassigned</option>
+                            {candidates.map((candidate) => (
+                              <option key={candidate.id} value={candidate.name}>
+                                {candidate.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

@@ -1,5 +1,5 @@
 ﻿import React, { useState, useEffect } from 'react';
-import { Camera, Ruler, FileText, Plus, Trash2, UploadCloud, MonitorPlay } from 'lucide-react';
+import { Camera, Ruler, FileText, Plus, Trash2, UploadCloud, MonitorPlay, CheckCircle2 } from 'lucide-react';
 import { RadiologyNavMenu } from '../../../types/radiology';
 import { UltrasoundMeasurement } from '../../../types';
 import { useApp } from '../../../context/AppContext';
@@ -11,6 +11,11 @@ import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
+import {
+  getReportingStatus,
+  REPORTING_STATUS_LABELS,
+  REPORTING_STATUS_STYLES
+} from '../../../utils/radiologyReporting';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -313,13 +318,14 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
                   <th className="py-3 px-4 font-semibold">Ultrasound Study</th>
                   <th className="py-3 px-4 font-semibold">Appointment</th>
                   <th className="py-3 px-4 font-semibold">Status</th>
+                  <th className="py-3 px-4 font-semibold">Reporting</th>
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredUsOrders.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
                     {usOrders.length === 0
                       ? 'No ultrasound examinations scheduled.'
                       : 'No examinations match the current search or filters.'}
@@ -347,16 +353,30 @@ export const SonographerViews: React.FC<Props> = ({ menu }) => {
                       <td className="py-3 px-4 capitalize font-semibold text-slate-700">
                         {o.status.replace('_', ' ')}
                       </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex rounded-full border px-2 py-0.5 text-[9px] font-bold ${REPORTING_STATUS_STYLES[getReportingStatus(o)]}`}
+                        >
+                          {REPORTING_STATUS_LABELS[getReportingStatus(o)]}
+                        </span>
+                      </td>
                       <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                         <RowAction
-                          variant="primary"
-                          icon={<Camera className="h-3 w-3" />}
+                          variant={o.status === 'verified' ? 'secondary' : 'primary'}
+                          disabled={o.status === 'verified'}
+                          title={
+                            o.status === 'verified'
+                              ? 'This ultrasound study is finalised and cannot be recaptured'
+                              : 'Open the ultrasound capture workstation'
+                          }
+                          icon={o.status === 'verified' ? <CheckCircle2 className="h-3 w-3" /> : <Camera className="h-3 w-3" />}
                           onClick={() => {
+                            if (o.status === 'verified') return;
                             setSelectedId(o.id);
                             setActiveMenu('sono_capture');
                           }}
                         >
-                          Capture
+                          {o.status === 'verified' ? 'Finalised' : o.status === 'acquired' || o.status === 'reported' ? 'View / upload' : 'Capture'}
                         </RowAction>
                         <RowAction
                           icon={<Ruler className="h-3 w-3" />}

@@ -3,7 +3,8 @@ import {
   ScanLine,
   UploadCloud,
   MonitorPlay,
-  FileUp
+  FileUp,
+  CheckCircle2
 } from 'lucide-react';
 import { RadiologyNavMenu } from '../../../types/radiology';
 import { useApp } from '../../../context/AppContext';
@@ -15,6 +16,11 @@ import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
+import {
+  getReportingStatus,
+  REPORTING_STATUS_LABELS,
+  REPORTING_STATUS_STYLES
+} from '../../../utils/radiologyReporting';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -425,13 +431,14 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
                 <th className="py-3 px-4 font-semibold">Modality &amp; Exam</th>
                 <th className="py-3 px-4 font-semibold">Scheduled Time</th>
                 <th className="py-3 px-4 font-semibold">Status</th>
+                <th className="py-3 px-4 font-semibold">Reporting</th>
                 <th className="py-3 px-4 font-semibold text-right">Action</th>
               </tr>
             </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredDisplayList.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-10 text-center text-slate-400">
+                <td colSpan={7} className="py-10 text-center text-slate-400">
                   {displayList.length === 0
                     ? 'No examinations in this modality worklist.'
                     : 'No examinations match the current search or filters.'}
@@ -460,16 +467,30 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
                     <td className="py-3 px-4 capitalize font-semibold text-slate-700">
                       {o.status.replace('_', ' ')}
                     </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`inline-flex rounded-full border px-2 py-0.5 text-[9px] font-bold ${REPORTING_STATUS_STYLES[getReportingStatus(o)]}`}
+                      >
+                        {REPORTING_STATUS_LABELS[getReportingStatus(o)]}
+                      </span>
+                    </td>
                     <td className="py-3 px-4 text-right">
                       <RowAction
-                        variant="primary"
-                        icon={<ScanLine className="h-3 w-3" />}
+                        variant={o.status === 'verified' ? 'secondary' : 'primary'}
+                        disabled={o.status === 'verified'}
+                        title={
+                          o.status === 'verified'
+                            ? 'This study is finalised and cannot be re-acquired'
+                            : 'Open the acquisition workstation'
+                        }
+                        icon={o.status === 'verified' ? <CheckCircle2 className="h-3 w-3" /> : <ScanLine className="h-3 w-3" />}
                         onClick={() => {
+                          if (o.status === 'verified') return;
                           setSelectedOrderId(o.id);
                           setActiveMenu('tech_acquisition');
                         }}
                       >
-                        Acquire study
+                        {o.status === 'verified' ? 'Finalised' : o.status === 'acquired' || o.status === 'reported' ? 'View / upload' : 'Acquire study'}
                       </RowAction>
                     </td>
                   </tr>

@@ -247,6 +247,14 @@ interface RadiologyContextType {
   ) => void;
   assignStudyToRadiologist: (orderId: string, radiologistName: string, radiologistUserId?: string) => void;
   saveDraftReport: (orderId: string, findings: string, impression: string, recommendations: string, isCritical: boolean) => void;
+  submitReportForVerification: (
+    orderId: string,
+    findings: string,
+    impression: string,
+    recommendations: string,
+    isCritical: boolean
+  ) => boolean;
+  releaseReport: (orderId: string) => boolean;
   saveViewerAnnotation: (orderId: string, annotation: Omit<DicomViewerAnnotation, 'id' | 'createdAt'>) => void;
   updateViewerAnnotation: (orderId: string, annotation: DicomViewerAnnotation) => void;
   deleteViewerAnnotation: (orderId: string, annotationId: string) => void;
@@ -1274,6 +1282,9 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       isCriticalFinding: isCritical,
       reportedBy: activeUser.name,
       reportedAt: now,
+      reportStatus: order.status === 'verified' ? order.reportStatus : 'draft',
+      submittedAt: undefined,
+      releasedAt: order.status === 'verified' ? order.releasedAt : undefined,
       reportVersions: [
         ...existing,
         {
@@ -1287,7 +1298,83 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       ]
     });
+    logAudit(
+      'Radiology Report Draft Saved',
+      'Radiology Reporting',
+      `Draft ${order.accessionNumber} saved by ${activeUser.name}.`
+    );
     pushToast('info', `Preliminary draft saved for ${order.accessionNumber}`);
+  };
+
+  const submitReportForVerification = (
+    orderId: string,
+    findings: string,
+    impression: string,
+    recommendations: string,
+    isCritical: boolean
+  ) => {
+    const order = radiologyOrders.find((o) => o.id === orderId);
+    if (!order || !assertStudyAssigned(order)) return false;
+    if (!findings.trim() || !impression.trim()) {
+      pushToast('error', 'Findings and impression are required before submitting for verification.');
+      return false;
+    }
+    const now = new Date().toISOString();
+    const existing = order.reportVersions || [];
+    updateRadiologyOrder({
+      ...order,
+      status: 'reported',
+      findings,
+      impression,
+      recommendations,
+      isCriticalFinding: isCritical,
+      reportedBy: activeUser.name,
+      reportedAt: order.reportedAt || now,
+      reportStatus: 'pending_verification',
+      submittedAt: now,
+      releasedAt: undefined,
+      reportVersions: [
+        ...existing,
+        {
+          version: existing.length + 1,
+          findings,
+          impression,
+          recommendations,
+          author: activeUser.name,
+          timestamp: now,
+          status: 'pending_verification'
+        }
+      ]
+    });
+    logAudit(
+      'Radiology Report Submitted for Verification',
+      'Radiology Reporting',
+      `${order.accessionNumber} submitted by ${activeUser.name}.`
+    );
+    pushToast('success', `Report ${order.accessionNumber} submitted for verification.`);
+    return true;
+  };
+
+  const releaseReport = (orderId: string) => {
+    const order = radiologyOrders.find((o) => o.id === orderId);
+    if (!order || !assertStudyAssigned(order)) return false;
+    if (order.status !== 'verified') {
+      pushToast('error', 'Only a signed report can be released.');
+      return false;
+    }
+    const now = new Date().toISOString();
+    updateRadiologyOrder({
+      ...order,
+      reportStatus: 'released',
+      releasedAt: now
+    });
+    logAudit(
+      'Radiology Report Released',
+      'Radiology Reporting',
+      `${order.accessionNumber} released by ${activeUser.name}.`
+    );
+    pushToast('success', `Report ${order.accessionNumber} released to the clinical record.`);
+    return true;
   };
 
   const saveViewerAnnotation = (
@@ -1589,6 +1676,8 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         acquireAndPushToPacs,
         assignStudyToRadiologist,
         saveDraftReport,
+        submitReportForVerification,
+        releaseReport,
         saveViewerAnnotation,
         updateViewerAnnotation,
         deleteViewerAnnotation,
