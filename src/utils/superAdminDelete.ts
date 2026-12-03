@@ -1,4 +1,5 @@
 import { getAuthToken } from './authTokenStore';
+import { fetchWithStepUp } from './stepUpBridge';
 
 export interface SuperAdminDeleteResult {
   ok: boolean;
@@ -13,7 +14,7 @@ export interface SuperAdminDeleteResult {
 export async function superAdminDelete(path: string): Promise<SuperAdminDeleteResult> {
   try {
     const token = getAuthToken();
-    const response = await fetch(path, {
+    const response = await fetchWithStepUp(path, {
       method: 'DELETE',
       credentials: 'include',
       headers: {

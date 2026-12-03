@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, KeyRound, Loader2, Power, ShieldAlert, Trash2 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { getAuthToken } from '../../../utils/authTokenStore';
+import { fetchWithStepUp } from '../../../utils/stepUpBridge';
 import type { SystemOperatingMode } from '../../../types';
 
 const DEFAULT_STATUS: SystemOperatingMode = { mode: 'operational' };
@@ -14,7 +15,7 @@ async function request<T>(method: 'GET' | 'PUT', body?: unknown): Promise<
     const headers: Record<string, string> = { 'X-Requested-With': 'TeapCare-SPA' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await fetch('/api/system/operating-mode', {
+    const response = await fetchWithStepUp('/api/system/operating-mode', {
       method,
       credentials: 'include',
       headers,

@@ -10,6 +10,40 @@ process.env.MFA_ENCRYPTION_KEY =
   'unit-test-mfa-encryption-key-0123456789abcdef0123456789abcdef';
 process.env.MFA_ISSUER = 'TeapCare Test';
 
+test('step-up bridge retries sensitive requests after authenticator verification', async () => {
+  const bridge = await import('../src/utils/stepUpBridge.ts');
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  let prompts = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    if (calls === 1) {
+      return new Response(
+        JSON.stringify({ code: 'mfa_step_up_required', error: 'Fresh authenticator code required.' }),
+        { status: 403, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    });
+  }) as typeof fetch;
+
+  try {
+    bridge.registerStepUpHandler(async () => {
+      prompts += 1;
+      return true;
+    });
+    const response = await bridge.fetchWithStepUp('/api/protected', { method: 'DELETE' });
+    assert.equal(prompts, 1, 'the in-app MFA handler must be invoked once');
+    assert.equal(calls, 2, 'the original request must be retried after verification');
+    assert.equal(response.status, 200);
+  } finally {
+    bridge.registerStepUpHandler(null);
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('password hashing uses scrypt and verifies correctly', async () => {
   const auth = await import('../src/server/auth.ts');
   const hash = auth.hashPassword('Correct-Horse!2026');

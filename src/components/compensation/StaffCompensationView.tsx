@@ -24,6 +24,11 @@ import { TableToolbar } from '../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../common/TablePagination';
 import { RowAction } from '../common/RowAction';
 import { SuperAdminDeleteButton } from '../common/SuperAdminDeleteButton';
+import {
+  BulkDeleteBar,
+  SelectionCheckbox,
+  useTableSelection
+} from '../common/TableSelection';
 import { StaffWorkerDetailModal } from './StaffWorkerDetailModal';
 import type { User } from '../../types';
 import type {
@@ -128,6 +133,7 @@ export const StaffCompensationView: React.FC = () => {
   } = useStaffCompensation();
 
   const activeUser = authenticatedUser || currentUser;
+  const canDelete = ['super_admin', 'org_admin'].includes(activeUser.role);
   useEffect(() => {
     void refresh();
     // Pull a fresh staff directory whenever the compensation workspace opens.
@@ -225,6 +231,7 @@ export const StaffCompensationView: React.FC = () => {
     notes: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [bulkDeletingRates, setBulkDeletingRates] = useState(false);
   const [message, setMessage] = useState('');
   const [formError, setFormError] = useState('');
   const [payoutTarget, setPayoutTarget] = useState<{
@@ -313,8 +320,27 @@ export const StaffCompensationView: React.FC = () => {
 
   const profilePagination = useTablePagination(visibleProfiles, 10);
   const ratePagination = useTablePagination(rates, 10);
+  const rateSelection = useTableSelection(ratePagination.paged);
   const assignmentPagination = useTablePagination(assignments, 10);
   const salaryPagination = useTablePagination(salaryPayments, 10);
+
+  const bulkDeleteRates = async () => {
+    const ids = [...rateSelection.selectedIds];
+    if (ids.length === 0) return;
+    if (!window.confirm(`Delete ${ids.length} selected procedure rate(s)?`)) return;
+    setBulkDeletingRates(true);
+    let deleted = 0;
+    let firstError = '';
+    for (const id of ids) {
+      const result = await deleteRate(id);
+      if (result.ok) deleted += 1;
+      else if (!firstError) firstError = result.error || 'One rate could not be deleted.';
+    }
+    setBulkDeletingRates(false);
+    rateSelection.clear();
+    if (deleted > 0) setMessage(`Deleted ${deleted} procedure rate(s).`);
+    if (firstError) setFormError(firstError);
+  };
 
   const permanentCount = profiles.filter(
     (profile) => profile.employmentType === 'permanent' && profile.active
@@ -1059,10 +1085,31 @@ export const StaffCompensationView: React.FC = () => {
           </h3>
           <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{rates.length} rate(s)</span>
         </div>
+        {canDelete && rateSelection.selectedCount > 0 && (
+          <div className="border-b border-slate-100 p-3">
+            <BulkDeleteBar
+              count={rateSelection.selectedCount}
+              noun="rate"
+              busy={bulkDeletingRates}
+              onClear={rateSelection.clear}
+              onDelete={() => void bulkDeleteRates()}
+            />
+          </div>
+        )}
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-left text-xs">
+          <table className="w-full min-w-[920px] text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
               <tr>
+                {canDelete && (
+                  <th className="w-10 px-4 py-3">
+                    <SelectionCheckbox
+                      checked={rateSelection.allSelected}
+                      indeterminate={rateSelection.someSelected}
+                      onChange={rateSelection.toggleAll}
+                      label="Select all procedure rates on this page"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3">Applies to</th>
                 <th className="px-4 py-3">Module</th>
                 <th className="px-4 py-3">Procedure</th>
@@ -1074,7 +1121,21 @@ export const StaffCompensationView: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {ratePagination.paged.map((rate) => (
-                <tr key={rate.id} className="hover:bg-slate-50/60">
+                <tr
+                  key={rate.id}
+                  className={`hover:bg-slate-50/60 ${
+                    rateSelection.selectedIds.has(rate.id) ? 'bg-rose-50/40' : ''
+                  }`}
+                >
+                  {canDelete && (
+                    <td className="px-4 py-3">
+                      <SelectionCheckbox
+                        checked={rateSelection.selectedIds.has(rate.id)}
+                        onChange={() => rateSelection.toggle(rate.id)}
+                        label={`Select rate ${rate.serviceName}`}
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-3 font-semibold text-slate-800">
                     {rate.userId ? userName(rate.userId) : `Role: ${rate.role || '—'}`}
                   </td>
@@ -1103,7 +1164,7 @@ export const StaffCompensationView: React.FC = () => {
                 </tr>
               ))}
               {rates.length === 0 && (
-                <tr><td colSpan={7} className="px-4 py-10 text-center text-xs text-slate-400">No procedure rates configured.</td></tr>
+                <tr><td colSpan={canDelete ? 8 : 7} className="px-4 py-10 text-center text-xs text-slate-400">No procedure rates configured.</td></tr>
               )}
             </tbody>
           </table>

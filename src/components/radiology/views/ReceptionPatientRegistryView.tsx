@@ -18,6 +18,11 @@ import { useApp } from '../../../context/AppContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { RowAction } from '../../common/RowAction';
 import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
+import {
+  BulkDeleteBar,
+  SelectionCheckbox,
+  useTableSelection
+} from '../../common/TableSelection';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { superAdminDelete } from '../../../utils/superAdminDelete';
 import type { Patient } from '../../../types';
@@ -60,6 +65,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     currentUser
   } = useApp();
   const activeUser = authenticatedUser || currentUser;
+  const canDelete = ['super_admin', 'org_admin'].includes(activeUser.role);
   const canEdit = roleHasPermission(activeUser.role, 'patient.edit', currentTenant.rolePermissions);
   const canView = roleHasPermission(activeUser.role, 'patient.view', currentTenant.rolePermissions);
 
@@ -87,6 +93,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
   const [dateFilter, setDateFilter] = useState('');
   const [page, setPage] = useState(1);
   const [deletingPatientId, setDeletingPatientId] = useState<string | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const calculatedAge = useMemo(() => {
     if (!dateOfBirth) return 0;
@@ -135,6 +142,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const selection = useTableSelection(paged);
   const currentMonth = localDateKey(new Date()).slice(0, 7);
   const newThisMonth = tenantPatients.filter((patient) => localDateKey(patient.createdAt).startsWith(currentMonth)).length;
   const verifiedCount = tenantPatients.filter(
@@ -348,6 +356,33 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     setSuccess(`${patient.firstName} ${patient.lastName} was deleted.`);
   };
 
+  const bulkDeletePatients = async () => {
+    const ids = [...selection.selectedIds];
+    if (ids.length === 0) return;
+    if (
+      !window.confirm(
+        `Delete ${ids.length} selected patient(s)? Patients with any clinical or billing history will be skipped.`
+      )
+    ) {
+      return;
+    }
+    setBulkDeleting(true);
+    setError('');
+    setSuccess('');
+    let deleted = 0;
+    let firstError = '';
+    for (const id of ids) {
+      const result = await superAdminDelete(`/api/patients/${encodeURIComponent(id)}`);
+      if (result.ok) deleted += 1;
+      else if (!firstError) firstError = result.error || 'One patient could not be deleted.';
+    }
+    setBulkDeleting(false);
+    selection.clear();
+    await refreshBootstrap();
+    if (deleted > 0) setSuccess(`Deleted ${deleted} patient(s).`);
+    if (firstError) setError(firstError);
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -555,11 +590,31 @@ export const ReceptionPatientRegistryView: React.FC = () => {
         </div>
       </div>
 
+      {canDelete && (
+        <BulkDeleteBar
+          count={selection.selectedCount}
+          noun="patient"
+          busy={bulkDeleting}
+          onClear={selection.clear}
+          onDelete={() => void bulkDeletePatients()}
+        />
+      )}
+
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-500">
               <tr>
+                {canDelete && (
+                  <th className="w-10 px-4 py-3">
+                    <SelectionCheckbox
+                      checked={selection.allSelected}
+                      indeterminate={selection.someSelected}
+                      onChange={selection.toggleAll}
+                      label="Select all patients on this page"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3 font-semibold">Patient ID</th>
                 <th className="px-4 py-3 font-semibold">Patient Name</th>
                 <th className="px-4 py-3 font-semibold">Gender</th>
@@ -572,13 +627,27 @@ export const ReceptionPatientRegistryView: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {paged.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={canDelete ? 8 : 7} className="px-4 py-10 text-center text-slate-400">
                     No patients match the current search or registration-date filter.
                   </td>
                 </tr>
               ) : (
                 paged.map((patient) => (
-                  <tr key={patient.id} className="hover:bg-slate-50/70">
+                  <tr
+                    key={patient.id}
+                    className={`hover:bg-slate-50/70 ${
+                      selection.selectedIds.has(patient.id) ? 'bg-rose-50/40' : ''
+                    }`}
+                  >
+                    {canDelete && (
+                      <td className="px-4 py-3">
+                        <SelectionCheckbox
+                          checked={selection.selectedIds.has(patient.id)}
+                          onChange={() => selection.toggle(patient.id)}
+                          label={`Select patient ${patient.mrn}`}
+                        />
+                      </td>
+                    )}
                     <td className="px-4 py-3 font-mono font-bold text-slate-900">{patient.mrn}</td>
                     <td className="px-4 py-3">
                       <div className="font-bold text-slate-900">

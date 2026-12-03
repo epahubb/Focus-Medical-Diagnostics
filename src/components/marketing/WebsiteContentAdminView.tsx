@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ExternalLink, ImagePlus, Loader2, Save, Trash2, Upload } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { getAuthToken } from '../../utils/authTokenStore';
+import { fetchWithStepUp } from '../../utils/stepUpBridge';
 import { DEFAULT_WEBSITE_CONTENT, type WebsiteContent } from '../../config/websiteContent';
 
 const mergeContent = (stored?: Record<string, unknown>): WebsiteContent => {
@@ -137,7 +138,7 @@ export const WebsiteContentAdminView: React.FC = () => {
     setSuccess('');
     try {
       const token = getAuthToken();
-      const response = await fetch('/api/website-content', {
+      const response = await fetchWithStepUp('/api/website-content', {
         method: 'PUT',
         credentials: 'include',
         headers: {

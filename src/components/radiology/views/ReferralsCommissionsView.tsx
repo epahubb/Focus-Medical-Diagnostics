@@ -20,6 +20,11 @@ import { TableToolbar } from '../../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
 import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
+import {
+  BulkDeleteBar,
+  SelectionCheckbox,
+  useTableSelection
+} from '../../common/TableSelection';
 import { superAdminDelete } from '../../../utils/superAdminDelete';
 import { countReferralProcedures } from '../../../utils/referralCommission';
 import { ClinicianCommissionDetailModal } from './ClinicianCommissionDetailModal';
@@ -40,6 +45,7 @@ export const ReferralsCommissionsView: React.FC = () => {
   const { examCatalogue, pushToast } = useRadiology();
   const { testCatalogue } = useLaboratory();
   const activeUser = authenticatedUser || currentUser;
+  const canDelete = ['super_admin', 'org_admin'].includes(activeUser.role);
   const canManage =
     roleHasPermission(activeUser.role, 'referral.manage', currentTenant.rolePermissions) ||
     roleHasPermission(activeUser.role, 'facility.settings.manage', currentTenant.rolePermissions);
@@ -69,6 +75,7 @@ export const ReferralsCommissionsView: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [busyReferral, setBusyReferral] = useState<string | null>(null);
   const [deletingReferral, setDeletingReferral] = useState<string | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -139,6 +146,7 @@ export const ReferralsCommissionsView: React.FC = () => {
   }, [physicianReferrals, currentTenant.id, statusFilter, search, dateFrom, dateTo]);
 
   const referralPagination = useTablePagination(filteredReferrals, 10);
+  const referralSelection = useTableSelection(referralPagination.paged);
   const rulesPagination = useTablePagination(rules, 10);
 
   const clinicianRows = useMemo<ClinicianCommissionSummary[]>(() => {
@@ -345,6 +353,33 @@ export const ReferralsCommissionsView: React.FC = () => {
     }
     await refreshBootstrap();
     setSuccess(`Referral ${label} deleted.`);
+  };
+
+  const bulkDeleteReferrals = async () => {
+    const ids = [...referralSelection.selectedIds];
+    if (ids.length === 0) return;
+    if (
+      !window.confirm(
+        `Delete ${ids.length} selected referral(s)? Earned or paid commissions will also be removed from reports. This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setBulkDeleting(true);
+    setError('');
+    setSuccess('');
+    let deleted = 0;
+    let firstError = '';
+    for (const id of ids) {
+      const result = await superAdminDelete(`/api/physician/referrals/${encodeURIComponent(id)}`);
+      if (result.ok) deleted += 1;
+      else if (!firstError) firstError = result.error || 'One referral could not be deleted.';
+    }
+    setBulkDeleting(false);
+    referralSelection.clear();
+    await refreshBootstrap();
+    if (deleted > 0) setSuccess(`Deleted ${deleted} referral(s).`);
+    if (firstError) setError(firstError);
   };
 
   const commissionPreview = (total: number) =>
@@ -771,10 +806,31 @@ export const ReferralsCommissionsView: React.FC = () => {
 
       {view === 'referrals' ? (
       <div className="order-2 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        {canDelete && referralSelection.selectedCount > 0 && (
+          <div className="border-b border-slate-100 p-3">
+            <BulkDeleteBar
+              count={referralSelection.selectedCount}
+              noun="referral"
+              busy={bulkDeleting}
+              onClear={referralSelection.clear}
+              onDelete={() => void bulkDeleteReferrals()}
+            />
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
               <tr>
+                {canDelete && (
+                  <th className="w-10 px-4 py-3">
+                    <SelectionCheckbox
+                      checked={referralSelection.allSelected}
+                      indeterminate={referralSelection.someSelected}
+                      onChange={referralSelection.toggleAll}
+                      label="Select all referrals on this page"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3 font-semibold">Referral</th>
                 <th className="px-4 py-3 font-semibold">Clinician</th>
                 <th className="px-4 py-3 font-semibold">Service</th>
@@ -787,7 +843,7 @@ export const ReferralsCommissionsView: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {filteredReferrals.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={canDelete ? 8 : 7} className="px-4 py-10 text-center text-slate-400">
                     No referrals match the current search or filter.
                   </td>
                 </tr>
@@ -795,7 +851,21 @@ export const ReferralsCommissionsView: React.FC = () => {
                 referralPagination.paged.map((referral) => {
                   const status = referral.commissionStatus || 'pending';
                   return (
-                    <tr key={referral.id} className="hover:bg-slate-50/70">
+                    <tr
+                      key={referral.id}
+                      className={`hover:bg-slate-50/70 ${
+                        referralSelection.selectedIds.has(referral.id) ? 'bg-rose-50/40' : ''
+                      }`}
+                    >
+                      {canDelete && (
+                        <td className="px-4 py-3">
+                          <SelectionCheckbox
+                            checked={referralSelection.selectedIds.has(referral.id)}
+                            onChange={() => referralSelection.toggle(referral.id)}
+                            label={`Select referral ${referral.referralNumber}`}
+                          />
+                        </td>
+                      )}
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-900">{referral.patientName}</div>
                         <div className="font-mono text-[11px] text-slate-500">{referral.referralNumber}</div>

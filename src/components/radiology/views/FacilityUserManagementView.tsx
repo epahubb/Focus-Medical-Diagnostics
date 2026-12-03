@@ -23,6 +23,11 @@ import type { Tenant, User, UserRole } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
+import {
+  BulkDeleteBar,
+  SelectionCheckbox,
+  useTableSelection
+} from '../../common/TableSelection';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 
@@ -164,6 +169,7 @@ export const FacilityUserManagementView: React.FC = () => {
   const activeUser = authenticatedUser || currentUser;
   const isSuperAdmin = activeUser.role === 'super_admin';
   const canManage = isSuperAdmin || activeUser.role === 'org_admin';
+  const canDelete = canManage;
 
   const [form, setForm] = useState<FormState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -184,6 +190,7 @@ export const FacilityUserManagementView: React.FC = () => {
   const [affiliationError, setAffiliationError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -245,6 +252,14 @@ export const FacilityUserManagementView: React.FC = () => {
   }, [staffUsers, roleFilter, statusFilter, search, tenantById]);
 
   const staffPagination = useTablePagination(filteredStaff, 10);
+  const selectableStaff = staffPagination.paged.filter(
+    (user) =>
+      user.id !== activeUser.id &&
+      user.role !== 'super_admin' &&
+      (isSuperAdmin || !['super_admin', 'platform_support'].includes(user.role)) &&
+      (isSuperAdmin || user.tenantId === activeUser.tenantId)
+  );
+  const selection = useTableSelection(selectableStaff);
 
   const openCreate = () => {
     setError('');
@@ -429,6 +444,28 @@ export const FacilityUserManagementView: React.FC = () => {
     setSuccess(`${deleteTarget.name} was removed. Clinical and audit history is retained.`);
   };
 
+  const bulkDeleteUsers = async () => {
+    const ids = [...selection.selectedIds];
+    if (ids.length === 0) return;
+    if (!window.confirm(`Delete ${ids.length} selected user account(s)? Access is revoked immediately.`)) {
+      return;
+    }
+    setBulkDeleting(true);
+    setError('');
+    setSuccess('');
+    let deleted = 0;
+    let firstError = '';
+    for (const id of ids) {
+      const result = await deleteReferralPhysician(id);
+      if (result.ok) deleted += 1;
+      else if (!firstError) firstError = result.error || 'One user account could not be deleted.';
+    }
+    setBulkDeleting(false);
+    selection.clear();
+    if (deleted > 0) setSuccess(`Deleted ${deleted} user account(s).`);
+    if (firstError) setError(firstError);
+  };
+
   const setAffiliationStatus = async (
     affiliationId: string,
     status: 'approved' | 'rejected' | 'suspended'
@@ -559,11 +596,31 @@ export const FacilityUserManagementView: React.FC = () => {
         }}
       />
 
+      {canDelete && (
+        <BulkDeleteBar
+          count={selection.selectedCount}
+          noun="user"
+          busy={bulkDeleting}
+          onClear={selection.clear}
+          onDelete={() => void bulkDeleteUsers()}
+        />
+      )}
+
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[960px] text-left text-xs">
+          <table className="w-full min-w-[980px] text-left text-xs">
             <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
               <tr>
+                {canDelete && (
+                  <th className="w-10 px-4 py-3">
+                    <SelectionCheckbox
+                      checked={selection.allSelected}
+                      indeterminate={selection.someSelected}
+                      onChange={selection.toggleAll}
+                      label="Select all users on this page"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3 font-semibold">User</th>
                 <th className="px-4 py-3 font-semibold">Role</th>
                 <th className="px-4 py-3 font-semibold">Facility</th>
@@ -575,7 +632,7 @@ export const FacilityUserManagementView: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {filteredStaff.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={canDelete ? 7 : 6} className="px-4 py-10 text-center text-slate-400">
                     No staff accounts match the current search or filter.
                   </td>
                 </tr>
@@ -585,13 +642,34 @@ export const FacilityUserManagementView: React.FC = () => {
                   const isSelf = user.id === activeUser.id;
                   const platformAccount = ['super_admin', 'platform_support'].includes(user.role);
                   const rowCanManage = canManage && (isSuperAdmin || !platformAccount);
+                  const rowSelectable =
+                    !isSelf &&
+                    user.role !== 'super_admin' &&
+                    (isSuperAdmin || !platformAccount) &&
+                    (isSuperAdmin || user.tenantId === activeUser.tenantId);
                   const canImpersonate =
                     canManage &&
                     !isSelf &&
                     user.status !== 'suspended' &&
                     (isSuperAdmin || (!platformAccount && user.tenantId === activeUser.tenantId));
                   return (
-                    <tr key={user.id} className="hover:bg-slate-50/70">
+                    <tr
+                      key={user.id}
+                      className={`hover:bg-slate-50/70 ${
+                        selection.selectedIds.has(user.id) ? 'bg-rose-50/40' : ''
+                      }`}
+                    >
+                      {canDelete && (
+                        <td className="px-4 py-3">
+                          {rowSelectable && (
+                            <SelectionCheckbox
+                              checked={selection.selectedIds.has(user.id)}
+                              onChange={() => selection.toggle(user.id)}
+                              label={`Select user ${user.name}`}
+                            />
+                          )}
+                        </td>
+                      )}
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-[11px] font-bold text-white">

@@ -20,6 +20,11 @@ import { TablePagination, useTablePagination } from '../common/TablePagination';
 import { buildModalityOptions, modalityLabel } from '../../config/radiologyModalities';
 import { RowAction } from '../common/RowAction';
 import { SuperAdminDeleteButton } from '../common/SuperAdminDeleteButton';
+import {
+  BulkDeleteBar,
+  SelectionCheckbox,
+  useTableSelection
+} from '../common/TableSelection';
 import type { ProcedureCommissionRule, RadiologyExamItem, RadiologyModality } from '../../types';
 import type {
   LabDepartmentName,
@@ -237,6 +242,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
   } = useRadiology();
   const { testCatalogue, addOrUpdateTest, toggleTestEnabled, deleteTest } = useLaboratory();
   const activeUser = authenticatedUser || currentUser;
+  const canDelete = ['super_admin', 'org_admin'].includes(activeUser.role);
   const canManageCommissions = ['super_admin', 'org_admin'].includes(activeUser.role);
 
   const [search, setSearch] = useState('');
@@ -245,6 +251,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
   const [form, setForm] = useState<ProcedureForm | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [commissionDirty, setCommissionDirty] = useState(false);
   const [categoryInput, setCategoryInput] = useState('');
@@ -371,6 +378,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
   }, [examCatalogue, testCatalogue, search, typeFilter, statusFilter]);
 
   const procedurePagination = useTablePagination(rows, 15);
+  const selection = useTableSelection(procedurePagination.paged);
 
   const imagingCount = examCatalogue.length;
   const labCount = testCatalogue.length;
@@ -660,6 +668,38 @@ export const UnifiedProceduresPricingView: React.FC = () => {
     }
     if (row.type === 'imaging') setDirty(true);
     setSuccess(`Deleted ${row.name}.`);
+  };
+
+  const bulkDeleteRows = () => {
+    const selectedRows = rows.filter((row) => selection.selectedIds.has(row.id));
+    if (selectedRows.length === 0) return;
+    if (
+      !window.confirm(
+        `Delete ${selectedRows.length} selected procedure(s)? Procedures already used on requests will be skipped.`
+      )
+    ) {
+      return;
+    }
+    setBulkDeleting(true);
+    setError('');
+    setSuccess('');
+    let deleted = 0;
+    let firstError = '';
+    let imagingDeleted = false;
+    for (const row of selectedRows) {
+      const result = row.type === 'imaging' ? deleteExamItem(row.id) : deleteTest(row.id);
+      if (result.ok) {
+        deleted += 1;
+        if (row.type === 'imaging') imagingDeleted = true;
+      } else if (!firstError) {
+        firstError = result.error || `${row.name} could not be deleted.`;
+      }
+    }
+    selection.clear();
+    setBulkDeleting(false);
+    if (imagingDeleted) setDirty(true);
+    if (deleted > 0) setSuccess(`Deleted ${deleted} procedure(s).`);
+    if (firstError) setError(firstError);
   };
 
   return (
@@ -1149,11 +1189,31 @@ export const UnifiedProceduresPricingView: React.FC = () => {
         </div>
       )}
 
+      {canDelete && (
+        <BulkDeleteBar
+          count={selection.selectedCount}
+          noun="procedure"
+          busy={bulkDeleting}
+          onClear={selection.clear}
+          onDelete={bulkDeleteRows}
+        />
+      )}
+
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1050px] text-left text-xs">
+          <table className="w-full min-w-[1070px] text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
               <tr>
+                {canDelete && (
+                  <th className="w-10 px-4 py-3">
+                    <SelectionCheckbox
+                      checked={selection.allSelected}
+                      indeterminate={selection.someSelected}
+                      onChange={selection.toggleAll}
+                      label="Select all procedures on this page"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3">Procedure</th>
                 <th className="px-4 py-3">Type</th>
                 <th className="px-4 py-3">Category / department</th>
@@ -1167,7 +1227,21 @@ export const UnifiedProceduresPricingView: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {procedurePagination.paged.map((row) => (
-                <tr key={row.key} className="hover:bg-slate-50/60">
+                <tr
+                  key={row.key}
+                  className={`hover:bg-slate-50/60 ${
+                    selection.selectedIds.has(row.id) ? 'bg-rose-50/40' : ''
+                  }`}
+                >
+                  {canDelete && (
+                    <td className="px-4 py-3">
+                      <SelectionCheckbox
+                        checked={selection.selectedIds.has(row.id)}
+                        onChange={() => selection.toggle(row.id)}
+                        label={`Select ${row.name}`}
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <div className="font-bold text-slate-800">{row.name}</div>
                     <div className="font-mono text-[10px] text-slate-400">{row.code}</div>
@@ -1211,7 +1285,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-4 py-12 text-center text-xs text-slate-400">
+                  <td colSpan={canDelete ? 10 : 9} className="px-4 py-12 text-center text-xs text-slate-400">
                     No procedures match the current filters. Add an imaging or laboratory procedure to begin.
                   </td>
                 </tr>

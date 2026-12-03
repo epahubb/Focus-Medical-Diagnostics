@@ -46,6 +46,7 @@ import {
 } from '../config/clinicalCatalogs';
 import { getAuthToken, setAuthToken } from '../utils/authTokenStore';
 import { formatCurrency } from '../utils/currency';
+import { registerStepUpHandler, requestStepUpVerification } from '../utils/stepUpBridge';
 import type { LisTestDefinition } from '../types/laboratory';
 
 const BRANDING_PREVIEW_KEY = 'teapcare.branding-preview.v1';
@@ -720,25 +721,8 @@ async function apiRequest<T = any>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
   body?: unknown
 ): Promise<T | null> {
-  try {
-    const token = getAuthToken();
-    const headers: Record<string, string> = {
-      'X-Requested-With': 'TeapCare-SPA'
-    };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const res = await fetch(url, {
-      method,
-      credentials: 'include',
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
-  }
+  const result = await apiRequestWithResult<T>(url, method, body);
+  return result.ok ? (result.data ?? null) : null;
 }
 
 async function apiRequestWithResult<T = any>(
@@ -753,14 +737,32 @@ async function apiRequestWithResult<T = any>(
     };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const res = await fetch(url, {
+    const init: RequestInit = {
       method,
       credentials: 'include',
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined
-    });
-    const json = await res.json().catch(() => ({}));
+    };
+
+    let res = await fetch(url, init);
+    let json = await res.json().catch(() => ({}));
+
+    // Sensitive actions ask for a fresh authenticator code. Keep the session
+    // signed in, show the in-app modal, then transparently retry once.
+    if (!res.ok && res.status === 403 && (json as { code?: string })?.code === 'mfa_step_up_required') {
+      const verified = await requestStepUpVerification();
+      if (!verified) {
+        return {
+          ok: false,
+          error: 'MFA verification was cancelled before the action could continue.',
+          code: 'mfa_step_up_cancelled',
+          status: 403
+        };
+      }
+      res = await fetch(url, init);
+      json = await res.json().catch(() => ({}));
+    }
+
     if (!res.ok) {
       return {
         ok: false,
@@ -1622,6 +1624,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     stepUpResolverRef.current?.(false);
     stepUpResolverRef.current = null;
   };
+
+  useEffect(() => {
+    registerStepUpHandler(requestStepUp);
+    return () => registerStepUpHandler(null);
+    // The setState helpers used by requestStepUp are stable for the provider lifetime.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const submitStepUp = async (code: string) => {
     if (!code.trim()) {

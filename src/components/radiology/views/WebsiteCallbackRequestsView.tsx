@@ -1,11 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Loader2, Mail, Phone, RefreshCw } from 'lucide-react';
 import { getAuthToken } from '../../../utils/authTokenStore';
+import { fetchWithStepUp } from '../../../utils/stepUpBridge';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
 import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
+import {
+  BulkDeleteBar,
+  SelectionCheckbox,
+  useCanDeleteRecords,
+  useTableSelection
+} from '../../common/TableSelection';
 import type { WebsiteCallbackRequest } from '../../../types';
 
 async function request<T>(path: string, method: 'GET' | 'PATCH' | 'DELETE', body?: unknown): Promise<
@@ -16,7 +23,7 @@ async function request<T>(path: string, method: 'GET' | 'PATCH' | 'DELETE', body
     const headers: Record<string, string> = { 'X-Requested-With': 'TeapCare-SPA' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await fetch(path, {
+    const response = await fetchWithStepUp(path, {
       method,
       credentials: 'include',
       headers,
@@ -37,6 +44,7 @@ export const WebsiteCallbackRequestsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
@@ -75,6 +83,8 @@ export const WebsiteCallbackRequestsView: React.FC = () => {
   }, [requests, search, statusFilter]);
 
   const pagination = useTablePagination(filtered, 10);
+  const selection = useTableSelection(pagination.paged);
+  const canDelete = useCanDeleteRecords();
 
   const updateStatus = async (id: string, status: WebsiteCallbackRequest['status']) => {
     setBusyId(id);
@@ -120,6 +130,34 @@ export const WebsiteCallbackRequestsView: React.FC = () => {
     }
     setRequests((previous) => previous.filter((item) => item.id !== entry.id));
     setSuccess(`Deleted the callback request from ${entry.name}.`);
+  };
+
+  const bulkDeleteRequests = async () => {
+    const ids = [...selection.selectedIds];
+    if (ids.length === 0) return;
+    if (!window.confirm(`Permanently delete ${ids.length} selected request(s)? This cannot be undone.`)) {
+      return;
+    }
+    setBulkDeleting(true);
+    setError('');
+    setSuccess('');
+    const deleted = new Set<string>();
+    const failures: string[] = [];
+    for (const id of ids) {
+      const result = await request<{ ok: boolean }>(
+        `/api/website-callback-requests/${encodeURIComponent(id)}`,
+        'DELETE'
+      );
+      if (result.ok) deleted.add(id);
+      else failures.push(result.error);
+    }
+    setBulkDeleting(false);
+    selection.clear();
+    setRequests((previous) => previous.filter((item) => !deleted.has(item.id)));
+    if (deleted.size > 0) setSuccess(`Deleted ${deleted.size} callback request(s).`);
+    if (failures.length > 0) {
+      setError(`${failures.length} request(s) could not be deleted: ${failures[0]}`);
+    }
   };
 
   return (
@@ -191,11 +229,31 @@ export const WebsiteCallbackRequestsView: React.FC = () => {
         }}
       />
 
+      {canDelete && (
+        <BulkDeleteBar
+          count={selection.selectedCount}
+          noun="request"
+          busy={bulkDeleting}
+          onClear={selection.clear}
+          onDelete={() => void bulkDeleteRequests()}
+        />
+      )}
+
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] text-left text-xs">
+          <table className="w-full min-w-[1000px] text-left text-xs">
             <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
               <tr>
+                {canDelete && (
+                  <th className="w-10 px-4 py-3">
+                    <SelectionCheckbox
+                      checked={selection.allSelected}
+                      indeterminate={selection.someSelected}
+                      onChange={selection.toggleAll}
+                      label="Select all callback requests on this page"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3 font-semibold">Contact</th>
                 <th className="px-4 py-3 font-semibold">Service</th>
                 <th className="px-4 py-3 font-semibold">Message</th>
@@ -207,19 +265,28 @@ export const WebsiteCallbackRequestsView: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={canDelete ? 7 : 6} className="px-4 py-10 text-center text-slate-400">
                     <Loader2 className="mx-auto h-5 w-5 animate-spin" />
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={canDelete ? 7 : 6} className="px-4 py-10 text-center text-slate-400">
                     No website callback requests match.
                   </td>
                 </tr>
               ) : (
                 pagination.paged.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50/70">
+                  <tr key={item.id} className={`hover:bg-slate-50/70 ${selection.selectedIds.has(item.id) ? 'bg-rose-50/40' : ''}`}>
+                    {canDelete && (
+                      <td className="px-4 py-3">
+                        <SelectionCheckbox
+                          checked={selection.selectedIds.has(item.id)}
+                          onChange={() => selection.toggle(item.id)}
+                          label={`Select request from ${item.name}`}
+                        />
+                      </td>
+                    )}
                     <td className="px-4 py-3">
                       <div className="font-bold text-slate-900">{item.name}</div>
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
