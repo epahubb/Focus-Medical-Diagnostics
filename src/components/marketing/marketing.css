@@ -1,0 +1,465 @@
+@import url('https://fonts.googleapis.com/css2?family=League+Spartan:wght@300;400;500;600;700&family=Montserrat:wght@300;400;500;600;700&display=swap');
+
+/* The staff application sets important base typography. Marketing overrides
+   therefore live in the same cascade layer and win on specificity. */
+@layer base {
+
+/* ================================================================== */
+/* Public marketing site (LabtechCO-inspired)                         */
+/* ================================================================== */
+.marketing-site {
+  --ms-navy: #031b4e;
+  --ms-deep: #141066;
+  --ms-blue: #2a65c1;
+  --ms-service: #4779c8;
+  --ms-pale: #eaf2fd;
+  --ms-pale-deep: #e2ecfa;
+  --ms-ink: #13263e;
+  --ms-copy: #4a5d74;
+  --ms-line: rgba(3, 27, 78, 0.12);
+  font-family: 'Montserrat', 'DM Sans', system-ui, sans-serif;
+  color: var(--ms-ink);
+  background: #ffffff;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.marketing-site h1,
+.marketing-site h2,
+.marketing-site h3,
+.marketing-site h4,
+.marketing-site .ms-display {
+  font-family: 'League Spartan', 'Plus Jakarta Sans', system-ui, sans-serif !important;
+  letter-spacing: -0.015em;
+  font-weight: 300 !important;
+}
+
+.marketing-site h1 {
+  font-size: clamp(2.9rem, 6.4vw, 5.15rem) !important;
+  line-height: 0.96 !important;
+}
+.marketing-site h2 {
+  font-size: clamp(2.1rem, 5.4vw, 3.9rem) !important;
+  line-height: 1 !important;
+}
+.marketing-site h3 {
+  font-size: clamp(1.3rem, 2.8vw, 1.9rem) !important;
+  line-height: 1.1 !important;
+  font-weight: 400 !important;
+}
+.marketing-site h4 {
+  font-size: 1rem !important;
+  line-height: 1.2 !important;
+  font-weight: 400 !important;
+}
+.marketing-site p {
+  font-weight: 400;
+}
+.marketing-site label {
+  font-size: inherit !important;
+  font-weight: inherit !important;
+}
+.marketing-site button {
+  font-weight: 600 !important;
+}
+
+/* Keep marketing inputs light even when the staff app is in dark mode. */
+html.dark .marketing-site input,
+html.dark .marketing-site textarea,
+html.dark .marketing-site select {
+  background-color: #ffffff !important;
+  border-color: rgba(3, 27, 78, 0.16) !important;
+  color: #0f172a !important;
+}
+html.dark .marketing-site input::placeholder,
+html.dark .marketing-site textarea::placeholder {
+  color: #8a97a8 !important;
+}
+
+.ms-field {
+  width: 100%;
+  border: 1px solid rgba(3, 27, 78, 0.16);
+  background: #ffffff;
+  padding: 0.8rem 0.9rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #0f172a;
+  border-radius: 2px;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.ms-field::placeholder {
+  color: #94a3b8;
+}
+.ms-field:focus {
+  outline: none;
+  border-color: var(--ms-blue);
+  box-shadow: 0 0 0 3px rgba(42, 101, 193, 0.13);
+}
+
+/* ------------------------------------------------------------------ */
+/* Scroll reveal                                                      */
+/* ------------------------------------------------------------------ */
+.ms-reveal {
+  opacity: 0;
+  transform: translate3d(0, 38px, 0);
+  transition:
+    opacity 0.9s cubic-bezier(0.19, 1, 0.22, 1),
+    transform 0.9s cubic-bezier(0.19, 1, 0.22, 1);
+  transition-delay: var(--ms-delay, 0ms);
+  will-change: opacity, transform;
+}
+.ms-reveal.ms-left {
+  transform: translate3d(-52px, 0, 0);
+}
+.ms-reveal.ms-right {
+  transform: translate3d(52px, 0, 0);
+}
+.ms-reveal.ms-zoom {
+  transform: scale(0.94);
+}
+.ms-reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* Keyframes                                                          */
+/* ------------------------------------------------------------------ */
+@keyframes ms-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 34px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ms-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ms-flip-reveal {
+  from {
+    opacity: 0;
+    transform: perspective(480px) rotateX(-72deg) translateY(18px);
+    transform-origin: 50% 100%;
+  }
+  to {
+    opacity: 1;
+    transform: perspective(480px) rotateX(0deg) translateY(0);
+  }
+}
+@keyframes ms-line-up {
+  from {
+    transform: translate3d(0, 112%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes ms-underline {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes ms-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ms-bob {
+  0%,
+  100% {
+    transform: translateY(-2px);
+  }
+  50% {
+    transform: translateY(6px);
+  }
+}
+@keyframes ms-marquee-left {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+@keyframes ms-marquee-right {
+  from {
+    transform: translate3d(-50%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes ms-ken-burns {
+  from {
+    transform: scale(1.09);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes ms-arrow-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(5px);
+  }
+}
+@keyframes ms-menu-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ms-quote-in {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ms-pulse-bar {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Hero                                                               */
+/* ------------------------------------------------------------------ */
+.ms-hero {
+  height: 88vh;
+  min-height: 620px;
+  max-height: 860px;
+}
+.ms-hero-slide {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 1.15s ease;
+  pointer-events: none;
+}
+.ms-hero-slide.is-active {
+  opacity: 1;
+}
+.ms-hero-slide img {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+}
+.ms-hero-slide.is-active img {
+  animation: ms-ken-burns 9s ease-out both;
+}
+.ms-hero-eyebrow {
+  animation: ms-flip-reveal 0.9s cubic-bezier(0.19, 1, 0.22, 1) both;
+}
+.ms-hero-line {
+  overflow: hidden;
+  display: block;
+  padding-bottom: 0.22em;
+  margin-bottom: -0.22em;
+}
+.ms-hero-line > span {
+  display: block;
+  animation: ms-line-up 1.05s cubic-bezier(0.19, 1, 0.22, 1) both;
+}
+.ms-hero-sub {
+  animation: ms-fade-up 0.9s 0.75s cubic-bezier(0.19, 1, 0.22, 1) both;
+}
+.ms-hero-cta {
+  animation: ms-fade-up 0.9s 0.92s cubic-bezier(0.19, 1, 0.22, 1) both;
+}
+.ms-hero-rule {
+  transform-origin: left center;
+  animation: ms-underline 1.05s 0.85s cubic-bezier(0.19, 1, 0.22, 1) both;
+}
+.ms-hero-highlight {
+  text-decoration-line: underline;
+  text-decoration-thickness: 5px;
+  text-underline-offset: 12px;
+  text-decoration-color: rgba(255, 255, 255, 0.9);
+}
+.ms-hero-counter-bar {
+  position: relative;
+  height: 2px;
+  flex: 1;
+  background: rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+}
+.ms-hero-counter-bar > i {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: #ffffff;
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+.ms-hero-counter-bar.is-active > i {
+  animation: ms-hero-progress 7s linear both;
+}
+@keyframes ms-hero-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Rotating badge                                                     */
+/* ------------------------------------------------------------------ */
+.ms-spin-slow {
+  animation: ms-spin 17s linear infinite;
+}
+.ms-bob {
+  animation: ms-bob 2.4s ease-in-out infinite;
+}
+
+/* ------------------------------------------------------------------ */
+/* Services & process                                                 */
+/* ------------------------------------------------------------------ */
+.ms-dots {
+  background-color: var(--ms-pale);
+  background-image: radial-gradient(rgba(42, 101, 193, 0.22) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.ms-service-row {
+  position: relative;
+}
+.ms-service-row::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 1px;
+  width: 0;
+  background: rgba(255, 255, 255, 0.85);
+  transition: width 0.55s cubic-bezier(0.19, 1, 0.22, 1);
+}
+.ms-service-row:hover::after {
+  width: 100%;
+}
+.ms-step-number {
+  font-family: 'League Spartan', sans-serif;
+  font-size: clamp(6.5rem, 12vw, 10.5rem);
+  line-height: 0.8;
+  font-weight: 600;
+  color: transparent;
+  -webkit-text-stroke: 1.2px rgba(42, 101, 193, 0.26);
+  letter-spacing: -0.03em;
+  user-select: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* Marquees                                                           */
+/* ------------------------------------------------------------------ */
+.ms-marquee {
+  display: flex;
+  width: max-content;
+  animation: ms-marquee-left 26s linear infinite;
+}
+.ms-marquee.ms-reverse {
+  animation-name: ms-marquee-right;
+}
+.ms-marquee:hover {
+  animation-play-state: paused;
+}
+.ms-outline-text {
+  color: transparent;
+  -webkit-text-stroke: 1.3px rgba(3, 27, 78, 0.32);
+}
+.ms-logo-marquee {
+  display: flex;
+  width: max-content;
+  animation: ms-marquee-left 34s linear infinite;
+}
+.ms-logo-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* ------------------------------------------------------------------ */
+/* Carousels                                                          */
+/* ------------------------------------------------------------------ */
+.ms-carousel {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.ms-carousel::-webkit-scrollbar {
+  display: none;
+}
+.ms-quote-in {
+  animation: ms-quote-in 0.65s cubic-bezier(0.19, 1, 0.22, 1) both;
+}
+.ms-menu-link {
+  animation: ms-menu-in 0.6s cubic-bezier(0.19, 1, 0.22, 1) both;
+}
+
+/* ------------------------------------------------------------------ */
+/* Misc                                                               */
+/* ------------------------------------------------------------------ */
+.ms-arrow-nudge {
+  animation: ms-arrow-nudge 2.2s ease-in-out infinite;
+}
+.ms-cta-bg {
+  background-size: cover;
+  background-position: center;
+}
+@media (min-width: 768px) {
+  .ms-cta-bg {
+    background-attachment: fixed;
+  }
+}
+.ms-card-shadow {
+  box-shadow: 0 24px 60px -42px rgba(3, 27, 78, 0.55);
+}
+.ms-noise {
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(255, 255, 255, 0.09) 0, transparent 38%),
+    radial-gradient(circle at 78% 62%, rgba(255, 255, 255, 0.07) 0, transparent 42%);
+}
+
+/* ------------------------------------------------------------------ */
+/* Reduced motion                                                     */
+/* ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  .marketing-site *,
+  .marketing-site *::before,
+  .marketing-site *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .ms-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .ms-hero-line > span {
+    transform: none !important;
+  }
+}
+
+} /* @layer base */
