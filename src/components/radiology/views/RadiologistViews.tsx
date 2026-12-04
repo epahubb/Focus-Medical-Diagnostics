@@ -895,14 +895,14 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                   )}
                   {selectedOrder &&
                     isAssignedReporter &&
-                    selectedOrder.status !== 'verified' &&
-                    !selectedOrder.externalReport && (
+                    (selectedOrder.externalReport || selectedOrder.status !== 'verified') && (
                       <button
                         type="button"
                         onClick={() => setUploadReportOrder(selectedOrder)}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-4 py-2 text-xs font-bold text-sky-800 hover:bg-sky-100"
                       >
-                        <FileUp className="h-3.5 w-3.5" /> Upload Own Report
+                        <FileUp className="h-3.5 w-3.5" />
+                        {selectedOrder.externalReport ? 'Replace Uploaded Report' : 'Upload Own Report'}
                       </button>
                     )}
                   {canRelease && (

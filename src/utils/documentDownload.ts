@@ -16,7 +16,13 @@ export async function downloadPrivateDocument(
       }
     });
     if (!response.ok) {
-      return { ok: false, error: `The report could not be downloaded (${response.status}).` };
+      const payload = await response.json().catch(() => ({}));
+      return {
+        ok: false,
+        error:
+          (payload as { error?: string }).error ||
+          `The report could not be downloaded (${response.status}).`
+      };
     }
     const blob = await response.blob();
     const url = URL.createObjectURL(blob);

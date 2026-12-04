@@ -8275,7 +8275,20 @@ apiRouter.post('/radiology-orders/:id/external-report', async (req: Request, res
       sendError(res, 403, 'Only the assigned reporting clinician may upload a report for this study.', 'assignment_required');
       return;
     }
-    if (order.status === 'verified' || order.externalReport) {
+    let existingExternalFileAvailable = false;
+    if (order.externalReport) {
+      try {
+        existingExternalFileAvailable = Boolean(
+          await readFileForTenant(order.externalReport.fileId, order.tenantId)
+        );
+      } catch {
+        existingExternalFileAvailable = false;
+      }
+    }
+    if (
+      (order.status === 'verified' && !order.externalReport) ||
+      existingExternalFileAvailable
+    ) {
       sendError(
         res,
         409,
@@ -8283,6 +8296,12 @@ apiRouter.post('/radiology-orders/:id/external-report', async (req: Request, res
         'report_exists'
       );
       return;
+    }
+    if (order.externalReport && !existingExternalFileAvailable) {
+      // The metadata survived but the private file was lost (for example an
+      // ephemeral deployment volume). Remove the broken record before storing
+      // the replacement so the order points at the new durable file.
+      await deleteFileForTenant(order.externalReport.fileId, order.tenantId);
     }
 
     const originalName = asTrimmedString(req.body?.originalName, 200);
@@ -8310,7 +8329,8 @@ apiRouter.post('/radiology-orders/:id/external-report', async (req: Request, res
       category: 'radiology-external-report',
       originalName,
       mimeType,
-      data
+      data,
+      retainInline: true
     });
     const now = new Date().toISOString();
     const externalReport = {
@@ -13981,6 +14001,15 @@ apiRouter.get('/documents/:id', async (req: Request, res: Response) => {
     );
     res.send(file.data);
   } catch (err) {
+    if (err instanceof Error && err.message.includes('missing from private storage')) {
+      sendError(
+        res,
+        410,
+        'The uploaded report file is no longer available in storage. Ask the reporting clinician to upload the report again.',
+        'file_missing'
+      );
+      return;
+    }
     if (err instanceof Error && err.message.includes('integrity')) {
       sendError(res, 500, 'Stored document integrity verification failed.', 'integrity_failure');
       return;

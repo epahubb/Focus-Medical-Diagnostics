@@ -28,6 +28,8 @@ export interface StoredFileInput {
   originalName: string;
   mimeType: string;
   data: Buffer;
+  /** Keep a durable database copy in addition to the private filesystem copy. */
+  retainInline?: boolean;
 }
 
 export interface StoredFileRecord {
@@ -237,6 +239,7 @@ export async function storeFile(input: StoredFileInput): Promise<StoredFileRecor
     sha256: digest,
     scannedAt: now,
     scanVerdict: scan.verdict,
+    inlineData: input.retainInline ? input.data.toString('base64') : null,
     createdAt: now
   });
 
@@ -295,8 +298,32 @@ export async function readFileForTenant(
     .limit(1);
   const record = rows[0];
   if (!record) return null;
-  const data = fs.readFileSync(resolveStoredPath(record));
-  const digest = crypto.createHash('sha256').update(data).digest('hex');
+
+  let data: Buffer | null = null;
+  try {
+    data = fs.readFileSync(resolveStoredPath(record));
+  } catch {
+    data = null;
+  }
+
+  // Durable fallback for clinical reports when container-local private storage
+  // has been replaced or the request landed on another application instance.
+  if (!data && record.inlineData) {
+    data = Buffer.from(record.inlineData, 'base64');
+  }
+  if (!data) {
+    throw new Error('Stored file is missing from private storage.');
+  }
+
+  let digest = crypto.createHash('sha256').update(data).digest('hex');
+  if (digest !== record.sha256 && record.inlineData) {
+    const inline = Buffer.from(record.inlineData, 'base64');
+    const inlineDigest = crypto.createHash('sha256').update(inline).digest('hex');
+    if (inlineDigest === record.sha256) {
+      data = inline;
+      digest = inlineDigest;
+    }
+  }
   if (digest !== record.sha256) {
     throw new Error('Stored file integrity verification failed.');
   }

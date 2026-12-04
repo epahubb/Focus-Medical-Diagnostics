@@ -476,8 +476,10 @@ async function createTablesIfMissing(): Promise<void> {
       sha256 TEXT NOT NULL,
       scanned_at TEXT,
       scan_verdict TEXT,
+      inline_data TEXT,
       created_at TEXT NOT NULL
     );`,
+    `ALTER TABLE file_objects ADD COLUMN IF NOT EXISTS inline_data TEXT;`,
     `CREATE INDEX IF NOT EXISTS idx_files_tenant ON file_objects(tenant_id);`,
     `CREATE INDEX IF NOT EXISTS idx_files_hash ON file_objects(sha256);`,
     `CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);`,

@@ -642,6 +642,9 @@ export const fileObjects = pgTable(
     sha256: text('sha256').notNull(),
     scannedAt: text('scanned_at'),
     scanVerdict: text('scan_verdict'),
+    /** Optional durable copy for small clinical reports that must survive
+     * container-local storage loss or multi-instance deployments. */
+    inlineData: text('inline_data'),
     createdAt: text('created_at').notNull()
   },
   (table) => [
