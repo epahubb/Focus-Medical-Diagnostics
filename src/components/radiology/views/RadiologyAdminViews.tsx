@@ -24,6 +24,7 @@ import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { BrandingSettingsView } from './BrandingSettingsView';
 import { FacilityUserManagementView } from './FacilityUserManagementView';
 import { StudyAssignmentView } from './StudyAssignmentView';
+import { UploadedReportsView } from './UploadedReportsView';
 import { RbacSettingsView } from './RbacSettingsView';
 import { UnifiedProceduresPricingView } from '../../diagnostics/UnifiedProceduresPricingView';
 import { StaffCompensationView } from '../../compensation/StaffCompensationView';
@@ -678,6 +679,15 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
 
   if (menu === 'admin_report_logs') {
     return <ReportLogsView />;
+  }
+
+  if (menu === 'admin_uploaded_reports') {
+    return (
+      <UploadedReportsView
+        title="Uploaded Radiology Reports"
+        description="Signed reports uploaded by reporting clinicians, available for download by authorised facility staff."
+      />
+    );
   }
 
   if (menu === 'admin_facility') {

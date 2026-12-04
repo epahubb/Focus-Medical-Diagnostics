@@ -13928,6 +13928,7 @@ apiRouter.get('/documents/:id', async (req: Request, res: Response) => {
     }
     const token = typeof req.query?.token === 'string' ? req.query.token : '';
     let tenantId: string | null = null;
+    let actingUser: { role: string; tenantId: string } | null = null;
     if (token) {
       const proof = verifySignedDownloadToken(token, id);
       if (!proof.ok || !proof.tenantId) {
@@ -13936,18 +13937,33 @@ apiRouter.get('/documents/:id', async (req: Request, res: Response) => {
       }
       tenantId = proof.tenantId;
     } else {
-      const authUser = await getAuthenticatedUserFromRequest(req);
-      if (!authUser) {
+      actingUser = await getAuthenticatedUserFromRequest(req);
+      if (!actingUser) {
         sendError(res, 401, 'Authentication required.', 'unauthenticated');
         return;
       }
-      tenantId = authUser.tenantId;
+      tenantId = actingUser.tenantId;
     }
 
     const record = await getFileRecord(id);
     if (!record || record.tenantId !== tenantId) {
       sendError(res, 404, 'Document not found.', 'not_found');
       return;
+    }
+    if (record.category === 'radiology-external-report' && !token) {
+      const allowedReportRoles = [
+        'super_admin',
+        'org_admin',
+        'branch_admin',
+        'radiologist',
+        'sonographer',
+        'receptionist',
+        'physician'
+      ];
+      if (!actingUser || !allowedReportRoles.includes(actingUser.role)) {
+        sendError(res, 403, 'Your role does not permit access to uploaded reports.', 'permission_denied');
+        return;
+      }
     }
     const file = await readFileForTenant(id, tenantId);
     if (!file) {

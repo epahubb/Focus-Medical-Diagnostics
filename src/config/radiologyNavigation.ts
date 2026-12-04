@@ -77,7 +77,8 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_facility', label: 'Facility Settings', icon: Building },
     { id: 'admin_users', label: 'Users & Impersonation', icon: Users },
     { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog },
-    { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText }
+    { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText },
+    { id: 'admin_uploaded_reports', label: 'Uploaded Reports', icon: FileText }
   ],
   rad_admin: [
     { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -107,6 +108,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     },
     { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare },
     { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText },
+    { id: 'admin_uploaded_reports', label: 'Uploaded Reports', icon: FileText },
     { id: 'admin_facility', label: 'Facility Settings', icon: Building },
     { id: 'admin_compliance', label: 'Compliance & License', icon: ShieldCheck },
     { id: 'admin_workflows', label: 'Workflows', icon: GitBranch },
@@ -157,6 +159,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'rec_assignment', label: 'Study Assignment', icon: UserCheck, permission: 'radiology.study.assign' },
     { id: 'rec_checkins', label: 'Patient Check-in', icon: UserCheck },
     { id: 'rec_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
+    { id: 'rec_uploaded_reports', label: 'Uploaded Reports', icon: FileText, permission: 'patient.view' },
     { id: 'cash_pending', label: 'Pending Payments', icon: Clock, permission: 'finance.payment.pending.view' },
     { id: 'cash_received', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view' },
     { id: 'cash_drawer', label: 'Cash Drawer', icon: Banknote },
