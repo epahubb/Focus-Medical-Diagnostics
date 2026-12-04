@@ -968,6 +968,7 @@ type ActiveLabCatalogEntry = {
   price: number;
   specimenType: string;
   department: string;
+  pricingSchemes: Array<{ name: string; price: number }>;
 };
 
 type ActiveRadCatalogEntry = {
@@ -997,7 +998,16 @@ async function getActiveLabCatalog(tenantId: string): Promise<ActiveLabCatalogEn
           name: String(entry.name || 'Laboratory test'),
           price: Number(entry.price) || 0,
           specimenType: String(entry.specimenType || 'Whole Blood (EDTA)'),
-          department: String(entry.department || 'Laboratory')
+          department: String(entry.department || 'Laboratory'),
+          pricingSchemes: Array.isArray(entry.pricingSchemes)
+            ? entry.pricingSchemes
+                .filter((scheme): scheme is Record<string, unknown> => Boolean(scheme) && typeof scheme === 'object')
+                .map((scheme) => ({
+                  name: String(scheme.name || ''),
+                  price: Number(scheme.price) || 0
+                }))
+                .filter((scheme) => scheme.name)
+            : []
         }))
         .filter((entry) => entry.id && entry.name);
     }
@@ -1010,8 +1020,75 @@ async function getActiveLabCatalog(tenantId: string): Promise<ActiveLabCatalogEn
     name: entry.name,
     price: entry.price,
     specimenType: entry.specimenType,
-    department: entry.department
+    department: entry.department,
+    pricingSchemes: []
   }));
+}
+
+/**
+ * Authoritative laboratory price lookup for invoice writes. The client may
+ * only send test codes; the server decides the current catalogue price.
+ */
+type AuthoritativeLabPrice = {
+  price: number;
+  schemes: Map<string, number>;
+};
+
+async function getAuthoritativeLabPriceMap(
+  tenantId: string
+): Promise<Map<string, AuthoritativeLabPrice>> {
+  const entries = await getActiveLabCatalog(tenantId);
+  const packages = await getActiveLabPackages(tenantId);
+  const prices = new Map<string, AuthoritativeLabPrice>();
+  entries.forEach((entry) => {
+    const info: AuthoritativeLabPrice = {
+      price: entry.price,
+      schemes: new Map(
+        entry.pricingSchemes.map((scheme) => [scheme.name.trim().toLowerCase(), scheme.price])
+      )
+    };
+    prices.set(entry.id.toUpperCase(), info);
+    prices.set(entry.code.toUpperCase(), info);
+  });
+  packages.forEach((entry) => {
+    const info: AuthoritativeLabPrice = { price: entry.price, schemes: new Map() };
+    prices.set(entry.id.toUpperCase(), info);
+    prices.set(entry.code.toUpperCase(), info);
+  });
+  return prices;
+}
+
+type ActiveLabPackageEntry = {
+  id: string;
+  code: string;
+  name: string;
+  price: number;
+};
+
+async function getActiveLabPackages(tenantId: string): Promise<ActiveLabPackageEntry[]> {
+  try {
+    const scopedKey = `${tenantId}__packages`.slice(0, 128);
+    let rows = await db.select().from(lisState).where(eq(lisState.key, scopedKey)).limit(1);
+    if (!rows[0]) {
+      rows = await db.select().from(lisState).where(eq(lisState.key, 'packages')).limit(1);
+    }
+    const payload = rows[0]?.payload;
+    if (Array.isArray(payload) && payload.length > 0) {
+      return payload
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+        .filter((entry) => entry.enabled !== false)
+        .map((entry) => ({
+          id: String(entry.id || ''),
+          code: String(entry.code || entry.id || ''),
+          name: String(entry.name || 'Laboratory panel'),
+          price: Number(entry.bundlePrice) || 0
+        }))
+        .filter((entry) => entry.id && entry.name);
+    }
+  } catch {
+    // No packages configured.
+  }
+  return [];
 }
 
 async function getActiveRadCatalog(tenantId: string): Promise<ActiveRadCatalogEntry[]> {
@@ -8908,10 +8985,24 @@ apiRouter.post('/invoices', async (req: Request, res: Response) => {
       return;
     }
 
+    const authoritativeLabPrices = await getAuthoritativeLabPriceMap(targetTenantId);
     const items = inv.items
       .map((it, idx) => {
         const quantity = Math.max(0, Math.min(100000, Number(it.quantity) || 0));
-        const unitPrice = Math.max(0, Math.min(100000000, Number(it.unitPrice) || 0));
+        const serviceCode = asTrimmedString(it.serviceCode, 120).toUpperCase();
+        const catalogueInfo =
+          it.module === 'lab' ? authoritativeLabPrices.get(serviceCode) : undefined;
+        const schemeName = asTrimmedString(it.pricingScheme, 80).toLowerCase();
+        const schemePrice =
+          catalogueInfo && schemeName && schemeName !== 'standard'
+            ? catalogueInfo.schemes.get(schemeName)
+            : undefined;
+        const unitPrice =
+          catalogueInfo
+            ? schemePrice !== undefined
+              ? schemePrice
+              : catalogueInfo.price
+            : Math.max(0, Math.min(100000000, Number(it.unitPrice) || 0));
         return {
           ...it,
           id: asTrimmedString(it.id, 120) || `item-${idx}`,
@@ -9028,10 +9119,24 @@ apiRouter.put('/invoices/:id', async (req: Request, res: Response) => {
     }
 
     const inv = req.body as Partial<Invoice>;
+    const authoritativeLabPrices = await getAuthoritativeLabPriceMap(invoice.tenantId);
     const items = Array.isArray(inv.items)
       ? inv.items.map((it, idx) => {
           const quantity = Math.max(0, Math.min(100000, Number(it.quantity) || 0));
-          const unitPrice = Math.max(0, Math.min(100000000, Number(it.unitPrice) || 0));
+          const serviceCode = asTrimmedString(it.serviceCode, 120).toUpperCase();
+          const catalogueInfo =
+            it.module === 'lab' ? authoritativeLabPrices.get(serviceCode) : undefined;
+          const schemeName = asTrimmedString(it.pricingScheme, 80).toLowerCase();
+          const schemePrice =
+            catalogueInfo && schemeName && schemeName !== 'standard'
+              ? catalogueInfo.schemes.get(schemeName)
+              : undefined;
+          const unitPrice =
+            catalogueInfo
+              ? schemePrice !== undefined
+                ? schemePrice
+                : catalogueInfo.price
+              : Math.max(0, Math.min(100000000, Number(it.unitPrice) || 0));
           return {
             ...it,
             id: asTrimmedString(it.id, 120) || `item-${idx}`,

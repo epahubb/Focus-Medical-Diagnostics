@@ -691,6 +691,131 @@ test('15c facility admin can change a staff password and toggle MFA from the acc
   assert.equal(plainLogin.body.user.email, email);
 });
 
+test('15d laboratory invoices use server-authoritative catalogue prices', async () => {
+  const admin = await login('orgadmin@teapcare.test');
+  const bootstrap = await admin.get('/api/bootstrap');
+  assert.equal(bootstrap.status, 200, JSON.stringify(bootstrap.body));
+  const catalogue = bootstrap.body?.lisState?.tests;
+  const labTest = Array.isArray(catalogue)
+    ? catalogue.find((entry: any) => entry && entry.enabled !== false && !entry.isPanel)
+    : undefined;
+  const expectedCode = labTest?.code || 'HEM-001';
+  const expectedPrice = Number(labTest?.price ?? 85);
+  const patientId = bootstrap.body?.patients?.[0]?.id || 'walkin';
+  const invoiceId = `inv-price-${Date.now()}`;
+
+  const created = await admin.post('/api/invoices', {
+    id: invoiceId,
+    invoiceNumber: `INV-PRICE-${Date.now()}`,
+    patientId,
+    patientName: 'Price Integrity Test',
+    items: [
+      {
+        id: 'price-line-1',
+        module: 'lab',
+        serviceCode: expectedCode,
+        description: labTest?.name || 'Complete Blood Count',
+        quantity: 1,
+        unitPrice: 0.01,
+        total: 0.01,
+        referenceId: 'price-test'
+      }
+    ],
+    subtotal: 0.01,
+    discount: 0,
+    tax: 0,
+    total: 0.01,
+    amountPaid: 0,
+    balance: 0.01,
+    status: 'unpaid',
+    payments: [],
+    createdAt: new Date().toISOString()
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(
+    created.body.invoice.subtotal,
+    expectedPrice,
+    'the server must replace a manipulated laboratory unit price with the catalogue price'
+  );
+  assert.equal(created.body.invoice.total, expectedPrice);
+});
+
+test('15e laboratory price schemes are applied from the catalogue', async () => {
+  const admin = await login('orgadmin@teapcare.test');
+  const bootstrap = await admin.get('/api/bootstrap');
+  const originalTests = Array.isArray(bootstrap.body?.lisState?.tests)
+    ? bootstrap.body.lisState.tests
+    : [];
+  const stamp = Date.now();
+  const code = `SCHEME-${stamp}`;
+  const schemeTest = {
+    id: `lab-scheme-${stamp}`,
+    code,
+    abbreviation: 'SCH',
+    name: 'Scheme Price Validation Test',
+    department: 'Haematology',
+    category: 'Routine',
+    description: '',
+    clinicalInfo: '',
+    specimenType: 'Whole Blood (EDTA)',
+    containerType: 'EDTA tube',
+    tubeCapColor: 'lavender',
+    sampleVolumeMl: 2,
+    collectionRequirements: '',
+    methodology: '',
+    tatHours: 2,
+    price: 200,
+    enabled: true,
+    approvalWorkflow: 'single_scientist',
+    parameters: [],
+    pricingSchemes: [{ id: 'scheme-nhis', name: 'NHIS', price: 75, currency: 'GHS' }]
+  };
+
+  const saved = await admin.put('/api/lis-state/tests', {
+    payload: [...originalTests, schemeTest]
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+
+  try {
+    const created = await admin.post('/api/invoices', {
+      id: `inv-scheme-${stamp}`,
+      invoiceNumber: `INV-SCHEME-${stamp}`,
+      patientId: bootstrap.body?.patients?.[0]?.id || 'walkin',
+      patientName: 'Scheme Price Test',
+      items: [
+        {
+          id: 'scheme-line-1',
+          module: 'lab',
+          serviceCode: code,
+          description: schemeTest.name,
+          quantity: 1,
+          unitPrice: 1,
+          total: 1,
+          referenceId: 'scheme-test',
+          pricingScheme: 'NHIS'
+        }
+      ],
+      subtotal: 1,
+      discount: 0,
+      tax: 0,
+      total: 1,
+      amountPaid: 0,
+      balance: 1,
+      status: 'unpaid',
+      payments: [],
+      createdAt: new Date().toISOString()
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(
+      created.body.invoice.subtotal,
+      75,
+      'the server must use the NHIS scheme price instead of the standard or client price'
+    );
+  } finally {
+    await admin.put('/api/lis-state/tests', { payload: originalTests });
+  }
+});
+
 test('16 RBAC role permissions can be updated and reverted', async () => {
   const before = await superClient.get('/api/facility/role-permissions');
   assert.equal(before.status, 200, JSON.stringify(before.body));

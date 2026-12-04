@@ -92,10 +92,23 @@ export const formatLabShortDate = (value?: string | null): string =>
 export const testsForOrder = (
   order: LabOrder,
   catalogue: LisTestDefinition[]
-): LisTestDefinition[] =>
-  order.testIds
-    .map((testId) => catalogue.find((test) => test.id === testId))
-    .filter((test): test is LisTestDefinition => Boolean(test));
+): LisTestDefinition[] => {
+  const resolved: LisTestDefinition[] = [];
+  const visited = new Set<string>();
+  const visit = (testId: string) => {
+    if (visited.has(testId)) return;
+    visited.add(testId);
+    const test = catalogue.find((item) => item.id === testId);
+    if (!test) return;
+    if (test.isPanel && test.includedTestIds?.length) {
+      test.includedTestIds.forEach(visit);
+      return;
+    }
+    resolved.push(test);
+  };
+  order.testIds.forEach(visit);
+  return resolved;
+};
 
 export const parameterRangeForPatient = (
   parameter: LisTestParameter,

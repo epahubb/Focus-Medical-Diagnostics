@@ -18,6 +18,7 @@ import { TableSummaryCards } from '../common/TableSummaryCards';
 import { TableToolbar } from '../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../common/TablePagination';
 import { buildModalityOptions, modalityLabel } from '../../config/radiologyModalities';
+import { formatCurrency } from '../../utils/currency';
 import { RowAction } from '../common/RowAction';
 import { SuperAdminDeleteButton } from '../common/SuperAdminDeleteButton';
 import {
@@ -27,12 +28,25 @@ import {
 } from '../common/TableSelection';
 import type { ProcedureCommissionRule, RadiologyExamItem, RadiologyModality } from '../../types';
 import type {
+  AgeSexReferenceRange,
   LabDepartmentName,
   LisTestDefinition,
   LisTestParameter
 } from '../../types/laboratory';
 
 type ServiceType = 'imaging' | 'laboratory';
+
+interface AgeSexRangeForm {
+  id: string;
+  label: string;
+  sex: AgeSexReferenceRange['sex'];
+  minAgeYears: string;
+  maxAgeYears: string;
+  normalMin: string;
+  normalMax: string;
+  criticalLow: string;
+  criticalHigh: string;
+}
 
 interface ParameterForm {
   id: string;
@@ -46,6 +60,14 @@ interface ParameterForm {
   criticalHigh: string;
   normalText: string;
   dropdownOptions: string;
+  ageSexRanges: AgeSexRangeForm[];
+}
+
+interface PricingSchemeForm {
+  id: string;
+  name: string;
+  price: string;
+  note: string;
 }
 
 interface ProcedureForm {
@@ -91,7 +113,23 @@ interface ProcedureForm {
   fastingRequired: boolean;
   patientPreparation: string;
   parameters: ParameterForm[];
+  isPanel: boolean;
+  includedTestIds: string[];
+  pricingSchemes: PricingSchemeForm[];
+  effectiveDate: string;
 }
+
+const emptyAgeSexRange = (index: number): AgeSexRangeForm => ({
+  id: `range-${Date.now()}-${index}`,
+  label: '',
+  sex: 'Any',
+  minAgeYears: '0',
+  maxAgeYears: '120',
+  normalMin: '',
+  normalMax: '',
+  criticalLow: '',
+  criticalHigh: ''
+});
 
 const emptyParameter = (index: number): ParameterForm => ({
   id: `param-${Date.now()}-${index}`,
@@ -104,7 +142,15 @@ const emptyParameter = (index: number): ParameterForm => ({
   criticalLow: '',
   criticalHigh: '',
   normalText: '',
-  dropdownOptions: ''
+  dropdownOptions: '',
+  ageSexRanges: []
+});
+
+const emptyScheme = (index: number): PricingSchemeForm => ({
+  id: `scheme-${Date.now()}-${index}`,
+  name: '',
+  price: '',
+  note: ''
 });
 
 const emptyForm = (type: ServiceType = 'laboratory'): ProcedureForm => ({
@@ -146,7 +192,11 @@ const emptyForm = (type: ServiceType = 'laboratory'): ProcedureForm => ({
   approvalWorkflow: 'technical_plus_pathologist',
   fastingRequired: false,
   patientPreparation: '',
-  parameters: type === 'laboratory' ? [emptyParameter(0)] : []
+  parameters: type === 'laboratory' ? [emptyParameter(0)] : [],
+  isPanel: false,
+  includedTestIds: [],
+  pricingSchemes: [],
+  effectiveDate: new Date().toISOString().slice(0, 10)
 });
 
 const formFromExam = (exam: RadiologyExamItem): ProcedureForm => ({
@@ -214,8 +264,28 @@ const formFromTest = (test: LisTestDefinition): ProcedureForm => ({
     criticalLow: parameter.criticalLow === undefined ? '' : String(parameter.criticalLow),
     criticalHigh: parameter.criticalHigh === undefined ? '' : String(parameter.criticalHigh),
     normalText: parameter.normalText || '',
-    dropdownOptions: parameter.dropdownOptions?.join(', ') || ''
-  }))
+    dropdownOptions: parameter.dropdownOptions?.join(', ') || '',
+    ageSexRanges: (parameter.ageSexRanges || []).map((range, index) => ({
+      id: `range-${parameter.id}-${index}`,
+      label: range.label,
+      sex: range.sex,
+      minAgeYears: String(range.minAgeYears),
+      maxAgeYears: String(range.maxAgeYears),
+      normalMin: String(range.normalMin),
+      normalMax: String(range.normalMax),
+      criticalLow: range.criticalLow === undefined ? '' : String(range.criticalLow),
+      criticalHigh: range.criticalHigh === undefined ? '' : String(range.criticalHigh)
+    }))
+  })),
+  isPanel: Boolean(test.isPanel),
+  includedTestIds: test.includedTestIds || [],
+  pricingSchemes: (test.pricingSchemes || []).map((scheme) => ({
+    id: scheme.id,
+    name: scheme.name,
+    price: String(scheme.price),
+    note: scheme.note || ''
+  })),
+  effectiveDate: test.effectiveDate || ''
 });
 
 const numberOrUndefined = (value: string): number | undefined => {
@@ -353,7 +423,12 @@ export const UnifiedProceduresPricingView: React.FC = () => {
       code: test.code,
       name: test.name,
       category: test.department,
-      detail: `${test.specimenType} · ${test.abbreviation}`,
+      detail:
+        test.isPanel && test.includedTestIds?.length
+          ? `Panel · ${test.includedTestIds.length} tests`
+          : `${test.specimenType} · ${test.abbreviation}${
+              test.pricingSchemes?.length ? ` · ${test.pricingSchemes.length} scheme price(s)` : ''
+            }`,
       turnaround: `${test.tatHours} h`,
       price: test.price,
       active: test.enabled,
@@ -502,6 +577,80 @@ export const UnifiedProceduresPricingView: React.FC = () => {
         : current
     );
 
+  const updateAgeRange = (
+    parameterIndex: number,
+    rangeIndex: number,
+    patch: Partial<AgeSexRangeForm>
+  ) =>
+    setForm((current) =>
+      current
+        ? {
+            ...current,
+            parameters: current.parameters.map((parameter, index) =>
+              index === parameterIndex
+                ? {
+                    ...parameter,
+                    ageSexRanges: parameter.ageSexRanges.map((range, rangeIdx) =>
+                      rangeIdx === rangeIndex ? { ...range, ...patch } : range
+                    )
+                  }
+                : parameter
+            )
+          }
+        : current
+    );
+
+  const addAgeRange = (parameterIndex: number) =>
+    setForm((current) =>
+      current
+        ? {
+            ...current,
+            parameters: current.parameters.map((parameter, index) =>
+              index === parameterIndex
+                ? {
+                    ...parameter,
+                    ageSexRanges: [
+                      ...parameter.ageSexRanges,
+                      emptyAgeSexRange(parameter.ageSexRanges.length)
+                    ]
+                  }
+                : parameter
+            )
+          }
+        : current
+    );
+
+  const removeAgeRange = (parameterIndex: number, rangeIndex: number) =>
+    setForm((current) =>
+      current
+        ? {
+            ...current,
+            parameters: current.parameters.map((parameter, index) =>
+              index === parameterIndex
+                ? {
+                    ...parameter,
+                    ageSexRanges: parameter.ageSexRanges.filter(
+                      (_, rangeIdx) => rangeIdx !== rangeIndex
+                    )
+                  }
+                : parameter
+            )
+          }
+        : current
+    );
+
+  const updateScheme = (index: number, patch: Partial<PricingSchemeForm>) =>
+    setForm((current) =>
+      current
+        ? {
+            ...current,
+            pricingSchemes: current.pricingSchemes.map((scheme, schemeIndex) =>
+              schemeIndex === index ? { ...scheme, ...patch } : scheme
+            )
+          }
+        : current
+    );
+
   const openCreate = (type: ServiceType) => {
     setError('');
     setSuccess('');
@@ -573,6 +722,40 @@ export const UnifiedProceduresPricingView: React.FC = () => {
       return;
     }
 
+    const componentIds = Array.from(new Set(form.includedTestIds)).filter((id) => id !== form.id);
+    if (form.isPanel && componentIds.length < 2) {
+      setError('Select at least two component tests for a panel or profile.');
+      return;
+    }
+
+    for (const parameter of form.parameters) {
+      if (!parameter.name.trim() || parameter.inputType !== 'numeric') continue;
+      const normalMin = Number(parameter.normalMin) || 0;
+      const normalMax = Number(parameter.normalMax) || 0;
+      if (normalMin > normalMax) {
+        setError(`${parameter.name.trim()}: normal minimum cannot exceed the normal maximum.`);
+        return;
+      }
+      const invalidRange = parameter.ageSexRanges.find(
+        (range) => range.label.trim() && (Number(range.normalMin) || 0) > (Number(range.normalMax) || 0)
+      );
+      if (invalidRange) {
+        setError(`${parameter.name.trim()}: the age/sex range "${invalidRange.label.trim()}" has an inverted normal range.`);
+        return;
+      }
+    }
+
+    const schemeNames = new Set<string>();
+    for (const scheme of form.pricingSchemes) {
+      const name = scheme.name.trim().toLowerCase();
+      if (!name) continue;
+      if (schemeNames.has(name)) {
+        setError(`The pricing scheme "${scheme.name.trim()}" is duplicated.`);
+        return;
+      }
+      schemeNames.add(name);
+    }
+
     const parameters = form.parameters
       .filter((parameter) => parameter.name.trim())
       .map<LisTestParameter>((parameter, index) => {
@@ -597,13 +780,35 @@ export const UnifiedProceduresPricingView: React.FC = () => {
                   .split(',')
                   .map((option) => option.trim())
                   .filter(Boolean)
-              : undefined
+              : undefined,
+          ageSexRanges: parameter.ageSexRanges
+            .filter((range) => range.label.trim())
+            .map<AgeSexReferenceRange>((range) => ({
+              label: range.label.trim(),
+              sex: range.sex,
+              minAgeYears: Number(range.minAgeYears) || 0,
+              maxAgeYears: Number(range.maxAgeYears) || 120,
+              normalMin: Number(range.normalMin) || 0,
+              normalMax: Number(range.normalMax) || 0,
+              criticalLow: numberOrUndefined(range.criticalLow),
+              criticalHigh: numberOrUndefined(range.criticalHigh)
+            }))
         };
       });
-    if (parameters.length === 0) {
+    if (!form.isPanel && parameters.length === 0) {
       setError('Add at least one reportable laboratory parameter.');
       return;
     }
+
+    const pricingSchemes = form.pricingSchemes
+      .filter((scheme) => scheme.name.trim())
+      .map((scheme) => ({
+        id: scheme.id || `scheme-${Date.now()}`,
+        name: scheme.name.trim(),
+        price: Math.max(0, Number(scheme.price) || 0),
+        currency: currentTenant.currency,
+        note: scheme.note.trim() || undefined
+      }));
 
     const test: LisTestDefinition = {
       id: form.id || `lab-${form.code.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
@@ -622,16 +827,19 @@ export const UnifiedProceduresPricingView: React.FC = () => {
       methodology: form.methodology.trim(),
       tatHours: Number(form.tatHours) || 4,
       price,
-      isPanel: parameters.length > 1,
+      isPanel: form.isPanel,
+      includedTestIds: form.isPanel ? componentIds : undefined,
       approvalWorkflow: form.approvalWorkflow,
       enabled: form.active,
-      parameters,
+      parameters: form.isPanel ? [] : parameters,
       fastingRequired: form.fastingRequired,
       fastingDurationHours: form.fastingRequired ? 8 : undefined,
       patientPreparation: form.patientPreparation.trim() || undefined,
       referralCommissionEnabled: form.commissionEnabled,
       referralCommissionType: form.commissionType,
       referralCommissionValue: Math.max(0, Number(form.commissionValue) || 0),
+      pricingSchemes,
+      effectiveDate: form.effectiveDate || undefined,
       turnaroundUnit: 'hours'
     };
     addOrUpdateTest(test);
@@ -701,6 +909,21 @@ export const UnifiedProceduresPricingView: React.FC = () => {
     if (deleted > 0) setSuccess(`Deleted ${deleted} procedure(s).`);
     if (firstError) setError(firstError);
   };
+
+  const editingLabTest =
+    form?.type === 'laboratory' && form.id
+      ? testCatalogue.find((test) => test.id === form.id)
+      : undefined;
+  const panelComponents = form
+    ? form.includedTestIds
+        .map((id) => testCatalogue.find((test) => test.id === id))
+        .filter((test): test is LisTestDefinition => Boolean(test))
+    : [];
+  const availablePanelComponents = testCatalogue.filter(
+    (test) => test.id !== form?.id && !(test.isPanel && test.includedTestIds?.length)
+  );
+  const componentTotal = panelComponents.reduce((sum, test) => sum + Number(test.price || 0), 0);
+  const bundlePrice = Number(form?.price) || 0;
 
   return (
     <div className="space-y-5">
@@ -968,7 +1191,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
               </select>
             </label>
             <label className="space-y-1 text-[11px] font-semibold text-slate-600">
-              Price ({currentTenant.currency}) *
+              {form.type === 'laboratory' ? 'Standard / bundle price' : 'Price'} ({currentTenant.currency}) *
               <input type="number" min={0} value={form.price} onChange={(event) => updateForm({ price: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
             </label>
             <label className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-600">
@@ -1125,56 +1348,361 @@ export const UnifiedProceduresPricingView: React.FC = () => {
                   <input value={form.patientPreparation} onChange={(event) => updateForm({ patientPreparation: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
                 </label>
               </div>
-              <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
-                <input type="checkbox" checked={form.fastingRequired} onChange={(event) => updateForm({ fastingRequired: event.target.checked })} />
-                Fasting required
-              </label>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Price effective date
+                  <input
+                    type="date"
+                    value={form.effectiveDate}
+                    onChange={(event) => updateForm({ effectiveDate: event.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                  />
+                </label>
+                <label className="flex items-center gap-2 self-end rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={form.isPanel}
+                    onChange={(event) => updateForm({ isPanel: event.target.checked })}
+                  />
+                  Panel / profile built from tests
+                </label>
+                <label className="flex items-center gap-2 self-end rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={form.fastingRequired}
+                    onChange={(event) => updateForm({ fastingRequired: event.target.checked })}
+                  />
+                  Fasting required
+                </label>
+              </div>
 
-              <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">Reportable parameters</span>
-                  <button
-                    type="button"
-                    onClick={() => updateForm({ parameters: [...form.parameters, emptyParameter(form.parameters.length)] })}
-                    className="inline-flex items-center gap-1 rounded-lg border border-teal-200 px-2.5 py-1 text-[10px] font-bold text-teal-700 hover:bg-teal-50"
-                  >
-                    <Plus className="h-3 w-3" /> Add parameter
-                  </button>
-                </div>
-                {form.parameters.map((parameter, index) => (
-                  <div key={parameter.id} className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 p-2 md:grid-cols-12">
-                    <input value={parameter.name} onChange={(event) => updateParameter(index, { name: event.target.value })} placeholder="Parameter name" className="md:col-span-3 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
-                    <input value={parameter.code} onChange={(event) => updateParameter(index, { code: event.target.value })} placeholder="Code" className="md:col-span-2 rounded-lg border border-slate-200 px-2 py-1.5 font-mono text-[11px] font-semibold" />
-                    <select value={parameter.inputType} onChange={(event) => updateParameter(index, { inputType: event.target.value as ParameterForm['inputType'] })} className="md:col-span-2 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold">
-                      <option value="numeric">Numeric</option>
-                      <option value="qualitative">Qualitative</option>
-                      <option value="dropdown">Dropdown</option>
-                      <option value="text">Text</option>
-                    </select>
-                    <input value={parameter.unit} onChange={(event) => updateParameter(index, { unit: event.target.value })} placeholder="Unit" className="md:col-span-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
-                    {parameter.inputType === 'numeric' ? (
-                      <>
-                        <input type="number" value={parameter.normalMin} onChange={(event) => updateParameter(index, { normalMin: event.target.value })} placeholder="Min" className="md:col-span-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
-                        <input type="number" value={parameter.normalMax} onChange={(event) => updateParameter(index, { normalMax: event.target.value })} placeholder="Max" className="md:col-span-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
-                        <input type="number" value={parameter.criticalLow} onChange={(event) => updateParameter(index, { criticalLow: event.target.value })} placeholder="Crit low" className="md:col-span-1 rounded-lg border border-rose-200 px-2 py-1.5 text-[11px] font-semibold" />
-                        <input type="number" value={parameter.criticalHigh} onChange={(event) => updateParameter(index, { criticalHigh: event.target.value })} placeholder="Crit high" className="md:col-span-1 rounded-lg border border-rose-200 px-2 py-1.5 text-[11px] font-semibold" />
-                      </>
-                    ) : parameter.inputType === 'dropdown' ? (
-                      <input value={parameter.dropdownOptions} onChange={(event) => updateParameter(index, { dropdownOptions: event.target.value })} placeholder="Options, comma separated" className="md:col-span-4 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+              {form.isPanel ? (
+                <div className="space-y-2 rounded-xl border border-sky-200 bg-white p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-sky-800">
+                        Panel components
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        Select the individual tests that make up this profile. Results are recorded against each
+                        component.
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                      {form.includedTestIds.length} selected
+                    </span>
+                  </div>
+                  <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-slate-100 p-1">
+                    {availablePanelComponents.length === 0 ? (
+                      <div className="p-3 text-[11px] text-slate-400">
+                        Create individual tests first, then build a panel from them.
+                      </div>
                     ) : (
-                      <input value={parameter.normalText} onChange={(event) => updateParameter(index, { normalText: event.target.value })} placeholder="Expected / normal text" className="md:col-span-4 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                      availablePanelComponents
+                        .map((test) => (
+                          <label
+                            key={test.id}
+                            className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[11px] hover:bg-slate-50"
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={form.includedTestIds.includes(test.id)}
+                                onChange={(event) => {
+                                  const next = event.target.checked
+                                    ? [...form.includedTestIds, test.id]
+                                    : form.includedTestIds.filter((id) => id !== test.id);
+                                  updateForm({ includedTestIds: next });
+                                }}
+                              />
+                              <span className="truncate font-semibold text-slate-700">{test.name}</span>
+                              <span className="font-mono text-[10px] text-slate-400">{test.code}</span>
+                            </span>
+                            <span className="shrink-0 font-mono text-[10px] font-bold text-slate-600">
+                              {formatCurrency(test.price, currentTenant.currency)}
+                            </span>
+                          </label>
+                        ))
                     )}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 rounded-lg bg-slate-50 p-2 text-[11px] sm:grid-cols-3">
+                    <div>
+                      <div className="text-slate-500">Component total</div>
+                      <div className="font-mono font-bold text-slate-900">{formatCurrency(componentTotal, currentTenant.currency)}</div>
+                    </div>
+                    <div>
+                      <div className="text-slate-500">Bundle price</div>
+                      <div className="font-mono font-bold text-slate-900">{formatCurrency(bundlePrice, currentTenant.currency)}</div>
+                    </div>
+                    <div>
+                      <div className="text-slate-500">Patient saving</div>
+                      <div className="font-mono font-bold text-emerald-700">
+                        {formatCurrency(Math.max(0, componentTotal - bundlePrice), currentTenant.currency)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">Reportable parameters</span>
                     <button
                       type="button"
-                      onClick={() => updateForm({ parameters: form.parameters.filter((_, itemIndex) => itemIndex !== index) })}
-                      className="md:col-span-1 inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-rose-700 hover:bg-rose-100"
-                      aria-label="Remove parameter"
+                      onClick={() => updateForm({ parameters: [...form.parameters, emptyParameter(form.parameters.length)] })}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-200 px-2.5 py-1 text-[10px] font-bold text-teal-700 hover:bg-teal-50"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Plus className="h-3 w-3" /> Add parameter
                     </button>
                   </div>
-                ))}
+                  {form.parameters.map((parameter, index) => (
+                    <div key={parameter.id} className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 p-2 md:grid-cols-12">
+                      <input value={parameter.name} onChange={(event) => updateParameter(index, { name: event.target.value })} placeholder="Parameter name" className="md:col-span-3 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                      <input value={parameter.code} onChange={(event) => updateParameter(index, { code: event.target.value })} placeholder="Code" className="md:col-span-2 rounded-lg border border-slate-200 px-2 py-1.5 font-mono text-[11px] font-semibold" />
+                      <select value={parameter.inputType} onChange={(event) => updateParameter(index, { inputType: event.target.value as ParameterForm['inputType'] })} className="md:col-span-2 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold">
+                        <option value="numeric">Numeric</option>
+                        <option value="qualitative">Qualitative</option>
+                        <option value="dropdown">Dropdown</option>
+                        <option value="text">Text</option>
+                      </select>
+                      <input value={parameter.unit} onChange={(event) => updateParameter(index, { unit: event.target.value })} placeholder="Unit" className="md:col-span-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                      {parameter.inputType === 'numeric' ? (
+                        <>
+                          <input type="number" value={parameter.normalMin} onChange={(event) => updateParameter(index, { normalMin: event.target.value })} placeholder="Min" className="md:col-span-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                          <input type="number" value={parameter.normalMax} onChange={(event) => updateParameter(index, { normalMax: event.target.value })} placeholder="Max" className="md:col-span-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                          <input type="number" value={parameter.criticalLow} onChange={(event) => updateParameter(index, { criticalLow: event.target.value })} placeholder="Crit low" className="md:col-span-1 rounded-lg border border-rose-200 px-2 py-1.5 text-[11px] font-semibold" />
+                          <input type="number" value={parameter.criticalHigh} onChange={(event) => updateParameter(index, { criticalHigh: event.target.value })} placeholder="Crit high" className="md:col-span-1 rounded-lg border border-rose-200 px-2 py-1.5 text-[11px] font-semibold" />
+                        </>
+                      ) : parameter.inputType === 'dropdown' ? (
+                        <input value={parameter.dropdownOptions} onChange={(event) => updateParameter(index, { dropdownOptions: event.target.value })} placeholder="Options, comma separated" className="md:col-span-4 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                      ) : (
+                        <input value={parameter.normalText} onChange={(event) => updateParameter(index, { normalText: event.target.value })} placeholder="Expected / normal text" className="md:col-span-4 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => updateForm({ parameters: form.parameters.filter((_, itemIndex) => itemIndex !== index) })}
+                        className="md:col-span-1 inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-rose-700 hover:bg-rose-100"
+                        aria-label="Remove parameter"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+
+                      <div className="md:col-span-12 rounded-lg border border-slate-100 bg-slate-50/70 p-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                            Age / sex reference ranges
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => addAgeRange(index)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-teal-300 hover:text-teal-700"
+                          >
+                            <Plus className="h-3 w-3" /> Add range
+                          </button>
+                        </div>
+                        {parameter.inputType === 'numeric' && (
+                          <input
+                            value={parameter.normalText}
+                            onChange={(event) => updateParameter(index, { normalText: event.target.value })}
+                            placeholder="Reference text, e.g. < 5.7 or Negative"
+                            className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold"
+                          />
+                        )}
+                        {parameter.ageSexRanges.length === 0 ? (
+                          <p className="mt-1 text-[10px] text-slate-400">
+                            Uses the default range above. Add rows for paediatric, sex-specific or pregnancy ranges.
+                          </p>
+                        ) : (
+                          <div className="mt-2 space-y-1.5">
+                            {parameter.ageSexRanges.map((range, rangeIndex) => (
+                              <div
+                                key={range.id}
+                                className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-200 bg-white p-2 md:grid-cols-8"
+                              >
+                                <input
+                                  value={range.label}
+                                  onChange={(event) =>
+                                    updateAgeRange(index, rangeIndex, { label: event.target.value })
+                                  }
+                                  placeholder="Label, e.g. Adult male"
+                                  className="col-span-2 rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-semibold md:col-span-2"
+                                />
+                                <select
+                                  value={range.sex}
+                                  onChange={(event) =>
+                                    updateAgeRange(index, rangeIndex, {
+                                      sex: event.target.value as AgeSexRangeForm['sex']
+                                    })
+                                  }
+                                  className="rounded-lg border border-slate-200 px-1 py-1 text-[10px] font-semibold"
+                                >
+                                  <option value="Any">Any sex</option>
+                                  <option value="Male">Male</option>
+                                  <option value="Female">Female</option>
+                                </select>
+                                <input
+                                  type="number"
+                                  value={range.minAgeYears}
+                                  onChange={(event) =>
+                                    updateAgeRange(index, rangeIndex, { minAgeYears: event.target.value })
+                                  }
+                                  placeholder="Min age"
+                                  className="rounded-lg border border-slate-200 px-1 py-1 text-[10px] font-semibold"
+                                />
+                                <input
+                                  type="number"
+                                  value={range.maxAgeYears}
+                                  onChange={(event) =>
+                                    updateAgeRange(index, rangeIndex, { maxAgeYears: event.target.value })
+                                  }
+                                  placeholder="Max age"
+                                  className="rounded-lg border border-slate-200 px-1 py-1 text-[10px] font-semibold"
+                                />
+                                <input
+                                  type="number"
+                                  value={range.normalMin}
+                                  onChange={(event) =>
+                                    updateAgeRange(index, rangeIndex, { normalMin: event.target.value })
+                                  }
+                                  placeholder="Normal min"
+                                  className="rounded-lg border border-slate-200 px-1 py-1 text-[10px] font-semibold"
+                                />
+                                <input
+                                  type="number"
+                                  value={range.normalMax}
+                                  onChange={(event) =>
+                                    updateAgeRange(index, rangeIndex, { normalMax: event.target.value })
+                                  }
+                                  placeholder="Normal max"
+                                  className="rounded-lg border border-slate-200 px-1 py-1 text-[10px] font-semibold"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => removeAgeRange(index, rangeIndex)}
+                                  className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 px-1 py-1 text-rose-700 hover:bg-rose-100"
+                                  aria-label="Remove age reference range"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                                <input
+                                  type="number"
+                                  value={range.criticalLow}
+                                  onChange={(event) =>
+                                    updateAgeRange(index, rangeIndex, { criticalLow: event.target.value })
+                                  }
+                                  placeholder="Critical low"
+                                  className="rounded-lg border border-rose-100 px-1 py-1 text-[10px] font-semibold md:col-span-3"
+                                />
+                                <input
+                                  type="number"
+                                  value={range.criticalHigh}
+                                  onChange={(event) =>
+                                    updateAgeRange(index, rangeIndex, { criticalHigh: event.target.value })
+                                  }
+                                  placeholder="Critical high"
+                                  className="rounded-lg border border-rose-100 px-1 py-1 text-[10px] font-semibold md:col-span-3"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/40 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                      Contract and scheme prices
+                    </div>
+                    <p className="mt-0.5 text-[10px] text-slate-600">
+                      Optional prices for NHIS, private insurance, corporate accounts, referral partners or staff.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateForm({
+                        pricingSchemes: [...form.pricingSchemes, emptyScheme(form.pricingSchemes.length)]
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-[10px] font-bold text-amber-800 hover:bg-amber-50"
+                  >
+                    <Plus className="h-3 w-3" /> Add scheme
+                  </button>
+                </div>
+                {form.pricingSchemes.length === 0 ? (
+                  <p className="text-[10px] text-slate-500">
+                    No scheme prices configured. The standard price is used for all payers.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {form.pricingSchemes.map((scheme, index) => (
+                      <div key={scheme.id} className="grid grid-cols-1 gap-1.5 rounded-lg border border-amber-100 bg-white p-2 md:grid-cols-12">
+                        <input
+                          value={scheme.name}
+                          onChange={(event) => updateScheme(index, { name: event.target.value })}
+                          placeholder="Scheme, e.g. NHIS"
+                          className="rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-semibold md:col-span-3"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          value={scheme.price}
+                          onChange={(event) => updateScheme(index, { price: event.target.value })}
+                          placeholder={`Price (${currentTenant.currency})`}
+                          className="rounded-lg border border-slate-200 px-2 py-1 font-mono text-[10px] font-semibold md:col-span-2"
+                        />
+                        <input
+                          value={scheme.note}
+                          onChange={(event) => updateScheme(index, { note: event.target.value })}
+                          placeholder="Note or contract reference"
+                          className="rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-semibold md:col-span-5"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateForm({
+                              pricingSchemes: form.pricingSchemes.filter((_, schemeIndex) => schemeIndex !== index)
+                            })
+                          }
+                          className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 px-1 py-1 text-rose-700 hover:bg-rose-100 md:col-span-1"
+                          aria-label="Remove pricing scheme"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
+
+              {editingLabTest && (editingLabTest.priceHistory?.length || 0) > 0 && (
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Price history
+                  </div>
+                  <div className="max-h-48 space-y-1 overflow-y-auto">
+                    {editingLabTest.priceHistory!.slice(0, 10).map((change) => (
+                      <div
+                        key={change.id}
+                        className="grid grid-cols-2 gap-1 rounded-lg bg-white px-2 py-1.5 text-[10px] text-slate-600 md:grid-cols-5"
+                      >
+                        <span className="font-mono font-bold text-slate-900">
+                          {change.previousPrice === null ? 'New' : formatCurrency(change.previousPrice, currentTenant.currency)} →{' '}
+                          {formatCurrency(change.newPrice, currentTenant.currency)}
+                        </span>
+                        <span>{change.scheme}</span>
+                        <span>Effective {change.effectiveDate}</span>
+                        <span>{change.changedBy}</span>
+                        <span>{new Date(change.changedAt).toLocaleDateString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

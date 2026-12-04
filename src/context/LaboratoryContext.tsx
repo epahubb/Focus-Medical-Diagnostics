@@ -180,6 +180,7 @@ interface LaboratoryContextType {
     specialRequirements?: string;
     billingMode?: 'cash' | 'insurance' | 'corporate' | 'pay_later';
     insuranceOrCorporateAccount?: string;
+    pricingScheme?: string;
     discountAmount?: number;
     customTotalCost?: number;
     invoiceId?: string;
@@ -513,12 +514,31 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         effectiveDate,
         'Standard'
       );
+      const priorSchemes = existing?.pricingSchemes || [];
+      const schemeChanges = (test.pricingSchemes || []).flatMap((scheme) => {
+        const prior = priorSchemes.find(
+          (item) =>
+            item.id === scheme.id ||
+            item.name.trim().toLowerCase() === scheme.name.trim().toLowerCase()
+        );
+        const schemeChange = buildPriceChange(
+          prior ? prior.price : null,
+          scheme.price,
+          scheme.currency || currentTenant.currency,
+          activeUser.name,
+          effectiveDate,
+          scheme.name,
+          scheme.note
+        );
+        return schemeChange ? [schemeChange] : [];
+      });
+      const priceChanges = [...(change ? [change] : []), ...schemeChanges];
       const next: LisTestDefinition = {
         ...(existing || {}),
         ...test,
         effectiveDate,
-        priceHistory: change
-          ? [change, ...(existing?.priceHistory || [])]
+        priceHistory: priceChanges.length
+          ? [...priceChanges, ...(existing?.priceHistory || [])]
           : existing?.priceHistory || test.priceHistory || [],
         updatedAt: now,
         updatedBy: activeUser.name
@@ -546,6 +566,16 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       return {
         ok: false,
         error: 'This test is used by existing laboratory requests. Disable it instead.'
+      };
+    }
+    const usedInPanel = testCatalogue.some(
+      (test) => test.isPanel && (test.includedTestIds || []).includes(testId)
+    );
+    if (usedInPanel) {
+      pushToast('warning', 'This test is part of a panel or profile. Remove it from the panel first.');
+      return {
+        ok: false,
+        error: 'This test is part of a panel or profile. Remove it from the panel before deleting it.'
       };
     }
     const test = testCatalogue.find((item) => item.id === testId);
@@ -624,55 +654,53 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     const specimenSet = Array.from(new Set(chosenTests.map((t) => t.specimenType)));
     const primarySpecType = specimenSet.join(' + ') || 'Whole Blood (EDTA)';
     const orderId = `lo-${Date.now()}`;
+    const schemeName = data.pricingScheme?.trim() || 'Standard';
+    const priceForTest = (test: LisTestDefinition) => {
+      if (schemeName.toLowerCase() === 'standard') return test.price;
+      const scheme = (test.pricingSchemes || []).find(
+        (item) => item.name.trim().toLowerCase() === schemeName.toLowerCase()
+      );
+      return scheme ? scheme.price : test.price;
+    };
 
     // Generate the invoice first so the order is persisted once with its
-    // authoritative invoice link, avoiding a create-then-update race.
+    // authoritative invoice link, avoiding a create-then-update race. Prices
+    // sent here are catalogue list prices; discounts are applied at invoice
+    // level so the server can re-resolve the authoritative catalogue price.
     const pkg = data.packageId ? testPackages.find((p) => p.id === data.packageId) : undefined;
-    const rawSubtotal = pkg
+    const listTotal = pkg
       ? pkg.bundlePrice
-      : chosenTests.reduce((sum, t) => sum + t.price, 0);
+      : chosenTests.reduce((sum, t) => sum + priceForTest(t), 0);
     const hasCustomOverride =
       typeof data.customTotalCost === 'number' && !isNaN(data.customTotalCost) && data.customTotalCost >= 0;
+    const requestedDiscount = hasCustomOverride
+      ? Math.max(0, listTotal - Math.max(0, data.customTotalCost!))
+      : Math.max(0, data.discountAmount || 0);
 
-    const invoiceItems = hasCustomOverride
-      ? [
-          {
-            module: 'lab' as const,
-            serviceCode: pkg ? pkg.code : chosenTests.map((t) => t.abbreviation || t.code).join('+'),
-            description: pkg
-              ? `${pkg.name} (Custom Request Cost)`
-              : `${chosenTests.map((t) => t.name).join(', ')}`,
-            quantity: 1,
-            unitPrice: Math.max(0, data.customTotalCost!),
-            referenceId: orderId
-          }
-        ]
-      : pkg
+    const invoiceItems = pkg
       ? [
           {
             module: 'lab' as const,
             serviceCode: pkg.code,
             description: `${pkg.name} (Bundled Panel)`,
             quantity: 1,
-            unitPrice: Math.max(0, pkg.bundlePrice - (data.discountAmount || 0)),
+            unitPrice: Math.max(0, pkg.bundlePrice),
             referenceId: orderId
           }
         ]
-      : chosenTests.map((t, idx) => ({
+      : chosenTests.map((t) => ({
           module: 'lab' as const,
           serviceCode: t.code,
           description: t.name,
           quantity: 1,
-          unitPrice:
-            idx === 0 && data.discountAmount
-              ? Math.max(0, t.price - Math.min(rawSubtotal, data.discountAmount))
-              : t.price,
-          referenceId: orderId
+          unitPrice: priceForTest(t),
+          referenceId: orderId,
+          pricingScheme: schemeName.toLowerCase() === 'standard' ? undefined : schemeName
         }));
 
     const inv = data.invoiceId
       ? { id: data.invoiceId, invoiceNumber: data.invoiceNumber || 'Shared invoice' }
-      : createCombinedInvoice(data.patientId, invoiceItems);
+      : createCombinedInvoice(data.patientId, invoiceItems, { discount: requestedDiscount });
     const created = addLabOrder({
       id: orderId,
       patientId: data.patientId,

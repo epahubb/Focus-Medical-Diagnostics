@@ -610,7 +610,11 @@ interface AppContextType {
 
   // Billing & Finance state
   invoices: Invoice[];
-  createCombinedInvoice: (patientId: string, items: Array<{ module: SubscribedModule; serviceCode: string; description: string; quantity: number; unitPrice: number; referenceId: string }>) => Invoice;
+  createCombinedInvoice: (
+    patientId: string,
+    items: Array<{ module: SubscribedModule; serviceCode: string; description: string; quantity: number; unitPrice: number; referenceId: string; pricingScheme?: string }>,
+    options?: { discount?: number; tax?: number }
+  ) => Invoice;
   recordPayment: (
     invoiceId: string,
     amount: number,
@@ -3579,10 +3583,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { invoice: newInvoice, receipt: newReceipt };
   };
 
-  const createCombinedInvoice = (patientId: string, items: Array<{ module: SubscribedModule; serviceCode: string; description: string; quantity: number; unitPrice: number; referenceId: string }>): Invoice => {
+  const createCombinedInvoice = (
+    patientId: string,
+    items: Array<{ module: SubscribedModule; serviceCode: string; description: string; quantity: number; unitPrice: number; referenceId: string; pricingScheme?: string }>,
+    options: { discount?: number; tax?: number } = {}
+  ): Invoice => {
     const patient = patients.find(p => p.id === patientId);
     const invoiceNum = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const subtotal = items.reduce((sum, it) => sum + (it.unitPrice * it.quantity), 0);
+    const discount = Math.min(subtotal, Math.max(0, Number(options.discount) || 0));
+    const tax = Math.max(0, Number(options.tax) || 0);
+    const total = Math.max(0, Number((subtotal - discount + tax).toFixed(2)));
 
     const newInv: Invoice = {
       id: `inv-${Date.now()}`,
@@ -3594,14 +3605,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       items: items.map((it, idx) => ({
         ...it,
         id: `inv-it-${idx}`,
-        total: it.unitPrice * it.quantity
+        total: Number((it.unitPrice * it.quantity).toFixed(2))
       })),
       subtotal,
-      discount: 0,
-      tax: 0,
-      total: subtotal,
+      discount,
+      tax,
+      total,
       amountPaid: 0,
-      balance: subtotal,
+      balance: total,
       status: 'unpaid',
       createdAt: new Date().toISOString(),
       payments: []
@@ -3609,7 +3620,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setInvoices(prev => [newInv, ...prev]);
     void apiRequest('/api/invoices', 'POST', newInv);
-    logAudit('Generate Consolidated Invoice', 'Finance Desk', `Generated unified bill ${invoiceNum} for ${newInv.patientName} (${formatCurrency(subtotal, currentTenant.currency)})`);
+    logAudit('Generate Consolidated Invoice', 'Finance Desk', `Generated unified bill ${invoiceNum} for ${newInv.patientName} (${formatCurrency(total, currentTenant.currency)})`);
     return newInv;
   };
 

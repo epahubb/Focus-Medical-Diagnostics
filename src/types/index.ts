@@ -765,6 +765,8 @@ export interface InvoiceItem {
   unitPrice: number;
   total: number;
   referenceId: string; // LabOrder id, RadOrder id, or POS sale id
+  /** Optional contract/scheme whose price applied to this line. */
+  pricingScheme?: string;
 }
 
 export type PaymentMethod =

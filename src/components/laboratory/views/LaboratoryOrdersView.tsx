@@ -45,6 +45,7 @@ const emptyForm = () => ({
   fastingStatus: 'Random / Non-Fasting' as const,
   billingMode: 'cash' as 'cash' | 'insurance' | 'corporate',
   insuranceAccount: '',
+  pricingScheme: 'Standard',
   testIds: [] as string[]
 });
 
@@ -194,7 +195,20 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
   }, [activeTests, testSearch]);
 
   const selectedTests = activeTests.filter((test) => form.testIds.includes(test.id));
-  const selectedTotal = selectedTests.reduce((sum, test) => sum + test.price, 0);
+  const availableSchemes = Array.from(
+    new Set([
+      'Standard',
+      ...selectedTests.flatMap((test) => (test.pricingSchemes || []).map((scheme) => scheme.name))
+    ])
+  ).sort((a, b) => (a === 'Standard' ? -1 : b === 'Standard' ? 1 : a.localeCompare(b)));
+  const priceForSelectedTest = (test: (typeof selectedTests)[number]) => {
+    if (form.pricingScheme === 'Standard') return test.price;
+    const scheme = (test.pricingSchemes || []).find(
+      (item) => item.name.trim().toLowerCase() === form.pricingScheme.trim().toLowerCase()
+    );
+    return scheme ? scheme.price : test.price;
+  };
+  const selectedTotal = selectedTests.reduce((sum, test) => sum + priceForSelectedTest(test), 0);
 
   const clinicianOptions = useMemo(() => {
     const physicians = availableUsers
@@ -239,7 +253,8 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
       priority: form.priority,
       fastingStatus: form.fastingStatus,
       billingMode: form.billingMode,
-      insuranceOrCorporateAccount: form.insuranceAccount.trim() || undefined
+      insuranceOrCorporateAccount: form.insuranceAccount.trim() || undefined,
+      pricingScheme: form.pricingScheme
     });
 
     if (!created) {
@@ -478,7 +493,7 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <label className="space-y-1 text-[11px] font-semibold text-slate-600">
               Billing route
               <select
@@ -489,6 +504,23 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
                 <option value="cash">Self-pay / Cash</option>
                 <option value="insurance">Insurance / NHIS</option>
                 <option value="corporate">Corporate account</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+              Price scheme
+              <select
+                value={form.pricingScheme}
+                onChange={(event) => updateForm({ pricingScheme: event.target.value })}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+              >
+                {!availableSchemes.includes(form.pricingScheme) && (
+                  <option value={form.pricingScheme}>{form.pricingScheme}</option>
+                )}
+                {availableSchemes.map((scheme) => (
+                  <option key={scheme} value={scheme}>
+                    {scheme}
+                  </option>
+                ))}
               </select>
             </label>
             <label className="space-y-1 text-[11px] font-semibold text-slate-600">

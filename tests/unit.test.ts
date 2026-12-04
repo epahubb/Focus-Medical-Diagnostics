@@ -226,6 +226,74 @@ test('laboratory starter catalogue and navigation are coherent', async () => {
   assert.ok(getAllowedLabRoles('lab_manager').includes('lab_pathologist'));
 });
 
+test('laboratory panels expand component tests and age/sex ranges resolve', async () => {
+  const { testsForOrder, parameterRangeForPatient } = await import('../src/utils/laboratory.ts');
+
+  const base = {
+    code: 'TEST',
+    abbreviation: 'T',
+    department: 'Haematology',
+    category: 'Routine',
+    description: '',
+    clinicalInfo: '',
+    specimenType: 'Whole Blood (EDTA)',
+    containerType: 'EDTA tube',
+    tubeCapColor: 'lavender',
+    sampleVolumeMl: 2,
+    collectionRequirements: '',
+    methodology: '',
+    tatHours: 2,
+    price: 50,
+    approvalWorkflow: 'single_scientist',
+    enabled: true,
+    parameters: []
+  } as const;
+  const componentA = { ...base, id: 'component-a', name: 'Component A' };
+  const componentB = { ...base, id: 'component-b', name: 'Component B', price: 70 };
+  const panel = {
+    ...base,
+    id: 'panel-ab',
+    name: 'Panel A + B',
+    price: 100,
+    isPanel: true,
+    includedTestIds: ['component-a', 'component-b']
+  };
+  const order = { testIds: ['panel-ab'] } as unknown as import('../src/types/index.ts').LabOrder;
+  const resolved = testsForOrder(order, [panel as never, componentA as never, componentB as never]);
+  assert.deepEqual(
+    resolved.map((test) => test.id),
+    ['component-a', 'component-b']
+  );
+
+  const parameter = {
+    id: 'haemoglobin',
+    name: 'Haemoglobin',
+    code: 'HB',
+    inputType: 'numeric',
+    unit: 'g/dL',
+    normalMin: 12,
+    normalMax: 16,
+    ageSexRanges: [
+      {
+        label: 'Adult female',
+        sex: 'Female',
+        minAgeYears: 18,
+        maxAgeYears: 60,
+        normalMin: 11.5,
+        normalMax: 15.5,
+        criticalLow: 7
+      }
+    ]
+  } as const;
+  const range = parameterRangeForPatient(parameter as never, {
+    age: 30,
+    gender: 'Female'
+  } as Patient);
+  assert.equal(range.min, 11.5);
+  assert.equal(range.max, 15.5);
+  assert.equal(range.criticalLow, 7);
+});
+
 test('connection strings strip TLS overrides and decode credentials', async () => {
   const {
     stripSslQueryParams,
