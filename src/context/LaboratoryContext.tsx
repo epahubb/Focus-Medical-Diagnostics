@@ -28,6 +28,10 @@ import { getAuthToken } from '../utils/authTokenStore';
 import { buildPriceChange } from '../utils/catalog';
 import { roleHasPermission } from '../config/rbacCatalog';
 import { STARTER_LAB_TESTS } from '../data/laboratoryStarterCatalogue';
+import {
+  LAB_CATALOGUE_V2_TESTS,
+  LAB_CATALOGUE_VERSION
+} from '../data/laboratoryCatalogueV2';
 
 export const LAB_DEPARTMENTS: LabDepartmentName[] = [
   'Haematology',
@@ -446,17 +450,58 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         apply('staff', setLabStaff);
         apply('integrations', setIntegrations);
 
+        const canManageCatalogue =
+          roleHasPermission(activeUser.role, 'lab.catalog.manage', currentTenant.rolePermissions) ||
+          roleHasPermission(activeUser.role, 'facility.settings.manage', currentTenant.rolePermissions);
+        const serverTests = Array.isArray(map.tests)
+          ? (map.tests as LisTestDefinition[])
+          : null;
+        const serverCatalogueVersion = Number(map.catalogueVersion) || 0;
+
+        // Existing facilities receive the version 2 specialty catalogue once.
+        // A non-empty catalogue is never overwritten, and an intentionally
+        // cleared catalogue is respected.
+        if (
+          serverTests &&
+          serverTests.length > 0 &&
+          serverCatalogueVersion < LAB_CATALOGUE_VERSION
+        ) {
+          const existingIds = new Set(serverTests.map((test) => test.id));
+          const existingCodes = new Set(
+            serverTests.map((test) => test.code.trim().toUpperCase())
+          );
+          const merged = [
+            ...serverTests,
+            ...LAB_CATALOGUE_V2_TESTS.filter(
+              (test) =>
+                !existingIds.has(test.id) &&
+                !existingCodes.has(test.code.trim().toUpperCase())
+            )
+          ];
+          setTestCatalogue(merged);
+          lastSyncedJsonRef.current.tests = JSON.stringify(merged);
+          lastSyncedJsonRef.current.catalogueVersion = JSON.stringify(LAB_CATALOGUE_VERSION);
+          if (canManageCatalogue) {
+            void putLisServer(activeTenantId, 'tests', merged);
+            void putLisServer(activeTenantId, 'catalogueVersion', LAB_CATALOGUE_VERSION);
+          }
+        } else if (serverTests && serverCatalogueVersion < LAB_CATALOGUE_VERSION) {
+          lastSyncedJsonRef.current.catalogueVersion = JSON.stringify(LAB_CATALOGUE_VERSION);
+          if (canManageCatalogue) {
+            void putLisServer(activeTenantId, 'catalogueVersion', LAB_CATALOGUE_VERSION);
+          }
+        }
+
         // A brand-new laboratory starts with a practical, editable test
         // catalogue. An explicitly saved empty catalogue is respected, so a
         // facility that clears its own catalogue is never re-seeded silently.
         if (map.tests === undefined || map.tests === null) {
           setTestCatalogue(STARTER_LAB_TESTS);
           lastSyncedJsonRef.current.tests = JSON.stringify(STARTER_LAB_TESTS);
-          if (
-            roleHasPermission(activeUser.role, 'lab.catalog.manage', currentTenant.rolePermissions) ||
-            roleHasPermission(activeUser.role, 'facility.settings.manage', currentTenant.rolePermissions)
-          ) {
+          lastSyncedJsonRef.current.catalogueVersion = JSON.stringify(LAB_CATALOGUE_VERSION);
+          if (canManageCatalogue) {
             void putLisServer(activeTenantId, 'tests', STARTER_LAB_TESTS);
+            void putLisServer(activeTenantId, 'catalogueVersion', LAB_CATALOGUE_VERSION);
           }
         }
       } catch {

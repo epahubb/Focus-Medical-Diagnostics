@@ -1,4 +1,5 @@
 import type { LabDepartmentName, LisTestDefinition, LisTestParameter } from '../types/laboratory';
+import { LAB_CATALOGUE_V2_TESTS } from './laboratoryCatalogueV2';
 
 type NumericOptions = {
   unit?: string;
@@ -106,7 +107,7 @@ const test = (input: {
  * This is configuration data, not patient data. It gives a newly activated
  * laboratory a safe, editable baseline instead of an empty order screen.
  */
-export const STARTER_LAB_TESTS: LisTestDefinition[] = [
+const STARTER_LAB_TESTS_V1: LisTestDefinition[] = [
   test({
     id: 'lab-fbc',
     code: 'HEM-FBC',
@@ -605,3 +606,14 @@ export const STARTER_LAB_TESTS: LisTestDefinition[] = [
     ]
   })
 ];
+
+/**
+ * The complete starter catalogue. Version 1 is the original core catalogue;
+ * version 2 adds the wider specialty catalogue and custom panels.
+ */
+export const STARTER_LAB_TESTS: LisTestDefinition[] = [
+  ...STARTER_LAB_TESTS_V1,
+  ...LAB_CATALOGUE_V2_TESTS
+];
+
+export { LAB_CATALOGUE_V2_TESTS };

@@ -199,14 +199,24 @@ test('laboratory starter catalogue and navigation are coherent', async () => {
   const { LABORATORY_NAVIGATION } = await import('../src/config/laboratoryNavigation.ts');
   const { getAllowedLabRoles } = await import('../src/context/LaboratoryContext.tsx');
 
-  assert.ok(STARTER_LAB_TESTS.length >= 20);
+  assert.ok(STARTER_LAB_TESTS.length >= 240);
   const ids = new Set(STARTER_LAB_TESTS.map((test) => test.id));
   const codes = new Set(STARTER_LAB_TESTS.map((test) => test.code));
   assert.equal(ids.size, STARTER_LAB_TESTS.length);
   assert.equal(codes.size, STARTER_LAB_TESTS.length);
   for (const test of STARTER_LAB_TESTS) {
     assert.ok(test.name.trim().length > 2, `${test.code} needs a name`);
-    assert.ok(test.parameters.length > 0, `${test.code} needs reportable parameters`);
+    const isComponentPanel =
+      Boolean(test.isPanel) && Array.isArray(test.includedTestIds) && test.includedTestIds.length > 0;
+    assert.ok(
+      isComponentPanel || test.parameters.length > 0,
+      `${test.code} needs reportable parameters or panel components`
+    );
+    if (isComponentPanel) {
+      for (const componentId of test.includedTestIds || []) {
+        assert.ok(ids.has(componentId), `${test.code} references missing component ${componentId}`);
+      }
+    }
     assert.ok(test.price >= 0, `${test.code} has an invalid price`);
     for (const parameter of test.parameters) {
       assert.ok(parameter.name.trim().length > 0, `${test.code} has an unnamed parameter`);
