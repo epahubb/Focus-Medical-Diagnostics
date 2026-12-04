@@ -379,7 +379,12 @@ test('configuration refuses placeholder secrets in production', async () => {
     seedDemoData: false,
     destructiveResetEnabled: false,
     login: { maxAttempts: 5, windowMinutes: 15, lockoutMinutes: 15, progressiveDelayMs: 250 },
-    mfa: { enforceForPrivileged: true, issuer: 'TeapCare', stepUpMinutes: 5 },
+    mfa: {
+      enforceForPrivileged: true,
+      allowPrivilegedDisable: true,
+      issuer: 'TeapCare',
+      stepUpMinutes: 5
+    },
     payments: { allowSandbox: false, webhookToleranceSeconds: 300, apiBase: 'https://api.paystack.co' },
     redis: { url: 'redis://localhost:6379', prefix: 'test', failMode: 'closed', lowRiskFailMode: 'memory' },
     rls: { enforce: true },

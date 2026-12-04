@@ -84,6 +84,7 @@ async function login(email: string, password = ADMIN_PASS): Promise<Client> {
 }
 
 let superClient: Client;
+let superTotpSecret = '';
 let epahubbPatientId = '';
 
 before(async () => {
@@ -424,6 +425,7 @@ test('10 MFA is enforced server-side and no session is issued before verificatio
   assert.equal(good.status, 200, JSON.stringify(good.body));
   assert.equal(good.body.user.mfaEnabled, true);
   assert.match(fresh.cookie, /^teapcare_session=/);
+  superTotpSecret = secret;
   superClient = fresh;
 });
 
@@ -1502,29 +1504,41 @@ test('28 referring physicians receive the imaging catalogue for referrals', asyn
   );
 });
 
-test('14 impersonation responses never expose bearer tokens', async () => {
-  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
-  const bootstrap = await admin.get('/api/bootstrap');
+test('14 only the superadmin may switch accounts; responses never expose bearer tokens', async () => {
+  const { generateTotp } = await import('../src/server/mfa.ts');
+  const facilityAdmin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const bootstrap = await facilityAdmin.get('/api/bootstrap');
   const target = bootstrap.body.users.find(
-    (u: any) =>
-      u.role !== 'super_admin' &&
-      u.email !== 'orgadmin@teapcare.test' &&
-      u.email !== 'superadmin@teapcare.com'
+    (u: any) => u.role !== 'super_admin' && u.email !== 'orgadmin@teapcare.test'
   );
   assert.ok(target, 'expected a facility user to impersonate');
 
-  const imp = await admin.post('/api/auth/impersonate', { targetUserId: target.id });
+  const denied = await facilityAdmin.post('/api/auth/impersonate', { targetUserId: target.id });
+  assert.equal(denied.status, 403, 'facility administrators must not be able to switch accounts');
+
+  const stepUp = await superClient.post('/api/auth/mfa/step-up', {
+    code: generateTotp(superTotpSecret)
+  });
+  assert.equal(stepUp.status, 200, JSON.stringify(stepUp.body));
+
+  const imp = await superClient.post('/api/auth/impersonate', { targetUserId: target.id });
   assert.equal(imp.status, 200, JSON.stringify(imp.body));
   assert.equal(imp.body.token, undefined);
   assert.ok(imp.body.impersonatedBy);
 
-  const stop = await admin.post('/api/auth/stop-impersonation', {});
+  const stop = await superClient.post('/api/auth/stop-impersonation', {});
   assert.equal(stop.status, 200, JSON.stringify(stop.body));
   assert.equal(stop.body.token, undefined);
   assert.equal(stop.body.impersonatedBy, null);
 });
 
 test('29 superadmin website content and public callback requests work end to end', async () => {
+  const { generateTotp } = await import('../src/server/mfa.ts');
+  const stepUp = await superClient.post('/api/auth/mfa/step-up', {
+    code: generateTotp(superTotpSecret)
+  });
+  assert.equal(stepUp.status, 200, JSON.stringify(stepUp.body));
+
   const saved = await superClient.put('/api/website-content', {
     websiteContent: {
       hero: { eyebrow: 'Published website hero', title: 'Test headline', highlight: 'Test highlight' },

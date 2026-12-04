@@ -27,7 +27,8 @@ export const SidebarSessionControls: React.FC<SidebarSessionControlsProps> = ({
     saveUserSignature,
     theme,
     toggleTheme,
-    logout
+    logout,
+    refreshSession
   } = useApp();
 
   const [showSigModal, setShowSigModal] = useState(false);
@@ -246,6 +247,7 @@ export const SidebarSessionControls: React.FC<SidebarSessionControlsProps> = ({
         <MfaSettingsModal
           alreadyEnabled={Boolean(activeUser.mfaEnabled)}
           onClose={() => setShowMfaModal(false)}
+          onChanged={refreshSession}
         />
       )}
 

@@ -211,7 +211,7 @@ export const RadiologyWorkspace: React.FC<{
               <span className="mx-1.5" aria-hidden="true">·</span>
               <span className="font-mono">{currentTenant.code}</span>
             </div>
-            {allowedRoles.length > 1 && (
+            {activeUser.role === 'super_admin' && allowedRoles.length > 1 && (
               <select
                 value={activeRole}
                 onChange={(event) => setActiveRole(event.target.value as typeof activeRole)}

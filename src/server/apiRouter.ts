@@ -3860,8 +3860,17 @@ apiRouter.post('/auth/mfa/disable', async (req: Request, res: Response) => {
       sendError(res, 404, 'Account not found.', 'not_found');
       return;
     }
-    if (['super_admin', 'org_admin', 'branch_admin'].includes(userRow.role) && config.mfa.enforceForPrivileged) {
-      sendError(res, 403, 'MFA cannot be disabled for privileged accounts under the current policy.', 'mfa_required_by_policy');
+    if (
+      ['super_admin', 'org_admin', 'branch_admin'].includes(userRow.role) &&
+      config.mfa.enforceForPrivileged &&
+      !config.mfa.allowPrivilegedDisable
+    ) {
+      sendError(
+        res,
+        403,
+        'MFA is locked on for privileged accounts by deployment policy.',
+        'mfa_required_by_policy'
+      );
       return;
     }
     if (!verifyPassword(password, userRow.passwordHash)) {
@@ -4204,10 +4213,19 @@ apiRouter.post('/auth/impersonate', async (req: Request, res: Response) => {
     }
 
     const actor = sessionCtx.user;
-    if (actor.role !== 'super_admin' && actor.role !== 'org_admin') {
+    if (actor.role !== 'super_admin') {
       res.status(403).json({
-        error: 'Only Facility Administrators (for their own facility) or Platform Super Administrators may impersonate users.'
+        error: 'Only the Platform Super Administrator may switch accounts through impersonation.'
       });
+      return;
+    }
+    if (config.mfa.enforceForPrivileged && !actor.mfaEnabled) {
+      sendError(
+        res,
+        403,
+        'Multi-factor authentication enrolment is required before switching accounts.',
+        'mfa_enrollment_required'
+      );
       return;
     }
 
@@ -4232,14 +4250,13 @@ apiRouter.post('/auth/impersonate', async (req: Request, res: Response) => {
       return;
     }
 
-    // Strict facility isolation: org_admin can ONLY impersonate users inside their own facility and never super_admin
-    if (actor.role === 'org_admin') {
-      if (target.tenantId !== actor.tenantId || target.role === 'super_admin') {
-        res.status(403).json({
-          error: 'Security Violation: Facility Administrators can only impersonate accounts belonging to their own facility.'
-        });
-        return;
-      }
+    // Strict facility isolation: a platform super administrator may switch to
+    // any facility account, but never to another platform owner account.
+    if (actor.role === 'super_admin' && target.role === 'super_admin' && target.id !== actor.id) {
+      res.status(403).json({
+        error: 'Switching between Platform Super Administrator accounts is not permitted.'
+      });
+      return;
     }
 
     await db.delete(sessions).where(eq(sessions.tokenHash, sessionCtx.tokenHash));
@@ -14387,6 +14404,7 @@ apiRouter.get('/system/config-status', async (req: Request, res: Response) => {
       pacsConfigured: isPacsConfigured(),
       storage: { driver: 'private-filesystem', maxFileBytes: config.storage.maxFileBytes },
       mfaEnforcedForPrivileged: config.mfa.enforceForPrivileged,
+      mfaPrivilegedDisableAllowed: config.mfa.allowPrivilegedDisable,
       payments: { sandboxAllowed: config.payments.allowSandbox },
       backupDirConfigured: Boolean(config.backupDir)
     });

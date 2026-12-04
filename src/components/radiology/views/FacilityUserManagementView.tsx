@@ -172,6 +172,8 @@ export const FacilityUserManagementView: React.FC = () => {
   const activeUser = authenticatedUser || currentUser;
   const isSuperAdmin = activeUser.role === 'super_admin';
   const canManage = isSuperAdmin || activeUser.role === 'org_admin';
+  // Switching into another account is a platform-owner capability only.
+  const canSwitchAccounts = isSuperAdmin;
   const canDelete = canManage;
 
   const [form, setForm] = useState<FormState | null>(null);
@@ -483,7 +485,7 @@ export const FacilityUserManagementView: React.FC = () => {
   };
 
   const handleImpersonate = async (user: User) => {
-    if (!canManage || impersonatingId) return;
+    if (!canSwitchAccounts || impersonatingId) return;
     setActionError('');
     setSuccess('');
     setImpersonatingId(user.id);
@@ -502,8 +504,12 @@ export const FacilityUserManagementView: React.FC = () => {
             <Users className="h-5 w-5 text-[#2589FF]" /> Users &amp; Administrator Accounts
           </h2>
           <p className="text-xs text-slate-500">
-            Create facility administrators, change staff email addresses, reset passwords and control access. Use
-            <strong> Impersonate</strong> for audited access to another role&apos;s workspace instead of switching portals.
+            Create facility administrators, change staff email addresses, reset passwords and control access.
+            {isSuperAdmin && (
+              <>
+                {' '}Use <strong>Impersonate</strong> for audited access to another role&apos;s workspace.
+              </>
+            )}
           </p>
         </div>
         {canManage && (
@@ -651,10 +657,10 @@ export const FacilityUserManagementView: React.FC = () => {
                     (isSuperAdmin || !platformAccount) &&
                     (isSuperAdmin || user.tenantId === activeUser.tenantId);
                   const canImpersonate =
-                    canManage &&
+                    canSwitchAccounts &&
                     !isSelf &&
                     user.status !== 'suspended' &&
-                    (isSuperAdmin || (!platformAccount && user.tenantId === activeUser.tenantId));
+                    !platformAccount;
                   return (
                     <tr
                       key={user.id}

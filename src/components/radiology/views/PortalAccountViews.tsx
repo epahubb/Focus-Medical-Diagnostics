@@ -199,7 +199,8 @@ export const PortalProfileView: React.FC<{ title?: string }> = ({ title = 'My Pr
     updateOwnProfile,
     updatePhysicianProfile,
     updatePatientSelfProfile,
-    changeAccountPassword
+    changeAccountPassword,
+    refreshSession
   } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const isPhysician = activeUser.role === 'physician';
@@ -511,6 +512,7 @@ export const PortalProfileView: React.FC<{ title?: string }> = ({ title = 'My Pr
         <MfaSettingsModal
           alreadyEnabled={Boolean(activeUser.mfaEnabled)}
           onClose={() => setShowMfa(false)}
+          onChanged={refreshSession}
         />
       )}
     </div>

@@ -260,6 +260,7 @@ interface AppContextType {
   deleteReferralPhysician: (userId: string) => Promise<{ ok: boolean; error?: string }>;
   saveUserSignature: (signatureDataUrl: string) => Promise<{ ok: boolean; error?: string }>;
   refreshBootstrap: () => Promise<void>;
+  refreshSession: () => Promise<void>;
 
   // Global White / Dark Theme Mode
   theme: 'light' | 'dark';
@@ -1128,6 +1129,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const url = targetTid ? `/api/bootstrap?tenantId=${encodeURIComponent(targetTid)}` : '/api/bootstrap';
     const data = await apiRequest(url, 'GET');
     applyBootstrapPayload(data);
+  };
+
+  /**
+   * Re-read the authenticated session so account-security changes (MFA on/off)
+   * are reflected immediately across the shell without a full page reload.
+   */
+  const refreshSession = async () => {
+    const sessionData = await apiRequest<{
+      authenticated?: boolean;
+      user?: User | null;
+      impersonatedBy?: ImpersonatedByInfo | null;
+    }>('/api/auth/session', 'GET');
+    if (sessionData?.authenticated && sessionData.user) {
+      setAuthenticatedUser(sessionData.user);
+      setCurrentUser(sessionData.user);
+      setImpersonatedBy(sessionData.impersonatedBy || null);
+    }
   };
 
   const retryStartup = () => {
@@ -3954,6 +3972,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteReferralPhysician,
         saveUserSignature,
         refreshBootstrap,
+        refreshSession,
         theme,
         setTheme,
         toggleTheme,

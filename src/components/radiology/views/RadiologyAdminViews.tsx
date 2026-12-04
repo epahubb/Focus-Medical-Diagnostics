@@ -24,6 +24,7 @@ import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { BrandingSettingsView } from './BrandingSettingsView';
 import { FacilityUserManagementView } from './FacilityUserManagementView';
 import { StudyAssignmentView } from './StudyAssignmentView';
+import { PortalProfileView } from './PortalAccountViews';
 import { UploadedReportsView } from './UploadedReportsView';
 import { RbacSettingsView } from './RbacSettingsView';
 import { UnifiedProceduresPricingView } from '../../diagnostics/UnifiedProceduresPricingView';
@@ -579,6 +580,10 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
         description="Assign or reassign imaging studies to the appropriate reporting radiologist or sonographer."
       />
     );
+  }
+
+  if (menu === 'admin_security') {
+    return <PortalProfileView title="Account Security" />;
   }
 
   if (menu === 'admin_users') {

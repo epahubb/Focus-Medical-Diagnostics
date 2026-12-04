@@ -158,6 +158,7 @@ export interface AppConfig {
   };
   mfa: {
     enforceForPrivileged: boolean;
+    allowPrivilegedDisable: boolean;
     issuer: string;
     stepUpMinutes: number;
   };
@@ -305,6 +306,10 @@ function buildConfig(): AppConfig {
     },
     mfa: {
       enforceForPrivileged: bool('MFA_ENFORCE_PRIVILEGED', isProduction || isStaging),
+      // Privileged administrators may remove their second factor only after
+      // password + TOTP re-authentication. Set this to false to lock MFA on
+      // for every privileged account regardless of user preference.
+      allowPrivilegedDisable: bool('MFA_ALLOW_PRIVILEGED_DISABLE', true),
       issuer: env('MFA_ISSUER') || 'TeapCare',
       stepUpMinutes: int('MFA_STEP_UP_MINUTES', 5, 1, 30)
     },

@@ -205,7 +205,7 @@ export const LaboratoryWorkspace: React.FC<{
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {allowedRoles.length > 1 && (
+              {activeUser.role === 'super_admin' && allowedRoles.length > 1 && (
                 <select
                   value={activeRole}
                   onChange={(event) => setActiveRole(event.target.value as typeof activeRole)}

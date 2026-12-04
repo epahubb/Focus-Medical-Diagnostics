@@ -4,9 +4,14 @@ import { Check, Copy, Loader2, ShieldCheck, X } from 'lucide-react';
 interface MfaSettingsModalProps {
   onClose: () => void;
   alreadyEnabled: boolean;
+  onChanged?: () => void | Promise<void>;
 }
 
-export const MfaSettingsModal: React.FC<MfaSettingsModalProps> = ({ onClose, alreadyEnabled }) => {
+export const MfaSettingsModal: React.FC<MfaSettingsModalProps> = ({
+  onClose,
+  alreadyEnabled,
+  onChanged
+}) => {
   const [stage, setStage] = useState<'start' | 'enrolling' | 'activated' | 'disabling'>(alreadyEnabled ? 'start' : 'start');
   const [secret, setSecret] = useState('');
   const [otpauthUrl, setOtpauthUrl] = useState('');
@@ -57,6 +62,7 @@ export const MfaSettingsModal: React.FC<MfaSettingsModalProps> = ({ onClose, alr
       }
       setRecoveryCodes(Array.isArray(data.recoveryCodes) ? data.recoveryCodes : []);
       setStage('activated');
+      await onChanged?.();
     } finally {
       setBusy(false);
     }
@@ -75,6 +81,7 @@ export const MfaSettingsModal: React.FC<MfaSettingsModalProps> = ({ onClose, alr
         setError(data.error || 'Unable to disable MFA.');
         return;
       }
+      await onChanged?.();
       onClose();
     } finally {
       setBusy(false);
@@ -168,7 +175,8 @@ export const MfaSettingsModal: React.FC<MfaSettingsModalProps> = ({ onClose, alr
                   Disable MFA
                 </button>
                 <p className="text-[11px] text-slate-500">
-                  Privileged administrators may be blocked from disabling MFA by platform policy.
+                  Your password and a current authenticator code are required. Deployment policy may lock MFA on for
+                  privileged accounts.
                 </p>
               </form>
             </>
