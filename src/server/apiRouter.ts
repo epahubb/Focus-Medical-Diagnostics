@@ -4816,6 +4816,70 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
     }
 
     const nowIso = new Date().toISOString();
+
+    // Facility administrators and the platform super administrator may switch
+    // a staff account's second factor from the same edit dialog. Turning MFA on
+    // provisions a fresh authenticator secret that is returned once for secure
+    // hand-over; turning it off clears the secret and recovery codes.
+    const requestedMfa = req.body?.mfaEnabled;
+    let mfaChanged = false;
+    let nextMfaEnabled = cur.mfaEnabled;
+    let nextMfaSecret = cur.mfaSecretEncrypted;
+    let nextMfaRecovery = cur.mfaRecoveryCodeHashes;
+    let nextMfaEnrolledAt = cur.mfaEnrolledAt;
+    let mfaSetup:
+      | {
+          secret: string;
+          otpauthUrl: string;
+          issuer: string;
+          recoveryCodes: string[];
+        }
+      | undefined;
+
+    if (requestedMfa !== undefined) {
+      if (typeof requestedMfa !== 'boolean') {
+        sendError(res, 400, 'The MFA setting must be true or false.', 'invalid_request');
+        return;
+      }
+      if (
+        requestedMfa === false &&
+        ['super_admin', 'org_admin', 'branch_admin'].includes(cur.role) &&
+        config.mfa.enforceForPrivileged &&
+        !config.mfa.allowPrivilegedDisable
+      ) {
+        sendError(
+          res,
+          403,
+          'MFA is locked on for privileged accounts by deployment policy.',
+          'mfa_required_by_policy'
+        );
+        return;
+      }
+      if (requestedMfa !== cur.mfaEnabled) {
+        mfaChanged = true;
+        if (requestedMfa) {
+          const existingSecret = decryptSecret(cur.mfaSecretEncrypted);
+          const secret = existingSecret || generateMfaSecret();
+          const recovery = generateRecoveryCodes();
+          nextMfaEnabled = true;
+          nextMfaSecret = encryptSecret(secret);
+          nextMfaRecovery = recovery.hashes;
+          nextMfaEnrolledAt = nowIso;
+          mfaSetup = {
+            secret,
+            otpauthUrl: buildOtpAuthUrl(nextEmail, secret),
+            issuer: config.mfa.issuer,
+            recoveryCodes: recovery.plain
+          };
+        } else {
+          nextMfaEnabled = false;
+          nextMfaSecret = null;
+          nextMfaRecovery = null;
+          nextMfaEnrolledAt = null;
+        }
+      }
+    }
+
     await db
       .update(users)
       .set({
@@ -4831,13 +4895,21 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
         passwordHash: nextPasswordHash,
         ...(passwordChanged
           ? { passwordChangedAt: nowIso, failedLoginCount: 0, lockedUntil: null }
+          : {}),
+        ...(mfaChanged
+          ? {
+              mfaEnabled: nextMfaEnabled,
+              mfaSecretEncrypted: nextMfaSecret,
+              mfaRecoveryCodeHashes: nextMfaRecovery,
+              mfaEnrolledAt: nextMfaEnrolledAt
+            }
           : {})
       })
       .where(eq(users.id, id));
 
     // A credential change must invalidate existing sessions. The acting
     // administrator's current session is preserved when they edit themselves.
-    if (passwordChanged || nextEmail !== cur.email) {
+    if (passwordChanged || nextEmail !== cur.email || mfaChanged) {
       const currentToken = extractSessionToken(req);
       const currentHash = currentToken ? hashSessionToken(currentToken) : undefined;
       await revokeAllSessionsForUser(id, currentHash);
@@ -4849,10 +4921,14 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
       userName: authUser.name,
       role: authUser.role,
       module: 'User Administration',
-      action: passwordChanged ? 'Reset User Password' : 'Update User Account',
+      action: passwordChanged
+        ? 'Reset User Password'
+        : mfaChanged
+        ? 'Update User MFA'
+        : 'Update User Account',
       details: `Updated ${cur.email} → ${nextEmail}; role ${cur.role} → ${nextRole}; status ${cur.status} → ${nextStatus}${
         passwordChanged ? '; password reset' : ''
-      }.`,
+      }${mfaChanged ? `; MFA ${nextMfaEnabled ? 'enabled and provisioned' : 'disabled'}` : ''}.`,
       timestamp: nowIso
     });
 
@@ -4868,8 +4944,13 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
         role: nextRole,
         branchId: nextBranch,
         signatureDataUrl: nextSignature,
-        passwordHash: nextPasswordHash
-      })
+        passwordHash: nextPasswordHash,
+        mfaEnabled: nextMfaEnabled,
+        mfaSecretEncrypted: nextMfaSecret,
+        mfaRecoveryCodeHashes: nextMfaRecovery,
+        mfaEnrolledAt: nextMfaEnrolledAt
+      }),
+      ...(mfaSetup ? { mfaSetup } : {})
     });
   } catch (err) {
     handleRouteError(res, 'update user account', err);

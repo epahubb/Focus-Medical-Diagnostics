@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  Copy,
   Eye,
   EyeOff,
   KeyRound,
@@ -11,6 +13,7 @@ import {
   Pencil,
   Plus,
   ShieldCheck,
+  ShieldOff,
   Trash2,
   UserCheck,
   UserCog,
@@ -132,6 +135,7 @@ interface FormState {
   password: string;
   confirmPassword: string;
   status: 'active' | 'suspended';
+  mfaEnabled: boolean;
 }
 
 const emptyForm = (tenant: Tenant): FormState => ({
@@ -147,8 +151,18 @@ const emptyForm = (tenant: Tenant): FormState => ({
   phone: '',
   password: '',
   confirmPassword: '',
-  status: 'active'
+  status: 'active',
+  mfaEnabled: false
 });
+
+interface MfaProvisioning {
+  userName: string;
+  userEmail: string;
+  secret: string;
+  otpauthUrl: string;
+  issuer: string;
+  recoveryCodes: string[];
+}
 
 export const FacilityUserManagementView: React.FC = () => {
   const {
@@ -182,6 +196,8 @@ export const FacilityUserManagementView: React.FC = () => {
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [success, setSuccess] = useState('');
+  const [mfaProvisioning, setMfaProvisioning] = useState<MfaProvisioning | null>(null);
+  const [copiedField, setCopiedField] = useState<'secret' | 'link' | 'codes' | null>(null);
   const [impersonatingId, setImpersonatingId] = useState<string | null>(null);
   const [inviteRole, setInviteRole] = useState<'patient' | 'physician'>('physician');
   const [inviteName, setInviteName] = useState('');
@@ -212,19 +228,30 @@ export const FacilityUserManagementView: React.FC = () => {
   const editingSelf = Boolean(form?.mode === 'edit' && form.id === activeUser.id);
 
   const staffUsers = useMemo(() => {
-    return availableUsers
+    const directory = availableUsers.some((user) => user.id === activeUser.id)
+      ? availableUsers
+      : [activeUser, ...availableUsers];
+    return directory
       .filter(
         (user) =>
           user.status !== 'deleted' &&
-          user.role !== 'patient' &&
-          user.role !== 'super_admin'
+          user.role !== 'patient'
       )
+      .filter((user) => isSuperAdmin || user.role !== 'super_admin')
       .filter((user) => isSuperAdmin || user.tenantId === activeUser.tenantId)
       .sort((a, b) => {
         const rank = (role: string) => (role === 'super_admin' ? 0 : role === 'org_admin' ? 1 : role === 'branch_admin' ? 2 : 3);
         return rank(a.role) - rank(b.role) || a.name.localeCompare(b.name);
       });
-  }, [availableUsers, activeUser.tenantId, isSuperAdmin]);
+  }, [availableUsers, activeUser, activeUser.tenantId, isSuperAdmin]);
+
+  const editingStaffUser =
+    form?.mode === 'edit' ? staffUsers.find((user) => user.id === form.id) : undefined;
+  const mfaStatusChanged = Boolean(
+    form?.mode === 'edit' &&
+      editingStaffUser &&
+      form.mfaEnabled !== Boolean(editingStaffUser.mfaEnabled)
+  );
 
   const roleOptions = useMemo(
     () =>
@@ -291,7 +318,8 @@ export const FacilityUserManagementView: React.FC = () => {
       phone: user.phone || '',
       password: '',
       confirmPassword: '',
-      status: user.status === 'suspended' ? 'suspended' : 'active'
+      status: user.status === 'suspended' ? 'suspended' : 'active',
+      mfaEnabled: Boolean(user.mfaEnabled)
     });
   };
 
@@ -362,7 +390,8 @@ export const FacilityUserManagementView: React.FC = () => {
         'Clinical Specialist',
       phone: form.phone.trim(),
       branchId: form.branchId,
-      ...(form.password ? { password: form.password } : {})
+      ...(form.password ? { password: form.password } : {}),
+      ...(form.mode === 'edit' ? { mfaEnabled: form.mfaEnabled } : {})
     };
 
     const result =
@@ -386,6 +415,23 @@ export const FacilityUserManagementView: React.FC = () => {
     const label = form.mode === 'create' ? 'created' : 'updated';
     setSuccess(`${result.user?.name || form.name} was ${label} successfully.`);
     pushToast('success', `Account ${label} · ${result.user?.email || form.email}`);
+    const mfaSetup = (
+      result as {
+        mfaSetup?: {
+          secret: string;
+          otpauthUrl: string;
+          issuer: string;
+          recoveryCodes: string[];
+        };
+      }
+    ).mfaSetup;
+    if (mfaSetup) {
+      setMfaProvisioning({
+        userName: result.user?.name || form.name,
+        userEmail: result.user?.email || form.email,
+        ...mfaSetup
+      });
+    }
     setForm(null);
     setShowPassword(false);
   };
@@ -493,6 +539,16 @@ export const FacilityUserManagementView: React.FC = () => {
     setImpersonatingId(null);
     if (!result.ok) {
       setActionError(result.error || 'Unable to start the impersonation session.');
+    }
+  };
+
+  const copyMfaValue = async (field: 'secret' | 'link' | 'codes', value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      window.setTimeout(() => setCopiedField(null), 1500);
+    } catch {
+      setActionError('Clipboard access is blocked. Select and copy the value manually.');
     }
   };
 
@@ -1058,7 +1114,7 @@ export const FacilityUserManagementView: React.FC = () => {
                 <p className="mt-0.5 text-[11px] text-slate-500">
                   {form.mode === 'create'
                     ? 'Set the administrator email and a strong temporary password.'
-                    : 'Change the email address, role, status or password for this account.'}
+                    : 'Change the email address, role, status, password or multi-factor authentication for this account.'}
                 </p>
               </div>
               <button
@@ -1248,7 +1304,7 @@ export const FacilityUserManagementView: React.FC = () => {
                   <div>
                     <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
                       <KeyRound className="h-3.5 w-3.5 text-[#2589FF]" />
-                      {form.mode === 'create' ? 'Initial password' : 'Reset password'}
+                      {form.mode === 'create' ? 'Initial password' : 'Change password'}
                     </div>
                     <p className="mt-0.5 text-[10px] text-slate-500">
                       {form.mode === 'create'
@@ -1310,6 +1366,63 @@ export const FacilityUserManagementView: React.FC = () => {
                 </p>
               </div>
 
+              {form.mode === 'edit' && (
+                <div
+                  className={`rounded-2xl border p-4 ${
+                    form.mfaEnabled
+                      ? 'border-emerald-200 bg-emerald-50/60'
+                      : 'border-amber-200 bg-amber-50/50'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                        {form.mfaEnabled ? (
+                          <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+                        ) : (
+                          <ShieldOff className="h-3.5 w-3.5 text-amber-700" />
+                        )}
+                        Multi-factor authentication
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-slate-600">
+                        {form.mfaEnabled
+                          ? 'MFA will be ON. This account must use an authenticator code at its next sign-in.'
+                          : 'MFA is OFF. Turn it on to provision a fresh authenticator secret for this account.'}
+                      </p>
+                      {mfaStatusChanged && (
+                        <p className="mt-1 text-[10px] font-semibold text-slate-700">
+                          Saving will {form.mfaEnabled
+                            ? 'generate a new authenticator secret and sign the user out of all other devices'
+                            : 'remove the second factor and sign the user out of all other devices'}.
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={form.mfaEnabled}
+                      aria-label="Toggle multi-factor authentication"
+                      onClick={() => update({ mfaEnabled: !form.mfaEnabled })}
+                      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors ${
+                        form.mfaEnabled
+                          ? 'border-emerald-300 bg-emerald-600'
+                          : 'border-slate-300 bg-slate-200'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                          form.mfaEnabled ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                      <span className="sr-only">{form.mfaEnabled ? 'On' : 'Off'}</span>
+                    </button>
+                  </div>
+                  <div className="mt-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    Current status: {form.mfaEnabled ? 'On' : 'Off'}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
                 <button
                   type="button"
@@ -1332,6 +1445,107 @@ export const FacilityUserManagementView: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {mfaProvisioning && (
+        <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
+          <div className="my-8 w-full max-w-lg rounded-2xl border border-emerald-200 bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                  <ShieldCheck className="h-4 w-4 text-emerald-700" /> MFA provisioned
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Set up {mfaProvisioning.userName} ({mfaProvisioning.userEmail}) in an authenticator app.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMfaProvisioning(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-900">
+                This secret is shown once. Give it to the staff member privately. They must add it to their
+                authenticator before their next sign-in.
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    Authenticator secret
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyMfaValue('secret', mfaProvisioning.secret)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]"
+                  >
+                    {copiedField === 'secret' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    {copiedField === 'secret' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <div className="mt-1 break-all font-mono text-sm font-bold text-slate-900">
+                  {mfaProvisioning.secret}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    Setup link
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyMfaValue('link', mfaProvisioning.otpauthUrl)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]"
+                  >
+                    {copiedField === 'link' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    {copiedField === 'link' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <div className="mt-1 break-all font-mono text-[10px] text-slate-600">
+                  {mfaProvisioning.otpauthUrl}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    One-time recovery codes
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyMfaValue('codes', mfaProvisioning.recoveryCodes.join('\n'))
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF]"
+                  >
+                    {copiedField === 'codes' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    {copiedField === 'codes' ? 'Copied' : 'Copy all'}
+                  </button>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-1.5 font-mono text-[11px] text-slate-800">
+                  {mfaProvisioning.recoveryCodes.map((code) => (
+                    <span key={code}>{code}</span>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setMfaProvisioning(null)}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" /> Done
+              </button>
+            </div>
           </div>
         </div>
       )}

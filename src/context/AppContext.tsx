@@ -246,7 +246,18 @@ interface AppContextType {
     status?: 'active' | 'suspended';
     dateOfBirth?: string;
     age?: number;
-  }) => Promise<{ ok: boolean; error?: string; user?: User }>;
+    mfaEnabled?: boolean;
+  }) => Promise<{
+    ok: boolean;
+    error?: string;
+    user?: User;
+    mfaSetup?: {
+      secret: string;
+      otpauthUrl: string;
+      issuer: string;
+      recoveryCodes: string[];
+    };
+  }>;
   updateOwnProfile: (payload: {
     name?: string;
     phone?: string;
@@ -1808,7 +1819,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateStaffUser: AppContextType['updateStaffUser'] = async (payload) => {
-    let result = await apiRequestWithResult<{ user: User }>(
+    let result = await apiRequestWithResult<{
+      user: User;
+      mfaSetup?: {
+        secret: string;
+        otpauthUrl: string;
+        issuer: string;
+        recoveryCodes: string[];
+      };
+    }>(
       `/api/users/${encodeURIComponent(payload.id)}`,
       'PATCH',
       payload
@@ -1816,7 +1835,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!result.ok && result.code === 'mfa_step_up_required') {
       const verified = await requestStepUp();
       if (!verified) return { ok: false, error: 'Account update cancelled before MFA verification.' };
-      result = await apiRequestWithResult<{ user: User }>(
+      result = await apiRequestWithResult<{
+        user: User;
+        mfaSetup?: {
+          secret: string;
+          otpauthUrl: string;
+          issuer: string;
+          recoveryCodes: string[];
+        };
+      }>(
         `/api/users/${encodeURIComponent(payload.id)}`,
         'PATCH',
         payload
@@ -1832,11 +1859,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentUser(user);
     }
     logAudit(
-      payload.password ? 'Reset Staff Password' : 'Update Staff Account',
+      payload.password
+        ? 'Reset Staff Password'
+        : payload.mfaEnabled !== undefined
+        ? 'Update Staff MFA'
+        : 'Update Staff Account',
       'Facility Governance',
       `Updated ${user.role} account for ${user.name} (${user.email})`
     );
-    return { ok: true, user };
+    return { ok: true, user, mfaSetup: result.data.mfaSetup };
   };
 
   const deleteReferralPhysician: AppContextType['deleteReferralPhysician'] = async (userId) => {

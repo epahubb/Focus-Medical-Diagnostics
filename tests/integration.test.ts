@@ -633,6 +633,64 @@ test('15b facility admin can create a custom staff role from a base role', async
   );
 });
 
+test('15c facility admin can change a staff password and toggle MFA from the account editor', async () => {
+  const { generateTotp } = await import('../src/server/mfa.ts');
+  const admin = await login('orgadmin@teapcare.test');
+  const email = `staff.security.${Date.now()}@example.com`;
+  const created = await admin.post('/api/users', {
+    name: 'Staff Security Test',
+    email,
+    role: 'radiographer',
+    designation: 'Radiographer',
+    password: STRONG,
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const userId = created.body.user.id as string;
+
+  const newPassword = `Edited!Aa1${crypto.randomBytes(8).toString('hex')}`;
+  const enabled = await admin.request('PATCH', `/api/users/${userId}`, {
+    password: newPassword,
+    mfaEnabled: true
+  });
+  assert.equal(enabled.status, 200, JSON.stringify(enabled.body));
+  assert.equal(enabled.body.user.mfaEnabled, true);
+  assert.ok(enabled.body.mfaSetup?.secret, 'enabling MFA must return a provisioning secret');
+  assert.equal(enabled.body.mfaSetup.recoveryCodes.length, 10);
+
+  const oldPasswordLogin = await new Client().post('/api/auth/login', {
+    email,
+    password: STRONG
+  });
+  assert.equal(oldPasswordLogin.status, 401, 'the edited password must replace the old one');
+
+  const mfaLogin = await new Client().post('/api/auth/login', {
+    email,
+    password: newPassword
+  });
+  assert.equal(mfaLogin.status, 200);
+  assert.equal(mfaLogin.body.mfaRequired, true);
+
+  const verified = await new Client().post('/api/auth/mfa/verify', {
+    mfaChallenge: mfaLogin.body.mfaChallenge,
+    code: generateTotp(enabled.body.mfaSetup.secret)
+  });
+  assert.equal(verified.status, 200, JSON.stringify(verified.body));
+
+  const disabled = await admin.request('PATCH', `/api/users/${userId}`, {
+    mfaEnabled: false
+  });
+  assert.equal(disabled.status, 200, JSON.stringify(disabled.body));
+  assert.equal(disabled.body.user.mfaEnabled, false);
+
+  const plainLogin = await new Client().post('/api/auth/login', {
+    email,
+    password: newPassword
+  });
+  assert.equal(plainLogin.status, 200);
+  assert.equal(plainLogin.body.user.email, email);
+});
+
 test('16 RBAC role permissions can be updated and reverted', async () => {
   const before = await superClient.get('/api/facility/role-permissions');
   assert.equal(before.status, 200, JSON.stringify(before.body));
