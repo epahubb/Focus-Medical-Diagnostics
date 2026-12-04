@@ -1,5 +1,6 @@
 import type { LabDepartmentName, LisTestDefinition, LisTestParameter } from '../types/laboratory';
 import { LAB_CATALOGUE_V2_TESTS } from './laboratoryCatalogueV2';
+import { normalizeLabCategory } from './laboratoryCategories';
 
 type NumericOptions = {
   unit?: string;
@@ -413,7 +414,7 @@ const STARTER_LAB_TESTS_V1: LisTestDefinition[] = [
     abbreviation: 'HIV',
     name: 'HIV 1/2 Rapid Test',
     department: 'Serology and Immunology',
-    category: 'Virology',
+    category: 'Viral Serology',
     description: 'HIV antibody screening with confirmatory algorithm.',
     clinicalInfo: 'Routine screening, PEP and antenatal care.',
     specimenType: 'Whole Blood (EDTA)',
@@ -433,7 +434,7 @@ const STARTER_LAB_TESTS_V1: LisTestDefinition[] = [
     abbreviation: 'HBsAg',
     name: 'Hepatitis B Surface Antigen',
     department: 'Serology and Immunology',
-    category: 'Virology',
+    category: 'Viral Serology',
     description: 'Hepatitis B surface antigen screening.',
     clinicalInfo: 'Hepatitis screening, antenatal care and blood donor assessment.',
     specimenType: 'Serum (SST)',
@@ -452,7 +453,7 @@ const STARTER_LAB_TESTS_V1: LisTestDefinition[] = [
     abbreviation: 'HCV',
     name: 'Hepatitis C Antibody',
     department: 'Serology and Immunology',
-    category: 'Virology',
+    category: 'Viral Serology',
     description: 'Hepatitis C antibody screening.',
     clinicalInfo: 'Hepatitis screening and blood donor assessment.',
     specimenType: 'Serum (SST)',
@@ -614,6 +615,9 @@ const STARTER_LAB_TESTS_V1: LisTestDefinition[] = [
 export const STARTER_LAB_TESTS: LisTestDefinition[] = [
   ...STARTER_LAB_TESTS_V1,
   ...LAB_CATALOGUE_V2_TESTS
-];
+].map((test) => ({
+  ...test,
+  category: normalizeLabCategory(test.category)
+}));
 
 export { LAB_CATALOGUE_V2_TESTS };

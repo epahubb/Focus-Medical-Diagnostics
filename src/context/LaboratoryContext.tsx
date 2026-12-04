@@ -32,6 +32,7 @@ import {
   LAB_CATALOGUE_V2_TESTS,
   LAB_CATALOGUE_VERSION
 } from '../data/laboratoryCatalogueV2';
+import { normalizeLabCategory } from '../data/laboratoryCategories';
 
 export const LAB_DEPARTMENTS: LabDepartmentName[] = [
   'Haematology',
@@ -458,20 +459,33 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           : null;
         const serverCatalogueVersion = Number(map.catalogueVersion) || 0;
 
-        // Existing facilities receive the version 2 specialty catalogue once.
-        // A non-empty catalogue is never overwritten, and an intentionally
-        // cleared catalogue is respected.
+        // Existing facilities receive the specialty catalogue and category
+        // normalisation once. A non-empty catalogue is never overwritten, and
+        // an intentionally cleared catalogue is respected.
         if (
           serverTests &&
           serverTests.length > 0 &&
           serverCatalogueVersion < LAB_CATALOGUE_VERSION
         ) {
-          const existingIds = new Set(serverTests.map((test) => test.id));
+          const normalisedServerTests = serverTests.map((test) => ({
+            ...test,
+            category: normalizeLabCategory(test.category),
+            // The duplicate Haematology DAT is superseded by the Blood
+            // Transfusion DAT. Keep it only as a disabled legacy row so any
+            // historical order references remain intact.
+            ...(test.id === 'hem-dat'
+              ? {
+                  name: 'Direct Antiglobulin Test (Legacy)',
+                  enabled: false
+                }
+              : {})
+          }));
+          const existingIds = new Set(normalisedServerTests.map((test) => test.id));
           const existingCodes = new Set(
-            serverTests.map((test) => test.code.trim().toUpperCase())
+            normalisedServerTests.map((test) => test.code.trim().toUpperCase())
           );
           const merged = [
-            ...serverTests,
+            ...normalisedServerTests,
             ...LAB_CATALOGUE_V2_TESTS.filter(
               (test) =>
                 !existingIds.has(test.id) &&

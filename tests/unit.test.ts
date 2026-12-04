@@ -196,8 +196,10 @@ test('age can be supplied without a date of birth', async () => {
 
 test('laboratory starter catalogue and navigation are coherent', async () => {
   const { STARTER_LAB_TESTS } = await import('../src/data/laboratoryStarterCatalogue.ts');
+  const { LAB_SERVICE_CATEGORIES } = await import('../src/data/laboratoryCategories.ts');
   const { LABORATORY_NAVIGATION } = await import('../src/config/laboratoryNavigation.ts');
   const { getAllowedLabRoles } = await import('../src/context/LaboratoryContext.tsx');
+  const allowedCategories = new Set<string>(LAB_SERVICE_CATEGORIES);
 
   assert.ok(STARTER_LAB_TESTS.length >= 240);
   const ids = new Set(STARTER_LAB_TESTS.map((test) => test.id));
@@ -206,6 +208,10 @@ test('laboratory starter catalogue and navigation are coherent', async () => {
   assert.equal(codes.size, STARTER_LAB_TESTS.length);
   for (const test of STARTER_LAB_TESTS) {
     assert.ok(test.name.trim().length > 2, `${test.code} needs a name`);
+    assert.ok(
+      allowedCategories.has(test.category),
+      `${test.code} uses an uncontrolled service category: ${test.category}`
+    );
     const isComponentPanel =
       Boolean(test.isPanel) && Array.isArray(test.includedTestIds) && test.includedTestIds.length > 0;
     assert.ok(
@@ -225,6 +231,12 @@ test('laboratory starter catalogue and navigation are coherent', async () => {
       }
     }
   }
+
+  assert.equal(
+    STARTER_LAB_TESTS.filter((test) => /antiglobulin/i.test(test.name)).length,
+    1,
+    'the duplicate DAT test must be merged'
+  );
 
   assert.ok(LABORATORY_NAVIGATION.lab_reception.some((item) => item.id === 'service_requested'));
   assert.ok(LABORATORY_NAVIGATION.lab_admin.some((item) => item.id === 'test_catalogue'));

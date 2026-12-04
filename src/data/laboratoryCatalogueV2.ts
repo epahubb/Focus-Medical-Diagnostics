@@ -3,6 +3,7 @@ import type {
   LisTestDefinition,
   LisTestParameter
 } from '../types/laboratory';
+import { normalizeLabCategory } from './laboratoryCategories';
 
 /**
  * Catalogue expansion (version 2).
@@ -123,9 +124,9 @@ const test = (input: {
   turnaroundUnit: 'hours'
 });
 
-export const LAB_CATALOGUE_VERSION = 2;
+export const LAB_CATALOGUE_VERSION = 3;
 
-export const LAB_CATALOGUE_V2_TESTS: LisTestDefinition[] = [
+const RAW_LAB_CATALOGUE_V2_TESTS: LisTestDefinition[] = [
   /* ------------------------------------------------------------------ */
   /* Haematology                                                         */
   /* ------------------------------------------------------------------ */
@@ -330,25 +331,6 @@ export const LAB_CATALOGUE_V2_TESTS: LisTestDefinition[] = [
       numeric('transferrin_saturation', 'Transferrin Saturation', 20, 50, { unit: '%' }),
       numeric('ferritin_iron', 'Ferritin', 15, 200, { unit: 'ng/mL' })
     ]
-  }),
-  test({
-    id: 'hem-dat',
-    code: 'HEM-DAT',
-    abbreviation: 'DAT',
-    name: 'Direct Antiglobulin Test',
-    department: 'Haematology',
-    category: 'Blood Transfusion',
-    description: 'Direct Coombs test for red cell sensitisation.',
-    clinicalInfo: 'Autoimmune haemolysis, drug-induced haemolysis and transfusion reaction.',
-    specimenType: 'Whole Blood (EDTA)',
-    containerType: 'EDTA tube',
-    tubeCapColor: 'lavender',
-    sampleVolumeMl: 3,
-    collectionRequirements: 'Do not refrigerate before testing.',
-    methodology: 'Column agglutination / tube method',
-    tatHours: 4,
-    price: 70,
-    parameters: [qualitative('dat_result', 'Direct Antiglobulin Test', 'Negative')]
   }),
   test({
     id: 'hem-vitb12',
@@ -1449,7 +1431,7 @@ export const LAB_CATALOGUE_V2_TESTS: LisTestDefinition[] = [
     code: 'END-HCY',
     abbreviation: 'HCY',
     name: 'Homocysteine',
-    department: 'Endocrinology',
+    department: 'Clinical Chemistry / Biochemistry',
     category: 'Cardiac Risk',
     description: 'Serum homocysteine.',
     clinicalInfo: 'Cardiovascular risk and B-vitamin deficiency.',
@@ -4562,8 +4544,8 @@ export const LAB_CATALOGUE_V2_TESTS: LisTestDefinition[] = [
     code: 'MIC-MYCOPLASMA',
     abbreviation: 'MYCOPLASMA',
     name: 'Mycoplasma / Ureaplasma PCR',
-    department: 'Microbiology',
-    category: 'Molecular Microbiology',
+    department: 'Molecular Diagnostics',
+    category: 'Bacterial Molecular',
     description: 'Mycoplasma genitalium and Ureaplasma nucleic acid detection.',
     clinicalInfo: 'Urogenital infection and infertility.',
     specimenType: 'Endocervical / Urine',
@@ -4900,3 +4882,9 @@ export const LAB_CATALOGUE_V2_TESTS: LisTestDefinition[] = [
     parameters: []
   })
 ];
+
+export const LAB_CATALOGUE_V2_TESTS: LisTestDefinition[] =
+  RAW_LAB_CATALOGUE_V2_TESTS.map((test) => ({
+    ...test,
+    category: normalizeLabCategory(test.category)
+  }));
