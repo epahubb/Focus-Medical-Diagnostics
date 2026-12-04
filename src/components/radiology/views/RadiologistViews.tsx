@@ -2,6 +2,8 @@
 import {
   MonitorPlay,
   FileText,
+  FileUp,
+  Download,
   ShieldCheck,
   Printer,
   Mic,
@@ -26,6 +28,8 @@ import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { RadiologistWorklist } from './RadiologistWorklist';
 import { RadiologistReportHistory } from './RadiologistReportHistory';
+import { RadiologyExternalReportModal } from './RadiologyExternalReportModal';
+import { downloadPrivateDocument } from '../../../utils/documentDownload';
 import {
   getReportingStatus,
   REPORTING_STATUS_LABELS,
@@ -86,7 +90,15 @@ const STRUCTURED_TEMPLATES: Record<
 };
 
 export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
-  const { currentTenant, authenticatedUser, currentUser, patients, radiologyOrders, verifyRadiologyOrder } = useApp();
+  const {
+    currentTenant,
+    authenticatedUser,
+    currentUser,
+    patients,
+    radiologyOrders,
+    verifyRadiologyOrder,
+    refreshBootstrap
+  } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const {
     selectedViewerOrderId,
@@ -122,6 +134,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
   const [isAmending, setIsAmending] = useState(false);
   const [amendmentReason, setAmendmentReason] = useState('');
   const [printOrder, setPrintOrder] = useState<RadiologyOrder | null>(null);
+  const [uploadReportOrder, setUploadReportOrder] = useState<RadiologyOrder | null>(null);
 
   // Voice Dictation state
   const [isDictating, setIsDictating] = useState(false);
@@ -794,12 +807,26 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                           <Edit3 className="w-3.5 h-3.5" /> Issue Amendment
                         </button>
                       )}
-                      <button
-                        onClick={() => setPrintOrder(selectedOrder)}
-                        className="px-4 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
-                      >
-                        <Printer className="w-3.5 h-3.5" /> PDF / Print Report
-                      </button>
+                      {selectedOrder.externalReport ? (
+                        <button
+                          onClick={() =>
+                            void downloadPrivateDocument(
+                              selectedOrder.externalReport!.fileId,
+                              selectedOrder.externalReport!.originalName
+                            )
+                          }
+                          className="px-4 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+                        >
+                          <Download className="w-3.5 h-3.5" /> Download Uploaded Report
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => setPrintOrder(selectedOrder)}
+                          className="px-4 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+                        >
+                          <Printer className="w-3.5 h-3.5" /> PDF / Print Report
+                        </button>
+                      )}
                     </>
                   )}
 
@@ -866,6 +893,18 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                       </button>
                     </>
                   )}
+                  {selectedOrder &&
+                    isAssignedReporter &&
+                    selectedOrder.status !== 'verified' &&
+                    !selectedOrder.externalReport && (
+                      <button
+                        type="button"
+                        onClick={() => setUploadReportOrder(selectedOrder)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-4 py-2 text-xs font-bold text-sky-800 hover:bg-sky-100"
+                      >
+                        <FileUp className="h-3.5 w-3.5" /> Upload Own Report
+                      </button>
+                    )}
                   {canRelease && (
                     <button
                       onClick={() => {
@@ -895,6 +934,19 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
             patient={patients.find((p) => p.id === printOrder.patientId)}
             radiologyOrder={printOrder}
             onClose={() => setPrintOrder(null)}
+          />
+        )}
+
+        {uploadReportOrder && (
+          <RadiologyExternalReportModal
+            order={uploadReportOrder}
+            patient={patients.find((p) => p.id === uploadReportOrder.patientId)}
+            onClose={() => setUploadReportOrder(null)}
+            onUploaded={() => {
+              setUploadReportOrder(null);
+              void refreshBootstrap();
+              pushToast('success', 'Signed report uploaded and linked to the study.');
+            }}
           />
         )}
       </div>

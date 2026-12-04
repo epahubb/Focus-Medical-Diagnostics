@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { FileText, MonitorPlay, Printer, ShieldCheck, X } from 'lucide-react';
+import { FileText, MonitorPlay, Printer, ShieldCheck, X, Download } from 'lucide-react';
+import { downloadPrivateDocument } from '../../../utils/documentDownload';
 import type { Patient, RadiologyOrder, Tenant } from '../../../types';
 import { getReportingStatus, REPORTING_STATUS_LABELS } from '../../../utils/radiologyReporting';
 
@@ -99,6 +100,30 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
               </div>
             </div>
           </div>
+
+          {order.externalReport && (
+            <div className="flex flex-col gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="font-bold">Signed report uploaded by the reporting clinician</div>
+                <div className="mt-0.5 text-[10px] text-sky-800">
+                  {order.externalReport.originalName} · {order.externalReport.uploadedBy} ·{' '}
+                  {new Date(order.externalReport.uploadedAt).toLocaleString()}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadPrivateDocument(
+                    order.externalReport!.fileId,
+                    order.externalReport!.originalName
+                  )
+                }
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-sky-700 px-3 py-1.5 text-[10px] font-bold text-white hover:bg-sky-800"
+              >
+                <Download className="h-3 w-3" /> Download report
+              </button>
+            </div>
+          )}
 
           <section>
             <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
@@ -200,13 +225,28 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">
-          <button
-            type="button"
-            onClick={() => onPrint(displayOrder)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
-          >
-            <Printer className="h-3.5 w-3.5" /> PDF / Print {selectedVersion ? `v${selectedVersion}` : ''}
-          </button>
+          {order.externalReport ? (
+            <button
+              type="button"
+              onClick={() =>
+                void downloadPrivateDocument(
+                  order.externalReport!.fileId,
+                  order.externalReport!.originalName
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+            >
+              <Download className="h-3.5 w-3.5" /> Download uploaded report
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onPrint(displayOrder)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+            >
+              <Printer className="h-3.5 w-3.5" /> PDF / Print {selectedVersion ? `v${selectedVersion}` : ''}
+            </button>
+          )}
           <button
             type="button"
             onClick={onViewImages}

@@ -8239,6 +8239,152 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
   }
 });
 
+apiRouter.post('/radiology-orders/:id/external-report', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid radiology order ID.', 'invalid_request');
+      return;
+    }
+    const rows = await db.select().from(radiologyOrders).where(eq(radiologyOrders.id, id)).limit(1);
+    const order = rows[0];
+    if (!order || !isTenantAllowed(authUser, order.tenantId)) {
+      sendError(res, 404, 'Radiology order not found.', 'not_found');
+      return;
+    }
+
+    const canUpload =
+      ['super_admin', 'org_admin'].includes(authUser.role) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'radiology.report.draft')) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'radiology.report.verify')) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'report.verify'));
+    if (!canUpload) {
+      sendError(res, 403, 'Your role does not permit report uploads.', 'permission_denied');
+      return;
+    }
+    if (
+      !['super_admin', 'org_admin'].includes(authUser.role) &&
+      !isRadiologyStudyAssignedToUser(order, authUser)
+    ) {
+      sendError(res, 403, 'Only the assigned reporting clinician may upload a report for this study.', 'assignment_required');
+      return;
+    }
+    if (order.status === 'verified' || order.externalReport) {
+      sendError(
+        res,
+        409,
+        'A final report already exists for this study. Use the amendment workflow instead.',
+        'report_exists'
+      );
+      return;
+    }
+
+    const originalName = asTrimmedString(req.body?.originalName, 200);
+    const mimeType = asTrimmedString(req.body?.mimeType, 80).toLowerCase();
+    const base64 = typeof req.body?.base64 === 'string' ? req.body.base64 : '';
+    const notes = asTrimmedString(req.body?.notes, 1000);
+    if (!originalName || !mimeType || !base64) {
+      sendError(res, 400, 'originalName, mimeType and base64 content are required.', 'invalid_request');
+      return;
+    }
+    if (base64.length > Math.ceil((config.storage.maxFileBytes * 4) / 3) + 1024) {
+      sendError(res, 413, 'Uploaded report exceeds the configured size limit.', 'payload_too_large');
+      return;
+    }
+    const data = Buffer.from(base64, 'base64');
+    const problem = validateUpload({ originalName, mimeType, size: data.length, data });
+    if (problem) {
+      sendError(res, 400, problem, 'invalid_upload');
+      return;
+    }
+
+    const stored = await storeFile({
+      tenantId: order.tenantId,
+      ownerUserId: authUser.id,
+      category: 'radiology-external-report',
+      originalName,
+      mimeType,
+      data
+    });
+    const now = new Date().toISOString();
+    const externalReport = {
+      fileId: stored.id,
+      originalName,
+      mimeType,
+      sizeBytes: stored.sizeBytes,
+      sha256: stored.sha256,
+      uploadedBy: authUser.name,
+      uploadedAt: now,
+      notes: notes || undefined
+    };
+    const existingVersions = order.reportVersions || [];
+    await db
+      .update(radiologyOrders)
+      .set({
+        status: 'verified',
+        reportStatus: 'signed',
+        externalReport,
+        findings: order.findings || `External report uploaded: ${originalName}`,
+        impression: order.impression || 'See the uploaded signed report.',
+        recommendations: order.recommendations || 'Clinical correlation recommended.',
+        reportedBy: authUser.name,
+        reportedAt: order.reportedAt || now,
+        verifiedBy: authUser.name,
+        verifiedAt: now,
+        verificationCode: order.verificationCode || buildVerificationCode('RAD'),
+        securityHash: stored.sha256,
+        signingKeyId: config.secrets.reportSigningKeyId,
+        reportVersions: [
+          ...existingVersions,
+          {
+            version: existingVersions.length + 1,
+            findings: `External report uploaded: ${originalName}`,
+            impression: 'See the uploaded signed report.',
+            recommendations: notes || 'Clinical correlation recommended.',
+            author: authUser.name,
+            timestamp: now,
+            status: 'verified'
+          }
+        ]
+      })
+      .where(eq(radiologyOrders.id, id));
+
+    await db.insert(auditLogs).values({
+      id: `log-rad-external-report-${crypto.randomUUID()}`,
+      tenantId: order.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Radiology Reporting',
+      action: 'External Report Uploaded',
+      details: `Uploaded ${originalName} (${stored.sizeBytes} bytes) for ${order.accessionNumber}.`,
+      timestamp: now
+    });
+
+    res.status(201).json({
+      ok: true,
+      externalReport,
+      downloadUrl: `/api/documents/${encodeURIComponent(stored.id)}`
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : '';
+    if (message.includes('quarantined') || message.includes('failed malware scanning')) {
+      sendError(res, 400, message, 'malware_detected');
+      return;
+    }
+    if (message.includes('malware scanning could not be completed')) {
+      sendError(res, 503, message, 'malware_scanner_unavailable');
+      return;
+    }
+    handleRouteError(res, 'upload external radiology report', err);
+  }
+});
+
 apiRouter.post('/medicines', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();

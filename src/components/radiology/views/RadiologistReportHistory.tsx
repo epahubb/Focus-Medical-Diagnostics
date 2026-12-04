@@ -7,6 +7,7 @@ import {
   Lock,
   MonitorPlay,
   Printer,
+  Download,
   RefreshCw
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
@@ -18,6 +19,7 @@ import { RowAction } from '../../common/RowAction';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RadiologyReportViewerModal } from './RadiologyReportViewerModal';
 import { getReportingStatus } from '../../../utils/radiologyReporting';
+import { downloadPrivateDocument } from '../../../utils/documentDownload';
 
 type HistoryStatus = 'signed' | 'released' | 'amended';
 type SortKey = 'accession' | 'patient' | 'reportDate' | 'radiologist';
@@ -426,12 +428,28 @@ export const RadiologistReportHistory: React.FC<RadiologistReportHistoryProps> =
                           >
                             View Report
                           </RowAction>
-                          <RowAction
-                            icon={<Printer className="h-3 w-3" />}
-                            onClick={() => setPrinting(order)}
-                          >
-                            PDF
-                          </RowAction>
+                          {order.externalReport ? (
+                            <RowAction
+                              icon={<Download className="h-3 w-3" />}
+                              onClick={() => {
+                                void downloadPrivateDocument(
+                                  order.externalReport!.fileId,
+                                  order.externalReport!.originalName
+                                ).then((result) => {
+                                  if (!result.ok && result.error) pushToast('error', result.error);
+                                });
+                              }}
+                            >
+                              Uploaded Report
+                            </RowAction>
+                          ) : (
+                            <RowAction
+                              icon={<Printer className="h-3 w-3" />}
+                              onClick={() => setPrinting(order)}
+                            >
+                              PDF
+                            </RowAction>
+                          )}
                           <RowAction
                             disabled={!canViewImages(order)}
                             title={

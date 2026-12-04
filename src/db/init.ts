@@ -829,6 +829,7 @@ async function createTablesIfMissing(): Promise<void> {
     `ALTER TABLE radiology_orders ADD COLUMN IF NOT EXISTS submitted_at TEXT;`,
     `ALTER TABLE radiology_orders ADD COLUMN IF NOT EXISTS released_at TEXT;`,
     `ALTER TABLE radiology_orders ADD COLUMN IF NOT EXISTS last_amended_at TEXT;`,
+    `ALTER TABLE radiology_orders ADD COLUMN IF NOT EXISTS external_report JSONB;`,
     `ALTER TABLE prescriptions ADD COLUMN IF NOT EXISTS verified_by_license TEXT;`,
     `ALTER TABLE prescriptions ADD COLUMN IF NOT EXISTS verified_by_signature TEXT;`,
     `ALTER TABLE prescriptions ADD COLUMN IF NOT EXISTS dispensed_by TEXT;`,

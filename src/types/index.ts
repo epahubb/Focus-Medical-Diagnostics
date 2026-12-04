@@ -450,6 +450,17 @@ export interface UltrasoundMeasurement {
   referenceRange: string;
 }
 
+export interface RadiologyExternalReport {
+  fileId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  uploadedBy: string;
+  uploadedAt: string;
+  notes?: string;
+}
+
 export interface RadiologyReportVersion {
   version: number;
   findings: string;
@@ -611,6 +622,7 @@ export interface RadiologyOrder {
   /** Key identifier used for the signature; absent on pre-migration records. */
   signingKeyId?: string;
   reportVersions?: RadiologyReportVersion[];
+  externalReport?: RadiologyExternalReport;
   annotations?: DicomViewerAnnotation[];
   measurements?: DicomMeasurementRecord[];
   presentationStates?: DicomPresentationState[];
