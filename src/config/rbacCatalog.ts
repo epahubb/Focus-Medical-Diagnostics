@@ -78,7 +78,6 @@ export const PERMISSION_GROUPS: Array<{
     permissions: [
       { key: 'finance.invoice.create', label: 'Create invoices' },
       { key: 'finance.invoice.edit', label: 'Edit invoices' },
-      { key: 'finance.invoice.void', label: 'Void invoices' },
       { key: 'finance.payment.record', label: 'Record payments' },
       { key: 'finance.payment.pending.view', label: 'View pending payments' },
       { key: 'finance.payment.refund', label: 'Process refunds' },
@@ -121,6 +120,7 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
   branch_admin: [
     'facility.user.manage',
     'facility.settings.manage',
+    'facility.branding.manage',
     'facility.audit.view',
     'patient.view',
     'patient.view.clinical',
@@ -284,7 +284,6 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'patient.view',
     'finance.invoice.create',
     'finance.invoice.edit',
-    'finance.invoice.void',
     'finance.payment.record',
     'finance.payment.pending.view',
     'finance.payment.refund',
@@ -334,6 +333,15 @@ export function roleHasPermission(
 ): boolean {
   if (!role) return false;
   if (role === 'super_admin') return true;
+  // Platform-owner permissions are not part of the facility administrator's
+  // effective matrix even though the client treats org_admin as a broad role.
+  if (
+    role === 'org_admin' &&
+    permission.startsWith('platform.') &&
+    permission !== 'platform.support.view'
+  ) {
+    return false;
+  }
   // Assignment is a core reception/ultrasound workflow permission. Older
   // tenant overrides may predate this capability, so it must not disappear
   // silently from the workspace.

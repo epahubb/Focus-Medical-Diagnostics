@@ -165,7 +165,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
     'finance.receipt.view','finance.receipt.print','facility.audit.view','message.send'
   ],
   finance_officer: [
-    'patient.view','finance.invoice.create','finance.invoice.edit','finance.invoice.void',
+    'patient.view','finance.invoice.create','finance.invoice.edit',
     'finance.payment.record','finance.payment.pending.view','finance.payment.refund',
     'finance.report.view','finance.accounting.view','finance.receipt.view','finance.receipt.print',
     'facility.audit.view','staff.earnings.view','staff.earnings.payout'

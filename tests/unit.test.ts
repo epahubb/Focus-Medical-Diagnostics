@@ -277,6 +277,40 @@ test('laboratory parameter library provides usable clinical suggestions', async 
   );
 });
 
+test('client and server RBAC default matrices agree', async () => {
+  const { ALL_PERMISSIONS, permissionsForRole } = await import('../src/server/permissions.ts');
+  const { roleHasPermission } = await import('../src/config/rbacCatalog.ts');
+  const roles = [
+    'super_admin',
+    'org_admin',
+    'branch_admin',
+    'receptionist',
+    'lab_scientist',
+    'lab_manager',
+    'lab_quality_officer',
+    'radiographer',
+    'sonographer',
+    'sonography_technician',
+    'radiologist',
+    'pharmacist',
+    'pharmacy_manager',
+    'finance_officer',
+    'cashier',
+    'physician',
+    'patient'
+  ];
+  for (const role of roles) {
+    const server = new Set(permissionsForRole(role));
+    for (const permission of ALL_PERMISSIONS) {
+      assert.equal(
+        roleHasPermission(role, permission),
+        server.has(permission),
+        `${role} client/server mismatch for ${permission}`
+      );
+    }
+  }
+});
+
 test('laboratory panels expand component tests and age/sex ranges resolve', async () => {
   const { testsForOrder, parameterRangeForPatient } = await import('../src/utils/laboratory.ts');
 
