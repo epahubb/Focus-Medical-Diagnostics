@@ -234,6 +234,181 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
   ]
 };
 
+interface CustomMenuGrant {
+  role: RadiologyPortalRole;
+  menu: RadiologyNavMenu;
+}
+
+/**
+ * Maps each configurable RBAC permission to the RIS workspaces it unlocks.
+ *
+ * Custom roles are not hard-coded to one portal. The facility administrator or
+ * super administrator grants permissions in Access Control, and this map turns
+ * that exact permission set into the navigation shown on the custom role's
+ * portal. Nothing outside the granted set is exposed.
+ */
+const PERMISSION_MENU_GRANTS: Record<string, CustomMenuGrant[]> = {
+  'patient.view': [
+    { role: 'rad_reception', menu: 'rec_register' },
+    { role: 'rad_reception', menu: 'rec_uploaded_reports' }
+  ],
+  'patient.view.clinical': [{ role: 'rad_reception', menu: 'rec_uploaded_reports' }],
+  'patient.create': [{ role: 'rad_reception', menu: 'rec_register' }],
+  'patient.edit': [{ role: 'rad_reception', menu: 'rec_register' }],
+  'patient.delete': [{ role: 'rad_reception', menu: 'rec_register' }],
+  'patient.link': [{ role: 'rad_reception', menu: 'rec_register' }],
+  'patient.consent.manage': [{ role: 'rad_reception', menu: 'rec_register' }],
+  'patient.export': [{ role: 'rad_reception', menu: 'rec_uploaded_reports' }],
+  'appointment.manage': [{ role: 'rad_reception', menu: 'rec_appointments' }],
+  'message.send': [
+    { role: 'rad_marketing', menu: 'admin_messages' },
+    { role: 'rad_marketing', menu: 'admin_website_requests' }
+  ],
+  'referral.create': [{ role: 'rad_marketing', menu: 'admin_referrals' }],
+  'referral.manage': [{ role: 'rad_marketing', menu: 'admin_referrals' }],
+  'radiology.order.create': [{ role: 'rad_reception', menu: 'rec_requests' }],
+  'radiology.catalog.manage': [{ role: 'rad_admin', menu: 'admin_procedures' }],
+  'radiology.study.assign': [{ role: 'rad_reception', menu: 'rec_assignment' }],
+  'radiology.study.acquire': [
+    { role: 'radiographer', menu: 'tech_worklist' },
+    { role: 'radiographer', menu: 'tech_scheduled' },
+    { role: 'radiographer', menu: 'tech_acquisition' }
+  ],
+  'radiology.report.draft': [
+    { role: 'radiologist', menu: 'rad_worklist' },
+    { role: 'radiologist', menu: 'rad_viewer' },
+    { role: 'radiologist', menu: 'rad_reporting' }
+  ],
+  'radiology.report.verify': [
+    { role: 'radiologist', menu: 'rad_worklist' },
+    { role: 'radiologist', menu: 'rad_reporting' }
+  ],
+  'radiology.report.amend': [{ role: 'radiologist', menu: 'rad_history' }],
+  'radiology.export': [
+    { role: 'radiologist', menu: 'rad_history' },
+    { role: 'radiologist', menu: 'rad_viewer' }
+  ],
+  'radiology.pacs.manage': [
+    { role: 'pacs_admin', menu: 'pacs_dashboard' },
+    { role: 'pacs_admin', menu: 'pacs_studies' },
+    { role: 'pacs_admin', menu: 'pacs_devices' },
+    { role: 'rad_admin', menu: 'admin_settings' }
+  ],
+  'finance.invoice.create': [{ role: 'rad_finance', menu: 'fin_invoices' }],
+  'finance.invoice.edit': [{ role: 'rad_finance', menu: 'fin_invoices' }],
+  'finance.payment.record': [{ role: 'rad_cashier', menu: 'cash_received' }],
+  'finance.payment.pending.view': [{ role: 'rad_cashier', menu: 'cash_pending' }],
+  'finance.payment.refund': [{ role: 'rad_finance', menu: 'fin_reconciliation' }],
+  'finance.report.view': [{ role: 'rad_finance', menu: 'fin_reports' }],
+  'finance.accounting.view': [{ role: 'rad_finance', menu: 'fin_accounting' }],
+  'finance.receipt.view': [
+    { role: 'rad_cashier', menu: 'cash_received' },
+    { role: 'rad_finance', menu: 'fin_payments' }
+  ],
+  'finance.receipt.print': [{ role: 'rad_cashier', menu: 'cash_received' }],
+  'facility.user.manage': [{ role: 'rad_admin', menu: 'admin_users' }],
+  'facility.invitation.create': [{ role: 'rad_admin', menu: 'admin_users' }],
+  'facility.settings.manage': [{ role: 'rad_admin', menu: 'admin_facility' }],
+  'facility.branch.manage': [{ role: 'rad_admin', menu: 'admin_departments' }],
+  'facility.integration.manage': [{ role: 'rad_admin', menu: 'admin_settings' }],
+  'facility.audit.view': [{ role: 'rad_admin', menu: 'admin_report_logs' }],
+  'staff.compensation.manage': [{ role: 'rad_admin', menu: 'admin_staff_compensation' }],
+  'staff.assignment.manage': [{ role: 'rad_admin', menu: 'admin_study_assignment' }],
+  'staff.earnings.view': [{ role: 'rad_admin', menu: 'admin_staff_compensation' }],
+  'staff.earnings.payout': [{ role: 'rad_admin', menu: 'admin_staff_compensation' }],
+  'report.verify': [{ role: 'radiologist', menu: 'rad_reporting' }]
+};
+
+const CUSTOM_WORKSPACE_PRIORITY: RadiologyPortalRole[] = [
+  'rad_marketing',
+  'rad_reception',
+  'rad_cashier',
+  'rad_finance',
+  'radiologist',
+  'radiographer',
+  'sonographer',
+  'sono_technician',
+  'rad_admin',
+  'pacs_admin',
+  'rad_management'
+];
+
+/**
+ * Builds the exact workspace grants for a custom role from its RBAC override
+ * list. Returns an empty list when no workspace permission has been granted, so
+ * an unconfigured role never inherits a clinical portal by accident.
+ */
+export function getCustomRoleMenuGrants(
+  role: string,
+  overrides?: Record<string, string[]> | null
+): CustomMenuGrant[] {
+  const permissions = overrides?.[role] || [];
+  const grants: CustomMenuGrant[] = [];
+  const seen = new Set<RadiologyNavMenu>();
+
+  for (const permission of permissions) {
+    for (const grant of PERMISSION_MENU_GRANTS[permission] || []) {
+      if (seen.has(grant.menu)) continue;
+      if (!RADIOLOGY_NAVIGATION[grant.role].some((item) => item.id === grant.menu)) continue;
+      seen.add(grant.menu);
+      grants.push(grant);
+    }
+  }
+
+  if (grants.length === 0) return [];
+
+  grants.sort((a, b) => {
+    const roleDelta =
+      CUSTOM_WORKSPACE_PRIORITY.indexOf(a.role) - CUSTOM_WORKSPACE_PRIORITY.indexOf(b.role);
+    if (roleDelta !== 0) return roleDelta;
+    const aIndex = RADIOLOGY_NAVIGATION[a.role].findIndex((item) => item.id === a.menu);
+    const bIndex = RADIOLOGY_NAVIGATION[b.role].findIndex((item) => item.id === b.menu);
+    return aIndex - bIndex;
+  });
+
+  // Every signed-in staff member can review their own account security.
+  grants.push({ role: 'rad_marketing', menu: 'admin_security' });
+  return grants;
+}
+
+/** Navigation shown on a custom role's portal: exactly the granted workspaces. */
+export function getCustomRoleNavigation(
+  role: string,
+  overrides?: Record<string, string[]> | null
+): RadiologyMenuItem[] {
+  return getCustomRoleMenuGrants(role, overrides)
+    .map((grant) => RADIOLOGY_NAVIGATION[grant.role].find((item) => item.id === grant.menu))
+    .filter((item): item is RadiologyMenuItem => Boolean(item));
+}
+
+/** Workspace roles unlocked by a custom role's granted permissions. */
+export function getCustomRoleWorkspaceRoles(
+  role: string,
+  overrides?: Record<string, string[]> | null
+): RadiologyPortalRole[] {
+  const roles: RadiologyPortalRole[] = [];
+  for (const grant of getCustomRoleMenuGrants(role, overrides)) {
+    if (grant.menu === 'admin_security') continue;
+    if (!roles.includes(grant.role)) roles.push(grant.role);
+  }
+  return roles;
+}
+
+/** Finds the workspace that owns a menu, preferring the roles the user can use. */
+export function getMenuOwningRole(
+  menu: RadiologyNavMenu,
+  preferredRoles?: RadiologyPortalRole[]
+): RadiologyPortalRole | null {
+  const roles =
+    preferredRoles && preferredRoles.length > 0
+      ? preferredRoles
+      : (Object.keys(RADIOLOGY_NAVIGATION) as RadiologyPortalRole[]);
+  for (const role of roles) {
+    if (RADIOLOGY_NAVIGATION[role].some((item) => item.id === menu)) return role;
+  }
+  return null;
+}
+
 export function getRadiologyMenuLabel(role: RadiologyPortalRole, menu: RadiologyNavMenu): string {
   return RADIOLOGY_NAVIGATION[role].find((item) => item.id === menu)?.label || 'Workspace';
 }

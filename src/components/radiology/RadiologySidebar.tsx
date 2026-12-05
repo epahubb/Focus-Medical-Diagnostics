@@ -1,7 +1,6 @@
 import React from 'react';
 import { Bell, Plus, Scan, ScanLine, Search, X } from 'lucide-react';
 import type { RadiologyNavMenu } from '../../types/radiology';
-import { RADIOLOGY_NAVIGATION } from '../../config/radiologyNavigation';
 import { LABORATORY_NAVIGATION } from '../../config/laboratoryNavigation';
 import { roleHasPermission } from '../../config/rbacCatalog';
 import { useApp } from '../../context/AppContext';
@@ -36,7 +35,9 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     activeRole,
     activeMenu,
     setActiveMenu,
-    modalities
+    modalities,
+    isCustomRole,
+    navigationItems
   } = useRadiology();
   const {
     activeRole: labRole,
@@ -88,7 +89,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   };
 
   const canManageBranding = ['super_admin', 'org_admin', 'branch_admin'].includes(activeUser.role);
-  const items = RADIOLOGY_NAVIGATION[activeRole]
+  const items = navigationItems
     .filter((item) => item.id !== 'admin_branding' || canManageBranding)
     .filter(
       (item) =>
@@ -104,12 +105,32 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
             roleHasPermission(activeUser.role, item.permission, currentTenant.rolePermissions)
         )
       : [];
-  const supportsSearch = ['radiologist', 'rad_reception', 'pacs_admin', 'referring_clinician', 'rad_finance', 'rad_cashier'].includes(
-    activeRole
-  );
+  const searchableMenus = [
+    'rec_register',
+    'rec_requests',
+    'rec_assignment',
+    'rec_uploaded_reports',
+    'rad_worklist',
+    'rad_history',
+    'pacs_studies',
+    'fin_invoices',
+    'cash_received',
+    'cash_pending',
+    'admin_referrals',
+    'admin_uploaded_reports'
+  ];
+  const supportsSearch = isCustomRole
+    ? navigationItems.some((item) => searchableMenus.includes(item.id))
+    : ['radiologist', 'rad_reception', 'pacs_admin', 'referring_clinician', 'rad_finance', 'rad_cashier'].includes(
+        activeRole
+      );
   const isReferringClinician = activeRole === 'referring_clinician';
   const isReception = activeRole === 'rad_reception';
-  const canCreateQuickRequest = isReferringClinician || isReception;
+  const canCreateQuickRequest =
+    isReferringClinician ||
+    isReception ||
+    (isCustomRole &&
+      roleHasPermission(activeUser.role, 'radiology.order.create', currentTenant.rolePermissions));
   const primaryAction = isReferringClinician
     ? () => setActiveMenu('ref_new_referral')
     : () => {

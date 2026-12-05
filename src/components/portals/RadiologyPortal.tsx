@@ -47,6 +47,8 @@ export const RadiologyWorkspace: React.FC<{
     setActiveMenu,
     setActiveRole,
     allowedRoles,
+    isCustomRole,
+    navigationItems,
     toasts,
     dismissToast
   } = useRadiology();
@@ -65,7 +67,12 @@ export const RadiologyWorkspace: React.FC<{
     setDesktopSidebarHidden(isViewerMenu && activeRole !== 'referring_clinician');
   }, [isViewerMenu, activeRole]);
 
-  const activeRoleLabel = RADIOLOGY_ROLE_TABS.find((r) => r.id === activeRole)?.label || 'Radiologist';
+  const activeRoleLabel = isCustomRole
+    ? activeUser.designation || activeUser.role.replace(/_/g, ' ')
+    : RADIOLOGY_ROLE_TABS.find((r) => r.id === activeRole)?.label || 'Radiologist';
+  const activeMenuLabel =
+    navigationItems.find((item) => item.id === activeMenu)?.label ||
+    getRadiologyMenuLabel(activeRole, activeMenu);
 
   if (allowedRoles.length === 0) {
     return (
@@ -205,9 +212,7 @@ export const RadiologyWorkspace: React.FC<{
             <div className="min-w-0 truncate text-xs text-slate-500">
               <span className="font-semibold text-slate-900">{activeRoleLabel}</span>
               <span className="mx-1.5" aria-hidden="true">·</span>
-              <span className="font-semibold text-slate-700">
-                {getRadiologyMenuLabel(activeRole, activeMenu)}
-              </span>
+              <span className="font-semibold text-slate-700">{activeMenuLabel}</span>
               <span className="mx-1.5" aria-hidden="true">·</span>
               <span className="font-mono">{currentTenant.code}</span>
             </div>
@@ -234,29 +239,35 @@ export const RadiologyWorkspace: React.FC<{
         <div className={`flex-1 ${isViewerMenu ? 'bg-[#070A0D] p-3 sm:p-4' : 'p-5 sm:p-7'}`}>
           {(activeRole === 'pacs_admin' || activeRole === 'rad_admin') &&
             activeMenu !== 'pacs_connect_guide' && <PacsConnectionAlert />}
-          {(activeRole === 'rad_admin' || activeRole === 'platform_admin' || activeRole === 'rad_marketing') && (
+          {activeMenu === 'admin_security' ? (
             <RadiologyAdminViews menu={activeMenu} />
+          ) : (
+            <>
+              {(activeRole === 'rad_admin' ||
+                activeRole === 'platform_admin' ||
+                activeRole === 'rad_marketing') && <RadiologyAdminViews menu={activeMenu} />}
+              {activeRole === 'radiologist' && (
+                <RadiologistViews menu={activeMenu} searchQuery={globalSearch} />
+              )}
+              {activeRole === 'radiographer' && <RadiographerViews menu={activeMenu} />}
+              {activeRole === 'sonographer' && <SonographerReportingViews menu={activeMenu} />}
+              {activeRole === 'sono_technician' && <SonographyTechnicianViews menu={activeMenu} />}
+              {activeRole === 'rad_reception' && (
+                <RadReceptionViews menu={activeMenu} searchQuery={globalSearch} />
+              )}
+              {activeRole === 'pacs_admin' && (
+                <PacsAdminViews menu={activeMenu} searchQuery={globalSearch} />
+              )}
+              {activeRole === 'referring_clinician' && (
+                <ReferringClinicianViews menu={activeMenu} searchQuery={globalSearch} />
+              )}
+              {(activeRole === 'rad_finance' || activeRole === 'rad_cashier') && (
+                <RadFinanceViews menu={activeMenu} searchQuery={globalSearch} />
+              )}
+              {activeRole === 'rad_patient' && <RadPatientViews menu={activeMenu} />}
+              {activeRole === 'rad_management' && <RadManagementViews menu={activeMenu} />}
+            </>
           )}
-          {activeRole === 'radiologist' && (
-            <RadiologistViews menu={activeMenu} searchQuery={globalSearch} />
-          )}
-          {activeRole === 'radiographer' && <RadiographerViews menu={activeMenu} />}
-          {activeRole === 'sonographer' && <SonographerReportingViews menu={activeMenu} />}
-          {activeRole === 'sono_technician' && <SonographyTechnicianViews menu={activeMenu} />}
-          {activeRole === 'rad_reception' && (
-            <RadReceptionViews menu={activeMenu} searchQuery={globalSearch} />
-          )}
-          {activeRole === 'pacs_admin' && (
-            <PacsAdminViews menu={activeMenu} searchQuery={globalSearch} />
-          )}
-          {activeRole === 'referring_clinician' && (
-            <ReferringClinicianViews menu={activeMenu} searchQuery={globalSearch} />
-          )}
-          {(activeRole === 'rad_finance' || activeRole === 'rad_cashier') && (
-            <RadFinanceViews menu={activeMenu} searchQuery={globalSearch} />
-          )}
-          {activeRole === 'rad_patient' && <RadPatientViews menu={activeMenu} />}
-          {activeRole === 'rad_management' && <RadManagementViews menu={activeMenu} />}
         </div>
       </div>
 

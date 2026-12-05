@@ -11,7 +11,12 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
-import { FACILITY_ROLE_LABELS, PERMISSION_GROUPS } from '../../../config/rbacCatalog';
+import {
+  FACILITY_ROLE_LABELS,
+  PERMISSION_GROUPS,
+  buildRolePermissionOverrides,
+  samePermissionSet
+} from '../../../config/rbacCatalog';
 
 interface RolePermissionSet {
   role: string;
@@ -19,9 +24,7 @@ interface RolePermissionSet {
 }
 
 function samePermissions(a: string[], b: string[]): boolean {
-  if (a.length !== b.length) return false;
-  const set = new Set(a);
-  return b.every((permission) => set.has(permission));
+  return samePermissionSet(a, b);
 }
 
 export const RbacSettingsView: React.FC = () => {
@@ -142,13 +145,12 @@ export const RbacSettingsView: React.FC = () => {
     setSaving(true);
     setError('');
     setSuccess('');
-    const overrides: Record<string, string[]> = {};
-    orderedRoles.forEach((role) => {
-      const next = draft[role.role] || [];
-      if (!samePermissions(next, defaults[role.role] || [])) {
-        overrides[role.role] = next;
-      }
-    });
+    const overrides = buildRolePermissionOverrides(
+      orderedRoles.map((role) => role.role),
+      draft,
+      defaults,
+      (role) => !FACILITY_ROLE_LABELS[role]
+    );
     const result = await saveFacilityRolePermissions(overrides);
     setSaving(false);
     if (!result.ok) {

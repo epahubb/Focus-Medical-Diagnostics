@@ -760,6 +760,16 @@ export function getDefaultPortalForRole(
         if (permissions.some((permission) => permission.startsWith('pharmacy.'))) return 'pharmacy';
         if (permissions.some((permission) => permission.startsWith('radiology.'))) return 'radiology';
         if (
+          permissions.some(
+            (permission) =>
+              permission.startsWith('facility.') ||
+              permission.startsWith('staff.') ||
+              permission === 'report.verify'
+          )
+        ) {
+          return 'radiology';
+        }
+        if (
           permissions.includes('finance.payment.record') ||
           permissions.includes('finance.invoice.create')
         ) {

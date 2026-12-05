@@ -33,6 +33,13 @@ import {
 } from '../types';
 import { useApp } from './AppContext';
 import { roleHasPermission } from '../config/rbacCatalog';
+import {
+  RADIOLOGY_NAVIGATION,
+  getCustomRoleNavigation,
+  getCustomRoleWorkspaceRoles,
+  getMenuOwningRole,
+  type RadiologyMenuItem
+} from '../config/radiologyNavigation';
 import { buildPriceChange } from '../utils/catalog';
 import { getAuthToken } from '../utils/authTokenStore';
 import { Tenant, User, UserRole } from '../types';
@@ -131,37 +138,6 @@ const KNOWN_RADIOLOGY_USER_ROLES = new Set<string>([
   'platform_support'
 ]);
 
-/**
- * Custom roles are not hard-coded to a workspace. Infer the closest facility
- * workspace from the permissions granted in RBAC instead of falling through to
- * the referring-clinician portal.
- */
-function inferCustomRadiologyRoles(permissions?: string[] | null): RadiologyPortalRole[] {
-  const has = (permission: string) => Boolean(permissions?.includes(permission));
-  if (has('radiology.report.verify') || has('radiology.report.draft')) {
-    return has('radiology.study.acquire')
-      ? ['sonographer', 'sono_technician']
-      : ['radiologist'];
-  }
-  if (has('radiology.study.acquire')) return ['radiographer'];
-  if (has('lab.result.enter') || has('lab.result.verify') || has('lab.catalog.manage')) {
-    return [];
-  }
-  if (has('pharmacy.dispense') || has('pharmacy.prescription.verify')) return [];
-  if (has('finance.payment.record') || has('finance.invoice.create')) {
-    return has('finance.invoice.edit') || has('finance.payment.refund')
-      ? ['rad_finance', 'rad_cashier']
-      : ['rad_cashier'];
-  }
-  if (has('patient.create') || has('appointment.manage') || has('radiology.order.create')) {
-    return ['rad_reception', 'rad_cashier'];
-  }
-  if (has('referral.manage') || has('referral.create') || has('message.send')) {
-    return ['rad_marketing'];
-  }
-  return ['rad_reception'];
-}
-
 export function getAllowedRadiologyRoles(
   userRole?: UserRole | string,
   rolePermissions?: Record<string, string[]> | null
@@ -217,8 +193,9 @@ export function getAllowedRadiologyRoles(
     return [];
   }
   if (!KNOWN_RADIOLOGY_USER_ROLES.has(userRole)) {
-    if (/market/i.test(userRole)) return ['rad_marketing'];
-    return inferCustomRadiologyRoles(rolePermissions?.[userRole]);
+    // Custom roles are driven entirely by the permissions the facility admin or
+    // super admin grants in Access Control. No permission means no workspace.
+    return getCustomRoleWorkspaceRoles(userRole, rolePermissions);
   }
   return [getPrimaryRadiologyRole(userRole, rolePermissions)];
 }
@@ -243,6 +220,8 @@ export const RADIOLOGY_DEFAULT_MENU: Record<RadiologyPortalRole, RadiologyNavMen
 interface RadiologyContextType {
   activeRole: RadiologyPortalRole;
   allowedRoles: RadiologyPortalRole[];
+  isCustomRole: boolean;
+  navigationItems: RadiologyMenuItem[];
   setActiveRole: (role: RadiologyPortalRole) => void;
   activeMenu: RadiologyNavMenu;
   setActiveMenu: (menu: RadiologyNavMenu) => void;
@@ -521,15 +500,25 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const activeTenantId = currentTenant.id;
   const isFlagship = activeTenantId === 'tenant-epahubb';
   const allowedRoles = getAllowedRadiologyRoles(activeUser.role, currentTenant.rolePermissions);
+  const isCustomRole = !KNOWN_RADIOLOGY_USER_ROLES.has(activeUser.role);
+  const customNavigation = isCustomRole
+    ? getCustomRoleNavigation(activeUser.role, currentTenant.rolePermissions)
+    : [];
+  const initialMenu: RadiologyNavMenu =
+    customNavigation[0]?.id || RADIOLOGY_DEFAULT_MENU[allowedRoles[0] || 'rad_reception'];
+  const initialRole: RadiologyPortalRole =
+    (isCustomRole && getMenuOwningRole(initialMenu, allowedRoles)) ||
+    allowedRoles[0] ||
+    'rad_reception';
 
-  const [activeRole, setActiveRoleState] = useState<RadiologyPortalRole>(
-    () => allowedRoles[0] || 'rad_reception'
-  );
-  const [activeMenu, setActiveMenuState] = useState<RadiologyNavMenu>(
-    () => RADIOLOGY_DEFAULT_MENU[allowedRoles[0] || 'radiologist']
-  );
+  const [activeRole, setActiveRoleState] = useState<RadiologyPortalRole>(() => initialRole);
+  const [activeMenu, setActiveMenuState] = useState<RadiologyNavMenu>(() => initialMenu);
   const setActiveMenu = (menu: RadiologyNavMenu) => {
     setActiveMenuState(menu);
+    if (isCustomRole) {
+      const owner = getMenuOwningRole(menu, allowedRoles);
+      if (owner && owner !== activeRole) setActiveRoleState(owner);
+    }
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -543,12 +532,35 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   useEffect(() => {
     const allowed = getAllowedRadiologyRoles(activeUser.role, currentTenant.rolePermissions);
+    const custom = !KNOWN_RADIOLOGY_USER_ROLES.has(activeUser.role);
+    const navigation = custom
+      ? getCustomRoleNavigation(activeUser.role, currentTenant.rolePermissions)
+      : [];
+    const allowedMenus = new Set(
+      (custom ? navigation : RADIOLOGY_NAVIGATION[activeRole]).map((item) => item.id)
+    );
+
     if (!allowed.includes(activeRole)) {
-      const nextRole = allowed[0] || 'rad_reception';
+      const nextMenu = custom ? navigation[0]?.id : undefined;
+      const nextRole =
+        (nextMenu && getMenuOwningRole(nextMenu, allowed)) || allowed[0] || 'rad_reception';
       setActiveRoleState(nextRole);
-      setActiveMenu(RADIOLOGY_DEFAULT_MENU[nextRole]);
+      setActiveMenuState(nextMenu || RADIOLOGY_DEFAULT_MENU[nextRole]);
+      return;
     }
-  }, [activeUser.role, activeRole, currentTenant.rolePermissions]);
+
+    // Permissions can change while the portal is open. Remove any workspace
+    // that is no longer granted instead of leaving a stale menu visible.
+    if (!allowedMenus.has(activeMenu)) {
+      const nextMenu = custom ? navigation[0]?.id : RADIOLOGY_DEFAULT_MENU[activeRole];
+      if (!nextMenu) return;
+      setActiveMenuState(nextMenu);
+      if (custom) {
+        const owner = getMenuOwningRole(nextMenu, allowed);
+        if (owner) setActiveRoleState(owner);
+      }
+    }
+  }, [activeUser.role, activeRole, activeMenu, currentTenant.rolePermissions]);
 
   useEffect(() => {
     const valid = currentTenant.branches.some((b) => b.id === activeBranchId);
@@ -567,7 +579,15 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const setActiveRole = (role: RadiologyPortalRole) => {
     if (!allowedRoles.includes(role)) return;
     setActiveRoleState(role);
-    setActiveMenu(RADIOLOGY_DEFAULT_MENU[role]);
+    if (isCustomRole) {
+      const navigation = getCustomRoleNavigation(activeUser.role, currentTenant.rolePermissions);
+      const nextMenu = navigation[0]?.id || RADIOLOGY_DEFAULT_MENU[role];
+      setActiveMenuState(nextMenu);
+      const owner = getMenuOwningRole(nextMenu, allowedRoles);
+      if (owner) setActiveRoleState(owner);
+    } else {
+      setActiveMenuState(RADIOLOGY_DEFAULT_MENU[role]);
+    }
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -1740,6 +1760,8 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       value={{
         activeRole,
         allowedRoles,
+        isCustomRole,
+        navigationItems: isCustomRole ? customNavigation : RADIOLOGY_NAVIGATION[activeRole],
         setActiveRole,
         activeMenu,
         setActiveMenu,

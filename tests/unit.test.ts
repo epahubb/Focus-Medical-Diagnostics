@@ -311,25 +311,80 @@ test('client and server RBAC default matrices agree', async () => {
   }
 });
 
-test('custom marketing roles map to the marketing workspace, not a physician portal', async () => {
+test('custom marketing roles surface exactly the access set granted by the administrator', async () => {
   const { getAllowedRadiologyRoles, getPrimaryRadiologyRole } = await import(
     '../src/context/RadiologyContext.tsx'
   );
   const { getAllowedLabRoles } = await import('../src/context/LaboratoryContext.tsx');
-  const permissions = ['patient.view', 'referral.manage', 'referral.create', 'message.send'];
-  const rolePermissions = { marketer: permissions };
-  assert.deepEqual(getAllowedRadiologyRoles('marketer', rolePermissions), ['rad_marketing']);
+  const { getCustomRoleNavigation } = await import('../src/config/radiologyNavigation.ts');
+
+  const rolePermissions = {
+    marketer: ['patient.view', 'referral.manage', 'referral.create', 'message.send']
+  };
+  assert.deepEqual(getAllowedRadiologyRoles('marketer', rolePermissions), [
+    'rad_marketing',
+    'rad_reception'
+  ]);
   assert.equal(getPrimaryRadiologyRole('marketer', rolePermissions), 'rad_marketing');
   assert.deepEqual(getAllowedLabRoles('marketer', rolePermissions), []);
   assert.deepEqual(
-    getAllowedRadiologyRoles('marketer', {}),
-    ['rad_marketing'],
-    'a marketer role must never fall through to referring clinician'
+    getCustomRoleNavigation('marketer', rolePermissions).map((item) => item.id),
+    [
+      'admin_referrals',
+      'admin_website_requests',
+      'admin_messages',
+      'rec_register',
+      'rec_uploaded_reports',
+      'admin_security'
+    ]
   );
+
+  // Revoking a permission removes its workspace from the portal immediately.
+  const marketingOnly = { marketer: ['referral.manage', 'message.send'] };
+  assert.deepEqual(getAllowedRadiologyRoles('marketer', marketingOnly), ['rad_marketing']);
   assert.deepEqual(
-    getAllowedRadiologyRoles('auditor', {}),
-    ['rad_reception'],
-    'an unrelated custom role with no permissions must fall back to a safe facility workspace'
+    getCustomRoleNavigation('marketer', marketingOnly).map((item) => item.id),
+    ['admin_referrals', 'admin_website_requests', 'admin_messages', 'admin_security']
+  );
+
+  // No permissions means no clinical workspace, never a referring-physician fallback.
+  assert.deepEqual(getAllowedRadiologyRoles('marketer', {}), []);
+  assert.deepEqual(getAllowedRadiologyRoles('auditor', {}), []);
+});
+
+test('saving RBAC keeps untouched custom roles in the override map', async () => {
+  const { buildRolePermissionOverrides } = await import('../src/config/rbacCatalog.ts');
+  const defaults = {
+    receptionist: ['patient.view', 'patient.create'],
+    marketer: ['referral.manage', 'message.send']
+  };
+  const draft = {
+    receptionist: ['patient.view'],
+    marketer: ['referral.manage', 'message.send']
+  };
+  assert.deepEqual(
+    buildRolePermissionOverrides(
+      ['receptionist', 'marketer'],
+      draft,
+      defaults,
+      (role) => role === 'marketer'
+    ),
+    {
+      marketer: ['referral.manage', 'message.send'],
+      receptionist: ['patient.view']
+    }
+  );
+
+  // Resetting a built-in role removes its override, while an emptied custom
+  // role remains listed so it can be re-granted later.
+  assert.deepEqual(
+    buildRolePermissionOverrides(
+      ['receptionist', 'marketer'],
+      { receptionist: ['patient.view', 'patient.create'], marketer: [] },
+      defaults,
+      (role) => role === 'marketer'
+    ),
+    { marketer: [] }
   );
 });
 

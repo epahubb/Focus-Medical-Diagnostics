@@ -354,3 +354,36 @@ export function roleHasPermission(
   if (!base) return false;
   return base === '*' || base.includes(permission);
 }
+
+export function samePermissionSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((permission) => set.has(permission));
+}
+
+/**
+ * Builds the override map sent to the API.
+ *
+ * Custom roles are always carried forward, because the API replaces the stored
+ * override map as a whole. Omitting an untouched custom role would silently
+ * remove it from the facility. Built-in roles are only included when they
+ * differ from their default matrix, so resetting one removes its override.
+ */
+export function buildRolePermissionOverrides(
+  roles: string[],
+  draft: Record<string, string[]>,
+  defaults: Record<string, string[]>,
+  isCustomRole: (role: string) => boolean
+): Record<string, string[]> {
+  const overrides: Record<string, string[]> = {};
+  for (const role of roles) {
+    if (isCustomRole(role)) overrides[role] = [...(draft[role] || [])];
+  }
+  for (const role of roles) {
+    const next = draft[role] || [];
+    if (!samePermissionSet(next, defaults[role] || [])) {
+      overrides[role] = next;
+    }
+  }
+  return overrides;
+}
