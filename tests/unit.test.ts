@@ -248,6 +248,35 @@ test('laboratory starter catalogue and navigation are coherent', async () => {
   assert.ok(getAllowedLabRoles('lab_manager').includes('lab_pathologist'));
 });
 
+test('laboratory parameter library provides usable clinical suggestions', async () => {
+  const {
+    LAB_PARAMETER_LIBRARY,
+    LAB_CATEGORY_PARAMETER_SUGGESTIONS,
+    LAB_TEST_PROFILE_TEMPLATES
+  } = await import('../src/data/laboratoryParameterLibrary.ts');
+
+  assert.ok(LAB_PARAMETER_LIBRARY.length >= 200);
+  const haemoglobin = LAB_PARAMETER_LIBRARY.find((parameter) => /haemoglobin/i.test(parameter.name));
+  assert.ok(haemoglobin, 'expected a haemoglobin suggestion');
+  assert.ok(haemoglobin!.unit.trim().length > 0, 'haemoglobin needs a unit');
+  assert.ok(haemoglobin!.normalMin <= haemoglobin!.normalMax);
+
+  const haematology = LAB_CATEGORY_PARAMETER_SUGGESTIONS.Haematology || [];
+  assert.ok(
+    haematology.some((parameter) => /haemoglobin/i.test(parameter.name)),
+    'the Haematology category must suggest haemoglobin'
+  );
+  const renal = LAB_CATEGORY_PARAMETER_SUGGESTIONS['Renal Chemistry'] || [];
+  assert.ok(
+    renal.some((parameter) => /creatinine/i.test(parameter.name)),
+    'the Renal Chemistry category must suggest creatinine'
+  );
+  assert.ok(
+    LAB_TEST_PROFILE_TEMPLATES.some((test) => /full blood count/i.test(test.name)),
+    'FBC must be available as a test template'
+  );
+});
+
 test('laboratory panels expand component tests and age/sex ranges resolve', async () => {
   const { testsForOrder, parameterRangeForPatient } = await import('../src/utils/laboratory.ts');
 

@@ -19,6 +19,11 @@ import { TableToolbar } from '../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../common/TablePagination';
 import { buildModalityOptions, modalityLabel } from '../../config/radiologyModalities';
 import { formatCurrency } from '../../utils/currency';
+import {
+  LAB_CATEGORY_PARAMETER_SUGGESTIONS,
+  LAB_TEST_PROFILE_TEMPLATES
+} from '../../data/laboratoryParameterLibrary';
+import { LAB_SERVICE_CATEGORIES } from '../../data/laboratoryCategories';
 import { RowAction } from '../common/RowAction';
 import { SuperAdminDeleteButton } from '../common/SuperAdminDeleteButton';
 import {
@@ -157,7 +162,7 @@ const emptyForm = (type: ServiceType = 'laboratory'): ProcedureForm => ({
   type,
   code: '',
   name: '',
-  category: type === 'imaging' ? 'Diagnostic' : 'Routine',
+  category: type === 'imaging' ? 'Diagnostic' : 'Haematology',
   description: '',
   price: '',
   active: true,
@@ -319,6 +324,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState<'all' | ServiceType>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [form, setForm] = useState<ProcedureForm | null>(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -473,7 +479,11 @@ export const UnifiedProceduresPricingView: React.FC = () => {
       ...testCatalogue.map((test) => test.category || '')
     ];
     return Array.from(
-      new Set([...saved, ...fromCatalogue].map((category) => category.trim()).filter(Boolean))
+      new Set(
+        [...saved, ...fromCatalogue, ...LAB_SERVICE_CATEGORIES]
+          .map((category) => category.trim())
+          .filter(Boolean)
+      )
     ).sort((a, b) => a.localeCompare(b));
   }, [currentTenant.procedureCategories, examCatalogue, testCatalogue]);
 
@@ -651,15 +661,136 @@ export const UnifiedProceduresPricingView: React.FC = () => {
         : current
     );
 
+  const parameterCodeFromName = (name: string) =>
+    name
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+
+  const templateOptions = useMemo(() => {
+    if (!form) return [] as typeof LAB_TEST_PROFILE_TEMPLATES;
+    const category = form.category.trim().toLowerCase();
+    const map = new Map<string, (typeof LAB_TEST_PROFILE_TEMPLATES)[number]>();
+    [...LAB_TEST_PROFILE_TEMPLATES, ...testCatalogue].forEach((test) => {
+      if (test.category.trim().toLowerCase() === category) map.set(test.id, test);
+    });
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [form?.category, testCatalogue]);
+
+  const parameterSuggestions = useMemo(() => {
+    if (!form) return [] as LisTestParameter[];
+    const category = form.category.trim().toLowerCase();
+    const map = new Map<string, LisTestParameter>();
+    const detailScore = (parameter: LisTestParameter) =>
+      (parameter.ageSexRanges?.length ? 4 : 0) +
+      (parameter.criticalLow !== undefined || parameter.criticalHigh !== undefined ? 2 : 0) +
+      (parameter.normalText?.trim() ? 1 : 0);
+    const add = (parameter: LisTestParameter) => {
+      const key = parameter.name.trim().toLowerCase();
+      if (!key) return;
+      const existing = map.get(key);
+      if (!existing || detailScore(parameter) > detailScore(existing)) {
+        map.set(key, parameter);
+      }
+    };
+    (LAB_CATEGORY_PARAMETER_SUGGESTIONS[form.category] || []).forEach(add);
+    testCatalogue
+      .filter((test) => test.category.trim().toLowerCase() === category)
+      .forEach((test) => test.parameters.forEach(add));
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [form?.category, testCatalogue]);
+
+  const nextTemplateCode = (code: string) => {
+    const base = (code || 'LAB').replace(/-\d+$/, '');
+    const used = new Set(testCatalogue.map((test) => test.code.trim().toUpperCase()));
+    let suffix = 2;
+    let candidate = `${base}-${suffix}`;
+    while (used.has(candidate.toUpperCase())) {
+      suffix += 1;
+      candidate = `${base}-${suffix}`;
+    }
+    return candidate;
+  };
+
+  const loadTemplate = (templateId: string) => {
+    const template = templateOptions.find((test) => test.id === templateId);
+    if (!template) {
+      setSelectedTemplateId('');
+      return;
+    }
+    const base = formFromTest(template);
+    setForm({
+      ...base,
+      id: undefined,
+      name: `${template.name} (Copy)`,
+      code: nextTemplateCode(template.code),
+      parameters: base.parameters.map((parameter, index) => ({
+        ...parameter,
+        id: `param-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`
+      })),
+      effectiveDate: new Date().toISOString().slice(0, 10)
+    });
+    setSelectedTemplateId(templateId);
+  };
+
+  const applyParameterTemplate = (index: number, template: LisTestParameter) => {
+    updateParameter(index, {
+      name: template.name,
+      code: template.code,
+      inputType: template.inputType,
+      unit: template.unit,
+      normalMin: String(template.normalMin ?? ''),
+      normalMax: String(template.normalMax ?? ''),
+      criticalLow: template.criticalLow === undefined ? '' : String(template.criticalLow),
+      criticalHigh: template.criticalHigh === undefined ? '' : String(template.criticalHigh),
+      normalText: template.normalText || '',
+      dropdownOptions: template.dropdownOptions?.join(', ') || '',
+      ageSexRanges: (template.ageSexRanges || []).map((range, rangeIndex) => ({
+        id: `range-${template.id}-${Date.now()}-${rangeIndex}`,
+        label: range.label,
+        sex: range.sex,
+        minAgeYears: String(range.minAgeYears),
+        maxAgeYears: String(range.maxAgeYears),
+        normalMin: String(range.normalMin),
+        normalMax: String(range.normalMax),
+        criticalLow: range.criticalLow === undefined ? '' : String(range.criticalLow),
+        criticalHigh: range.criticalHigh === undefined ? '' : String(range.criticalHigh)
+      }))
+    });
+  };
+
+  const handleParameterNameChange = (index: number, value: string) => {
+    const parameter = form?.parameters[index];
+    if (!parameter) return;
+    const match = parameterSuggestions.find(
+      (suggestion) => suggestion.name.trim().toLowerCase() === value.trim().toLowerCase()
+    );
+    if (match) {
+      applyParameterTemplate(index, match);
+      return;
+    }
+    const autoCode = parameterCodeFromName(value);
+    const previousAutoCode = parameterCodeFromName(parameter.name);
+    const keepCustomCode =
+      Boolean(parameter.code.trim()) && parameter.code.trim() !== previousAutoCode;
+    updateParameter(index, {
+      name: value,
+      code: keepCustomCode ? parameter.code : autoCode
+    });
+  };
+
   const openCreate = (type: ServiceType) => {
     setError('');
     setSuccess('');
+    setSelectedTemplateId('');
     setForm(emptyForm(type));
   };
 
   const openEdit = (row: (typeof rows)[number]) => {
     setError('');
     setSuccess('');
+    setSelectedTemplateId('');
     setForm(
       row.type === 'imaging'
         ? formFromExam(row.source as RadiologyExamItem)
@@ -1294,6 +1425,47 @@ export const UnifiedProceduresPricingView: React.FC = () => {
           ) : (
             <div className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/40 p-3">
               <div className="text-[11px] font-bold uppercase tracking-wide text-teal-800">Laboratory details</div>
+
+              {!form.id && (
+                <div className="rounded-xl border border-sky-200 bg-white p-3">
+                  <div className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_auto] md:items-end">
+                    <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                      Start from a test template
+                      <select
+                        value={
+                          templateOptions.some((test) => test.id === selectedTemplateId)
+                            ? selectedTemplateId
+                            : ''
+                        }
+                        onChange={(event) => loadTemplate(event.target.value)}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
+                      >
+                        <option value="">Blank test — enter parameters manually</option>
+                        {templateOptions.map((template) => (
+                          <option key={template.id} value={template.id}>
+                            {template.name} ({template.code})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="rounded-xl bg-sky-50 px-3 py-2 text-[10px] font-semibold text-sky-900">
+                      {parameterSuggestions.length} parameter suggestion(s)
+                      <br />
+                      in {form.category || 'this category'}
+                    </div>
+                  </div>
+                  <p className="mt-2 text-[10px] text-slate-500">
+                    Selecting a template copies its parameters, specimen details, units and reference ranges.
+                    You can still edit every value or add a new parameter name.
+                  </p>
+                  {templateOptions.length === 0 && (
+                    <p className="mt-1 text-[10px] font-semibold text-amber-700">
+                      No template exists for this category yet. Enter the test details and parameters manually.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                   Abbreviation
@@ -1454,9 +1626,32 @@ export const UnifiedProceduresPricingView: React.FC = () => {
                       <Plus className="h-3 w-3" /> Add parameter
                     </button>
                   </div>
+                  <p className="text-[10px] text-slate-500">
+                    Parameter names are suggested from the selected service category. Choose a suggestion to
+                    auto-fill its code, unit and reference limits, or type a new name to create a custom parameter.
+                  </p>
                   {form.parameters.map((parameter, index) => (
                     <div key={parameter.id} className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 p-2 md:grid-cols-12">
-                      <input value={parameter.name} onChange={(event) => updateParameter(index, { name: event.target.value })} placeholder="Parameter name" className="md:col-span-3 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold" />
+                      <div className="md:col-span-3">
+                        <input
+                          list={`param-suggestions-${parameter.id}`}
+                          value={parameter.name}
+                          onChange={(event) => handleParameterNameChange(index, event.target.value)}
+                          placeholder="Select or type a parameter name"
+                          title="Choose a suggested parameter from this category or type a new name"
+                          className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold"
+                        />
+                        <datalist id={`param-suggestions-${parameter.id}`}>
+                          {parameterSuggestions.map((suggestion) => (
+                            <option
+                              key={`${suggestion.id}-${suggestion.name}`}
+                              value={suggestion.name}
+                            >
+                              {suggestion.unit || ''}
+                            </option>
+                          ))}
+                        </datalist>
+                      </div>
                       <input value={parameter.code} onChange={(event) => updateParameter(index, { code: event.target.value })} placeholder="Code" className="md:col-span-2 rounded-lg border border-slate-200 px-2 py-1.5 font-mono text-[11px] font-semibold" />
                       <select value={parameter.inputType} onChange={(event) => updateParameter(index, { inputType: event.target.value as ParameterForm['inputType'] })} className="md:col-span-2 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-semibold">
                         <option value="numeric">Numeric</option>
