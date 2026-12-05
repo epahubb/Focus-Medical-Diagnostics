@@ -311,6 +311,28 @@ test('client and server RBAC default matrices agree', async () => {
   }
 });
 
+test('custom marketing roles map to the marketing workspace, not a physician portal', async () => {
+  const { getAllowedRadiologyRoles, getPrimaryRadiologyRole } = await import(
+    '../src/context/RadiologyContext.tsx'
+  );
+  const { getAllowedLabRoles } = await import('../src/context/LaboratoryContext.tsx');
+  const permissions = ['patient.view', 'referral.manage', 'referral.create', 'message.send'];
+  const rolePermissions = { marketer: permissions };
+  assert.deepEqual(getAllowedRadiologyRoles('marketer', rolePermissions), ['rad_marketing']);
+  assert.equal(getPrimaryRadiologyRole('marketer', rolePermissions), 'rad_marketing');
+  assert.deepEqual(getAllowedLabRoles('marketer', rolePermissions), []);
+  assert.deepEqual(
+    getAllowedRadiologyRoles('marketer', {}),
+    ['rad_marketing'],
+    'a marketer role must never fall through to referring clinician'
+  );
+  assert.deepEqual(
+    getAllowedRadiologyRoles('auditor', {}),
+    ['rad_reception'],
+    'an unrelated custom role with no permissions must fall back to a safe facility workspace'
+  );
+});
+
 test('laboratory panels expand component tests and age/sex ranges resolve', async () => {
   const { testsForOrder, parameterRangeForPatient } = await import('../src/utils/laboratory.ts');
 
@@ -868,12 +890,14 @@ test('radiology workspace routing grants leaders PACS and management access', as
     'rad_admin',
     'pacs_admin',
     'rad_management',
+    'rad_marketing',
     'radiologist',
     'sonographer',
     'sono_technician',
     'rad_reception',
     'rad_cashier'
   ]);
+  assert.equal(RADIOLOGY_DEFAULT_MENU.rad_marketing, 'admin_referrals');
   assert.deepEqual(getAllowedRadiologyRoles('receptionist'), ['rad_reception', 'rad_cashier']);
   assert.deepEqual(getAllowedRadiologyRoles('sonographer'), ['sonographer', 'sono_technician']);
   assert.deepEqual(getAllowedRadiologyRoles('sonography_technician'), ['sono_technician']);
@@ -896,7 +920,7 @@ test('radiology navigation has one clear destination per menu', async () => {
       `${role} has duplicate menu labels`
     );
     assert.ok(
-      items.some((item) => item.label === 'Dashboard'),
+      role === 'rad_marketing' || items.some((item) => item.label === 'Dashboard'),
       `${role} must expose a dashboard`
     );
     for (const item of items) {

@@ -23,7 +23,7 @@ export const DiagnosticsPortal: React.FC = () => {
   const activeUser = authenticatedUser || currentUser;
   const hasLab = currentTenant.subscribedModules.includes('lab');
   const hasRadiology = currentTenant.subscribedModules.includes('radiology');
-  const labAllowed = getAllowedLabRoles(activeUser.role).length > 0;
+  const labAllowed = getAllowedLabRoles(activeUser.role, currentTenant.rolePermissions).length > 0;
   const isAdmin = activeUser.role === 'super_admin' || activeUser.role === 'org_admin';
   const canSwitch = isAdmin || (hasLab && hasRadiology && labAllowed);
 

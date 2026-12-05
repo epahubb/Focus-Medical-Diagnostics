@@ -13,6 +13,7 @@ export type RadiologyPortalRole =
   | 'rad_finance'
   | 'rad_cashier'
   | 'rad_patient'
+  | 'rad_marketing'
   | 'rad_management';
 
 export type RadiologyNavMenu =

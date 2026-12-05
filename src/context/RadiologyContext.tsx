@@ -60,6 +60,7 @@ export const RADIOLOGY_ROLE_TABS: Array<{
   { id: 'rad_finance', label: 'Finance Officer', shortDesc: 'Revenue, Reconciliation & Reports' },
   { id: 'rad_cashier', label: 'Cashier', shortDesc: 'Payments, Receipts & Cash Drawer' },
   { id: 'rad_patient', label: 'Patient Portal', shortDesc: 'Appointments, Reports & Scans' },
+  { id: 'rad_marketing', label: 'Marketing & Referrals', shortDesc: 'Referrals, campaigns & messages' },
   { id: 'rad_management', label: 'Management & Analytics', shortDesc: 'Volumes, TAT & Utilisation' }
 ];
 
@@ -68,7 +69,10 @@ export const RADIOLOGY_ROLE_TABS: Array<{
  * can also open the PACS operations, management and radiologist workspaces
  * from the secure in-app workspace switcher.
  */
-export function getPrimaryRadiologyRole(userRole?: UserRole): RadiologyPortalRole {
+export function getPrimaryRadiologyRole(
+  userRole?: UserRole | string,
+  rolePermissions?: Record<string, string[]> | null
+): RadiologyPortalRole {
   switch (userRole) {
     case 'super_admin':
       return 'platform_admin';
@@ -100,12 +104,68 @@ export function getPrimaryRadiologyRole(userRole?: UserRole): RadiologyPortalRol
     case 'lab_quality_officer':
     case 'pharmacist':
     case 'pharmacy_manager':
+      return 'rad_management';
     default:
-      return 'referring_clinician';
+      return getAllowedRadiologyRoles(userRole, rolePermissions)[0] || 'rad_reception';
   }
 }
 
-export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRole[] {
+const KNOWN_RADIOLOGY_USER_ROLES = new Set<string>([
+  'super_admin',
+  'org_admin',
+  'branch_admin',
+  'receptionist',
+  'lab_scientist',
+  'lab_manager',
+  'lab_quality_officer',
+  'radiographer',
+  'sonographer',
+  'sonography_technician',
+  'radiologist',
+  'pharmacist',
+  'pharmacy_manager',
+  'cashier',
+  'finance_officer',
+  'patient',
+  'physician',
+  'platform_support'
+]);
+
+/**
+ * Custom roles are not hard-coded to a workspace. Infer the closest facility
+ * workspace from the permissions granted in RBAC instead of falling through to
+ * the referring-clinician portal.
+ */
+function inferCustomRadiologyRoles(permissions?: string[] | null): RadiologyPortalRole[] {
+  const has = (permission: string) => Boolean(permissions?.includes(permission));
+  if (has('radiology.report.verify') || has('radiology.report.draft')) {
+    return has('radiology.study.acquire')
+      ? ['sonographer', 'sono_technician']
+      : ['radiologist'];
+  }
+  if (has('radiology.study.acquire')) return ['radiographer'];
+  if (has('lab.result.enter') || has('lab.result.verify') || has('lab.catalog.manage')) {
+    return [];
+  }
+  if (has('pharmacy.dispense') || has('pharmacy.prescription.verify')) return [];
+  if (has('finance.payment.record') || has('finance.invoice.create')) {
+    return has('finance.invoice.edit') || has('finance.payment.refund')
+      ? ['rad_finance', 'rad_cashier']
+      : ['rad_cashier'];
+  }
+  if (has('patient.create') || has('appointment.manage') || has('radiology.order.create')) {
+    return ['rad_reception', 'rad_cashier'];
+  }
+  if (has('referral.manage') || has('referral.create') || has('message.send')) {
+    return ['rad_marketing'];
+  }
+  return ['rad_reception'];
+}
+
+export function getAllowedRadiologyRoles(
+  userRole?: UserRole | string,
+  rolePermissions?: Record<string, string[]> | null
+): RadiologyPortalRole[] {
   if (userRole === 'super_admin') {
     // The platform owner gets a dedicated Super Admin console first, then the
     // facility workspaces needed to operate and audit the site.
@@ -114,6 +174,7 @@ export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRo
       'rad_admin',
       'pacs_admin',
       'rad_management',
+      'rad_marketing',
       'radiologist',
       'sonographer',
       'sono_technician',
@@ -129,6 +190,7 @@ export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRo
       'rad_admin',
       'pacs_admin',
       'rad_management',
+      'rad_marketing',
       'radiologist',
       'sonographer',
       'sono_technician',
@@ -154,7 +216,11 @@ export function getAllowedRadiologyRoles(userRole?: UserRole): RadiologyPortalRo
   ) {
     return [];
   }
-  return [getPrimaryRadiologyRole(userRole)];
+  if (!KNOWN_RADIOLOGY_USER_ROLES.has(userRole)) {
+    if (/market/i.test(userRole)) return ['rad_marketing'];
+    return inferCustomRadiologyRoles(rolePermissions?.[userRole]);
+  }
+  return [getPrimaryRadiologyRole(userRole, rolePermissions)];
 }
 
 export const RADIOLOGY_DEFAULT_MENU: Record<RadiologyPortalRole, RadiologyNavMenu> = {
@@ -170,6 +236,7 @@ export const RADIOLOGY_DEFAULT_MENU: Record<RadiologyPortalRole, RadiologyNavMen
   rad_finance: 'fin_dashboard',
   rad_cashier: 'cash_dashboard',
   rad_patient: 'pat_dashboard',
+  rad_marketing: 'admin_referrals',
   rad_management: 'mgmt_dashboard'
 };
 
@@ -453,9 +520,11 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const activeUser = authenticatedUser || currentUser;
   const activeTenantId = currentTenant.id;
   const isFlagship = activeTenantId === 'tenant-epahubb';
-  const allowedRoles = getAllowedRadiologyRoles(activeUser.role);
+  const allowedRoles = getAllowedRadiologyRoles(activeUser.role, currentTenant.rolePermissions);
 
-  const [activeRole, setActiveRoleState] = useState<RadiologyPortalRole>(() => allowedRoles[0] || 'radiologist');
+  const [activeRole, setActiveRoleState] = useState<RadiologyPortalRole>(
+    () => allowedRoles[0] || 'rad_reception'
+  );
   const [activeMenu, setActiveMenuState] = useState<RadiologyNavMenu>(
     () => RADIOLOGY_DEFAULT_MENU[allowedRoles[0] || 'radiologist']
   );
@@ -473,13 +542,13 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   useEffect(() => {
-    const allowed = getAllowedRadiologyRoles(activeUser.role);
+    const allowed = getAllowedRadiologyRoles(activeUser.role, currentTenant.rolePermissions);
     if (!allowed.includes(activeRole)) {
-      const nextRole = allowed[0] || 'referring_clinician';
+      const nextRole = allowed[0] || 'rad_reception';
       setActiveRoleState(nextRole);
       setActiveMenu(RADIOLOGY_DEFAULT_MENU[nextRole]);
     }
-  }, [activeUser.role, activeRole]);
+  }, [activeUser.role, activeRole, currentTenant.rolePermissions]);
 
   useEffect(() => {
     const valid = currentTenant.branches.some((b) => b.id === activeBranchId);

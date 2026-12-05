@@ -58,7 +58,10 @@ export const LAB_ROLE_TABS: Array<{ id: LabPortalRole; label: string; shortDesc:
   { id: 'lab_clinician', label: 'Referring Clinician', shortDesc: 'Orders, History Trends & Criticals' }
 ];
 
-export function getAllowedLabRoles(userRole?: UserRole): LabPortalRole[] {
+export function getAllowedLabRoles(
+  userRole?: UserRole | string,
+  rolePermissions?: Record<string, string[]> | null
+): LabPortalRole[] {
   switch (userRole) {
     case 'super_admin':
     case 'org_admin':
@@ -76,8 +79,16 @@ export function getAllowedLabRoles(userRole?: UserRole): LabPortalRole[] {
       return ['lab_clinician'];
     case 'patient':
       return ['lab_patient'];
-    default:
+    default: {
+      const permissions = userRole ? rolePermissions?.[userRole] : undefined;
+      if (!permissions?.length) return [];
+      if (permissions.includes('lab.result.verify') || permissions.includes('lab.result.enter')) {
+        return ['lab_scientist'];
+      }
+      if (permissions.includes('lab.catalog.manage')) return ['lab_admin'];
+      if (permissions.includes('lab.order.create')) return ['lab_reception'];
       return [];
+    }
   }
 }
 
@@ -290,7 +301,7 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const activeUser = authenticatedUser || currentUser;
   const activeTenantId = currentTenant.id;
   const isFlagship = activeTenantId === 'tenant-epahubb';
-  const allowedRoles = getAllowedLabRoles(activeUser.role);
+  const allowedRoles = getAllowedLabRoles(activeUser.role, currentTenant.rolePermissions);
 
   const [activeRole, setActiveRoleState] = useState<LabPortalRole>(() => allowedRoles[0] || 'lab_patient');
   const [activeMenu, setActiveMenu] = useState<LabNavMenu>(() => LAB_DEFAULT_MENU[allowedRoles[0] || 'lab_patient']);

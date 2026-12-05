@@ -719,7 +719,10 @@ function clearTenantSessionStorageCaches(): void {
   }
 }
 
-export function getDefaultPortalForRole(role: UserRole): PortalType {
+export function getDefaultPortalForRole(
+  role: UserRole | string,
+  rolePermissions?: Record<string, string[]> | null
+): PortalType {
   switch (role) {
     case 'super_admin':
       return 'super_admin';
@@ -749,8 +752,32 @@ export function getDefaultPortalForRole(role: UserRole): PortalType {
       return 'patient';
     case 'physician':
       return 'physician';
-    default:
+    default: {
+      if (/market/i.test(role)) return 'radiology';
+      const permissions = rolePermissions?.[role];
+      if (permissions?.length) {
+        if (permissions.some((permission) => permission.startsWith('lab.'))) return 'laboratory';
+        if (permissions.some((permission) => permission.startsWith('pharmacy.'))) return 'pharmacy';
+        if (permissions.some((permission) => permission.startsWith('radiology.'))) return 'radiology';
+        if (
+          permissions.includes('finance.payment.record') ||
+          permissions.includes('finance.invoice.create')
+        ) {
+          return 'finance';
+        }
+        if (permissions.includes('patient.create') || permissions.includes('appointment.manage')) {
+          return 'reception';
+        }
+        if (
+          permissions.includes('referral.manage') ||
+          permissions.includes('referral.create') ||
+          permissions.includes('message.send')
+        ) {
+          return 'radiology';
+        }
+      }
       return 'reception';
+    }
   }
 }
 
@@ -1122,6 +1149,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : undefined) ||
     tenants[0];
 
+  const resolvePortalForUser = (user: User, tenantList: Tenant[] = tenants) => {
+    const tenant = tenantList.find((item) => item.id === user.tenantId);
+    const permissions =
+      tenant?.rolePermissions ??
+      (currentTenant?.id === user.tenantId ? currentTenant?.rolePermissions : undefined);
+    return getDefaultPortalForRole(user.role, permissions);
+  };
+
   const saveModuleState = async (key: string, payload: unknown) => {
     setModuleState((prev) => ({ ...prev, [key]: payload }));
     await apiRequest(`/api/module-state/${encodeURIComponent(key)}`, 'PUT', {
@@ -1240,7 +1275,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setSelectedPatientId(user.patientId);
           }
           if (typeof window !== 'undefined' && window.location.pathname === '/login') {
-            setCurrentPortalState(getDefaultPortalForRole(user.role));
+            const bootTenants = Array.isArray((bootData as { tenants?: Tenant[] })?.tenants)
+              ? ((bootData as { tenants?: Tenant[] }).tenants as Tenant[])
+              : [];
+            setCurrentPortalState(resolvePortalForUser(user, bootTenants));
           }
         } else {
           setAuthToken(null);
@@ -1468,7 +1506,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
     if (authenticatedUser && !canUserAccessPortal(authenticatedUser, portal)) {
-      setCurrentPortalState(getDefaultPortalForRole(authenticatedUser.role));
+      setCurrentPortalState(resolvePortalForUser(authenticatedUser));
       return;
     }
     setCurrentPortalState(portal);
@@ -1504,7 +1542,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const targetPortal =
         intendedPortal && canUserAccessPortal(user, intendedPortal)
           ? intendedPortal
-          : getDefaultPortalForRole(user.role);
+          : resolvePortalForUser(user);
       setIntendedPortal(null);
       setCurrentPortalState(targetPortal);
       if (typeof window !== 'undefined' && window.location.pathname === '/login') {
@@ -1542,7 +1580,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const targetPortal =
         intendedPortal && canUserAccessPortal(user, intendedPortal)
           ? intendedPortal
-          : getDefaultPortalForRole(user.role);
+          : resolvePortalForUser(user);
       setIntendedPortal(null);
       setCurrentPortalState(targetPortal);
       if (typeof window !== 'undefined' && window.location.pathname === '/login') {
@@ -1642,7 +1680,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUser(nextUser);
     setCurrentTenantIdState(nextUser.tenantId);
     if (nextUser.patientId) setSelectedPatientId(nextUser.patientId);
-    setCurrentPortalState(getDefaultPortalForRole(nextUser.role));
+    setCurrentPortalState(resolvePortalForUser(nextUser));
     await refreshBootstrap(nextUser.tenantId);
     return { ok: true };
   };
@@ -1667,7 +1705,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setImpersonatedBy(null);
     setCurrentUser(adminUser);
     setCurrentTenantIdState(adminUser.tenantId);
-    setCurrentPortalState(getDefaultPortalForRole(adminUser.role));
+    setCurrentPortalState(resolvePortalForUser(adminUser));
     await refreshBootstrap(adminUser.tenantId);
     return { ok: true };
   };
@@ -1821,7 +1859,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUser(joinedUser);
     setCurrentTenantIdState(joinedUser.tenantId);
     if (joinedUser.patientId) setSelectedPatientId(joinedUser.patientId);
-    setCurrentPortalState(getDefaultPortalForRole(joinedUser.role));
+    setCurrentPortalState(resolvePortalForUser(joinedUser));
     await refreshBootstrap(joinedUser.tenantId);
     return { ok: true, user: joinedUser };
   };

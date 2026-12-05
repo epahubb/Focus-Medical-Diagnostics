@@ -219,6 +219,12 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'pat_profile', label: 'My Profile', icon: Users },
     { id: 'pat_notifications', label: 'Notifications', icon: Bell }
   ],
+  rad_marketing: [
+    { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp, permission: 'referral.manage' },
+    { id: 'admin_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
+    { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare, permission: 'message.send' },
+    { id: 'admin_security', label: 'Account Security', icon: ShieldCheck }
+  ],
   rad_management: [
     { id: 'mgmt_dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'mgmt_exam_analytics', label: 'Examination Analytics', icon: BarChart3 },
