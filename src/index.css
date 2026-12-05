@@ -280,6 +280,8 @@ html.dark .tc-portal .tc-stage {
     padding: 12mm;
     background: white;
     color: black;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   .no-print {
     display: none !important;

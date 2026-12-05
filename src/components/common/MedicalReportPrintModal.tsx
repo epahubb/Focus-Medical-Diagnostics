@@ -1,25 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import {
-  Printer,
-  X,
-  ShieldCheck,
-  QrCode,
-  Phone,
-  Mail,
-  MapPin,
-  Lock,
-  Pill,
-  FileCheck2
-} from 'lucide-react';
+import { FileCheck2, Mail, MapPin, Phone, Pill, Printer, QrCode, X } from 'lucide-react';
 import { LabOrder, RadiologyOrder, Patient, Prescription, Tenant } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { BarcodeSvg } from './BarcodeSvg';
 import { QrCodeSvg } from './QrCodeSvg';
 import { ReportVerificationModal } from './ReportVerificationModal';
 import {
   buildReportVerificationCode,
   buildReportVerificationUrl,
-  computeDeterministicHexDigest,
   getFacilityReportHeader,
   resolveStaffProfile
 } from '../../utils/reportSecurity';
@@ -35,46 +22,63 @@ interface MedicalReportPrintModalProps {
   onClose: () => void;
 }
 
-const SignatureDisplay: React.FC<{
+type Signatory = {
   roleLabel: string;
   fullName: string;
   designation: string;
   licenseNumber?: string;
   signatureDataUrl?: string;
   timestamp?: string;
-}> = ({ roleLabel, fullName, designation, licenseNumber, signatureDataUrl, timestamp }) => (
-  <div className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/70 flex flex-col justify-between min-h-[126px]">
-    <div>
-      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-        {roleLabel}
+};
+
+const SignatureBlock: React.FC<{ signatory: Signatory; deliveredAt?: string }> = ({
+  signatory,
+  deliveredAt
+}) => (
+  <div className="min-w-[230px] text-left sm:text-right">
+    <div className="text-[9px] font-bold uppercase tracking-[0.16em] text-slate-500">
+      {signatory.roleLabel}
+    </div>
+    <div className="mt-1 flex h-14 items-end justify-start sm:justify-end">
+      {signatory.signatureDataUrl ? (
+        <img
+          src={signatory.signatureDataUrl}
+          alt={`${signatory.fullName} signature`}
+          className="max-h-14 max-w-[220px] object-contain"
+        />
+      ) : (
+        <span className="font-serif text-xl italic tracking-wide text-[#0f2744]">
+          {signatory.fullName}
+        </span>
+      )}
+    </div>
+    <div className="mt-1 border-t border-slate-400 pt-1.5">
+      <div className="text-[11px] font-bold text-slate-900">{signatory.fullName}</div>
+      <div className="text-[10px] text-slate-600">{signatory.designation}</div>
+      {signatory.licenseNumber && (
+        <div className="text-[9px] font-mono text-slate-500">
+          License / Reg: {signatory.licenseNumber}
+        </div>
+      )}
+      <div className="mt-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500">
+        Date delivered
       </div>
-      <div className="h-12 flex items-center justify-start my-1.5 border-b border-slate-300/90 pb-1">
-        {signatureDataUrl ? (
-          <img
-            src={signatureDataUrl}
-            alt={`${fullName} signature`}
-            className="max-h-11 max-w-[190px] object-contain"
-          />
-        ) : (
-          <span className="font-serif italic text-lg font-bold text-[#022759] tracking-wide select-none">
-            {fullName}
-          </span>
-        )}
+      <div className="text-[10px] font-mono text-slate-700">
+        {deliveredAt ? new Date(deliveredAt).toLocaleString() : 'Not recorded'}
       </div>
     </div>
-    <div className="space-y-0.5 text-[11px]">
-      <div className="font-bold text-slate-900">{fullName}</div>
-      <div className="text-slate-600">{designation}</div>
-      {licenseNumber && (
-        <div className="font-mono text-[10px] text-teal-800 font-semibold">
-          Reg / License: {licenseNumber}
-        </div>
-      )}
-      {timestamp && (
-        <div className="font-mono text-[10px] text-slate-400">
-          Signed: {new Date(timestamp).toLocaleString()}
-        </div>
-      )}
+  </div>
+);
+
+const InfoCell: React.FC<{ label: string; value: React.ReactNode; mono?: boolean }> = ({
+  label,
+  value,
+  mono
+}) => (
+  <div className="px-3 py-2">
+    <div className="text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">{label}</div>
+    <div className={`mt-0.5 text-[11px] font-semibold text-slate-900 ${mono ? 'font-mono' : ''}`}>
+      {value || '—'}
     </div>
   </div>
 );
@@ -113,14 +117,6 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     receiptData?.receiptNumber ||
     'DOC-0000';
 
-  const barcodeValue =
-    labOrder?.sampleBarcode ||
-    labOrder?.orderNumber ||
-    radiologyOrder?.accessionNumber ||
-    prescription?.rxNumber ||
-    receiptData?.receiptNumber ||
-    'TC-0000';
-
   const prefix =
     type === 'lab'
       ? 'LAB'
@@ -132,9 +128,15 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
   const verificationCode = useMemo(() => {
     if (type === 'lab' && labOrder?.verificationCode) return labOrder.verificationCode;
-    if (type === 'radiology' && radiologyOrder?.verificationCode) return radiologyOrder.verificationCode;
-    if (type === 'pharmacy' && prescription?.verificationCode) return prescription.verificationCode;
-    if (type === 'receipt' && receiptData?.verificationCode) return receiptData.verificationCode;
+    if (type === 'radiology' && radiologyOrder?.verificationCode) {
+      return radiologyOrder.verificationCode;
+    }
+    if (type === 'pharmacy' && prescription?.verificationCode) {
+      return prescription.verificationCode;
+    }
+    if (type === 'receipt' && receiptData?.verificationCode) {
+      return receiptData.verificationCode;
+    }
     return buildReportVerificationCode(prefix, refNumber, header.code);
   }, [type, labOrder, radiologyOrder, prescription, receiptData, prefix, refNumber, header.code]);
 
@@ -143,715 +145,522 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     [verificationCode]
   );
 
-  const securityHash = useMemo(() => {
-    if (type === 'lab' && labOrder?.securityHash) return labOrder.securityHash;
-    if (type === 'radiology' && radiologyOrder?.securityHash) return radiologyOrder.securityHash;
-    if (type === 'pharmacy' && prescription?.securityHash) return prescription.securityHash;
-    if (type === 'receipt' && receiptData?.securityHash) return receiptData.securityHash;
-    return computeDeterministicHexDigest(
-      `${prefix}|${tenant.id}|${refNumber}|${patient?.mrn || 'GUEST'}|${
-        labOrder?.verifiedAt ||
-        radiologyOrder?.verifiedAt ||
-        prescription?.verifiedAt ||
-        receiptData?.paidAt ||
-        ''
-      }`
-    );
-  }, [type, labOrder, radiologyOrder, prescription, receiptData, prefix, tenant.id, refNumber, patient?.mrn]);
-
-  // Resolve Performing & Verifying Clinicians + Digital Signatures
-  const performer = useMemo(() => {
+  const signatory: Signatory = useMemo(() => {
     if (type === 'lab') {
-      const hint = labOrder?.performedBy || labOrder?.collectedBy;
-      const prof = resolveStaffProfile(hint, staffPool, tenant.id, ['lab_scientist']);
+      const hint = labOrder?.verifiedBy || 'Consultant Pathologist';
+      const profile = resolveStaffProfile(hint, staffPool, tenant.id, ['lab_scientist', 'org_admin']);
       return {
-        roleLabel: 'Performing Lab Scientist / Collector',
-        fullName: hint || prof.name,
-        designation: prof.designation || 'Medical Laboratory Scientist',
-        licenseNumber: labOrder?.performedByLicense || prof.licenseNumber,
-        signatureDataUrl: labOrder?.performedBySignature || prof.signatureDataUrl,
-        timestamp: labOrder?.collectedAt || labOrder?.createdAt
-      };
-    }
-    if (type === 'radiology') {
-      const hint = radiologyOrder?.technologistName || radiologyOrder?.sonographerName;
-      const prof = resolveStaffProfile(hint, staffPool, tenant.id, ['radiologist']);
-      return {
-        roleLabel: 'Imaging Technologist / Sonographer',
-        fullName: hint || prof.name,
-        designation: prof.designation || 'Diagnostic Imaging Technologist',
-        licenseNumber: prof.licenseNumber,
-        signatureDataUrl: radiologyOrder?.technologistSignature || prof.signatureDataUrl,
-        timestamp: radiologyOrder?.acquiredAt || radiologyOrder?.scheduledDate
-      };
-    }
-    if (type === 'pharmacy') {
-      const hint = prescription?.dispensedBy || prescription?.doctorName;
-      const prof = resolveStaffProfile(hint, staffPool, tenant.id, ['pharmacist']);
-      return {
-        roleLabel: prescription?.dispensedBy ? 'Dispensing Pharmacist' : 'Prescribing Clinician',
-        fullName: hint || prof.name,
-        designation: prescription?.dispensedBy ? prof.designation || 'Dispensing Pharmacist' : 'Authorized Prescriber',
-        licenseNumber: prof.licenseNumber,
-        signatureDataUrl: prescription?.dispensedBySignature || prof.signatureDataUrl,
-        timestamp: prescription?.dispenseHistory?.[0]?.dispensedAt || prescription?.createdAt
-      };
-    }
-    const cashierHint = receiptData?.cashierName || 'Focus Medical Diagnostics Finance Desk';
-    const prof = resolveStaffProfile(cashierHint, staffPool, tenant.id, ['cashier', 'org_admin']);
-    return {
-      roleLabel: 'Issued By (Revenue Officer)',
-      fullName: cashierHint,
-      designation: prof.designation || 'Authorized Billing Officer',
-      licenseNumber: prof.licenseNumber,
-      signatureDataUrl: prof.signatureDataUrl,
-      timestamp: receiptData?.paidAt
-    };
-  }, [type, labOrder, radiologyOrder, prescription, receiptData, staffPool, tenant.id]);
-
-  const verifier = useMemo(() => {
-    if (type === 'lab') {
-      const hint = labOrder?.verifiedBy || 'Chief Pathologist / Lab Director';
-      const prof = resolveStaffProfile(hint, staffPool, tenant.id, ['lab_scientist', 'org_admin']);
-      return {
-        roleLabel: 'Authorized Verifying Pathologist / Specialist',
-        fullName: labOrder?.verifiedBy || prof.name,
-        designation: prof.designation || 'Consultant Pathologist / Chief Lab Scientist',
-        licenseNumber: labOrder?.verifiedByLicense || prof.licenseNumber,
-        signatureDataUrl: labOrder?.verifiedBySignature || prof.signatureDataUrl,
+        roleLabel: 'Reporting Pathologist / Laboratory Physician',
+        fullName: labOrder?.verifiedBy || profile.name,
+        designation: profile.designation || 'Consultant Pathologist',
+        licenseNumber: labOrder?.verifiedByLicense || profile.licenseNumber,
+        signatureDataUrl: labOrder?.verifiedBySignature || profile.signatureDataUrl,
         timestamp: labOrder?.verifiedAt
       };
     }
     if (type === 'radiology') {
       const hint = radiologyOrder?.verifiedBy || radiologyOrder?.reportedBy || 'Consultant Radiologist';
-      const prof = resolveStaffProfile(hint, staffPool, tenant.id, ['radiologist', 'org_admin']);
+      const profile = resolveStaffProfile(hint, staffPool, tenant.id, ['radiologist', 'org_admin']);
       return {
-        roleLabel: 'Certified Reporting Radiologist',
-        fullName: radiologyOrder?.verifiedBy || radiologyOrder?.reportedBy || prof.name,
-        designation: prof.designation || 'Consultant Radiologist',
-        licenseNumber: radiologyOrder?.verifiedByLicense || prof.licenseNumber,
-        signatureDataUrl: radiologyOrder?.verifiedBySignature || prof.signatureDataUrl,
+        roleLabel: 'Reporting Radiologist',
+        fullName: radiologyOrder?.verifiedBy || radiologyOrder?.reportedBy || profile.name,
+        designation: profile.designation || 'Consultant Radiologist',
+        licenseNumber: radiologyOrder?.verifiedByLicense || profile.licenseNumber,
+        signatureDataUrl:
+          radiologyOrder?.verifiedBySignature || profile.signatureDataUrl,
         timestamp: radiologyOrder?.verifiedAt || radiologyOrder?.reportedAt
       };
     }
     if (type === 'pharmacy') {
-      const hint = prescription?.verifiedBy || 'Lead Clinical Pharmacist';
-      const prof = resolveStaffProfile(hint, staffPool, tenant.id, ['pharmacist', 'org_admin']);
+      const hint = prescription?.verifiedBy || prescription?.dispensedBy || 'Clinical Pharmacist';
+      const profile = resolveStaffProfile(hint, staffPool, tenant.id, ['pharmacist', 'org_admin']);
       return {
-        roleLabel: 'Verifying Clinical Pharmacist',
-        fullName: prescription?.verifiedBy || prof.name,
-        designation: prof.designation || 'Clinical Pharmacist (PSGH)',
-        licenseNumber: prescription?.verifiedByLicense || prof.licenseNumber,
-        signatureDataUrl: prescription?.verifiedBySignature || prof.signatureDataUrl,
+        roleLabel: prescription?.verifiedBy
+          ? 'Verifying Clinical Pharmacist'
+          : 'Dispensing Pharmacist',
+        fullName: prescription?.verifiedBy || prescription?.dispensedBy || profile.name,
+        designation: profile.designation || 'Clinical Pharmacist',
+        licenseNumber: prescription?.verifiedByLicense || profile.licenseNumber,
+        signatureDataUrl:
+          prescription?.verifiedBySignature ||
+          prescription?.dispensedBySignature ||
+          profile.signatureDataUrl,
         timestamp: prescription?.verifiedAt
       };
     }
-    const adminProf = resolveStaffProfile(undefined, staffPool, tenant.id, ['org_admin', 'cashier']);
+    const hint = receiptData?.authorizedName || receiptData?.cashierName || 'Authorized Officer';
+    const profile = resolveStaffProfile(hint, staffPool, tenant.id, ['cashier', 'org_admin']);
     return {
-      roleLabel: 'Authorized Facility Counter-Signatory',
-      fullName: adminProf.name,
-      designation: adminProf.designation || 'Facility Finance Directorate',
-      licenseNumber: adminProf.licenseNumber,
-      signatureDataUrl: adminProf.signatureDataUrl,
+      roleLabel: 'Authorized Officer',
+      fullName: hint,
+      designation: profile.designation || 'Facility Finance Desk',
+      licenseNumber: profile.licenseNumber,
+      signatureDataUrl: profile.signatureDataUrl,
       timestamp: receiptData?.paidAt
     };
   }, [type, labOrder, radiologyOrder, prescription, receiptData, staffPool, tenant.id]);
 
-  const handlePrint = () => {
-    window.print();
-  };
+  const deliveredAt =
+    type === 'radiology'
+      ? radiologyOrder?.releasedAt || radiologyOrder?.verifiedAt || radiologyOrder?.reportedAt
+      : type === 'lab'
+      ? labOrder?.verifiedAt
+      : type === 'pharmacy'
+      ? prescription?.verifiedAt
+      : receiptData?.paidAt;
+
+  const reportTitle =
+    type === 'lab'
+      ? 'Laboratory Report'
+      : type === 'radiology'
+      ? 'Radiology Report'
+      : type === 'pharmacy'
+      ? 'Pharmacy Dispensing Record'
+      : 'Payment Receipt';
+
+  const reportSubtitle =
+    type === 'radiology'
+      ? `${radiologyOrder?.examName || 'Imaging examination'} · ${radiologyOrder?.modality || 'Imaging'}`
+      : type === 'lab'
+      ? `${labOrder?.testNames?.join(', ') || 'Laboratory investigation'}${
+          labOrder?.specimenType ? ` · ${labOrder.specimenType}` : ''
+        }`
+      : type === 'pharmacy'
+      ? `${prescription?.items.length || 0} medication(s)`
+      : receiptData?.invoiceNumber
+      ? `Invoice ${receiptData.invoiceNumber}`
+      : 'Official payment document';
+
+  const referringClinician =
+    labOrder?.doctorName ||
+    radiologyOrder?.referringDoctor ||
+    prescription?.doctorName ||
+    'Attending clinician';
+
+  const clinicalSummary =
+    labOrder?.clinicalIndication || radiologyOrder?.clinicalHistory || prescription?.diagnosis;
 
   return (
     <>
-      <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-        <div className="bg-white rounded-xl shadow-2xl max-w-4xl w-full my-4 sm:my-8 overflow-hidden border border-slate-200">
-          {/* Action Header (Hidden in Print) */}
-          <div className="no-print flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 bg-slate-900 text-white border-b border-slate-800">
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="p-2 bg-teal-500/20 text-teal-400 rounded-lg shrink-0">
-                <Printer className="w-5 h-5" />
+      <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/75 p-2 backdrop-blur-sm sm:p-4">
+        <div className="my-4 w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:my-8">
+          <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3 text-white sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="shrink-0 rounded-lg bg-teal-500/15 p-2 text-teal-300">
+                <Printer className="h-4 w-4" />
               </span>
               <div className="min-w-0">
-                <h2 className="font-semibold text-sm sm:text-base truncate">
-                  {type === 'lab' && 'Verified Laboratory Diagnostic Report'}
-                  {type === 'radiology' && 'Certified Radiology & Medical Imaging Report'}
-                  {type === 'pharmacy' && 'Certified Pharmacy Prescription & Dispensing Record'}
-                  {type === 'receipt' && 'Official Financial Receipt & Tax Invoice'}
-                </h2>
-                <p className="text-xs text-slate-400 truncate">
-                  Tamper-evident document · Verify Code: <span className="font-mono text-teal-300">{verificationCode}</span>
+                <h2 className="truncate text-sm font-semibold">{reportTitle}</h2>
+                <p className="truncate text-[11px] text-slate-400">
+                  {header.name} · Reference {refNumber}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowVerifyTool(true)}
-                className="px-3 py-2 bg-white/10 hover:bg-white/20 text-teal-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-2 text-xs font-semibold text-teal-200 transition-colors hover:bg-white/20"
               >
-                <QrCode className="w-4 h-4" />
-                <span>Test QR Verify</span>
+                <QrCode className="h-4 w-4" />
+                Verify
               </button>
               <button
                 type="button"
-                onClick={handlePrint}
-                className="px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs sm:text-sm font-medium flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-teal-500 sm:text-sm"
               >
-                <Printer className="w-4 h-4" />
-                <span>Print Document</span>
+                <Printer className="h-4 w-4" />
+                Print report
               </button>
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close document preview"
-                className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+                aria-label="Close report preview"
+                className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
               >
-                <X className="w-5 h-5" />
+                <X className="h-5 w-5" />
               </button>
             </div>
           </div>
 
-          {/* Printable Document Sheet with Hardcore Guilloche Security & Watermark */}
           <div
             id="printable-area"
-            className="relative p-6 sm:p-10 text-slate-900 bg-white overflow-hidden"
+            className="relative flex min-h-[260mm] flex-col bg-white px-6 py-7 text-slate-900 sm:px-10 sm:py-9"
           >
-            {/* Subtle Anti-Forgery Diagonal Security Watermark */}
-            {type !== 'receipt' && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none select-none absolute inset-0 flex items-center justify-center opacity-[0.035] rotate-[-28deg]"
-              >
-                <div className="text-center font-mono font-black tracking-[0.25em] text-4xl sm:text-6xl text-[#022759] uppercase leading-tight">
-                  {header.name}
-                  <div className="text-xl tracking-[0.35em] mt-2">
-                    VERIFIED · {verificationCode}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Microprint Top Security Ribbon */}
-            {type !== 'receipt' && (
-              <div className="relative z-10 mb-4 px-3 py-1 bg-[#022759] text-white rounded flex flex-wrap items-center justify-between gap-2 text-[9px] font-mono uppercase tracking-widest">
-                <span className="flex items-center gap-1.5">
-                  <Lock className="w-3 h-3 text-teal-300" />
-                  ANTI-TAMPER CERTIFIED MEDICAL RECORD
-                </span>
-                <span>VERIFY ID: {verificationCode}</span>
-              </div>
-            )}
-
-            {/* Complete Facility Letterhead: Logo, Name, Address, Phone, Email, Accreditation */}
-            <div className="relative z-10 flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-slate-900 pb-5 mb-6">
-              <div className="flex items-start gap-3.5 min-w-0">
+            {/* Professional facility letterhead */}
+            <header className="flex flex-col justify-between gap-4 border-b-2 border-[#0f2744] pb-4 sm:flex-row sm:items-start">
+              <div className="flex min-w-0 items-start gap-4">
                 {header.logoUrl ? (
                   <img
                     src={header.logoUrl}
                     alt={header.name}
                     referrerPolicy="no-referrer"
-                    className="w-16 h-16 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0"
+                    className="h-16 w-16 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-1"
                   />
                 ) : (
-                  <div className="w-14 h-14 rounded-xl bg-[#022759] text-white font-extrabold flex items-center justify-center text-xl shrink-0">
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-[#0f2744] text-xl font-extrabold text-white">
                     {header.logoText}
                   </div>
                 )}
                 <div className="min-w-0">
-                  <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-950 uppercase font-sans leading-tight">
+                  <h1 className="text-[21px] font-extrabold uppercase leading-tight tracking-tight text-[#0f2744]">
                     {header.name}
                   </h1>
-                  {type !== 'receipt' && (
-                    <p className="text-xs text-slate-600 font-medium tracking-wide mt-0.5">
-                      {header.tagline}
-                    </p>
-                  )}
-                  <div className="text-[11px] text-slate-600 mt-2 space-y-0.5">
-                    <div className="flex items-center gap-1.5">
-                      <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                      <span>
-                        {header.address}
-                        {header.ghanaPostGps ? ` · GPS: ${header.ghanaPostGps}` : ''}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                      <span className="inline-flex items-center gap-1">
-                        <Phone className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span>{header.phone}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Mail className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span>{header.email}</span>
-                      </span>
-                    </div>
-                    {type !== 'receipt' && (
-                      <div className="text-[11px] text-teal-800 font-semibold pt-0.5">
-                        Accreditation: {header.accreditationNumber}
-                      </div>
-                    )}
+                  <p className="mt-1 max-w-xl text-[10px] leading-relaxed text-slate-600">
+                    {header.address}
+                    {header.ghanaPostGps ? ` · GPS: ${header.ghanaPostGps}` : ''}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-600">
+                    <span className="inline-flex items-center gap-1">
+                      <Phone className="h-3 w-3 text-slate-400" />
+                      {header.phone}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Mail className="h-3 w-3 text-slate-400" />
+                      {header.email}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="h-3 w-3 text-slate-400" />
+                      {tenant.city || tenant.region || 'Ghana'}
+                    </span>
                   </div>
+                  {type !== 'receipt' && header.accreditationNumber && (
+                    <div className="mt-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500">
+                      Accreditation: {header.accreditationNumber}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* Scannable QR Code + ISO Code-128 Barcode on every non-receipt document */}
-              {type !== 'receipt' && (
-                <div className="text-right flex flex-col sm:items-end gap-1.5 shrink-0">
-                  <div className="flex items-center gap-2.5 p-2 rounded-lg border border-slate-200 bg-white">
-                    <QrCodeSvg value={verificationUrl} size={62} />
-                    <div className="flex flex-col items-end gap-1">
-                      <BarcodeSvg value={barcodeValue} width={156} height={40} showText />
-                    </div>
-                  </div>
-                  <div className="text-[10px] font-mono text-slate-600">
-                    Ref: <strong className="text-slate-900">{refNumber}</strong> · Verify:{' '}
-                    <strong className="text-teal-800">{verificationCode}</strong>
-                  </div>
+              <div className="shrink-0 text-left sm:text-right">
+                <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500">
+                  Report reference
                 </div>
-              )}
+                <div className="font-mono text-sm font-bold text-slate-900">{refNumber}</div>
+                <div className="mt-1 text-[9px] text-slate-500">
+                  Printed {new Date().toLocaleDateString()}
+                </div>
+              </div>
+            </header>
+
+            <div className="mt-5 text-center">
+              <h2 className="text-[13px] font-bold uppercase tracking-[0.22em] text-[#0f2744]">
+                {reportTitle}
+              </h2>
+              <p className="mt-0.5 text-[10px] font-medium text-slate-500">{reportSubtitle}</p>
             </div>
 
-            {/* Patient Demographics Strip */}
+            {/* Patient / encounter summary */}
             {patient && (
-              <div className="relative z-10 bg-slate-50 border border-slate-200 rounded-lg p-4 mb-6 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-                <div>
-                  <span className="text-slate-500 block text-[11px]">Patient Name</span>
-                  <span className="font-bold text-slate-900 text-sm">
-                    {patient.lastName}, {patient.firstName}
-                  </span>
+              <section className="mt-4 border border-slate-300">
+                <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 sm:grid-cols-4">
+                  <InfoCell
+                    label="Patient name"
+                    value={`${patient.firstName} ${patient.lastName}`}
+                  />
+                  <InfoCell label="Patient ID" value={patient.publicId || '—'} mono />
+                  <InfoCell label="Medical record no." value={patient.mrn} mono />
+                  <InfoCell
+                    label="Age / sex"
+                    value={`${patient.age} yrs · ${patient.gender}`}
+                  />
+                  <InfoCell label="Date of birth" value={patient.dateOfBirth || '—'} />
+                  <InfoCell label="Phone" value={patient.phone || '—'} />
+                  <InfoCell label="Referred by" value={referringClinician} />
+                  <InfoCell
+                    label="Date delivered"
+                    value={deliveredAt ? new Date(deliveredAt).toLocaleString() : 'Not recorded'}
+                  />
                 </div>
-                <div>
-                  <span className="text-slate-500 block text-[11px]">Medical Record No. (MRN)</span>
-                  <span className="font-mono font-bold text-teal-800">{patient.mrn}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[11px]">Age / Gender / Blood</span>
-                  <span className="font-medium text-slate-800">
-                    {patient.age} yrs · {patient.gender} · {patient.bloodGroup}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[11px]">Ghana Card ID</span>
-                  <span className="font-mono text-slate-700">{patient.nationalId || 'N/A'}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[11px]">Referring Clinician</span>
-                  <span className="font-medium text-slate-800">
-                    {labOrder?.doctorName ||
-                      radiologyOrder?.referringDoctor ||
-                      prescription?.doctorName ||
-                      'Attending Clinician'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[11px]">Date Sampled / Issued</span>
-                  <span className="font-medium text-slate-800">
-                    {labOrder?.collectedAt
-                      ? new Date(labOrder.collectedAt).toLocaleString()
-                      : radiologyOrder?.scheduledDate
-                      ? new Date(radiologyOrder.scheduledDate).toLocaleString()
-                      : prescription?.createdAt
-                      ? new Date(prescription.createdAt).toLocaleString()
-                      : receiptData?.paidAt
-                      ? new Date(receiptData.paidAt).toLocaleString()
-                      : new Date().toLocaleDateString()}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[11px]">Priority / Channel</span>
-                  <span className="uppercase font-semibold text-slate-800">
-                    {labOrder?.priority ||
-                      radiologyOrder?.priority ||
-                      receiptData?.method?.replace('_', ' ') ||
-                      'Clinical'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[11px]">Report Printed</span>
-                  <span className="font-medium text-slate-800">{new Date().toLocaleDateString()}</span>
-                </div>
-              </div>
+              </section>
             )}
 
-            {/* Clinical Indication */}
-            {(labOrder?.clinicalIndication || radiologyOrder?.clinicalHistory || prescription?.diagnosis) && (
-              <div className="relative z-10 mb-6 text-xs bg-amber-50/60 border border-amber-200/80 rounded p-3">
-                <span className="font-bold text-amber-900 uppercase tracking-wide text-[11px] block mb-0.5">
-                  Clinical Indication / Diagnosis:
-                </span>
-                <p className="text-slate-800 italic">
-                  {labOrder?.clinicalIndication ||
-                    radiologyOrder?.clinicalHistory ||
-                    prescription?.diagnosis}
+            {clinicalSummary && (
+              <section className="mt-4 border-l-2 border-[#0f2744] bg-slate-50 px-3 py-2">
+                <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                  Clinical indication
+                </div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-slate-800">
+                  {clinicalSummary}
                 </p>
-              </div>
+              </section>
             )}
 
-            {/* LAB RESULTS CONTENT */}
+            {/* Laboratory content */}
             {type === 'lab' && labOrder && (
-              <div className="relative z-10 space-y-6 mb-8">
-                <div className="border-b border-slate-300 pb-2 flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900">
-                    Diagnostic Pathology Results
-                  </h2>
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                      labOrder.status === 'verified'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
-                  >
-                    {labOrder.status === 'verified' ? 'Verified Final Report' : 'Preliminary / Draft Result'}
+              <section className="mt-5 space-y-4">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-300 pb-1.5">
+                  <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
+                    Investigation results
+                  </h3>
+                  <span className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">
+                    {labOrder.status === 'verified' ? 'Verified final report' : 'Preliminary result'}
                   </span>
                 </div>
 
                 {Object.entries(labOrder.results || {}).map(([testId, paramList], tIdx) => (
-                  <div key={testId} className="space-y-2">
-                    <div className="bg-slate-100 px-3 py-1.5 rounded text-xs font-bold text-slate-800 uppercase tracking-wide flex flex-wrap items-center justify-between gap-2">
-                      <span>{labOrder.testNames?.[tIdx] || testId.replace('test-', '').toUpperCase()}</span>
-                      <span className="font-normal text-slate-600 text-[11px]">
-                        Specimen: {labOrder.specimenType}
+                  <div key={testId} className="space-y-1.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h4 className="text-[10px] font-bold uppercase tracking-wide text-slate-800">
+                        {labOrder.testNames?.[tIdx] || testId.replace('test-', '').toUpperCase()}
+                      </h4>
+                      <span className="text-[9px] text-slate-500">
+                        Specimen: {labOrder.specimenType || '—'}
                       </span>
                     </div>
-
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs border-collapse min-w-[520px]">
-                        <thead>
-                          <tr className="border-b border-slate-300 text-slate-600 text-[11px] font-semibold">
-                            <th className="py-2 px-2">Investigation Parameter</th>
-                            <th className="py-2 px-2 text-right">Observed Value</th>
-                            <th className="py-2 px-2">Units</th>
-                            <th className="py-2 px-2">Reference Range</th>
-                            <th className="py-2 px-2 text-center">Status</th>
-                            <th className="py-2 px-2">Remarks</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200">
-                          {paramList.map((param, pIdx) => {
-                            const isAbnormal = param.flag !== 'normal';
-                            const isCritical = param.flag === 'critical';
-                            return (
-                              <tr
-                                key={pIdx}
-                                className={
-                                  isCritical
-                                    ? 'bg-rose-50/70 font-semibold'
-                                    : isAbnormal
-                                    ? 'bg-amber-50/50'
-                                    : ''
-                                }
+                    <table className="w-full border-collapse text-left text-[10px]">
+                      <thead>
+                        <tr className="border-y border-slate-300 bg-slate-50 text-[8px] uppercase tracking-wide text-slate-500">
+                          <th className="px-2 py-1.5 font-bold">Parameter</th>
+                          <th className="px-2 py-1.5 text-right font-bold">Result</th>
+                          <th className="px-2 py-1.5 font-bold">Unit</th>
+                          <th className="px-2 py-1.5 font-bold">Reference range</th>
+                          <th className="px-2 py-1.5 text-center font-bold">Flag</th>
+                          <th className="px-2 py-1.5 font-bold">Remarks</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {paramList.map((param, pIdx) => {
+                          const abnormal = param.flag !== 'normal';
+                          const critical = param.flag === 'critical';
+                          return (
+                            <tr key={pIdx} className={critical ? 'bg-rose-50/60' : ''}>
+                              <td className="px-2 py-1.5 font-medium text-slate-900">
+                                {param.parameterName}
+                              </td>
+                              <td
+                                className={`px-2 py-1.5 text-right font-mono font-bold ${
+                                  critical
+                                    ? 'text-rose-700'
+                                    : abnormal
+                                    ? 'text-amber-700'
+                                    : 'text-slate-900'
+                                }`}
                               >
-                                <td className="py-2 px-2 font-medium text-slate-900">
-                                  {param.parameterName}
-                                </td>
-                                <td
-                                  className={`py-2 px-2 text-right font-mono font-bold ${
-                                    isCritical
+                                {param.value}
+                              </td>
+                              <td className="px-2 py-1.5 font-mono text-slate-600">
+                                {param.unit || '—'}
+                              </td>
+                              <td className="px-2 py-1.5 font-mono text-slate-600">
+                                {param.normalRangeText || '—'}
+                              </td>
+                              <td className="px-2 py-1.5 text-center text-[9px] font-bold uppercase">
+                                <span
+                                  className={
+                                    param.flag === 'normal'
+                                      ? 'text-emerald-700'
+                                      : critical
                                       ? 'text-rose-700'
-                                      : isAbnormal
-                                      ? 'text-amber-700'
-                                      : 'text-slate-900'
-                                  }`}
+                                      : 'text-amber-700'
+                                  }
                                 >
-                                  {param.value}
-                                </td>
-                                <td className="py-2 px-2 text-slate-600 font-mono text-[11px]">
-                                  {param.unit}
-                                </td>
-                                <td className="py-2 px-2 text-slate-600 font-mono text-[11px]">
-                                  {param.normalRangeText}
-                                </td>
-                                <td className="py-2 px-2 text-center">
-                                  <span
-                                    className={`inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
-                                      param.flag === 'normal'
-                                        ? 'bg-emerald-100 text-emerald-800'
-                                        : param.flag === 'high'
-                                        ? 'bg-amber-100 text-amber-800'
-                                        : param.flag === 'low'
-                                        ? 'bg-sky-100 text-sky-800'
-                                        : 'bg-rose-100 text-rose-800'
-                                    }`}
-                                  >
-                                    {param.flag}
-                                  </span>
-                                </td>
-                                <td className="py-2 px-2 text-slate-500 text-[11px] italic">
-                                  {param.notes || '-'}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                                  {param.flag === 'normal' ? 'Normal' : param.flag}
+                                </span>
+                              </td>
+                              <td className="px-2 py-1.5 text-slate-500">{param.notes || '—'}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 ))}
 
                 {labOrder.pathologistNotes && (
-                  <div className="border border-slate-300 rounded-lg p-4 bg-slate-50">
-                    <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide mb-1">
-                      Pathologist Diagnostic Interpretation:
-                    </h4>
-                    <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
+                  <div className="border-t border-slate-200 pt-2">
+                    <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                      Pathologist interpretation
+                    </div>
+                    <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-800">
                       {labOrder.pathologistNotes}
                     </p>
                   </div>
                 )}
-              </div>
+              </section>
             )}
 
-            {/* RADIOLOGY RESULTS CONTENT */}
+            {/* Radiology content */}
             {type === 'radiology' && radiologyOrder && (
-              <div className="relative z-10 space-y-5 mb-8 text-xs leading-relaxed">
-                <div className="border-b border-slate-300 pb-2 flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900">
-                    Radiology Examination Findings
-                  </h2>
-                  <span className="font-mono text-slate-600 text-xs">
-                    Modality: {radiologyOrder.modality} · {radiologyOrder.examName}
-                  </span>
+              <section className="mt-5 space-y-3.5 text-[11px] leading-relaxed">
+                <div className="border-b border-slate-300 pb-1.5">
+                  <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
+                    Examination findings
+                  </h3>
                 </div>
 
                 <div>
-                  <h3 className="font-bold text-slate-900 uppercase text-[11px] mb-1">Technique:</h3>
-                  <p className="text-slate-700">
-                    Digital projection radiograph/reconstruction acquired using {header.name} RIS/PACS interface. Lossless DICOM archiving verified ({radiologyOrder.compressionSyntax || 'JPEG-LS Lossless'}).
+                  <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                    Findings
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap text-slate-800">
+                    {radiologyOrder.findings || 'No findings recorded.'}
                   </p>
                 </div>
 
                 <div>
-                  <h3 className="font-bold text-slate-900 uppercase text-[11px] mb-1">Detailed Findings:</h3>
-                  <div className="text-slate-800 whitespace-pre-wrap leading-relaxed bg-slate-50 p-3 rounded border border-slate-200">
-                    {radiologyOrder.findings ||
-                      'Examination completed. No acute traumatic or infiltrative changes identified.'}
+                  <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                    Impression
                   </div>
-                </div>
-
-                <div className="border-t border-slate-200 pt-3">
-                  <h3 className="font-bold text-slate-900 uppercase text-[11px] mb-1">
-                    Radiological Impression:
-                  </h3>
-                  <div className="text-slate-900 font-semibold whitespace-pre-wrap bg-teal-50/60 border border-teal-200 p-3 rounded">
-                    {radiologyOrder.impression || 'Unremarkable study.'}
-                  </div>
+                  <p className="mt-1 whitespace-pre-wrap font-semibold text-slate-900">
+                    {radiologyOrder.impression || 'No impression recorded.'}
+                  </p>
                 </div>
 
                 {radiologyOrder.recommendations && (
                   <div>
-                    <h3 className="font-bold text-slate-900 uppercase text-[11px] mb-1">
-                      Recommendations:
-                    </h3>
-                    <p className="text-slate-700 italic">{radiologyOrder.recommendations}</p>
+                    <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                      Recommendation
+                    </div>
+                    <p className="mt-1 text-slate-700">{radiologyOrder.recommendations}</p>
                   </div>
                 )}
-              </div>
+              </section>
             )}
 
-            {/* PHARMACY PRESCRIPTION / DISPENSING CONTENT */}
+            {/* Pharmacy content */}
             {type === 'pharmacy' && prescription && (
-              <div className="relative z-10 space-y-5 mb-8 text-xs">
-                <div className="border-b border-slate-300 pb-2 flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                    <Pill className="w-4 h-4 text-[#022759]" />
-                    <span>Certified Prescription &amp; Dispensing Summary</span>
-                  </h2>
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                      prescription.validationStatus === 'verified'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
-                  >
-                    {prescription.validationStatus === 'verified' ? 'Pharmacist Verified' : 'Pending Review'}
+              <section className="mt-5 space-y-3">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-300 pb-1.5">
+                  <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
+                    <Pill className="h-3.5 w-3.5" /> Medication and dispensing
+                  </h3>
+                  <span className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">
+                    {prescription.validationStatus === 'verified' ? 'Verified' : 'Pending review'}
                   </span>
                 </div>
+                <table className="w-full border-collapse text-left text-[10px]">
+                  <thead>
+                    <tr className="border-y border-slate-300 bg-slate-50 text-[8px] uppercase tracking-wide text-slate-500">
+                      <th className="px-2 py-1.5 font-bold">Medication</th>
+                      <th className="px-2 py-1.5 font-bold">Dosage &amp; regimen</th>
+                      <th className="px-2 py-1.5 text-right font-bold">Dispensed</th>
+                      <th className="px-2 py-1.5 font-bold">Directions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {prescription.items.map((item, index) => (
+                      <tr key={index}>
+                        <td className="px-2 py-1.5 font-semibold text-slate-900">
+                          {item.medicineName}{' '}
+                          <span className="font-normal text-slate-500">({item.strength})</span>
+                        </td>
+                        <td className="px-2 py-1.5 text-slate-700">
+                          {item.dosage} · {item.frequency} · {item.duration}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono font-bold text-slate-900">
+                          {item.quantityDispensed}/{item.quantityRequested}
+                        </td>
+                        <td className="px-2 py-1.5 text-slate-600">{item.directions}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {prescription.notes && (
+                  <div className="border-t border-slate-200 pt-2">
+                    <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                      Pharmacist notes
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-800">{prescription.notes}</p>
+                  </div>
+                )}
+                {prescription.attachmentName && (
+                  <div className="inline-flex items-center gap-1.5 border border-slate-200 bg-slate-50 px-2.5 py-1 text-[9px] font-mono text-slate-600">
+                    <FileCheck2 className="h-3 w-3" />
+                    Attached prescription: {prescription.attachmentName}
+                  </div>
+                )}
+              </section>
+            )}
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse min-w-[520px]">
+            {/* Receipt content */}
+            {type === 'receipt' && receiptData && (
+              <section className="mt-5 space-y-3 text-[10px]">
+                <div className="grid grid-cols-2 gap-3 border border-slate-300 p-3 sm:grid-cols-4">
+                  <InfoCell label="Receipt number" value={receiptData.receiptNumber} mono />
+                  <InfoCell
+                    label="Invoice reference"
+                    value={receiptData.invoiceNumber || receiptData.invoiceId}
+                    mono
+                  />
+                  <InfoCell label="Transaction reference" value={receiptData.transactionRef} mono />
+                  <InfoCell
+                    label="Amount paid"
+                    value={`${tenant.currency || 'GHS'} ${Number(receiptData.amount || 0).toFixed(2)}`}
+                    mono
+                  />
+                </div>
+                {Array.isArray(receiptData.invoice?.items) && receiptData.invoice.items.length > 0 && (
+                  <table className="w-full border-collapse text-left text-[10px]">
                     <thead>
-                      <tr className="border-b border-slate-300 text-slate-600 text-[11px] font-semibold">
-                        <th className="py-2 px-2">Medication</th>
-                        <th className="py-2 px-2">Dosage &amp; Regimen</th>
-                        <th className="py-2 px-2 text-right">Dispensed / Prescribed</th>
-                        <th className="py-2 px-2">Counseling Directions</th>
+                      <tr className="border-y border-slate-300 bg-slate-50 text-[8px] uppercase tracking-wide text-slate-500">
+                        <th className="px-2 py-1.5 font-bold">Service</th>
+                        <th className="px-2 py-1.5 text-center font-bold">Qty</th>
+                        <th className="px-2 py-1.5 text-right font-bold">Amount</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {prescription.items.map((it, idx) => (
-                        <tr key={idx}>
-                          <td className="py-2 px-2 font-bold text-slate-900">
-                            {it.medicineName}{' '}
-                            <span className="font-normal text-slate-500">({it.strength})</span>
-                          </td>
-                          <td className="py-2 px-2 text-slate-700">
-                            {it.dosage} · {it.frequency} · {it.duration}
-                          </td>
-                          <td className="py-2 px-2 text-right font-mono font-bold">
-                            {it.quantityDispensed}/{it.quantityRequested}
-                          </td>
-                          <td className="py-2 px-2 text-slate-600 italic">{it.directions}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {prescription.notes && (
-                  <div className="border border-slate-200 rounded-lg p-3 bg-slate-50">
-                    <span className="font-bold text-slate-900 uppercase text-[10px] block mb-0.5">
-                      Pharmacist Clinical Notes:
-                    </span>
-                    <p className="text-slate-700">{prescription.notes}</p>
-                  </div>
-                )}
-
-                {prescription.attachmentName && (
-                  <div className="inline-flex items-center gap-1.5 text-[11px] font-mono bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-1.5 rounded-lg">
-                    <FileCheck2 className="w-3.5 h-3.5" />
-                    <span>Attached Prescription Document On File: {prescription.attachmentName}</span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* OFFICIAL RECEIPT / INVOICE CONTENT */}
-            {type === 'receipt' && receiptData && (
-              <div className="relative z-10 space-y-5 mb-8 text-xs">
-                <div className="border-b border-slate-300 pb-2 flex items-center justify-between">
-                  <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900">
-                    Payment Receipt
-                  </h2>
-                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
-                    SETTLED
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 bg-slate-50 border border-slate-200 rounded-lg p-4">
-                  <div>
-                    <span className="text-slate-500 block text-[11px]">Receipt Number</span>
-                    <span className="font-mono font-bold text-[#022759]">{receiptData.receiptNumber}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[11px]">Invoice Reference</span>
-                    <span className="font-mono font-semibold text-slate-900">{receiptData.invoiceNumber || receiptData.invoiceId}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[11px]">Transaction Ref</span>
-                    <span className="font-mono text-slate-800">{receiptData.transactionRef}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[11px]">Amount Paid</span>
-                    <span className="font-mono font-extrabold text-emerald-700 text-sm">
-                      {tenant.currency || 'GHS'} {Number(receiptData.amount || 0).toFixed(2)}
-                    </span>
-                  </div>
-                </div>
-
-                {Array.isArray(receiptData.invoice?.items) && receiptData.invoice.items.length > 0 && (
-                  <div className="overflow-hidden rounded-lg border border-slate-200">
-                    <table className="w-full text-left text-[11px]">
-                      <thead className="bg-slate-50 text-slate-500">
-                        <tr>
-                          <th className="px-3 py-2 font-semibold">Procedure / service</th>
-                          <th className="px-3 py-2 text-center font-semibold">Qty</th>
-                          <th className="px-3 py-2 text-right font-semibold">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {receiptData.invoice.items.map((item: { id?: string; description?: string; quantity?: number; total?: number }, index: number) => (
+                      {receiptData.invoice.items.map(
+                        (
+                          item: { id?: string; description?: string; quantity?: number; total?: number },
+                          index: number
+                        ) => (
                           <tr key={item.id || index}>
-                            <td className="px-3 py-2 font-medium text-slate-800">
+                            <td className="px-2 py-1.5 text-slate-800">
                               {item.description || 'Diagnostic service'}
                             </td>
-                            <td className="px-3 py-2 text-center font-mono text-slate-600">
+                            <td className="px-2 py-1.5 text-center font-mono text-slate-600">
                               {Number(item.quantity || 1)}
                             </td>
-                            <td className="px-3 py-2 text-right font-mono font-semibold text-slate-900">
+                            <td className="px-2 py-1.5 text-right font-mono font-semibold text-slate-900">
                               {tenant.currency || 'GHS'} {Number(item.total || 0).toFixed(2)}
                             </td>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        )
+                      )}
+                    </tbody>
+                  </table>
                 )}
-
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-3 border border-slate-300 px-3 py-2 text-[10px]">
                   <span className="text-slate-500">
                     Invoice total{' '}
                     <strong className="font-mono text-slate-900">
-                      {tenant.currency || 'GHS'} {Number(receiptData.invoice?.total ?? receiptData.amount ?? 0).toFixed(2)}
+                      {tenant.currency || 'GHS'}{' '}
+                      {Number(receiptData.invoice?.total ?? receiptData.amount ?? 0).toFixed(2)}
                     </strong>
                   </span>
                   <span className="text-slate-500">
                     Balance{' '}
                     <strong className="font-mono text-slate-900">
-                      {tenant.currency || 'GHS'} {Number(receiptData.invoice?.balance ?? 0).toFixed(2)}
+                      {tenant.currency || 'GHS'}{' '}
+                      {Number(receiptData.invoice?.balance ?? 0).toFixed(2)}
                     </strong>
                   </span>
-                  <span className="rounded bg-emerald-50 px-2 py-1 font-bold uppercase text-emerald-700">
-                    {receiptData.method?.replace(/_/g, ' ') || 'payment'}
+                  <span className="font-bold uppercase text-slate-700">
+                    {receiptData.method?.replace(/_/g, ' ') || 'Payment'}
                   </span>
                 </div>
-              </div>
+              </section>
             )}
 
-            {type === 'receipt' ? (
-              <div className="relative z-10 mt-6 border-t border-slate-200 pt-5">
-                <div className="flex flex-col items-center gap-2 text-center">
-                  <div className="text-[11px] font-semibold text-slate-700">
-                    Thank you for choosing {header.name}
-                  </div>
-                  <div className="text-[10px] text-slate-600">
-                    Authorized by:{' '}
-                    <strong className="font-semibold text-slate-800">
-                      {receiptData?.authorizedName || receiptData?.cashierName || performer.fullName}
-                    </strong>
-                  </div>
-                  <QrCodeSvg value={verificationUrl} size={82} />
-                  <div className="font-mono text-[10px] text-slate-500">
-                    Scan to verify · {verificationCode}
-                  </div>
-                  <div className="text-[9px] text-slate-400">
-                    {header.name} · Tel: {header.phone} · Email: {header.email}
-                  </div>
-                  <div className="mt-1 border-t border-slate-100 pt-2 text-center text-[9px] font-semibold text-slate-400">
-                    Developed by Epahubb Consult · epahubb.com · +233570364383
-                  </div>
+            {/* QR verification and reporting clinician */}
+            <footer className="mt-auto grid grid-cols-1 items-end gap-5 border-t-2 border-[#0f2744] pt-4 sm:grid-cols-[auto_1fr]">
+              <div className="order-2 flex flex-col items-start sm:order-1">
+                <QrCodeSvg value={verificationUrl} size={78} />
+                <div className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                  Scan to verify
                 </div>
+                <div className="font-mono text-[8px] text-slate-500">{verificationCode}</div>
               </div>
-            ) : (
-              <div className="relative z-10 border-t-2 border-slate-900 pt-5 mt-6 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <SignatureDisplay {...performer} />
-                  <SignatureDisplay {...verifier} />
-                </div>
+              <div className="order-1 sm:order-2">
+                <SignatureBlock signatory={signatory} deliveredAt={deliveredAt || signatory.timestamp} />
+              </div>
+            </footer>
 
-                <div className="rounded-xl border border-slate-200 bg-slate-900 text-white p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[11px]">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-1.5 text-teal-300 font-bold">
-                      <ShieldCheck className="w-4 h-4 shrink-0" />
-                      <span>CRYPTOGRAPHIC ANTI-TAMPER SEAL · SCAN QR OR BARCODE TO VERIFY</span>
-                    </div>
-                    <div className="font-mono text-[10px] text-slate-300 break-all">
-                      Verify Code: <strong className="text-white">{verificationCode}</strong> · SHA-256 Digest:{' '}
-                      <span className="text-teal-300">{securityHash}</span>
-                    </div>
-                    <div className="text-[10px] text-slate-400">
-                      Issued by {header.name} · Tel: {header.phone} · Email: {header.email} · Ghana Data Protection Act (Act 843) Compliant
-                    </div>
-                  </div>
-                  <div className="shrink-0 font-mono text-[10px] text-teal-300 sm:text-right">
-                    {verificationUrl}
-                  </div>
-                </div>
-              </div>
-            )}
-            {type !== 'receipt' && (
-              <div className="relative z-10 mt-4 border-t border-slate-200 pt-2 text-center text-[9px] font-semibold text-slate-400">
-                Developed by Epahubb Consult · epahubb.com · +233570364383
-              </div>
-            )}
+            <div className="mt-4 border-t border-slate-200 pt-2 text-center text-[8px] text-slate-400">
+              {header.name} · {header.address} · {header.phone} · {header.email}
+            </div>
           </div>
         </div>
       </div>

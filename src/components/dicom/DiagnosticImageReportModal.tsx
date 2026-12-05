@@ -21,15 +21,14 @@ import { Patient, RadiologyOrder, Tenant } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { drawAnatomicalSlice, RenderPlane } from './dicomRenderEngine';
 import { QrCodeSvg } from '../common/QrCodeSvg';
-import { BarcodeSvg } from '../common/BarcodeSvg';
 import { ReportVerificationModal } from '../common/ReportVerificationModal';
 import {
   buildReportVerificationCode,
   buildReportVerificationUrl,
-  computeDeterministicHexDigest,
   getFacilityReportHeader,
   resolveStaffProfile
 } from '../../utils/reportSecurity';
+import QRCode from 'qrcode';
 
 interface DiagnosticImageReportModalProps {
   order: RadiologyOrder;
@@ -82,29 +81,6 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     () => buildReportVerificationUrl(verificationCode),
     [verificationCode]
   );
-
-  const securityHash = useMemo(
-    () =>
-      order.securityHash ||
-      computeDeterministicHexDigest(
-        `RAD|${tenant?.id || order.tenantId}|${order.accessionNumber}|${order.verifiedAt || order.createdAt}`
-      ),
-    [order.securityHash, tenant?.id, order.tenantId, order.accessionNumber, order.verifiedAt, order.createdAt]
-  );
-
-  const technologist = useMemo(() => {
-    const prof = resolveStaffProfile(
-      order.technologistName,
-      staffPool,
-      tenant?.id || order.tenantId,
-      ['radiologist']
-    );
-    return {
-      name: order.technologistName || prof.name,
-      licenseNumber: prof.licenseNumber,
-      signatureDataUrl: order.technologistSignature || prof.signatureDataUrl
-    };
-  }, [order.technologistName, order.technologistSignature, order.tenantId, tenant?.id, staffPool]);
 
   const radiologist = useMemo(() => {
     const hint = order.verifiedBy || order.reportedBy || 'Consultant Radiologist';
@@ -177,42 +153,60 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     ctx.restore();
   }, [order.id, currentSeries, currentSlice, sliceIdx, totalSlices, imageReadyTick]);
 
-  const handleDownloadHtmlReport = () => {
+  const handleDownloadHtmlReport = async () => {
     const findingsText = (order.findings || 'Report pending verification.').replace(/</g, '&lt;');
     const impressionText = (order.impression || 'Awaiting verified diagnostic impression.').replace(/</g, '&lt;');
     const recommendationsText = (order.recommendations || 'Clinical correlation recommended.').replace(/</g, '&lt;');
     const patName = patient ? `${patient.firstName} ${patient.lastName}` : 'Patient';
+    const deliveredAt = order.releasedAt || order.verifiedAt || order.reportedAt;
 
     const logoBlock = header.logoUrl
-      ? `<img src="${header.logoUrl}" alt="${header.name}" style="width:56px;height:56px;object-fit:contain;border:1px solid #e2e8f0;border-radius:10px;padding:4px;background:#fff;" />`
-      : `<div style="width:52px;height:52px;border-radius:10px;background:#022759;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:20px;">${header.logoText}</div>`;
+      ? `<img src="${header.logoUrl}" alt="${header.name}" style="width:60px;height:60px;object-fit:contain;border:1px solid #cbd5e1;border-radius:8px;padding:3px;background:#fff;" />`
+      : `<div style="width:60px;height:60px;border-radius:8px;background:#0f2744;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:20px;">${header.logoText}</div>`;
 
     const radSigImg = radiologist.signatureDataUrl
-      ? `<img src="${radiologist.signatureDataUrl}" alt="${radiologist.name}" style="max-height:46px;max-width:180px;object-fit:contain;" />`
-      : `<div style="font-family:Georgia,serif;font-style:italic;font-size:18px;font-weight:700;color:#022759;">${radiologist.name}</div>`;
+      ? `<img src="${radiologist.signatureDataUrl}" alt="${radiologist.name}" style="max-height:52px;max-width:210px;object-fit:contain;" />`
+      : `<div style="font-family:Georgia,serif;font-style:italic;font-size:18px;font-weight:700;color:#0f2744;">${radiologist.name}</div>`;
 
-    const techSigImg = technologist.signatureDataUrl
-      ? `<img src="${technologist.signatureDataUrl}" alt="${technologist.name}" style="max-height:46px;max-width:180px;object-fit:contain;" />`
-      : `<div style="font-family:Georgia,serif;font-style:italic;font-size:18px;font-weight:700;color:#022759;">${technologist.name}</div>`;
+    let qrSvg = '';
+    try {
+      qrSvg = await QRCode.toString(verificationUrl, { type: 'svg', margin: 1, width: 96 });
+    } catch {
+      qrSvg = '';
+    }
 
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Diagnostic Report ${order.accessionNumber}</title>
+<title>Radiology Report ${order.accessionNumber}</title>
 <style>
-  body { font-family: Arial, sans-serif; color: #0f172a; margin: 32px; line-height: 1.55; }
-  .header { border-bottom: 2px solid #022759; padding-bottom: 14px; margin-bottom: 20px; display: flex; justify-content: space-between; gap: 16px; }
+  @page { size: A4; margin: 14mm; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; line-height: 1.5; }
+  .header { display: flex; justify-content: space-between; gap: 18px; border-bottom: 2px solid #0f2744; padding-bottom: 12px; }
   .brand-row { display: flex; align-items: flex-start; gap: 14px; }
-  .brand { font-size: 20px; font-weight: 800; color: #022759; text-transform: uppercase; }
-  .contact { font-size: 12px; color: #475569; margin-top: 4px; }
-  .meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; margin-bottom: 20px; font-size: 13px; }
-  .section { margin-bottom: 18px; }
-  .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; font-weight: 700; margin-bottom: 4px; }
-  .box { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; background: #ffffff; white-space: pre-line; font-size: 14px; }
-  .sigs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 24px; }
-  .sigbox { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; background: #f8fafc; font-size: 12px; }
-  .seal { margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: #0f172a; color: #cbd5e1; font-family: monospace; font-size: 11px; }
+  .brand { font-size: 20px; font-weight: 800; color: #0f2744; text-transform: uppercase; line-height: 1.15; }
+  .contact { font-size: 10px; color: #475569; margin-top: 4px; line-height: 1.5; }
+  .ref { text-align: right; font-size: 10px; color: #475569; white-space: nowrap; }
+  .ref strong { color: #0f2744; }
+  .title { text-align: center; margin: 18px 0 4px; font-size: 13px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase; color: #0f2744; }
+  .subtitle { text-align: center; font-size: 10px; color: #64748b; margin-bottom: 14px; }
+  .meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid #cbd5e1; margin-bottom: 14px; }
+  .cell { padding: 6px 8px; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+  .label { font-size: 8px; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b; font-weight: 700; }
+  .value { font-size: 11px; font-weight: 600; margin-top: 2px; }
+  .section { margin-bottom: 12px; }
+  .section h3 { font-size: 9px; text-transform: uppercase; letter-spacing: 0.12em; color: #64748b; margin: 0 0 4px; }
+  .box { font-size: 11px; line-height: 1.6; white-space: pre-line; }
+  .footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; border-top: 2px solid #0f2744; padding-top: 12px; margin-top: 22px; }
+  .sig { text-align: right; min-width: 240px; }
+  .sig-role { font-size: 8px; text-transform: uppercase; letter-spacing: 0.14em; color: #64748b; font-weight: 700; }
+  .sig-line { min-height: 56px; display: flex; align-items: flex-end; justify-content: flex-end; border-bottom: 1px solid #94a3b8; padding-bottom: 4px; margin-top: 4px; }
+  .sig-name { font-size: 11px; font-weight: 700; margin-top: 4px; }
+  .sig-meta { font-size: 9px; color: #64748b; }
+  .qr { text-align: left; }
+  .qr-label { font-size: 8px; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b; margin-top: 3px; font-weight: 700; }
+  .foot { text-align: center; font-size: 8px; color: #94a3b8; margin-top: 12px; }
 </style>
 </head>
 <body>
@@ -221,57 +215,49 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
       ${logoBlock}
       <div>
         <div class="brand">${header.name}</div>
-        <div style="font-size:12px;color:#334155;">${header.tagline}</div>
-        <div class="contact">${header.address}${header.ghanaPostGps ? ` · GPS: ${header.ghanaPostGps}` : ''}<br/>Tel: ${header.phone} · Email: ${header.email} · ${header.accreditationNumber}</div>
+        <div class="contact">${header.address}${header.ghanaPostGps ? ` · GPS: ${header.ghanaPostGps}` : ''}<br/>Tel: ${header.phone} · Email: ${header.email}<br/>Accreditation: ${header.accreditationNumber}</div>
       </div>
     </div>
-    <div style="text-align:right;font-size:12px;">
-      <strong>Accession:</strong> ${order.accessionNumber}<br/>
-      <strong>Verify Code:</strong> ${verificationCode}<br/>
-      <strong>Status:</strong> ${order.status === 'verified' ? 'Verified & Final' : 'Preliminary'}
+    <div class="ref">
+      <div class="label">Report reference</div>
+      <strong>${order.accessionNumber}</strong><br/>
+      ${order.status === 'verified' ? 'Verified final report' : 'Preliminary report'}
     </div>
   </div>
+
+  <div class="title">Radiology Report</div>
+  <div class="subtitle">${order.examName} · ${order.modality}</div>
+
   <div class="meta">
-    <div><strong>Patient:</strong> ${patName} (${patient?.mrn || '—'})</div>
-    <div><strong>Age / Sex:</strong> ${patient?.age ?? '—'} yrs / ${patient?.gender || '—'}</div>
-    <div><strong>Examination:</strong> ${order.examName} (${order.modality})</div>
-    <div><strong>Referring Clinician:</strong> ${order.referringDoctor}</div>
-    <div><strong>Clinical History:</strong> ${order.clinicalHistory || '—'}</div>
-    <div><strong>Verified Date:</strong> ${order.verifiedAt ? new Date(order.verifiedAt).toLocaleString() : 'Pending Sign-off'}</div>
+    <div class="cell"><div class="label">Patient name</div><div class="value">${patName}</div></div>
+    <div class="cell"><div class="label">Patient ID</div><div class="value">${patient?.publicId || '—'}</div></div>
+    <div class="cell"><div class="label">Medical record no.</div><div class="value">${patient?.mrn || '—'}</div></div>
+    <div class="cell"><div class="label">Age / sex</div><div class="value">${patient?.age ?? '—'} yrs · ${patient?.gender || '—'}</div></div>
+    <div class="cell"><div class="label">Referred by</div><div class="value">${order.referringDoctor || '—'}</div></div>
+    <div class="cell"><div class="label">Date delivered</div><div class="value">${deliveredAt ? new Date(deliveredAt).toLocaleString() : 'Not recorded'}</div></div>
   </div>
-  <div class="section">
-    <div class="label">Findings</div>
-    <div class="box">${findingsText}</div>
-  </div>
-  <div class="section">
-    <div class="label">Radiological Impression</div>
-    <div class="box"><strong>${impressionText}</strong></div>
-  </div>
-  <div class="section">
-    <div class="label">Recommendations</div>
-    <div class="box">${recommendationsText}</div>
-  </div>
-  <div class="sigs">
-    <div class="sigbox">
-      <div class="label">Imaging Technologist / Sonographer</div>
-      <div style="border-bottom:1px solid #cbd5e1;padding:6px 0;margin-bottom:6px;">${techSigImg}</div>
-      <strong>${technologist.name}</strong><br/>
-      ${technologist.licenseNumber ? `License: ${technologist.licenseNumber}` : 'Diagnostic Imaging Unit'}
+
+  ${order.clinicalHistory ? `<div class="section"><h3>Clinical indication</h3><div class="box">${order.clinicalHistory.replace(/</g, '&lt;')}</div></div>` : ''}
+  <div class="section"><h3>Findings</h3><div class="box">${findingsText}</div></div>
+  <div class="section"><h3>Impression</h3><div class="box"><strong>${impressionText}</strong></div></div>
+  ${order.recommendations ? `<div class="section"><h3>Recommendations</h3><div class="box">${recommendationsText}</div></div>` : ''}
+
+  <div class="footer">
+    <div class="qr">
+      ${qrSvg || `<div style="font-family:monospace;font-size:10px;">${verificationCode}</div>`}
+      <div class="qr-label">Scan to verify</div>
+      <div style="font-family:monospace;font-size:8px;color:#64748b;">${verificationCode}</div>
     </div>
-    <div class="sigbox">
-      <div class="label">Certified Reporting Radiologist</div>
-      <div style="border-bottom:1px solid #cbd5e1;padding:6px 0;margin-bottom:6px;">${radSigImg}</div>
-      <strong>${radiologist.name}</strong><br/>
-      ${radiologist.licenseNumber ? `License: ${radiologist.licenseNumber}` : 'Consultant Radiologist'}
+    <div class="sig">
+      <div class="sig-role">Reporting Radiologist</div>
+      <div class="sig-line">${radSigImg}</div>
+      <div class="sig-name">${radiologist.name}</div>
+      <div class="sig-meta">${radiologist.licenseNumber ? `License / Reg: ${radiologist.licenseNumber}` : 'Consultant Radiologist'}</div>
+      <div class="sig-meta" style="margin-top:4px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;">Date delivered</div>
+      <div class="sig-meta">${deliveredAt ? new Date(deliveredAt).toLocaleString() : 'Not recorded'}</div>
     </div>
   </div>
-  <div class="seal">
-    <strong>AUTHENTICITY VERIFICATION:</strong> Code ${verificationCode} · SHA-256 Digest: ${securityHash}<br/>
-    Verify online: <a href="${verificationUrl}" style="color:#5eead4;">${verificationUrl}</a>
-  </div>
-  <div style="margin-top:20px;border-top:1px solid #e2e8f0;padding-top:8px;text-align:center;font-size:9px;color:#94a3b8;font-weight:600;">
-    Developed by Epahubb Consult · epahubb.com · +233570364383
-  </div>
+  <div class="foot">${header.name} · ${header.address} · ${header.phone} · ${header.email}</div>
 </body>
 </html>`;
 
@@ -279,7 +265,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ImagingReport-${order.accessionNumber}.html`;
+    a.download = `RadiologyReport-${order.accessionNumber}.html`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -603,69 +589,54 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
             </div>
           )}
 
-          {/* Dual Clinician Digital Signatures */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
-            <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1">
-              <div className="text-[10px] font-bold uppercase text-slate-400">Imaging Technologist</div>
-              <div className="h-9 flex items-center border-b border-slate-300 pb-1">
-                {technologist.signatureDataUrl ? (
-                  <img
-                    src={technologist.signatureDataUrl}
-                    alt={technologist.name}
-                    className="max-h-8 object-contain"
-                  />
-                ) : (
-                  <span className="font-serif italic font-bold text-sm text-[#022759]">{technologist.name}</span>
-                )}
+          {/* Reporting radiologist signature and QR verification */}
+          <div className="mt-2 grid grid-cols-1 items-end gap-4 border-t-2 border-[#0f2744] pt-4 sm:grid-cols-[auto_1fr]">
+            <div className="order-2 flex flex-col items-start sm:order-1">
+              <div className="rounded border border-slate-200 bg-white p-1">
+                <QrCodeSvg value={verificationUrl} size={68} />
               </div>
-              <div className="font-bold text-slate-900">{technologist.name}</div>
-              {technologist.licenseNumber && (
-                <div className="text-[10px] font-mono text-teal-800">{technologist.licenseNumber}</div>
-              )}
+              <div className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                Scan to verify
+              </div>
+              <div className="font-mono text-[8px] text-slate-500">{verificationCode}</div>
             </div>
 
-            <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1">
-              <div className="text-[10px] font-bold uppercase text-slate-400">Reporting Radiologist</div>
-              <div className="h-9 flex items-center border-b border-slate-300 pb-1">
+            <div className="order-1 text-left sm:order-2 sm:text-right">
+              <div className="text-[9px] font-bold uppercase tracking-[0.16em] text-slate-500">
+                Reporting Radiologist
+              </div>
+              <div className="mt-1 flex h-12 items-end justify-start sm:justify-end">
                 {radiologist.signatureDataUrl ? (
                   <img
                     src={radiologist.signatureDataUrl}
                     alt={radiologist.name}
-                    className="max-h-8 object-contain"
+                    className="max-h-12 max-w-[210px] object-contain"
                   />
                 ) : (
-                  <span className="font-serif italic font-bold text-sm text-[#022759]">{radiologist.name}</span>
+                  <span className="font-serif text-lg italic tracking-wide text-[#0f2744]">
+                    {radiologist.name}
+                  </span>
                 )}
               </div>
-              <div className="font-bold text-slate-900">{radiologist.name}</div>
-              {radiologist.licenseNumber && (
-                <div className="text-[10px] font-mono text-teal-800">{radiologist.licenseNumber}</div>
-              )}
-            </div>
-          </div>
-
-          {/* Scannable QR Code + Barcode Authentication Footer */}
-          <div className="p-3 rounded-xl border border-slate-200 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="bg-white p-1 rounded">
-                <QrCodeSvg value={verificationUrl} size={46} />
-              </div>
-              <div className="space-y-0.5">
-                <div className="text-[10px] font-mono text-teal-300 font-bold">
-                  {verificationCode}
+              <div className="mt-1 border-t border-slate-400 pt-1.5">
+                <div className="text-[11px] font-bold text-slate-900">{radiologist.name}</div>
+                <div className="text-[9px] text-slate-600">
+                  {radiologist.licenseNumber
+                    ? `License / Reg: ${radiologist.licenseNumber}`
+                    : 'Consultant Radiologist'}
                 </div>
-                <div className="bg-white px-1.5 py-0.5 rounded inline-block">
-                  <BarcodeSvg value={order.accessionNumber} width={110} height={24} showText={false} />
+                <div className="mt-1 text-[8px] font-bold uppercase tracking-wide text-slate-500">
+                  Date delivered
+                </div>
+                <div className="text-[9px] font-mono text-slate-700">
+                  {order.releasedAt || order.verifiedAt || order.reportedAt
+                    ? new Date(
+                        order.releasedAt || order.verifiedAt || order.reportedAt || ''
+                      ).toLocaleString()
+                    : 'Not recorded'}
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowVerifyModal(true)}
-              className="px-3 py-1.5 rounded-lg bg-[#0d9488] hover:bg-teal-600 text-white text-[11px] font-bold cursor-pointer"
-            >
-              Authenticate Seal
-            </button>
           </div>
         </div>
       </div>
