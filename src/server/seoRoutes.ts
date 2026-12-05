@@ -43,7 +43,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
     page: 'home',
     title: 'Focus Medical Diagnostics | Healthcare & Diagnostic Facility Management Software',
     description:
-      'Focus Medical Diagnostics is multi-tenant software for diagnostic centres in Ghana: laboratory information management, radiology workflow, PACS integration, pharmacy POS, billing and patient portals.',
+      'Focus Medical Diagnostics provides reliable radiology and laboratory diagnostic services, delivering accurate results, advanced imaging, and quality patient-centred healthcare.',
     h1: 'Healthcare and diagnostic facility management software',
     intro:
       'Focus Medical Diagnostics brings laboratory, radiology, pharmacy, billing and patient administration into one facility-scoped platform. It is built by Epahubb Consult for diagnostic centres, laboratories, imaging facilities and pharmacies, with the workflows and payment methods used in Ghana.',
