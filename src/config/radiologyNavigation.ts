@@ -71,6 +71,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'admin_website', label: 'Website Content', icon: Globe, permission: 'platform.branding.manage' },
     { id: 'admin_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
+    { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare },
     { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp, permission: 'referral.manage' },
     { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage' },
     { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette },
