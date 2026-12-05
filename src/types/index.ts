@@ -178,6 +178,47 @@ export interface NotificationTemplate {
 
 export type NotificationTemplates = Record<NotificationTemplateKey, NotificationTemplate>;
 
+export interface SmtpSettingsView {
+  enabled: boolean;
+  host: string;
+  port: number;
+  secure: boolean;
+  username: string;
+  fromName: string;
+  fromEmail: string;
+  replyTo: string;
+  hasPassword: boolean;
+}
+
+export interface SmtpSettingsInput extends Omit<SmtpSettingsView, 'hasPassword'> {
+  password?: string;
+}
+
+export interface MessagingSettingsView {
+  mnotifyEnabled: boolean;
+  mnotifySenderId: string;
+  mnotifyConfigured: boolean;
+  whatsappEnabled: boolean;
+  whatsappBusinessNumber: string;
+  whatsappConfigured: boolean;
+  telegramEnabled: boolean;
+  telegramChatId: string;
+  telegramConfigured: boolean;
+}
+
+export interface MessagingSettingsInput {
+  mnotifyEnabled?: boolean;
+  mnotifyApiKey?: string;
+  mnotifySenderId?: string;
+  whatsappEnabled?: boolean;
+  whatsappPhoneNumberId?: string;
+  whatsappBusinessNumber?: string;
+  whatsappAccessToken?: string;
+  telegramEnabled?: boolean;
+  telegramBotToken?: string;
+  telegramChatId?: string;
+}
+
 export type PortalType =
   | 'website'
   | 'login'

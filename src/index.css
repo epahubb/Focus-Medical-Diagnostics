@@ -909,3 +909,14 @@ html.dark .tc-portal .tc-stage textarea {
 .tc-portal aside nav button[aria-current='page'] * {
   color: #ffffff !important;
 }
+/* Table actions render as compact icons; the accessible name stays on the
+   button title/aria-label and the label remains available to screen readers. */
+.tc-portal table .row-action-label {
+  display: none;
+}
+
+.tc-portal table .row-action {
+  gap: 0;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}

@@ -93,7 +93,7 @@ import {
 import {
   generateTemporaryPassword,
   resolvePatientPortalId,
-  resolvePublicId
+  resolveUserPublicId
 } from './publicIds.ts';
 import {
   dispatchTenantNotification,
@@ -3116,7 +3116,7 @@ apiRouter.post('/auth/claim-admin', async (req: Request, res: Response) => {
     } else {
       activeAdminRow = {
         id: 'usr-super-1',
-        publicId: await resolvePublicId('user'),
+        publicId: await resolveUserPublicId('super_admin'),
         tenantId: 'tenant-epahubb',
         branchId: 'br-epa-1',
         name,
@@ -3171,7 +3171,7 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
     await ensureDbReady();
     const identifier = asTrimmedString(req.body?.email ?? req.body?.identifier, 160);
     const email = identifier.toLowerCase();
-    const loginByPublicId = /^\d{6}$/.test(identifier);
+    const loginByPublicId = /^\d{3,6}$/.test(identifier);
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const key = loginKey(req, identifier || 'unknown');
 
@@ -4573,7 +4573,7 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
       physician: 'bg-sky-700'
     };
 
-    const publicId = await resolvePublicId('user', req.body?.publicId);
+    const publicId = await resolveUserPublicId(role, req.body?.publicId);
     const newUserRow = {
       id: req.body?.id && assertValidId(req.body.id) ? req.body.id : `usr-${Date.now()}`,
       publicId,
@@ -5321,7 +5321,7 @@ apiRouter.post('/tenants', async (req: Request, res: Response) => {
     };
 
     const adminUserId = `usr-admin-${Date.now()}`;
-    const adminPublicId = await resolvePublicId('user');
+    const adminPublicId = await resolveUserPublicId('org_admin');
     const adminUserRow = {
       id: adminUserId,
       publicId: adminPublicId,
@@ -5611,7 +5611,7 @@ apiRouter.post('/public/register-facility', async (req: Request, res: Response) 
     };
 
     const adminUserId = `usr-admin-${Date.now()}`;
-    const adminPublicId = await resolvePublicId('user');
+    const adminPublicId = await resolveUserPublicId('org_admin');
     const adminUserRow = {
       id: adminUserId,
       publicId: adminPublicId,
@@ -5785,7 +5785,7 @@ apiRouter.post('/public/register-physician', async (req: Request, res: Response)
     await setPublicRlsContext({ flow: true, tenantId: primaryTenant.id });
     const nowIso = new Date().toISOString();
     const newUserId = `usr-phys-${Date.now()}`;
-    const publicId = await resolvePublicId('user');
+    const publicId = await resolveUserPublicId('physician');
     const newUserRow = {
       id: newUserId,
       publicId,
@@ -7253,6 +7253,10 @@ apiRouter.put('/facility/notification-templates', async (req: Request, res: Resp
     await ensureDbReady();
     const authz = await requirePermission(req, res, 'facility.settings.manage');
     if (!authz) return;
+    if (authz.user.role !== 'super_admin') {
+      sendError(res, 403, ACCESS_DENIED_MESSAGE, 'role_forbidden');
+      return;
+    }
     const templates = sanitizeNotificationTemplates(
       (req.body as { templates?: unknown })?.templates ?? req.body
     );
@@ -7273,6 +7277,108 @@ apiRouter.put('/facility/notification-templates', async (req: Request, res: Resp
     res.json({ ok: true, templates });
   } catch (err) {
     handleRouteError(res, 'update notification templates', err);
+  }
+});
+
+apiRouter.put('/facility/messaging-settings', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'facility.settings.manage', {
+      allowRoles: ['super_admin']
+    });
+    if (!authz) return;
+    if (authz.user.role !== 'super_admin') {
+      sendError(res, 403, ACCESS_DENIED_MESSAGE, 'role_forbidden');
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rows = await db.select().from(tenants).where(eq(tenants.id, authz.user.tenantId)).limit(1);
+    const existing = rows[0];
+    if (!existing) {
+      sendError(res, 404, 'Facility not found.', 'not_found');
+      return;
+    }
+
+    const nextSecret = (value: unknown, current: string | null) => {
+      if (typeof value !== 'string') return current;
+      const trimmed = value.trim().slice(0, 500);
+      return trimmed ? trimmed : current;
+    };
+
+    await db
+      .update(tenants)
+      .set({
+        mnotifyEnabled:
+          typeof body.mnotifyEnabled === 'boolean' ? body.mnotifyEnabled : existing.mnotifyEnabled,
+        mnotifyApiKey: nextSecret(body.mnotifyApiKey, existing.mnotifyApiKey),
+        mnotifySenderId:
+          typeof body.mnotifySenderId === 'string'
+            ? asTrimmedString(body.mnotifySenderId, 11) || existing.mnotifySenderId
+            : existing.mnotifySenderId,
+        whatsappEnabled:
+          typeof body.whatsappEnabled === 'boolean'
+            ? body.whatsappEnabled
+            : existing.whatsappEnabled,
+        whatsappPhoneNumberId:
+          typeof body.whatsappPhoneNumberId === 'string'
+            ? asTrimmedString(body.whatsappPhoneNumberId, 80) || existing.whatsappPhoneNumberId
+            : existing.whatsappPhoneNumberId,
+        whatsappBusinessNumber:
+          typeof body.whatsappBusinessNumber === 'string'
+            ? asTrimmedString(body.whatsappBusinessNumber, 40) ||
+              existing.whatsappBusinessNumber
+            : existing.whatsappBusinessNumber,
+        whatsappAccessToken: nextSecret(body.whatsappAccessToken, existing.whatsappAccessToken),
+        telegramEnabled:
+          typeof body.telegramEnabled === 'boolean'
+            ? body.telegramEnabled
+            : existing.telegramEnabled,
+        telegramBotToken: nextSecret(body.telegramBotToken, existing.telegramBotToken),
+        telegramChatId:
+          typeof body.telegramChatId === 'string'
+            ? asTrimmedString(body.telegramChatId, 80) || existing.telegramChatId
+            : existing.telegramChatId,
+        updatedAt: new Date()
+      })
+      .where(eq(tenants.id, authz.user.tenantId));
+
+    const updatedRows = await db
+      .select()
+      .from(tenants)
+      .where(eq(tenants.id, authz.user.tenantId))
+      .limit(1);
+    const updated = updatedRows[0];
+    await db.insert(auditLogs).values({
+      id: `log-messaging-settings-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Messaging',
+      action: 'Updated Messaging Gateway Settings',
+      details: `SMS ${updated?.mnotifyEnabled ? 'enabled' : 'disabled'}; WhatsApp ${
+        updated?.whatsappEnabled ? 'enabled' : 'disabled'
+      }; Telegram ${updated?.telegramEnabled ? 'enabled' : 'disabled'}.`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.json({
+      ok: true,
+      settings: {
+        mnotifyEnabled: Boolean(updated?.mnotifyEnabled),
+        mnotifySenderId: updated?.mnotifySenderId || '',
+        mnotifyConfigured: Boolean(updated?.mnotifyApiKey),
+        whatsappEnabled: Boolean(updated?.whatsappEnabled),
+        whatsappBusinessNumber: updated?.whatsappBusinessNumber || '',
+        whatsappConfigured: Boolean(
+          updated?.whatsappAccessToken && updated?.whatsappPhoneNumberId
+        ),
+        telegramEnabled: Boolean(updated?.telegramEnabled),
+        telegramChatId: updated?.telegramChatId || '',
+        telegramConfigured: Boolean(updated?.telegramBotToken && updated?.telegramChatId)
+      }
+    });
+  } catch (err) {
+    handleRouteError(res, 'update messaging settings', err);
   }
 });
 
@@ -14718,7 +14824,9 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
     const nowIso = new Date().toISOString();
     const newUserId = `usr-inv-${Date.now()}-${Math.floor(Math.random() * 900)}`;
     const publicId =
-      invite.role === 'patient' ? await resolvePatientPortalId() : await resolvePublicId('user');
+      invite.role === 'patient'
+        ? await resolvePatientPortalId()
+        : await resolveUserPublicId(invite.role);
 
     const result = await db.transaction(async (tx) => {
       let linkedPatientId: string | null = null;

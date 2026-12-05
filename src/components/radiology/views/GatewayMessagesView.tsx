@@ -43,6 +43,7 @@ export const GatewayMessagesView: React.FC = () => {
   } = useApp();
   const { pushToast } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
+  const canConfigureTemplates = activeUser.role === 'super_admin';
 
   const [tab, setTab] = useState<Tab>('outbound');
   const [channel, setChannel] = useState<ChannelFilter>('all');
@@ -340,7 +341,9 @@ export const GatewayMessagesView: React.FC = () => {
             {([
               ['outbound', 'Outbound log'],
               ['inbox', `Inbox${unread > 0 ? ` (${unread})` : ''}`],
-              ['templates', 'Message templates']
+              ...(canConfigureTemplates
+                ? [['templates', 'Message templates'] as const]
+                : [])
             ] as const).map(([key, label]) => (
               <button
                 key={key}

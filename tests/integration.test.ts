@@ -2094,7 +2094,7 @@ test('32 six-digit IDs, patient portal provisioning and notification templates',
     tenantId: 'tenant-epahubb'
   });
   assert.equal(createdStaff.status, 201, JSON.stringify(createdStaff.body));
-  assert.match(createdStaff.body.user.publicId, /^\d{6}$/);
+  assert.match(createdStaff.body.user.publicId, /^\d{4}$/);
   assert.ok(Array.isArray(createdStaff.body.messageResults));
 
   const idLogin = await new Client().post('/api/auth/login', {
@@ -2103,6 +2103,18 @@ test('32 six-digit IDs, patient portal provisioning and notification templates',
   });
   assert.equal(idLogin.status, 200, JSON.stringify(idLogin.body));
   assert.equal(idLogin.body.user.publicId, createdStaff.body.user.publicId);
+
+  const createdPhysician = await admin.post('/api/users', {
+    name: 'ID Physician Test',
+    email: `id.physician.${stamp}@example.com`,
+    role: 'physician',
+    designation: 'Referring Physician',
+    password: STRONG,
+    phone: '+233240001235',
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(createdPhysician.status, 201, JSON.stringify(createdPhysician.body));
+  assert.match(createdPhysician.body.user.publicId, /^\d{3}$/);
 
   const patientId = `pat-id-${stamp}`;
   const createdPatient = await admin.post('/api/patients', {
@@ -2139,7 +2151,36 @@ test('32 six-digit IDs, patient portal provisioning and notification templates',
   assert.equal(portalUser.publicId, createdPatient.body.publicId);
   assert.equal(portalUser.role, 'patient');
 
-  const templateUpdate = await admin.put('/api/facility/notification-templates', {
+  const deniedTemplateUpdate = await admin.put('/api/facility/notification-templates', {
+    templates: {
+      'registration.patient': {
+        enabled: false,
+        channels: ['sms'],
+        emailSubject: 'Should not save',
+        emailBody: 'Should not save',
+        smsBody: 'Should not save',
+        whatsappBody: 'Should not save'
+      }
+    }
+  });
+  assert.equal(deniedTemplateUpdate.status, 403, 'only the superadmin may configure notification templates');
+
+  const deniedMessaging = await admin.put('/api/facility/messaging-settings', {
+    mnotifyEnabled: true,
+    mnotifySenderId: 'NOPE'
+  });
+  assert.equal(deniedMessaging.status, 403, 'only the superadmin may configure messaging gateways');
+
+  const savedMessaging = await superClient.put('/api/facility/messaging-settings', {
+    mnotifyEnabled: true,
+    mnotifySenderId: 'FOCUS',
+    mnotifyApiKey: 'test-mnotify-key'
+  });
+  assert.equal(savedMessaging.status, 200, JSON.stringify(savedMessaging.body));
+  assert.equal(savedMessaging.body.settings.mnotifyConfigured, true);
+  assert.equal(savedMessaging.body.settings.mnotifySenderId, 'FOCUS');
+
+  const templateUpdate = await superClient.put('/api/facility/notification-templates', {
     templates: {
       'registration.patient': {
         enabled: true,
@@ -2157,7 +2198,7 @@ test('32 six-digit IDs, patient portal provisioning and notification templates',
     'Welcome {{recipientName}}'
   );
 
-  const bootstrap = await admin.get('/api/bootstrap');
+  const bootstrap = await superClient.get('/api/bootstrap');
   const tenant = bootstrap.body.tenants.find((item: any) => item.id === 'tenant-epahubb');
   assert.equal(
     tenant.notificationTemplates['registration.patient'].smsBody,

@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, RotateCcw, Save } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
-import { roleHasPermission } from '../../../config/rbacCatalog';
 import { ACCESS_DENIED_MESSAGE } from '../../../config/accessControl';
 import {
   DEFAULT_NOTIFICATION_TEMPLATES,
@@ -10,6 +9,7 @@ import {
   NOTIFICATION_TEMPLATE_LABELS,
   resolveNotificationTemplate
 } from '../../../config/notificationTemplates';
+import { GatewayConfigurationPanel } from './GatewayConfigurationPanel';
 import type {
   NotificationChannel,
   NotificationTemplate,
@@ -65,11 +65,7 @@ export const NotificationTemplatesPanel: React.FC = () => {
   } = useApp();
   const { pushToast } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
-  const canManage = roleHasPermission(
-    activeUser.role,
-    'facility.settings.manage',
-    currentTenant.rolePermissions
-  );
+  const canManage = activeUser.role === 'super_admin';
   const [draft, setDraft] = useState<NotificationTemplates>(() =>
     buildDraft(currentTenant.notificationTemplates)
   );
@@ -152,6 +148,8 @@ export const NotificationTemplatesPanel: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <GatewayConfigurationPanel />
 
       {error && (
         <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800">

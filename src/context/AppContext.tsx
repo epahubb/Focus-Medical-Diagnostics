@@ -35,7 +35,11 @@ import {
   FacilityMessage,
   FacilityInvitation,
   ImpersonatedByInfo,
-  NotificationTemplates
+  NotificationTemplates,
+  SmtpSettingsView,
+  SmtpSettingsInput,
+  MessagingSettingsView,
+  MessagingSettingsInput
 } from '../types';
 import {
   buildReportVerificationCode,
@@ -159,6 +163,20 @@ interface AppContextType {
   saveNotificationTemplates: (
     templates: Partial<NotificationTemplates>
   ) => Promise<{ ok: boolean; error?: string; templates?: Partial<NotificationTemplates> }>;
+  getSmtpSettings: () => Promise<{
+    ok: boolean;
+    error?: string;
+    settings?: SmtpSettingsView;
+  }>;
+  saveSmtpSettings: (
+    settings: SmtpSettingsInput
+  ) => Promise<{ ok: boolean; error?: string; settings?: SmtpSettingsView }>;
+  testSmtpSettings: (
+    to: string
+  ) => Promise<{ ok: boolean; error?: string; message?: string }>;
+  saveMessagingSettings: (
+    settings: MessagingSettingsInput
+  ) => Promise<{ ok: boolean; error?: string; settings?: MessagingSettingsView }>;
   registerFacility: (
     payload: Partial<Tenant> & { adminPassword: string }
   ) => Promise<{ ok: boolean; error?: string; tenant?: Tenant; adminUser?: User }>;
@@ -2754,6 +2772,68 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, templates: nextTemplates };
   };
 
+  const getSmtpSettings: AppContextType['getSmtpSettings'] = async () => {
+    const result = await apiRequestWithResult<{ settings: SmtpSettingsView }>(
+      '/api/admin/smtp-settings',
+      'GET'
+    );
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Could not load SMTP settings.' };
+    }
+    return { ok: true, settings: result.data.settings };
+  };
+
+  const saveSmtpSettings: AppContextType['saveSmtpSettings'] = async (settings) => {
+    const result = await apiRequestWithResult<{ settings: SmtpSettingsView }>(
+      '/api/admin/smtp-settings',
+      'PUT',
+      settings
+    );
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Could not save SMTP settings.' };
+    }
+    return { ok: true, settings: result.data.settings };
+  };
+
+  const testSmtpSettings: AppContextType['testSmtpSettings'] = async (to) => {
+    const result = await apiRequestWithResult<{ message?: string }>(
+      '/api/admin/smtp-settings/test',
+      'POST',
+      { to }
+    );
+    if (!result.ok) {
+      return { ok: false, error: result.error || 'SMTP test failed.' };
+    }
+    return { ok: true, message: result.data?.message };
+  };
+
+  const saveMessagingSettings: AppContextType['saveMessagingSettings'] = async (settings) => {
+    const result = await apiRequestWithResult<{ settings: MessagingSettingsView }>(
+      '/api/facility/messaging-settings',
+      'PUT',
+      settings
+    );
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Could not save messaging settings.' };
+    }
+    const nextSettings = result.data.settings;
+    setTenants((prev) =>
+      prev.map((tenant) =>
+        tenant.id === currentTenant.id
+          ? {
+              ...tenant,
+              mnotifyEnabled: nextSettings.mnotifyEnabled,
+              mnotifySenderId: nextSettings.mnotifySenderId,
+              whatsappEnabled: nextSettings.whatsappEnabled,
+              whatsappBusinessNumber: nextSettings.whatsappBusinessNumber,
+              whatsappConfigured: nextSettings.whatsappConfigured
+            }
+          : tenant
+      )
+    );
+    return { ok: true, settings: nextSettings };
+  };
+
   const registerFacility = async (
     payload: Partial<Tenant> & { adminPassword: string }
   ): Promise<{ ok: boolean; error?: string; tenant?: Tenant; adminUser?: User }> => {
@@ -4257,6 +4337,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fetchFacilityRolePermissions,
         saveFacilityRolePermissions,
         saveNotificationTemplates,
+        getSmtpSettings,
+        saveSmtpSettings,
+        testSmtpSettings,
+        saveMessagingSettings,
         registerFacility,
         publicRegisterFacility,
         toggleTenantModule,
