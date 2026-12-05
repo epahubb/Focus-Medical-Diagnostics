@@ -10,6 +10,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
+import { ACCESS_DENIED_MESSAGE } from '../../../config/accessControl';
 import type { Tenant } from '../../../types';
 
 export const FacilitySettingsView: React.FC = () => {
@@ -133,7 +134,7 @@ export const FacilitySettingsView: React.FC = () => {
 
       {!canManage && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-800">
-          Only a Platform Super Administrator or Facility Administrator can change facility settings.
+          {ACCESS_DENIED_MESSAGE}
         </div>
       )}
 
@@ -165,7 +166,7 @@ export const FacilitySettingsView: React.FC = () => {
                 />
                 <p className="mt-1 text-[10px] text-slate-400">
                   {isSuperAdmin
-                    ? 'Only the Platform Super Administrator can change the facility name.'
+                    ? ACCESS_DENIED_MESSAGE
                     : 'Facility name is locked. Contact the Platform Super Administrator to change it.'}
                 </p>
               </div>

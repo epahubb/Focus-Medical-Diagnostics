@@ -5,6 +5,7 @@ import { LoginPage } from './components/auth/LoginPage';
 import { ReportVerificationModal } from './components/common/ReportVerificationModal';
 import { CookieConsent } from './components/common/CookieConsent';
 import { StepUpModal } from './components/common/StepUpModal';
+import { GlobalActionGuard } from './components/common/GlobalActionGuard';
 import { FacilityInviteModal } from './components/common/FacilityInviteModal';
 import { MarketingSite } from './components/marketing/MarketingSite';
 
@@ -239,6 +240,7 @@ const AppContent: React.FC = () => {
         <ReportVerificationModal initialCode={verifyCodeParam} onClose={handleCloseVerifyModal} />
       )}
       {inviteModal}
+      <GlobalActionGuard />
     </div>
   );
 };

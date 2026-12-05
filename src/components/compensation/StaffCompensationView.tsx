@@ -785,6 +785,10 @@ export const StaffCompensationView: React.FC = () => {
   };
 
   const voidSalary = async (payment: StaffSalaryPayment) => {
+    if (!canDelete) {
+      setFormError('Access denied, contact administrator.');
+      return;
+    }
     if (!window.confirm(`Void this ${payment.kind} payment of ${currentTenant.currency} ${payment.amount.toFixed(2)}?`)) {
       return;
     }
@@ -1359,7 +1363,7 @@ export const StaffCompensationView: React.FC = () => {
                           </RowAction>
                         </>
                       )}
-                      {canManageProfiles && payment.status === 'pending' && payment.payoutStatus !== 'pending' && (
+                      {canDelete && payment.status === 'pending' && payment.payoutStatus !== 'pending' && (
                         <RowAction variant="danger" onClick={() => void voidSalary(payment)}>
                           Void
                         </RowAction>

@@ -401,6 +401,7 @@ function recordAuthAudit(
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ACCESS_DENIED_MESSAGE = 'Access denied, contact administrator.';
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const SAFE_IMAGE_DATA_RE = /^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/i;
 const SAFE_PDF_DATA_RE = /^data:application\/pdf;base64,[A-Za-z0-9+/=]+$/i;
@@ -4703,7 +4704,7 @@ apiRouter.delete('/users/:id', async (req: Request, res: Response) => {
       return;
     }
     if (authUser.role !== 'super_admin' && authUser.role !== 'org_admin') {
-      sendError(res, 403, 'Only a Facility Administrator or the Platform Super Administrator may delete user accounts.', 'role_forbidden');
+      sendError(res, 403, ACCESS_DENIED_MESSAGE, 'role_forbidden');
       return;
     }
     const id = req.params.id;
@@ -7500,7 +7501,7 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
       return;
     }
     if (authz.user.role !== 'super_admin' && patient.tenantId !== authz.user.tenantId) {
-      sendError(res, 403, 'Access denied: patient belongs to another facility.', 'tenant_forbidden');
+      sendError(res, 403, ACCESS_DENIED_MESSAGE, 'tenant_forbidden');
       return;
     }
 
@@ -8444,7 +8445,7 @@ apiRouter.delete('/radiology-orders/:id', async (req: Request, res: Response) =>
       return;
     }
     if (!isTenantAllowed(authz.user, order.tenantId)) {
-      sendError(res, 403, 'Access denied: study belongs to another facility.', 'tenant_forbidden');
+      sendError(res, 403, ACCESS_DENIED_MESSAGE, 'tenant_forbidden');
       return;
     }
 
@@ -9328,7 +9329,7 @@ apiRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
       sendError(
         res,
         403,
-        'Only a Facility Administrator or the Platform Super Administrator may delete an invoice.',
+        ACCESS_DENIED_MESSAGE,
         'finance_admin_required'
       );
       return;
@@ -9643,7 +9644,7 @@ apiRouter.delete('/invoices/:id/payments/:receiptId', async (req: Request, res: 
       sendError(
         res,
         403,
-        'Only a Facility Administrator or the Platform Super Administrator may delete a receipt.',
+        ACCESS_DENIED_MESSAGE,
         'finance_admin_required'
       );
       return;
@@ -11778,7 +11779,7 @@ apiRouter.delete('/physician/referrals/:id', async (req: Request, res: Response)
       return;
     }
     if (authz.user.role !== 'super_admin' && existing.tenantId !== authz.user.tenantId) {
-      sendError(res, 403, 'Cannot delete a referral belonging to another facility.', 'tenant_forbidden');
+      sendError(res, 403, ACCESS_DENIED_MESSAGE, 'tenant_forbidden');
       return;
     }
     await db.delete(physicianReferrals).where(eq(physicianReferrals.id, id));
@@ -14290,7 +14291,7 @@ apiRouter.delete('/facility-invitations/:id', async (req: Request, res: Response
       return;
     }
     if (authUser.role !== 'super_admin' && authUser.role !== 'org_admin') {
-      res.status(403).json({ error: 'Only a Facility Administrator or the Platform Super Administrator may delete facility invitations.' });
+      res.status(403).json({ error: ACCESS_DENIED_MESSAGE });
       return;
     }
 
@@ -14307,7 +14308,7 @@ apiRouter.delete('/facility-invitations/:id', async (req: Request, res: Response
       return;
     }
     if (!isTenantAllowed(authUser, existing.tenantId)) {
-      res.status(403).json({ error: 'Cannot revoke invitations belonging to another facility.' });
+      res.status(403).json({ error: ACCESS_DENIED_MESSAGE });
       return;
     }
 
@@ -14807,29 +14808,18 @@ apiRouter.get('/documents/:id', async (req: Request, res: Response) => {
 apiRouter.delete('/documents/:id', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
-    const authUser = await getAuthenticatedUserFromRequest(req);
-    if (!authUser) {
-      sendError(res, 401, 'Authentication required.', 'unauthenticated');
-      return;
-    }
-    const allowedPermissions = await Promise.all([
-      hasTenantPermission(authUser.role, authUser.tenantId, 'patient.edit'),
-      hasTenantPermission(authUser.role, authUser.tenantId, 'facility.settings.manage')
-    ]);
-    if (!allowedPermissions.some(Boolean)) {
-      sendError(res, 403, 'You do not have permission to delete documents.', 'permission_denied');
-      return;
-    }
-    const removed = await deleteFileForTenant(req.params.id, authUser.tenantId);
+    const authz = await requirePermission(req, res, 'facility.record.delete');
+    if (!authz) return;
+    const removed = await deleteFileForTenant(req.params.id, authz.user.tenantId);
     if (!removed) {
       sendError(res, 404, 'Document not found.', 'not_found');
       return;
     }
     await db.insert(auditLogs).values({
       id: `log-file-del-${crypto.randomUUID()}`,
-      tenantId: authUser.tenantId,
-      userName: authUser.name,
-      role: authUser.designation || authUser.role,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
       module: 'Document Storage',
       action: 'Document Deleted',
       details: `Document ${req.params.id} removed from private storage.`,
@@ -15577,7 +15567,7 @@ apiRouter.delete('/staff-compensation/rates/:id', async (req: Request, res: Resp
       sendError(
         res,
         403,
-        'Only a Facility Administrator or the Platform Super Administrator may delete procedure rates.',
+        ACCESS_DENIED_MESSAGE,
         'role_forbidden'
       );
       return;

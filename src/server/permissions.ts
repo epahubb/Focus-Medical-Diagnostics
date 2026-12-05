@@ -328,6 +328,9 @@ export interface AuthzResult {
   mfaVerifiedAt: string | null;
 }
 
+/** Deliberately does not reveal which administrator role is required. */
+const ACCESS_DENIED_MESSAGE = 'Access denied, contact administrator.';
+
 /**
  * Authorises a request for a permission, optionally scoped to a tenant.
  * Returns null and writes the HTTP response when denied.
@@ -352,7 +355,7 @@ export async function requirePermission(
       permission,
       outcome: 'denied'
     });
-    sendError(res, 403, 'Your role does not permit this operation.', 'role_forbidden');
+    sendError(res, 403, ACCESS_DENIED_MESSAGE, 'role_forbidden');
     return null;
   }
 
@@ -365,7 +368,7 @@ export async function requirePermission(
       permission,
       outcome: 'denied'
     });
-    sendError(res, 403, 'You do not have permission to perform this operation.', 'permission_denied', {
+    sendError(res, 403, ACCESS_DENIED_MESSAGE, 'permission_denied', {
       requiredPermission: permission
     });
     return null;
@@ -432,6 +435,7 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'PUT', test: /^\/patients\/[^/]+$/, permission: 'patient.edit' },
   { method: 'DELETE', test: /^\/patients\/[^/]+$/, permission: 'facility.record.delete' },
   { method: 'DELETE', test: /^\/radiology-orders\/[^/]+$/, permission: 'facility.record.delete' },
+  { method: 'DELETE', test: /^\/documents\/[^/]+$/, permission: 'facility.record.delete' },
   { method: 'PUT', test: /^\/subscription-plans$/, permission: 'platform.plan.manage' },
   { method: 'PUT', test: /^\/facility\/role-permissions$/, permission: 'facility.user.manage' },
   { method: 'PUT', test: /^\/facility\/payment-settings$/, permission: 'facility.payments.manage' },

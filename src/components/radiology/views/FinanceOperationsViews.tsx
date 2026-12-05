@@ -27,6 +27,8 @@ import { TablePagination, useTablePagination } from '../../common/TablePaginatio
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 import { FinanceCorrectionModal } from '../../common/FinanceCorrectionModal';
 import { RowAction } from '../../common/RowAction';
+import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
+import { ACCESS_DENIED_MESSAGE } from '../../../config/accessControl';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
 import { PortalProfileView } from './PortalAccountViews';
@@ -404,6 +406,10 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   };
 
   const removeExpense = async (id: string) => {
+    if (!canAdministerFinance) {
+      pushToast('error', ACCESS_DENIED_MESSAGE);
+      return;
+    }
     const next = expenses.filter((expense) => expense.id !== id);
     setExpenses(next);
     await saveModuleState('rad_expenses', next);
@@ -594,7 +600,12 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                       </div>
                       <div className="text-right">
                         <div className="font-mono font-bold text-slate-900">{currency} {expense.amount.toFixed(2)}</div>
-                        <RowAction variant="danger" className="mt-1" onClick={() => void removeExpense(expense.id)}>Remove</RowAction>
+                        <SuperAdminDeleteButton
+                          label="Remove"
+                          className="mt-1"
+                          onClick={() => void removeExpense(expense.id)}
+                          title="Remove this expense (administrator only)"
+                        />
                       </div>
                     </div>
                   ))

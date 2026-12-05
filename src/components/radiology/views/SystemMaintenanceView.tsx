@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, KeyRound, Loader2, Power, ShieldAlert, Trash2 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
+import { ACCESS_DENIED_MESSAGE } from '../../../config/accessControl';
 import { getAuthToken } from '../../../utils/authTokenStore';
 import { fetchWithStepUp } from '../../../utils/stepUpBridge';
 import type { SystemOperatingMode } from '../../../types';
@@ -69,7 +70,7 @@ export const SystemMaintenanceView: React.FC = () => {
     return (
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-xs font-semibold text-amber-900">
         <ShieldAlert className="mb-2 h-5 w-5" />
-        Only the platform super administrator can pause or resume the system.
+        {ACCESS_DENIED_MESSAGE}
       </div>
     );
   }

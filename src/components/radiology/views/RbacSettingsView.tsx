@@ -10,6 +10,7 @@ import {
   UserCog
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
+import { ACCESS_DENIED_MESSAGE } from '../../../config/accessControl';
 import { useRadiology } from '../../../context/RadiologyContext';
 import {
   FACILITY_ROLE_LABELS,
@@ -196,7 +197,7 @@ export const RbacSettingsView: React.FC = () => {
 
       {!canManage && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-800">
-          Only a Platform Super Administrator or Facility Administrator can change role permissions.
+          {ACCESS_DENIED_MESSAGE}
         </div>
       )}
 

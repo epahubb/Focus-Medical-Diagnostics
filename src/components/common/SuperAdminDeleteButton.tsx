@@ -8,6 +8,7 @@ interface SuperAdminDeleteButtonProps {
   disabled?: boolean;
   label?: string;
   title?: string;
+  className?: string;
 }
 
 /**
@@ -20,7 +21,8 @@ export const SuperAdminDeleteButton: React.FC<SuperAdminDeleteButtonProps> = ({
   onClick,
   disabled,
   label = 'Delete',
-  title = 'Permanently delete this record'
+  title = 'Permanently delete this record',
+  className
 }) => {
   const { authenticatedUser, currentUser } = useApp();
   const role = (authenticatedUser || currentUser)?.role;
@@ -29,6 +31,7 @@ export const SuperAdminDeleteButton: React.FC<SuperAdminDeleteButtonProps> = ({
   return (
     <RowAction
       variant="danger"
+      className={className}
       disabled={disabled}
       onClick={onClick}
       title={title}

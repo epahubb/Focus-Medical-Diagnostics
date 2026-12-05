@@ -352,6 +352,30 @@ test('custom marketing roles surface exactly the access set granted by the admin
   assert.deepEqual(getAllowedRadiologyRoles('auditor', {}), []);
 });
 
+test('mutating controls require confirmation while read-only controls do not', async () => {
+  const { classifyGuardedAction, confirmationMessage } = await import(
+    '../src/components/common/GlobalActionGuard.tsx'
+  );
+  assert.equal(classifyGuardedAction('Delete'), 'delete');
+  assert.equal(classifyGuardedAction('Remove expense'), 'delete');
+  assert.equal(classifyGuardedAction('Void payment'), 'delete');
+  assert.equal(classifyGuardedAction('Revoke access'), 'delete');
+  assert.equal(classifyGuardedAction('Edit patient'), 'edit');
+  assert.equal(classifyGuardedAction('Change password'), 'edit');
+  assert.equal(classifyGuardedAction('Add patient'), 'add');
+  assert.equal(classifyGuardedAction('New referral'), 'add');
+  assert.equal(classifyGuardedAction('Upload signed report'), 'add');
+  assert.equal(classifyGuardedAction('Open DICOM'), null);
+  assert.equal(classifyGuardedAction('View report'), null);
+  assert.equal(classifyGuardedAction('Print receipt'), null);
+  assert.equal(classifyGuardedAction('Download PDF'), null);
+  assert.equal(classifyGuardedAction('Save changes'), null);
+  assert.equal(classifyGuardedAction('Cancel'), null);
+  assert.match(confirmationMessage('delete', 'Delete'), /cannot be undone/i);
+  assert.match(confirmationMessage('edit', 'Edit patient'), /Edit "Edit patient"\?/);
+  assert.match(confirmationMessage('add', 'New referral'), /Create "New referral"\?/);
+});
+
 test('saving RBAC keeps untouched custom roles in the override map', async () => {
   const { buildRolePermissionOverrides } = await import('../src/config/rbacCatalog.ts');
   const defaults = {
