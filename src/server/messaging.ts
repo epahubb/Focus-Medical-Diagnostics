@@ -162,6 +162,81 @@ export async function sendFacilityTelegram(
   return { deliveredLive, gatewayMessage };
 }
 
+/** mNotify SMS delivery for facility notifications. */
+export async function sendFacilitySms(
+  tenant:
+    | (MessagingTenant & {
+        mnotifyEnabled?: boolean | null;
+        mnotifyApiKey?: string | null;
+        mnotifySenderId?: string | null;
+      })
+    | undefined,
+  recipientPhone: string,
+  title: string,
+  message: string,
+  options?: { skipDbInsert?: boolean }
+): Promise<{ deliveredLive: boolean; gatewayMessage: string }> {
+  const phone = recipientPhone.trim().slice(0, 40).replace(/\s+/g, '');
+  const nowIso = new Date().toISOString();
+  let deliveredLive = false;
+  let gatewayMessage =
+    'Recorded in facility notification log (mNotify gateway disabled or key not configured).';
+
+  if (tenant?.mnotifyEnabled && tenant.mnotifyApiKey && phone) {
+    try {
+      const sender = (tenant.mnotifySenderId || tenant.code || 'TeapCare').trim().slice(0, 11) || 'TeapCare';
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const apiRes = await fetch(
+        `https://api.mnotify.com/api/sms/quick?key=${encodeURIComponent(tenant.mnotifyApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipient: [phone],
+            sender,
+            message,
+            is_schedule: 'false',
+            schedule_date: ''
+          }),
+          signal: controller.signal
+        }
+      );
+      clearTimeout(timer);
+      const bodyJson = (await apiRes.json().catch(() => ({}))) as {
+        status?: string;
+        message?: string;
+      };
+      if (apiRes.ok && (bodyJson.status === 'success' || !bodyJson.status)) {
+        deliveredLive = true;
+        gatewayMessage = bodyJson.message || `SMS dispatched live via mNotify (Sender: ${sender}).`;
+      } else {
+        gatewayMessage = bodyJson.message || `mNotify returned HTTP ${apiRes.status}; logged locally.`;
+      }
+    } catch {
+      gatewayMessage = 'mNotify live endpoint unreachable from sandbox; logged in facility SMS outbox.';
+    }
+  }
+
+  if (!options?.skipDbInsert && tenant?.id && phone) {
+    await db
+      .insert(notifications)
+      .values({
+        id: `notif-sms-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        tenantId: tenant.id,
+        type: 'sms',
+        recipient: phone,
+        title: title.slice(0, 200),
+        message: message.slice(0, 1000),
+        timestamp: nowIso,
+        status: deliveredLive ? 'delivered' : 'queued'
+      })
+      .onConflictDoNothing();
+  }
+
+  return { deliveredLive, gatewayMessage };
+}
+
 /** Transactional email, using the platform SMTP relay. */
 export async function sendFacilityEmail(
   tenant: MessagingTenant | undefined,

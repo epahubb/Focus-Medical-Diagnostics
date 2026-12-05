@@ -203,6 +203,7 @@ type UserRow = typeof users.$inferSelect;
 export function sanitizeUserRow(row: Partial<UserRow> & { id: string }): User {
   return {
     id: row.id,
+    publicId: row.publicId ?? undefined,
     tenantId: row.tenantId as string,
     branchId: row.branchId as string,
     name: row.name as string,

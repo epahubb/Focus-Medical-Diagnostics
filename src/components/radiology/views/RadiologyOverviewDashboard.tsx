@@ -506,7 +506,9 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
                       <div className="font-semibold text-slate-900">
                         {pat ? `${pat.firstName} ${pat.lastName}` : 'Unknown'}
                       </div>
-                      <div className="text-[11px] font-mono text-slate-400">{pat?.mrn}</div>
+                      <div className="text-[11px] font-mono text-slate-400">
+                        ID {pat?.publicId || '—'} · {pat?.mrn}
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-medium text-slate-800">{o.examName}</div>

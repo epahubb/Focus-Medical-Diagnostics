@@ -16,8 +16,9 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import type { FacilityMessage, NotificationLog } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
+import { NotificationTemplatesPanel } from './NotificationTemplatesPanel';
 
-type Tab = 'outbound' | 'inbox';
+type Tab = 'outbound' | 'inbox' | 'templates';
 type ChannelFilter = 'all' | NotificationLog['type'];
 
 const CHANNEL_LABELS: Record<NotificationLog['type'], string> = {
@@ -166,13 +167,15 @@ export const GatewayMessagesView: React.FC = () => {
             Monitor outbound SMS, email, WhatsApp and Telegram delivery, and manage facility inbox conversations.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCompose}
-          className="inline-flex items-center gap-1.5 self-start rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
-        >
-          <Send className="h-3.5 w-3.5" /> Compose message
-        </button>
+        {tab !== 'templates' && (
+          <button
+            type="button"
+            onClick={openCompose}
+            className="inline-flex items-center gap-1.5 self-start rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
+          >
+            <Send className="h-3.5 w-3.5" /> Compose message
+          </button>
+        )}
       </div>
 
       {error && (
@@ -269,6 +272,10 @@ export const GatewayMessagesView: React.FC = () => {
         })}
       </div>
 
+      {tab === 'templates' ? (
+        <NotificationTemplatesPanel />
+      ) : (
+        <>
       <TableToolbar
         search={search}
         onSearchChange={setSearch}
@@ -332,7 +339,8 @@ export const GatewayMessagesView: React.FC = () => {
           <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
             {([
               ['outbound', 'Outbound log'],
-              ['inbox', `Inbox${unread > 0 ? ` (${unread})` : ''}`]
+              ['inbox', `Inbox${unread > 0 ? ` (${unread})` : ''}`],
+              ['templates', 'Message templates']
             ] as const).map(([key, label]) => (
               <button
                 key={key}
@@ -440,6 +448,8 @@ export const GatewayMessagesView: React.FC = () => {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {composeOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">

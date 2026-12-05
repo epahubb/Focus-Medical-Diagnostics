@@ -149,7 +149,34 @@ export interface Tenant {
   procedureCategories?: string[];
   /** Facility-defined imaging modality codes. */
   radiologyModalities?: string[];
+  /** Facility-specific overrides for registration, result and billing messages. */
+  notificationTemplates?: Partial<NotificationTemplates>;
 }
+
+export type NotificationChannel = 'email' | 'sms' | 'whatsapp';
+
+export type NotificationTemplateKey =
+  | 'registration.patient'
+  | 'registration.staff'
+  | 'registration.physician'
+  | 'appointment.confirmed'
+  | 'lab.result.ready'
+  | 'radiology.report.ready'
+  | 'payment.receipt'
+  | 'referral.created'
+  | 'referral.quotation'
+  | 'critical.result';
+
+export interface NotificationTemplate {
+  enabled: boolean;
+  channels: NotificationChannel[];
+  emailSubject: string;
+  emailBody: string;
+  smsBody: string;
+  whatsappBody: string;
+}
+
+export type NotificationTemplates = Record<NotificationTemplateKey, NotificationTemplate>;
 
 export type PortalType =
   | 'website'
@@ -186,6 +213,8 @@ export type UserRole =
 
 export interface User {
   id: string;
+  /** Six-digit public access ID shown across the administrator and patient tables. */
+  publicId?: string;
   tenantId: string;
   branchId: string;
   name: string;
@@ -215,6 +244,8 @@ export interface User {
 
 export interface Patient {
   id: string;
+  /** Six-digit public access ID shown on patient and clinical tables. */
+  publicId?: string;
   tenantId: string;
   mrn: string; // Unique Medical Record Number e.g. TPC-2026-0124
   firstName: string;

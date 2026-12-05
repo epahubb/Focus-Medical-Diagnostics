@@ -318,6 +318,14 @@ export const PortalProfileView: React.FC<{ title?: string }> = ({ title = 'My Pr
         <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <h3 className="border-b border-slate-100 pb-3 text-sm font-bold text-slate-900">Account details</h3>
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">6-digit ID</label>
+              <input
+                readOnly
+                value={activeUser.publicId || patient?.publicId || '—'}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-bold tabular-nums text-slate-700"
+              />
+            </div>
             {isPatient ? (
               <>
                 <div>

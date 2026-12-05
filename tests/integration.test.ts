@@ -2079,5 +2079,91 @@ test('31 administrators can delete a study from the live RIS-PACS pipeline', asy
   assert.equal(secondDelete.status, 404, JSON.stringify(secondDelete.body));
 });
 
+test('32 six-digit IDs, patient portal provisioning and notification templates', async () => {
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const stamp = Date.now();
+
+  const staffEmail = `id.staff.${stamp}@example.com`;
+  const createdStaff = await admin.post('/api/users', {
+    name: 'ID Staff Test',
+    email: staffEmail,
+    role: 'radiographer',
+    designation: 'Radiographer',
+    password: STRONG,
+    phone: '+233240001234',
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(createdStaff.status, 201, JSON.stringify(createdStaff.body));
+  assert.match(createdStaff.body.user.publicId, /^\d{6}$/);
+  assert.ok(Array.isArray(createdStaff.body.messageResults));
+
+  const idLogin = await new Client().post('/api/auth/login', {
+    email: createdStaff.body.user.publicId,
+    password: STRONG
+  });
+  assert.equal(idLogin.status, 200, JSON.stringify(idLogin.body));
+  assert.equal(idLogin.body.user.publicId, createdStaff.body.user.publicId);
+
+  const patientId = `pat-id-${stamp}`;
+  const createdPatient = await admin.post('/api/patients', {
+    id: patientId,
+    tenantId: 'tenant-epahubb',
+    mrn: `TPC-ID-${stamp}`,
+    firstName: 'Portal',
+    lastName: 'Patient',
+    dateOfBirth: '1990-01-01',
+    age: 36,
+    gender: 'Female',
+    phone: '+233240005678',
+    email: `portal.patient.${stamp}@example.com`,
+    nationalId: '',
+    address: 'Accra',
+    bloodGroup: 'Unknown',
+    genotype: 'Not Recorded',
+    allergies: [],
+    emergencyContact: { name: 'Portal Patient', relationship: 'Self', phone: '+233240005678' }
+  });
+  assert.equal(createdPatient.status, 201, JSON.stringify(createdPatient.body));
+  assert.match(createdPatient.body.publicId, /^\d{6}$/);
+  assert.equal(createdPatient.body.portalAccountCreated, true);
+  assert.ok(
+    createdPatient.body.messageResults.some(
+      (result: any) => result.channel === 'sms' || result.channel === 'whatsapp'
+    ),
+    'registration must attempt an SMS or WhatsApp portal-credentials message'
+  );
+
+  const users = await admin.get('/api/users');
+  const portalUser = users.body.users.find((user: any) => user.patientId === patientId);
+  assert.ok(portalUser, 'a patient portal account must be created');
+  assert.equal(portalUser.publicId, createdPatient.body.publicId);
+  assert.equal(portalUser.role, 'patient');
+
+  const templateUpdate = await admin.put('/api/facility/notification-templates', {
+    templates: {
+      'registration.patient': {
+        enabled: true,
+        channels: ['email', 'sms', 'whatsapp'],
+        emailSubject: 'Welcome {{recipientName}}',
+        emailBody: 'Portal: {{portalUrl}} ID: {{publicId}}',
+        smsBody: 'Welcome {{recipientName}} ID {{publicId}}',
+        whatsappBody: 'Welcome {{recipientName}} ID {{publicId}}'
+      }
+    }
+  });
+  assert.equal(templateUpdate.status, 200, JSON.stringify(templateUpdate.body));
+  assert.equal(
+    templateUpdate.body.templates['registration.patient'].emailSubject,
+    'Welcome {{recipientName}}'
+  );
+
+  const bootstrap = await admin.get('/api/bootstrap');
+  const tenant = bootstrap.body.tenants.find((item: any) => item.id === 'tenant-epahubb');
+  assert.equal(
+    tenant.notificationTemplates['registration.patient'].smsBody,
+    'Welcome {{recipientName}} ID {{publicId}}'
+  );
+});
+
 
 

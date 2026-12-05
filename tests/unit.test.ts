@@ -376,6 +376,41 @@ test('mutating controls require confirmation while read-only controls do not', a
   assert.match(confirmationMessage('add', 'New referral'), /Create "New referral"\?/);
 });
 
+test('notification templates render placeholders and merge facility overrides', async () => {
+  const {
+    DEFAULT_NOTIFICATION_TEMPLATES,
+    renderNotificationTemplate,
+    resolveNotificationTemplate
+  } = await import('../src/config/notificationTemplates.ts');
+
+  assert.equal(
+    renderNotificationTemplate('Hello {{recipientName}} ({{publicId}})', {
+      recipientName: 'Ama',
+      publicId: '123456'
+    }),
+    'Hello Ama (123456)'
+  );
+  assert.equal(renderNotificationTemplate('Missing {{unknown}} value', {}), 'Missing  value');
+
+  const resolved = resolveNotificationTemplate('registration.patient', {
+    'registration.patient': {
+      enabled: false,
+      channels: ['sms'],
+      emailSubject: 'Custom {{publicId}}',
+      emailBody: 'Body {{portalUrl}}',
+      smsBody: 'SMS {{publicId}}',
+      whatsappBody: 'WA {{publicId}}'
+    }
+  });
+  assert.equal(resolved.enabled, false);
+  assert.deepEqual(resolved.channels, ['sms']);
+  assert.equal(resolved.emailSubject, 'Custom {{publicId}}');
+  assert.equal(
+    resolveNotificationTemplate('registration.patient').emailSubject,
+    DEFAULT_NOTIFICATION_TEMPLATES['registration.patient'].emailSubject
+  );
+});
+
 test('saving RBAC keeps untouched custom roles in the override map', async () => {
   const { buildRolePermissionOverrides } = await import('../src/config/rbacCatalog.ts');
   const defaults = {

@@ -34,7 +34,8 @@ import {
   PatientAppointment,
   FacilityMessage,
   FacilityInvitation,
-  ImpersonatedByInfo
+  ImpersonatedByInfo,
+  NotificationTemplates
 } from '../types';
 import {
   buildReportVerificationCode,
@@ -46,6 +47,7 @@ import {
 } from '../config/clinicalCatalogs';
 import { getAuthToken, setAuthToken } from '../utils/authTokenStore';
 import { formatCurrency } from '../utils/currency';
+import { generateSixDigitCode } from '../utils/publicId';
 import { registerStepUpHandler, requestStepUpVerification } from '../utils/stepUpBridge';
 import type { LisTestDefinition } from '../types/laboratory';
 
@@ -154,6 +156,9 @@ interface AppContextType {
   saveFacilityRolePermissions: (
     overrides: Record<string, string[]>
   ) => Promise<{ ok: boolean; error?: string; overrides?: Record<string, string[]> }>;
+  saveNotificationTemplates: (
+    templates: Partial<NotificationTemplates>
+  ) => Promise<{ ok: boolean; error?: string; templates?: Partial<NotificationTemplates> }>;
   registerFacility: (
     payload: Partial<Tenant> & { adminPassword: string }
   ) => Promise<{ ok: boolean; error?: string; tenant?: Tenant; adminUser?: User }>;
@@ -666,7 +671,12 @@ interface AppContextType {
   auditLogs: AuditLog[];
   logAudit: (action: string, module: string, details: string) => void;
   notifications: NotificationLog[];
-  sendNotification: (type: 'sms' | 'email' | 'system', recipient: string, title: string, message: string) => void;
+  sendNotification: (
+    type: 'sms' | 'email' | 'whatsapp' | 'system',
+    recipient: string,
+    title: string,
+    message: string
+  ) => void;
 
   // Marketplace & Delivery Orders
   partnerMedicines: Medicine[];
@@ -2718,6 +2728,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, overrides: nextOverrides };
   };
 
+  const saveNotificationTemplates: AppContextType['saveNotificationTemplates'] = async (
+    templates
+  ) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      templates: Partial<NotificationTemplates>;
+    }>('/api/facility/notification-templates', 'PUT', { templates });
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Could not save notification templates.' };
+    }
+    const nextTemplates = result.data.templates || {};
+    setTenants((prev) =>
+      prev.map((tenant) =>
+        tenant.id === currentTenant.id
+          ? { ...tenant, notificationTemplates: nextTemplates }
+          : tenant
+      )
+    );
+    logAudit(
+      'Update Notification Templates',
+      'Messaging',
+      `Updated ${Object.keys(nextTemplates).length} notification template(s).`
+    );
+    return { ok: true, templates: nextTemplates };
+  };
+
   const registerFacility = async (
     payload: Partial<Tenant> & { adminPassword: string }
   ): Promise<{ ok: boolean; error?: string; tenant?: Tenant; adminUser?: User }> => {
@@ -2837,7 +2873,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void apiRequest('/api/audit-logs', 'POST', newLog);
   };
 
-  const sendNotification = (type: 'sms' | 'email' | 'system', recipient: string, title: string, message: string) => {
+  const sendNotification = (
+    type: 'sms' | 'email' | 'whatsapp' | 'system',
+    recipient: string,
+    title: string,
+    message: string
+  ) => {
     const notif: NotificationLog = {
       id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       tenantId: currentTenant.id,
@@ -2846,10 +2887,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       title,
       message,
       timestamp: new Date().toISOString(),
-      status: 'delivered'
+      status: 'queued'
     };
     setNotifications(prev => [notif, ...prev]);
     void apiRequest('/api/notifications', 'POST', notif);
+
+    if (type === 'system' || !recipient.trim()) return;
+    const isEmail = recipient.includes('@');
+    const channels =
+      type === 'email' || isEmail
+        ? ['email']
+        : type === 'whatsapp'
+          ? ['whatsapp']
+          : ['sms', 'whatsapp'];
+    void apiRequest('/api/messaging/dispatch', 'POST', {
+      tenantId: currentTenant.id,
+      channels,
+      phone: isEmail ? undefined : recipient,
+      email: isEmail ? recipient : undefined,
+      subject: title,
+      message
+    });
   };
 
   const addPatient = (data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>): Patient => {
@@ -2863,6 +2921,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const newPatient: Patient = {
       ...data,
+      publicId: data.publicId || generateSixDigitCode(),
       id: `pat-${Date.now()}`,
       tenantId: currentTenant.id,
       mrn,
@@ -2870,8 +2929,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setPatients(prev => [newPatient, ...prev]);
     void apiRequest('/api/patients', 'POST', newPatient);
-    logAudit('Patient Registration', 'Reception', `Registered new patient ${newPatient.firstName} ${newPatient.lastName} (${mrn})`);
-    sendNotification('sms', newPatient.phone, 'Registration Confirmation', `Welcome to ${currentTenant.name}. Your patient identification number is ${mrn}.`);
+    logAudit(
+      'Patient Registration',
+      'Reception',
+      `Registered new patient ${newPatient.firstName} ${newPatient.lastName} (${mrn}, ID ${newPatient.publicId}).`
+    );
     return newPatient;
   };
 
@@ -4194,6 +4256,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSystemOperatingMode,
         fetchFacilityRolePermissions,
         saveFacilityRolePermissions,
+        saveNotificationTemplates,
         registerFacility,
         publicRegisterFacility,
         toggleTenantModule,

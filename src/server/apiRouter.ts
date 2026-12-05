@@ -91,6 +91,17 @@ import {
   sanitizeRolePermissions
 } from './permissions.ts';
 import {
+  generateTemporaryPassword,
+  resolvePatientPortalId,
+  resolvePublicId
+} from './publicIds.ts';
+import {
+  dispatchTenantNotification,
+  patientPortalUrl,
+  sendRegistrationMessage,
+  type NotificationDispatchResult
+} from './notifications.ts';
+import {
   buildOtpAuthUrl,
   consumeRecoveryCode,
   decryptSecret,
@@ -102,6 +113,7 @@ import {
 import { getSmtpSettings, saveSmtpSettings, sendTransactionalEmail, verifySmtp } from './mailer.ts';
 import {
   sendFacilityEmail,
+  sendFacilitySms,
   sendFacilityTelegram,
   sendFacilityWhatsApp,
   type MessagingChannel
@@ -141,6 +153,12 @@ import {
   MASTER_LAB_CATALOGUE,
   MASTER_RADIOLOGY_CATALOGUE
 } from '../config/clinicalCatalogs.ts';
+import {
+  NOTIFICATION_TEMPLATE_KEYS,
+  normalizeNotificationChannels,
+  resolveNotificationTemplate
+} from '../config/notificationTemplates.ts';
+import type { NotificationTemplates } from '../types/index.ts';
 import type {
   CommissionPayout,
   DeliveryOrder,
@@ -537,6 +555,29 @@ function financialReason(req: Request): string {
 function asTrimmedString(val: unknown, maxLen = 500): string {
   if (typeof val !== 'string') return '';
   return val.trim().slice(0, maxLen);
+}
+
+function sanitizeNotificationTemplates(raw: unknown): Partial<NotificationTemplates> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Partial<NotificationTemplates> = {};
+  for (const key of NOTIFICATION_TEMPLATE_KEYS) {
+    const entry = (raw as Record<string, unknown>)[key];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const value = entry as Record<string, unknown>;
+    const base = resolveNotificationTemplate(key, {
+      [key]: value
+    } as Partial<NotificationTemplates>);
+    const channels = normalizeNotificationChannels(value.channels);
+    result[key] = {
+      enabled: typeof value.enabled === 'boolean' ? value.enabled : base.enabled,
+      channels: channels.length > 0 ? channels : base.channels,
+      emailSubject: asTrimmedString(value.emailSubject, 200) || base.emailSubject,
+      emailBody: asTrimmedString(value.emailBody, 4000) || base.emailBody,
+      smsBody: asTrimmedString(value.smsBody, 1000) || base.smsBody,
+      whatsappBody: asTrimmedString(value.whatsappBody, 2000) || base.whatsappBody
+    };
+  }
+  return result;
 }
 
 function readFacilityCoordinates(body: Record<string, unknown>): {
@@ -1146,79 +1187,6 @@ async function getActiveRadCatalog(tenantId: string): Promise<ActiveRadCatalogEn
     modality: entry.modality as RadiologyOrder['modality'],
     bodyPart: entry.bodyPart
   }));
-}
-
-async function sendFacilityMnotifySms(
-  tenant:
-    | {
-        id: string;
-        name: string;
-        code?: string | null;
-        mnotifyEnabled?: boolean | null;
-        mnotifyApiKey?: string | null;
-        mnotifySenderId?: string | null;
-      }
-    | undefined,
-  recipientPhone: string,
-  title: string,
-  message: string,
-  options?: { skipDbInsert?: boolean }
-): Promise<{ deliveredLive: boolean; gatewayMessage: string }> {
-  const phone = asTrimmedString(recipientPhone, 40).replace(/\s+/g, '');
-  const nowIso = new Date().toISOString();
-  let deliveredLive = false;
-  let gatewayMessage = 'Recorded in facility notification log (mNotify gateway disabled or key not configured).';
-
-  if (tenant?.mnotifyEnabled && tenant.mnotifyApiKey && phone) {
-    try {
-      const sender = asTrimmedString(tenant.mnotifySenderId || tenant.code || 'TeapCare', 11) || 'TeapCare';
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const apiRes = await fetch(
-        `https://api.mnotify.com/api/sms/quick?key=${encodeURIComponent(tenant.mnotifyApiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            recipient: [phone],
-            sender,
-            message,
-            is_schedule: 'false',
-            schedule_date: ''
-          }),
-          signal: controller.signal
-        }
-      );
-      clearTimeout(timer);
-      const bodyJson = (await apiRes.json().catch(() => ({}))) as { status?: string; message?: string };
-      if (apiRes.ok && (bodyJson.status === 'success' || !bodyJson.status)) {
-        deliveredLive = true;
-        gatewayMessage = bodyJson.message || `SMS dispatched live via mNotify (Sender: ${sender}).`;
-      } else {
-        gatewayMessage = bodyJson.message || `mNotify returned HTTP ${apiRes.status}; logged locally.`;
-      }
-    } catch {
-      gatewayMessage = 'mNotify live endpoint unreachable from sandbox; logged in facility SMS outbox.';
-    }
-  }
-
-  if (!options?.skipDbInsert && tenant?.id && phone) {
-    await db
-      .insert(notifications)
-      .values({
-        id: `notif-sms-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        tenantId: tenant.id,
-        type: 'sms',
-        recipient: phone,
-        title: asTrimmedString(title, 200),
-        message: asTrimmedString(message, 1000),
-        timestamp: nowIso,
-        status: deliveredLive ? 'delivered' : 'queued'
-      })
-      .onConflictDoNothing();
-  }
-
-  return { deliveredLive, gatewayMessage };
 }
 
 function mapScopedStateRows(
@@ -2274,7 +2242,7 @@ apiRouter.post('/messaging/test', async (req: Request, res: Response) => {
     const result =
       channel === 'whatsapp'
         ? await sendFacilityWhatsApp(tenant, to, `${tenant.name} WhatsApp test`, message)
-        : await sendFacilityMnotifySms(tenant, to, `${tenant.name} SMS test`, message);
+        : await sendFacilitySms(tenant, to, `${tenant.name} SMS test`, message);
 
     await recordAuthAudit(
       tenant.id,
@@ -2298,10 +2266,7 @@ apiRouter.post('/messaging/dispatch', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
     const authUser = await getAuthenticatedUserFromRequest(req);
-    if (
-      !authUser ||
-      !['super_admin', 'org_admin', 'receptionist', 'cashier', 'physician'].includes(authUser.role)
-    ) {
+    if (!authUser || authUser.role === 'patient') {
       sendError(res, 403, 'You are not authorised to send facility messages.', 'forbidden');
       return;
     }
@@ -2340,7 +2305,7 @@ apiRouter.post('/messaging/dispatch', async (req: Request, res: Response) => {
     for (const channel of channels) {
       try {
         if (channel === 'sms' && toPhone) {
-          const result = await sendFacilityMnotifySms(tenant, toPhone, subject, message);
+          const result = await sendFacilitySms(tenant, toPhone, subject, message);
           results.sms = { delivered: result.deliveredLive, message: result.gatewayMessage };
         } else if (channel === 'whatsapp' && toPhone) {
           const result = await sendFacilityWhatsApp(tenant, toPhone, subject, message);
@@ -3151,6 +3116,7 @@ apiRouter.post('/auth/claim-admin', async (req: Request, res: Response) => {
     } else {
       activeAdminRow = {
         id: 'usr-super-1',
+        publicId: await resolvePublicId('user'),
         tenantId: 'tenant-epahubb',
         branchId: 'br-epa-1',
         name,
@@ -3203,9 +3169,11 @@ apiRouter.post('/auth/claim-admin', async (req: Request, res: Response) => {
 apiRouter.post('/auth/login', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
-    const email = asTrimmedString(req.body?.email, 160).toLowerCase();
+    const identifier = asTrimmedString(req.body?.email ?? req.body?.identifier, 160);
+    const email = identifier.toLowerCase();
+    const loginByPublicId = /^\d{6}$/.test(identifier);
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const key = loginKey(req, email || 'unknown');
+    const key = loginKey(req, identifier || 'unknown');
 
     const blocked = await limiterScopes.login.consume(key);
     if (!blocked.allowed) {
@@ -3226,7 +3194,9 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
       return;
     }
 
-    const foundRows = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    const foundRows = loginByPublicId
+      ? await db.select().from(users).where(eq(users.publicId, identifier)).limit(1)
+      : await db.select().from(users).where(eq(users.email, email)).limit(1);
     const userRow = foundRows[0];
     if (userRow) {
       await setTenantRlsContext(userRow.tenantId, userRow.id);
@@ -3526,12 +3496,14 @@ apiRouter.post('/auth/register', async (req: Request, res: Response) => {
     }
 
     let patientRecord: typeof tenantPatients[number] | undefined = linkedPatient;
+    const portalPublicId = await resolvePatientPortalId();
 
     if (!patientRecord) {
       const year = new Date().getFullYear();
       const mrn = `TPC-${year}-${crypto.randomInt(100000, 999999)}`;
       const created = {
         id: `pat-${crypto.randomUUID()}`,
+        publicId: portalPublicId,
         tenantId: targetTenant.id,
         mrn,
         firstName,
@@ -3587,6 +3559,7 @@ apiRouter.post('/auth/register', async (req: Request, res: Response) => {
 
     const newUserRow = {
       id: `usr-pt-${crypto.randomUUID()}`,
+      publicId: patientRecord.publicId || portalPublicId,
       tenantId: targetTenant.id,
       branchId: targetTenant.activeBranchId,
       name: fullName,
@@ -3619,6 +3592,24 @@ apiRouter.post('/auth/register', async (req: Request, res: Response) => {
     });
     setSessionCookie(res, token);
 
+    let messageResults: NotificationDispatchResult[] = [];
+    try {
+      const dispatched = await sendRegistrationMessage({
+        tenant: targetTenant,
+        kind: 'patient',
+        recipientName: fullName,
+        email,
+        phone,
+        publicId: newUserRow.publicId || portalPublicId,
+        roleLabel: 'patient',
+        loginLabel: email,
+        portalUrl: patientPortalUrl()
+      });
+      messageResults = dispatched.results;
+    } catch {
+      // Registration succeeds even when a messaging gateway is down.
+    }
+
     await db.insert(auditLogs).values({
       id: `log-reg-${crypto.randomUUID()}`,
       tenantId: targetTenant.id,
@@ -3636,7 +3627,8 @@ apiRouter.post('/auth/register', async (req: Request, res: Response) => {
       ok: true,
       user: sanitizeUserRow(newUserRow as unknown as typeof users.$inferSelect),
       linkedExistingRecord: Boolean(linkedPatient),
-      identityVerificationStatus: patientRecord.identityVerificationStatus
+      identityVerificationStatus: patientRecord.identityVerificationStatus,
+      messageResults
     });
   } catch (err) {
     handleRouteError(res, 'patient registration', err);
@@ -4046,7 +4038,7 @@ apiRouter.post('/auth/password-reset/request', async (req: Request, res: Respons
       const tenant = tenantRows[0];
       if (tenant?.mnotifyEnabled && tenant.mnotifyApiKey) {
         const link = `${config.appUrl || 'https://teapcare.com'}/?resetToken=${encodeURIComponent(token)}`;
-        const sms = await sendFacilityMnotifySms(
+        const sms = await sendFacilitySms(
           tenant,
           userRow.phone,
           'TeapCare Password Reset',
@@ -4188,7 +4180,7 @@ apiRouter.post('/auth/patient-link/request-otp', async (req: Request, res: Respo
 
     let delivered = false;
     if (tenant && normalized === normalizeContact(candidate.phone) && tenant.mnotifyEnabled && tenant.mnotifyApiKey) {
-      const result = await sendFacilityMnotifySms(tenant, candidate.phone, 'TeapCare Verification', message);
+      const result = await sendFacilitySms(tenant, candidate.phone, 'TeapCare Verification', message);
       delivered = Boolean(result?.deliveredLive);
     }
     logEvent('info', 'auth.patient_link_otp_created', {
@@ -4581,8 +4573,10 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
       physician: 'bg-sky-700'
     };
 
+    const publicId = await resolvePublicId('user', req.body?.publicId);
     const newUserRow = {
       id: req.body?.id && assertValidId(req.body.id) ? req.body.id : `usr-${Date.now()}`,
+      publicId,
       tenantId,
       branchId,
       name,
@@ -4615,10 +4609,31 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
       role: authUser.role,
       module: 'User Administration',
       action: 'Create User Account',
-      details: `Created ${role} account for ${name} <${email}>.`,
+      details: `Created ${role} account (ID ${publicId}) for ${name} <${email}>.`,
       timestamp: new Date().toISOString()
     });
-    res.status(201).json({ user: sanitizeUserRow(newUserRow) });
+
+    let messageResults: NotificationDispatchResult[] = [];
+    try {
+      const tenantRows = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+      if (tenantRows[0]) {
+        const dispatched = await sendRegistrationMessage({
+          tenant: tenantRows[0],
+          kind: role === 'physician' ? 'physician' : 'staff',
+          recipientName: name,
+          email,
+          phone,
+          publicId,
+          password: rawPassword,
+          roleLabel: designation || role
+        });
+        messageResults = dispatched.results;
+      }
+    } catch {
+      // Account creation succeeds even when a notification channel is down.
+    }
+
+    res.status(201).json({ user: sanitizeUserRow(newUserRow), messageResults });
   } catch (err) {
     handleRouteError(res, 'create user account', err);
   }
@@ -5306,8 +5321,10 @@ apiRouter.post('/tenants', async (req: Request, res: Response) => {
     };
 
     const adminUserId = `usr-admin-${Date.now()}`;
+    const adminPublicId = await resolvePublicId('user');
     const adminUserRow = {
       id: adminUserId,
+      publicId: adminPublicId,
       tenantId: id,
       branchId: mainBranchId,
       name: adminName,
@@ -5342,10 +5359,28 @@ apiRouter.post('/tenants', async (req: Request, res: Response) => {
       });
     });
 
+    let messageResults: NotificationDispatchResult[] = [];
+    try {
+      const dispatched = await sendRegistrationMessage({
+        tenant: tenantRow,
+        kind: 'staff',
+        recipientName: adminName,
+        email: adminEmail,
+        phone: adminPhone || tenantRow.phone,
+        publicId: adminPublicId,
+        password: adminPassword,
+        roleLabel: 'Facility Administrator'
+      });
+      messageResults = dispatched.results;
+    } catch {
+      // Facility creation succeeds even when a messaging gateway is down.
+    }
+
     res.status(201).json({
       ok: true,
       tenant: tenantRow,
-      adminUser: sanitizeUserRow(adminUserRow)
+      adminUser: sanitizeUserRow(adminUserRow),
+      messageResults
     });
   } catch (err) {
     handleRouteError(res, 'create tenant', err);
@@ -5576,8 +5611,10 @@ apiRouter.post('/public/register-facility', async (req: Request, res: Response) 
     };
 
     const adminUserId = `usr-admin-${Date.now()}`;
+    const adminPublicId = await resolvePublicId('user');
     const adminUserRow = {
       id: adminUserId,
+      publicId: adminPublicId,
       tenantId: id,
       branchId: mainBranchId,
       name: adminName,
@@ -5612,10 +5649,28 @@ apiRouter.post('/public/register-facility', async (req: Request, res: Response) 
       });
     });
 
+    let messageResults: NotificationDispatchResult[] = [];
+    try {
+      const dispatched = await sendRegistrationMessage({
+        tenant: tenantRow,
+        kind: 'staff',
+        recipientName: adminName,
+        email: adminEmail,
+        phone: adminPhone || tenantRow.phone,
+        publicId: adminPublicId,
+        password: adminPassword,
+        roleLabel: 'Facility Administrator'
+      });
+      messageResults = dispatched.results;
+    } catch {
+      // Public registration succeeds even when a messaging gateway is down.
+    }
+
     res.status(201).json({
       ok: true,
       pendingVerification: true,
       adminEmail,
+      messageResults,
       tenant: sanitizePublicTenant(tenantRow as typeof tenants.$inferSelect)
     });
   } catch (err) {
@@ -5730,8 +5785,10 @@ apiRouter.post('/public/register-physician', async (req: Request, res: Response)
     await setPublicRlsContext({ flow: true, tenantId: primaryTenant.id });
     const nowIso = new Date().toISOString();
     const newUserId = `usr-phys-${Date.now()}`;
+    const publicId = await resolvePublicId('user');
     const newUserRow = {
       id: newUserId,
+      publicId,
       tenantId: primaryTenant.id,
       branchId: primaryTenant.activeBranchId,
       name,
@@ -5791,10 +5848,27 @@ apiRouter.post('/public/register-physician', async (req: Request, res: Response)
     const token = await createDbSession(newUserId);
     setSessionCookie(res, token);
 
+    let messageResults: NotificationDispatchResult[] = [];
+    try {
+      const dispatched = await sendRegistrationMessage({
+        tenant: primaryTenant,
+        kind: 'physician',
+        recipientName: name,
+        email,
+        phone,
+        publicId,
+        roleLabel: 'Referring Physician'
+      });
+      messageResults = dispatched.results;
+    } catch {
+      // Registration succeeds even if a messaging gateway is down.
+    }
+
     res.status(201).json({
       ok: true,
       user: sanitizeUserRow(newUserRow),
-      affiliations: createdAffiliations
+      affiliations: createdAffiliations,
+      messageResults
     });
   } catch (err) {
     handleRouteError(res, 'physician registration', err);
@@ -6241,6 +6315,7 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
 
     const nowIso = new Date().toISOString();
     const normPhone = patientPhone.replace(/\s+/g, '');
+    const referralPatientPublicId = await resolvePatientPortalId();
 
     const result = await db.transaction(async (tx) => {
       const tenantPatients = await tx.select().from(patients).where(eq(patients.tenantId, targetTenant.id));
@@ -6257,6 +6332,7 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
         const birthYear = Math.max(1910, new Date().getFullYear() - patientAge);
         const createdPatRow = {
           id: `pat-ref-${Date.now()}`,
+          publicId: referralPatientPublicId,
           tenantId: targetTenant.id,
           mrn: `TPC-${new Date().getFullYear()}-${String(count + Math.floor(Math.random() * 900)).padStart(4, '0')}`,
           firstName: patientFirstName,
@@ -6538,12 +6614,18 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
       };
     });
 
-    await sendFacilityMnotifySms(
-      targetTenant,
-      result.patient.phone,
-      `Diagnostic Referral ${result.referral.referralNumber}`,
-      `Dear ${result.patient.firstName}, ${authUser.name} referred you to ${targetTenant.name} for ${result.referral.serviceSummary}. Est. Fee: ${formatCurrency(result.referral.totalCost, targetTenant.currency)}.`
-    );
+    await dispatchTenantNotification({
+      tenant: targetTenant,
+      key: 'referral.created',
+      phone: result.patient.phone,
+      email: result.patient.email,
+      variables: {
+        recipientName: `${result.patient.firstName} ${result.patient.lastName}`.trim(),
+        referralNumber: result.referral.referralNumber,
+        serviceSummary: result.referral.serviceSummary,
+        portalUrl: patientPortalUrl()
+      }
+    });
 
     await postInvoiceCreated({
       tenantId: result.invoice.tenantId,
@@ -7166,6 +7248,34 @@ apiRouter.put('/facility/role-permissions', async (req: Request, res: Response) 
   }
 });
 
+apiRouter.put('/facility/notification-templates', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'facility.settings.manage');
+    if (!authz) return;
+    const templates = sanitizeNotificationTemplates(
+      (req.body as { templates?: unknown })?.templates ?? req.body
+    );
+    await db
+      .update(tenants)
+      .set({ notificationTemplates: templates, updatedAt: new Date() })
+      .where(eq(tenants.id, authz.user.tenantId));
+    await db.insert(auditLogs).values({
+      id: `log-notif-templates-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Messaging',
+      action: 'Updated Notification Templates',
+      details: `Updated ${Object.keys(templates).length} notification template(s).`,
+      timestamp: new Date().toISOString()
+    });
+    res.json({ ok: true, templates });
+  } catch (err) {
+    handleRouteError(res, 'update notification templates', err);
+  }
+});
+
 apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -7391,11 +7501,13 @@ apiRouter.post('/patients', async (req: Request, res: Response) => {
       return;
     }
     const targetTenantId = authUser.role === 'super_admin' ? p.tenantId || authUser.tenantId : authUser.tenantId;
+    const publicId = await resolvePatientPortalId(p.publicId);
 
     await db
       .insert(patients)
       .values({
         id: p.id,
+        publicId,
         tenantId: targetTenantId,
         mrn: p.mrn,
         firstName: asTrimmedString(p.firstName, 120),
@@ -7420,7 +7532,70 @@ apiRouter.post('/patients', async (req: Request, res: Response) => {
       })
       .onConflictDoNothing();
 
-    res.status(201).json({ ok: true });
+    let portalAccountCreated = false;
+    let messageResults: NotificationDispatchResult[] = [];
+    try {
+      const existingPortal = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.patientId, p.id))
+        .limit(1);
+      const tenantRows = await db.select().from(tenants).where(eq(tenants.id, targetTenantId)).limit(1);
+      const tenant = tenantRows[0];
+
+      if (!existing[0] && !existingPortal[0] && tenant) {
+        const emailCandidate = asTrimmedString(p.email, 160).toLowerCase();
+        const loginEmail =
+          EMAIL_RE.test(emailCandidate) && !emailCandidate.endsWith('@patient.invalid')
+            ? emailCandidate
+            : `patient-${publicId}@patients.local`;
+        const temporaryPassword = generateTemporaryPassword();
+        const nowIso = new Date().toISOString();
+        await db.insert(users).values({
+          id: `usr-patient-${crypto.randomUUID()}`,
+          publicId,
+          tenantId: targetTenantId,
+          branchId: tenant.activeBranchId || authUser.branchId || 'br-main',
+          name: `${asTrimmedString(p.firstName, 120)} ${asTrimmedString(p.lastName, 120)}`.trim(),
+          email: loginEmail,
+          passwordHash: hashPassword(temporaryPassword),
+          role: 'patient',
+          designation: 'Patient',
+          licenseNumber: null,
+          phone: asTrimmedString(p.phone, 40) || null,
+          avatarColor: 'bg-teal-700',
+          status: 'active',
+          patientId: p.id,
+          dateOfBirth: /^\d{4}-\d{2}-\d{2}$/.test(p.dateOfBirth || '') ? p.dateOfBirth : null,
+          age: Number.isFinite(Number(p.age)) ? Math.round(Number(p.age)) : null,
+          passwordChangedAt: nowIso,
+          createdAt: nowIso
+        });
+        await db
+          .update(patients)
+          .set({ accountLinkedAt: nowIso })
+          .where(eq(patients.id, p.id));
+        portalAccountCreated = true;
+
+        const dispatched = await sendRegistrationMessage({
+          tenant,
+          kind: 'patient',
+          recipientName: `${p.firstName} ${p.lastName}`.trim(),
+          email: loginEmail.endsWith('@patients.local') ? '' : loginEmail,
+          phone: p.phone,
+          publicId,
+          password: temporaryPassword,
+          roleLabel: 'patient',
+          loginLabel: loginEmail.endsWith('@patients.local') ? publicId : loginEmail,
+          portalUrl: patientPortalUrl()
+        });
+        messageResults = dispatched.results;
+      }
+    } catch {
+      // Registration succeeds even if portal provisioning or messaging fails.
+    }
+
+    res.status(201).json({ ok: true, publicId, portalAccountCreated, messageResults });
   } catch (err) {
     handleRouteError(res, 'save patient', err);
   }
@@ -7513,8 +7688,7 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
       { label: 'appointments', table: patientAppointments },
       { label: 'referrals', table: physicianReferrals },
       { label: 'consent records', table: dataConsents },
-      { label: 'facility messages', table: facilityMessages },
-      { label: 'patient portal accounts', table: users }
+      { label: 'facility messages', table: facilityMessages }
     ] as const;
     for (const check of activityChecks) {
       const hit = await db
@@ -7533,7 +7707,12 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
       }
     }
 
-    await db.delete(patients).where(eq(patients.id, id));
+    await db.transaction(async (tx) => {
+      // A patient portal account is part of the registration record, not
+      // clinical history. Remove it with the patient.
+      await tx.delete(users).where(eq(users.patientId, id));
+      await tx.delete(patients).where(eq(patients.id, id));
+    });
     await db.insert(auditLogs).values({
       id: `log-patient-delete-${crypto.randomUUID()}`,
       tenantId: patient.tenantId,
@@ -7541,7 +7720,7 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Patient Registry',
       action: 'Deleted Patient Record',
-      details: `Deleted patient ${patient.firstName} ${patient.lastName} (${patient.mrn}) with no clinical or billing activity.`,
+      details: `Deleted patient ${patient.firstName} ${patient.lastName} (${patient.mrn}, ID ${patient.publicId || '—'}) and their portal account with no clinical or billing activity.`,
       timestamp: new Date().toISOString()
     });
     res.json({ ok: true });
@@ -10176,6 +10355,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
         const defaultTenantId = verifiedItems[0].tenantId;
         createdPatient = {
           id: customerPatientId,
+          publicId: await resolvePatientPortalId(),
           tenantId: defaultTenantId,
           mrn,
           firstName,
@@ -11161,6 +11341,7 @@ apiRouter.post('/appointments', async (req: Request, res: Response) => {
       if (matchedRow) {
         patientRecord = {
           ...matchedRow,
+          publicId: matchedRow.publicId ?? undefined,
           gender: matchedRow.gender as Patient['gender'],
           bloodGroup: matchedRow.bloodGroup as Patient['bloodGroup'],
           genotype: matchedRow.genotype as Patient['genotype'],
@@ -11172,6 +11353,7 @@ apiRouter.post('/appointments', async (req: Request, res: Response) => {
         const nameParts = authUser.name.split(/\s+/);
         const createdPat: Patient = {
           id: `pat-appt-${Date.now()}`,
+          publicId: await resolvePatientPortalId(),
           tenantId: targetTenant.id,
           mrn: `TPC-${new Date().getFullYear()}-${String(tenantPats.length + Math.floor(100 + Math.random() * 899)).padStart(4, '0')}`,
           firstName: nameParts[0] || 'Patient',
@@ -11372,12 +11554,18 @@ apiRouter.post('/appointments', async (req: Request, res: Response) => {
       };
     });
 
-    await sendFacilityMnotifySms(
-      targetTenant,
-      result.patient.phone,
-      `Appointment Confirmed`,
-      `Confirmed at ${targetTenant.name} on ${scheduledDate} at ${scheduledTime} for ${result.appointment.serviceName}. Fee: ${formatCurrency(result.appointment.amount, targetTenant.currency)}.`
-    );
+    await dispatchTenantNotification({
+      tenant: targetTenant,
+      key: 'appointment.confirmed',
+      phone: result.patient.phone,
+      email: result.patient.email,
+      variables: {
+        recipientName: `${result.patient.firstName} ${result.patient.lastName}`.trim(),
+        serviceName: result.appointment.serviceName,
+        when: `${scheduledDate} ${scheduledTime}`.trim(),
+        reference: result.appointment.id
+      }
+    });
 
     res.status(201).json({ ok: true, ...result });
   } catch (err) {
@@ -11637,6 +11825,7 @@ apiRouter.post('/physician/patients', async (req: Request, res: Response) => {
 
     const newPatient: Patient = {
       id: `pat-md-${Date.now()}`,
+      publicId: await resolvePatientPortalId(),
       tenantId: requestedTenantId,
       mrn,
       firstName,
@@ -11941,12 +12130,16 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
     }
 
     if (targetTenant && req.body?.quotedAmount !== undefined) {
-      await sendFacilityMnotifySms(
-        targetTenant,
-        existing.patientPhone,
-        `Quotation Updated: ${existing.referralNumber}`,
-        `Quotation for ${existing.referralNumber} at ${targetTenant.name} is ${formatCurrency(nextQuotedAmount, targetTenant.currency)}. ${nextNotes || ''}`.trim()
-      );
+      await dispatchTenantNotification({
+        tenant: targetTenant,
+        key: 'referral.quotation',
+        phone: existing.patientPhone,
+        variables: {
+          recipientName: existing.patientName,
+          referralNumber: existing.referralNumber,
+          quotedAmount: formatCurrency(nextQuotedAmount, targetTenant.currency)
+        }
+      });
     }
 
     res.json({
@@ -13225,12 +13418,18 @@ apiRouter.post('/payments/paystack/verify', async (req: Request, res: Response) 
     if (facility && applied.invoice.patientId) {
       const patRows = await db.select().from(patients).where(eq(patients.id, applied.invoice.patientId)).limit(1);
       if (patRows[0]?.phone) {
-        await sendFacilityMnotifySms(
-          facility,
-          patRows[0].phone,
-          `Payment Receipt ${applied.receipt.receiptNumber}`,
-          `Payment of ${formatCurrency(applied.receipt.amount, facility?.currency)} received at ${facility.name} for ${invoice.invoiceNumber}. Balance: ${formatCurrency(applied.invoice.balance, facility?.currency)}.`
-        );
+        await dispatchTenantNotification({
+          tenant: facility,
+          key: 'payment.receipt',
+          phone: patRows[0].phone,
+          email: patRows[0].email,
+          variables: {
+            recipientName: `${patRows[0].firstName} ${patRows[0].lastName}`.trim(),
+            receiptNumber: applied.receipt.receiptNumber,
+            invoiceNumber: invoice.invoiceNumber,
+            amount: formatCurrency(applied.receipt.amount, facility?.currency)
+          }
+        });
       }
     }
 
@@ -13439,7 +13638,7 @@ apiRouter.post('/integrations/mnotify/test', async (req: Request, res: Response)
       mnotifyEnabled: true
     };
 
-    const result = await sendFacilityMnotifySms(
+    const result = await sendFacilitySms(
       testTenant,
       phone,
       `mNotify Test (${testTenant.code})`,
@@ -14256,7 +14455,7 @@ apiRouter.post('/facility-invitations', async (req: Request, res: Response) => {
     let smsSent = false;
     if (inviteePhone) {
       const roleLabel = role === 'physician' ? 'Referring Clinician' : 'Patient';
-      const smsRes = await sendFacilityMnotifySms(
+      const smsRes = await sendFacilitySms(
         facility,
         inviteePhone,
         `${facility.name} ${roleLabel} Invitation`,
@@ -14518,6 +14717,8 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
     const finalName = fullNameInput || invite.inviteeName;
     const nowIso = new Date().toISOString();
     const newUserId = `usr-inv-${Date.now()}-${Math.floor(Math.random() * 900)}`;
+    const publicId =
+      invite.role === 'patient' ? await resolvePatientPortalId() : await resolvePublicId('user');
 
     const result = await db.transaction(async (tx) => {
       let linkedPatientId: string | null = null;
@@ -14529,6 +14730,7 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
         linkedPatientId = `pat-inv-${Date.now()}`;
         await tx.insert(patients).values({
           id: linkedPatientId,
+          publicId,
           tenantId: facility.id,
           mrn,
           firstName,
@@ -14553,6 +14755,7 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
 
       const newUserRow = {
         id: newUserId,
+        publicId,
         tenantId: facility.id,
         branchId: invite.branchId || facility.activeBranchId,
         name: finalName,
@@ -14620,10 +14823,27 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
     const authToken = await createDbSession(newUserId);
     setSessionCookie(res, authToken);
 
+    let messageResults: NotificationDispatchResult[] = [];
+    try {
+      const dispatched = await sendRegistrationMessage({
+        tenant: facility,
+        kind: invite.role === 'patient' ? 'patient' : 'physician',
+        recipientName: finalName,
+        email,
+        phone,
+        publicId,
+        roleLabel: invite.role === 'patient' ? 'patient' : 'Referring Physician'
+      });
+      messageResults = dispatched.results;
+    } catch {
+      // Invitation acceptance succeeds even when a messaging gateway is down.
+    }
+
     res.status(201).json({
       ok: true,
       user: sanitizeUserRow(result),
-      facilityId: facility.id
+      facilityId: facility.id,
+      messageResults
     });
   } catch (err) {
     handleRouteError(res, 'accept facility invitation', err);

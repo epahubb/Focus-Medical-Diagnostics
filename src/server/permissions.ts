@@ -438,6 +438,7 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'DELETE', test: /^\/documents\/[^/]+$/, permission: 'facility.record.delete' },
   { method: 'PUT', test: /^\/subscription-plans$/, permission: 'platform.plan.manage' },
   { method: 'PUT', test: /^\/facility\/role-permissions$/, permission: 'facility.user.manage' },
+  { method: 'PUT', test: /^\/facility\/notification-templates$/, permission: 'facility.settings.manage' },
   { method: 'PUT', test: /^\/facility\/payment-settings$/, permission: 'facility.payments.manage' },
   { method: 'PUT', test: /^\/system-branding$/, permission: 'facility.branding.manage' },
   { method: 'PUT', test: /^\/website-content$/, permission: 'platform.branding.manage' },

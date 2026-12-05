@@ -130,6 +130,7 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
           order.clinicalIndication,
           ...order.testNames,
           patient ? fullPatientName(patient) : '',
+          patient?.publicId || '',
           patient?.mrn || '',
           patient?.phone || ''
         ]
@@ -164,7 +165,7 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
     const term = form.patientQuery.trim().toLowerCase();
     if (!term) return tenantPatients;
     return tenantPatients.filter((patient) =>
-      [fullPatientName(patient), patient.mrn, patient.phone, patient.nationalId || '']
+      [fullPatientName(patient), patient.publicId || '', patient.mrn, patient.phone, patient.nationalId || '']
         .join(' ')
         .toLowerCase()
         .includes(term)
@@ -374,13 +375,13 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
                 <option value="">Select patient…</option>
                 {visiblePatients.map((patient) => (
                   <option key={patient.id} value={patient.id}>
-                    {fullPatientName(patient)} · {patient.mrn} · {patient.phone}
+                    {fullPatientName(patient)} · ID {patient.publicId || '—'} · {patient.mrn} · {patient.phone}
                   </option>
                 ))}
               </select>
               {selectedPatient && (
                 <div className="mt-1 text-[11px] font-medium text-slate-500">
-                  {selectedPatient.age} yrs · {selectedPatient.gender} · {selectedPatient.mrn}
+                  {selectedPatient.age} yrs · {selectedPatient.gender} · ID {selectedPatient.publicId || '—'} · {selectedPatient.mrn}
                 </div>
               )}
             </div>
@@ -637,7 +638,9 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-semibold text-slate-700">{fullPatientName(patient)}</div>
-                      <div className="text-[10px] text-slate-400">{patient?.mrn || '—'}</div>
+                      <div className="text-[10px] text-slate-400">
+                        ID {patient?.publicId || '—'} · {patient?.mrn || '-'}
+                      </div>
                     </td>
                     <td className="max-w-[220px] px-4 py-3">
                       <div className="truncate text-slate-700">{order.testNames.join(', ')}</div>

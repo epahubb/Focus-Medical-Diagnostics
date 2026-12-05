@@ -237,7 +237,7 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setErrorMsg('');
     if (!email.trim() || !password) {
-      setErrorMsg('Please enter both your email address and password.');
+      setErrorMsg('Please enter your email or 6-digit ID and your password.');
       return;
     }
     setSubmitting(true);
@@ -730,18 +730,18 @@ export const LoginPage: React.FC = () => {
                       htmlFor="login-email"
                       className="block text-xs font-semibold text-[#022759] mb-1.5"
                     >
-                      Email Address
+                      Email or 6-digit ID
                     </label>
                     <div className="relative">
                       <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         id="login-email"
-                        type="email"
-                        autoComplete="email"
+                        type="text"
+                        autoComplete="username"
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="name@facility.com"
+                        placeholder="name@facility.com or 123456"
                         className="w-full h-11 pl-10 pr-3.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-teal-600 focus:ring-3 focus:ring-teal-600/15 transition-all"
                       />
                     </div>

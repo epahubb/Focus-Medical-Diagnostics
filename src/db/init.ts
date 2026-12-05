@@ -695,6 +695,11 @@ async function createTablesIfMissing(): Promise<void> {
     `ALTER TABLE patients ADD COLUMN IF NOT EXISTS middle_name TEXT;`,
     `ALTER TABLE patients ADD COLUMN IF NOT EXISTS city TEXT;`,
     `ALTER TABLE patients ADD COLUMN IF NOT EXISTS region TEXT;`,
+    `ALTER TABLE patients ADD COLUMN IF NOT EXISTS public_id TEXT;`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS public_id TEXT;`,
+    `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS notification_templates JSONB NOT NULL DEFAULT '{}'::jsonb;`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_patients_public_id ON patients(public_id) WHERE public_id IS NOT NULL;`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id ON users(public_id) WHERE public_id IS NOT NULL;`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS specialty TEXT;`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth TEXT;`,
@@ -1259,6 +1264,8 @@ export async function ensureDbReady(): Promise<void> {
       // environment credentials. Existing claimed accounts are left untouched
       // unless SUPER_ADMIN_FORCE_PASSWORD_RESET=true.
       await seedInitialUsers();
+      const { backfillPublicIds } = await import('../server/publicIds.ts');
+      await backfillPublicIds();
       await seedIntegrationFixtures();
       if (config.seedDemoData) {
         await backfillMedicineLeafletsIfMissing();

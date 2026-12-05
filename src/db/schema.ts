@@ -22,6 +22,7 @@ import type {
   LabResultValue,
   MarketplaceOrderItem,
   MedicineBatch,
+  NotificationTemplates,
   PaymentReceipt,
   PrescriptionDispenseEvent,
   PrescriptionItem,
@@ -115,6 +116,10 @@ export const tenants = pgTable('tenants', {
     .$type<string[]>()
     .notNull()
     .default([]),
+  notificationTemplates: jsonb('notification_templates')
+    .$type<Partial<NotificationTemplates>>()
+    .notNull()
+    .default({}),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 });
 
@@ -122,6 +127,7 @@ export const patients = pgTable(
   'patients',
   {
     id: text('id').primaryKey(),
+    publicId: text('public_id'),
     tenantId: text('tenant_id')
       .notNull()
       .references(() => tenants.id, { onDelete: 'cascade' }),
@@ -149,7 +155,10 @@ export const patients = pgTable(
     accountLinkedAt: text('account_linked_at'),
     createdAt: text('created_at').notNull()
   },
-  (table) => [index('idx_patients_tenant').on(table.tenantId)]
+  (table) => [
+    index('idx_patients_tenant').on(table.tenantId),
+    uniqueIndex('idx_patients_public_id').on(table.publicId)
+  ]
 );
 
 export const medicines = pgTable(
@@ -469,6 +478,7 @@ export const users = pgTable(
   'users',
   {
     id: text('id').primaryKey(),
+    publicId: text('public_id'),
     tenantId: text('tenant_id')
       .notNull()
       .references(() => tenants.id, { onDelete: 'cascade' }),
@@ -506,7 +516,10 @@ export const users = pgTable(
     lockedUntil: text('locked_until'),
     createdAt: text('created_at').notNull()
   },
-  (table) => [index('idx_users_tenant').on(table.tenantId)]
+  (table) => [
+    index('idx_users_tenant').on(table.tenantId),
+    uniqueIndex('idx_users_public_id').on(table.publicId)
+  ]
 );
 
 export const sessions = pgTable(

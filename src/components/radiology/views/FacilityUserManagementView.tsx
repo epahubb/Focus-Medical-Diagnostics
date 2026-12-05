@@ -270,6 +270,7 @@ export const FacilityUserManagementView: React.FC = () => {
       if (statusFilter !== 'all' && status !== statusFilter) return false;
       if (!term) return true;
       return [
+        user.publicId,
         user.name,
         user.email,
         user.phone,
@@ -688,6 +689,7 @@ export const FacilityUserManagementView: React.FC = () => {
                   </th>
                 )}
                 <th className="px-4 py-3 font-semibold">User</th>
+                <th className="px-4 py-3 font-semibold">ID</th>
                 <th className="px-4 py-3 font-semibold">Role</th>
                 <th className="px-4 py-3 font-semibold">Facility</th>
                 <th className="px-4 py-3 text-center font-semibold">MFA</th>
@@ -698,7 +700,7 @@ export const FacilityUserManagementView: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {filteredStaff.length === 0 ? (
                 <tr>
-                  <td colSpan={canDelete ? 7 : 6} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={canDelete ? 8 : 7} className="px-4 py-10 text-center text-slate-400">
                     No staff accounts match the current search or filter.
                   </td>
                 </tr>
@@ -760,6 +762,11 @@ export const FacilityUserManagementView: React.FC = () => {
                             {user.phone && <div className="truncate text-[11px] text-slate-400">{user.phone}</div>}
                           </div>
                         </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="rounded-lg bg-slate-100 px-2 py-1 font-mono text-[11px] font-bold tabular-nums text-slate-700">
+                          {user.publicId || '—'}
+                        </span>
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-800">{ROLE_LABELS[user.role] || user.role}</div>
