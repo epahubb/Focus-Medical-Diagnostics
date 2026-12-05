@@ -182,8 +182,12 @@ import {
   getAccountingOverview,
   postCommissionEarned,
   postCommissionPaid,
+  postInvoiceAdjusted,
   postInvoiceCreated,
+  postInvoiceReversed,
+  postPaymentAdjusted,
   postPaymentReceived,
+  postPaymentReversed,
   postSalaryPaymentAccrued,
   postSalaryPaymentPaid,
   postSalaryPaymentReversed,
@@ -518,6 +522,14 @@ function isSafeDocumentDataUrl(val: unknown): boolean {
 
 function assertValidId(id: string): boolean {
   return typeof id === 'string' && SAFE_ID_RE.test(id);
+}
+
+function isFinanceAdministrator(user: { role: string }): boolean {
+  return user.role === 'super_admin' || user.role === 'org_admin';
+}
+
+function financialReason(req: Request): string {
+  return asTrimmedString(req.body?.reason, 400);
 }
 
 function asTrimmedString(val: unknown, maxLen = 500): string {
@@ -9097,6 +9109,11 @@ apiRouter.put('/invoices/:id', async (req: Request, res: Response) => {
     const authz = await requirePermission(req, res, 'finance.invoice.edit');
     if (!authz) return;
     const authUser = authz.user;
+    const reason = financialReason(req);
+    if (reason.length < 5) {
+      sendError(res, 400, 'A reason of at least 5 characters is required to edit an invoice.', 'reason_required');
+      return;
+    }
 
     const rows = await db.select().from(invoices).where(eq(invoices.id, id)).limit(1);
     const invoice = rows[0];
@@ -9108,12 +9125,14 @@ apiRouter.put('/invoices/:id', async (req: Request, res: Response) => {
       sendError(res, 403, 'Access denied: invoice belongs to another facility.', 'tenant_forbidden');
       return;
     }
-    if (invoice.amountPaid > 0 || (invoice.payments || []).length > 0) {
+    const previousPayments = invoice.payments || [];
+    const hasPayments = invoice.amountPaid > 0 || previousPayments.length > 0;
+    if (hasPayments && !isFinanceAdministrator(authUser)) {
       sendError(
         res,
-        409,
-        'Paid or partially paid invoices cannot be edited. Record an adjustment or credit note instead.',
-        'invoice_locked'
+        403,
+        'Only a Facility Administrator or the Platform Super Administrator may edit a paid or partially paid invoice.',
+        'finance_admin_required'
       );
       return;
     }
@@ -9146,11 +9165,29 @@ apiRouter.put('/invoices/:id', async (req: Request, res: Response) => {
           };
         }).filter((it) => it.quantity > 0 && it.description)
       : invoice.items;
+    if (items.length === 0) {
+      sendError(res, 400, 'An invoice must contain at least one billable item.', 'empty_invoice');
+      return;
+    }
 
     const subtotal = Number(items.reduce((sum, it) => sum + it.total, 0).toFixed(2));
     const discount = Math.min(subtotal, Math.max(0, Number(inv.discount ?? invoice.discount) || 0));
     const tax = Math.max(0, Number(inv.tax ?? invoice.tax) || 0);
     const total = Number(Math.max(0, subtotal - discount + tax).toFixed(2));
+    const amountPaid = Number(
+      previousPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0).toFixed(2)
+    );
+    if (amountPaid > total + 0.01) {
+      sendError(
+        res,
+        409,
+        'The new invoice total is lower than the amount already receipted. Delete or reduce the receipts first.',
+        'invoice_total_below_paid'
+      );
+      return;
+    }
+    const balance = Number(Math.max(0, total - amountPaid).toFixed(2));
+    const status: Invoice['status'] = balance <= 0.01 ? 'paid' : amountPaid > 0 ? 'partial' : 'unpaid';
 
     await db
       .update(invoices)
@@ -9160,16 +9197,492 @@ apiRouter.put('/invoices/:id', async (req: Request, res: Response) => {
         discount,
         tax,
         total,
-        amountPaid: 0,
-        balance: total,
-        status: total <= 0 ? 'paid' : 'unpaid',
-        payments: []
+        amountPaid,
+        balance,
+        status,
+        payments: previousPayments
       })
       .where(and(eq(invoices.id, id), eq(invoices.tenantId, invoice.tenantId)));
 
-    res.json({ ok: true, invoice: { id, subtotal, discount, tax, total, balance: total } });
+    await postInvoiceAdjusted({
+      tenantId: invoice.tenantId,
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      amountDelta: Number((total - invoice.total).toFixed(2)),
+      reason,
+      createdBy: authUser.name
+    });
+
+    await db.insert(auditLogs).values({
+      id: `log-inv-edit-${crypto.randomUUID()}`,
+      tenantId: invoice.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Finance & Billing',
+      action: 'Invoice Edited',
+      details: `Invoice ${invoice.invoiceNumber} edited. Total ${invoice.total.toFixed(2)} → ${total.toFixed(2)}. Reason: ${reason}`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.json({
+      ok: true,
+      invoice: {
+        ...invoice,
+        items,
+        subtotal,
+        discount,
+        tax,
+        total,
+        amountPaid,
+        balance,
+        status,
+        payments: previousPayments
+      }
+    });
   } catch (err) {
     handleRouteError(res, 'update invoice', err);
+  }
+});
+
+apiRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid invoice identifier.', 'invalid_request');
+      return;
+    }
+    const authz = await requirePermission(req, res, 'finance.invoice.void');
+    if (!authz) return;
+    if (!isFinanceAdministrator(authz.user)) {
+      sendError(
+        res,
+        403,
+        'Only a Facility Administrator or the Platform Super Administrator may delete an invoice.',
+        'finance_admin_required'
+      );
+      return;
+    }
+    const reason = financialReason(req);
+    if (reason.length < 5) {
+      sendError(res, 400, 'A reason of at least 5 characters is required to delete an invoice.', 'reason_required');
+      return;
+    }
+    const rows = await db.select().from(invoices).where(eq(invoices.id, id)).limit(1);
+    const invoice = rows[0];
+    if (!invoice) {
+      sendError(res, 404, 'Invoice not found.', 'not_found');
+      return;
+    }
+    if (!isTenantAllowed(authz.user, invoice.tenantId)) {
+      sendError(res, 403, 'Access denied: invoice belongs to another facility.', 'tenant_forbidden');
+      return;
+    }
+    const cascadeReceipts = Boolean(req.body?.cascadeReceipts);
+    const receipts = invoice.payments || [];
+    if ((receipts.length > 0 || invoice.amountPaid > 0) && !cascadeReceipts) {
+      sendError(
+        res,
+        409,
+        'This invoice has receipts attached. Confirm that they should also be deleted, or delete/correct them individually first.',
+        'invoice_has_payments'
+      );
+      return;
+    }
+
+    if (receipts.length > 0) {
+      const events = await db
+        .select()
+        .from(paymentEvents)
+        .where(eq(paymentEvents.invoiceId, invoice.id));
+      for (const receipt of receipts) {
+        await postPaymentReversed({
+          tenantId: invoice.tenantId,
+          receiptId: receipt.id,
+          receiptNumber: receipt.receiptNumber,
+          invoiceNumber: invoice.invoiceNumber,
+          amount: receipt.amount,
+          method: receipt.method,
+          reason,
+          createdBy: authz.user.name
+        });
+        const linked = events.find((event) => {
+          const metadata =
+            event.metadata && typeof event.metadata === 'object'
+              ? (event.metadata as Record<string, unknown>)
+              : {};
+          return metadata.receiptNumber === receipt.receiptNumber;
+        });
+        if (linked) {
+          const metadata =
+            linked.metadata && typeof linked.metadata === 'object'
+              ? (linked.metadata as Record<string, unknown>)
+              : {};
+          await db
+            .update(paymentEvents)
+            .set({
+              status: 'reversed',
+              metadata: {
+                ...metadata,
+                reversedReason: reason,
+                reversedBy: authz.user.name,
+                reversedAt: new Date().toISOString()
+              }
+            })
+            .where(eq(paymentEvents.id, linked.id));
+        }
+      }
+    }
+
+    await db
+      .delete(invoices)
+      .where(and(eq(invoices.id, id), eq(invoices.tenantId, invoice.tenantId)));
+
+    await postInvoiceReversed({
+      tenantId: invoice.tenantId,
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      total: invoice.total,
+      reason,
+      createdBy: authz.user.name
+    });
+
+    await db.insert(auditLogs).values({
+      id: `log-inv-del-${crypto.randomUUID()}`,
+      tenantId: invoice.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Finance & Billing',
+      action: 'Invoice Deleted',
+      details: `Invoice ${invoice.invoiceNumber} for ${invoice.patientName} deleted. Total ${invoice.total.toFixed(2)}${
+        receipts.length ? `; ${receipts.length} receipt(s) also reversed` : ''
+      }. Reason: ${reason}`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.json({ ok: true, deletedInvoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber });
+  } catch (err) {
+    handleRouteError(res, 'delete invoice', err);
+  }
+});
+
+apiRouter.patch('/invoices/:id/payments/:receiptId', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    await ensureReportHmacSecret();
+    const invoiceId = req.params.id;
+    const receiptId = req.params.receiptId;
+    if (!assertValidId(invoiceId) || !assertValidId(receiptId)) {
+      sendError(res, 400, 'Invalid invoice or receipt identifier.', 'invalid_request');
+      return;
+    }
+    const authz = await requirePermission(req, res, 'finance.invoice.void');
+    if (!authz) return;
+    const authUser = authz.user;
+    if (!isFinanceAdministrator(authUser)) {
+      sendError(
+        res,
+        403,
+        'Only a Facility Administrator or the Platform Super Administrator may edit a receipt.',
+        'finance_admin_required'
+      );
+      return;
+    }
+    const reason = financialReason(req);
+    if (reason.length < 5) {
+      sendError(res, 400, 'A reason of at least 5 characters is required to edit a receipt.', 'reason_required');
+      return;
+    }
+    const amount = Number(req.body?.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      sendError(res, 400, 'A positive receipt amount is required.', 'invalid_amount');
+      return;
+    }
+    const method = asTrimmedString(req.body?.method, 40) || 'cash';
+    const allowedMethods = new Set<PaymentMethod>([
+      'cash',
+      'card',
+      'momo_mtn',
+      'momo_telecel',
+      'bank_transfer',
+      'insurance',
+      'ussd',
+      'paystack'
+    ]);
+    if (!allowedMethods.has(method as PaymentMethod)) {
+      sendError(res, 400, 'Unsupported payment method.', 'invalid_payment_method');
+      return;
+    }
+
+    const rows = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+    const invoice = rows[0];
+    if (!invoice) {
+      sendError(res, 404, 'Invoice not found.', 'not_found');
+      return;
+    }
+    if (!isTenantAllowed(authUser, invoice.tenantId)) {
+      sendError(res, 403, 'Access denied: invoice belongs to another facility.', 'tenant_forbidden');
+      return;
+    }
+    const previousPayments = invoice.payments || [];
+    const receipt = previousPayments.find((payment) => payment.id === receiptId);
+    if (!receipt) {
+      sendError(res, 404, 'Receipt not found on this invoice.', 'not_found');
+      return;
+    }
+
+    const nextTransactionRef =
+      asTrimmedString(req.body?.transactionRef, 80) || receipt.transactionRef;
+    const nextReceipt: PaymentReceipt = {
+      ...receipt,
+      amount: Number(amount.toFixed(2)),
+      method: method as PaymentMethod,
+      momoPhoneNumber: asTrimmedString(req.body?.momoPhoneNumber, 40) || undefined,
+      momoNetwork: asTrimmedString(req.body?.momoNetwork, 60) || undefined,
+      insuranceProvider: asTrimmedString(req.body?.insuranceProvider, 120) || undefined,
+      insuranceMemberNumber: asTrimmedString(req.body?.insuranceMemberNumber, 80) || undefined,
+      transactionRef: nextTransactionRef,
+      paidAt: receipt.paidAt,
+      amendedAt: new Date().toISOString(),
+      amendedBy: authUser.name,
+      amendmentReason: reason,
+      securityHash: computeServerReportSha256({
+        type: 'receipt',
+        receiptNumber: receipt.receiptNumber,
+        invoiceId: invoice.id,
+        tenantId: invoice.tenantId,
+        amount: Number(amount.toFixed(2)),
+        transactionRef: nextTransactionRef
+      }),
+      signingKeyId: config.secrets.reportSigningKeyId
+    };
+    const nextPayments = previousPayments.map((payment) =>
+      payment.id === receiptId ? nextReceipt : payment
+    );
+    const nextAmountPaid = Number(
+      nextPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0).toFixed(2)
+    );
+    if (nextAmountPaid > invoice.total + 0.01) {
+      sendError(
+        res,
+        409,
+        'The corrected receipt total would exceed the invoice total. Reduce another receipt or increase the invoice total first.',
+        'receipt_exceeds_invoice'
+      );
+      return;
+    }
+    const nextBalance = Number(Math.max(0, invoice.total - nextAmountPaid).toFixed(2));
+    const nextStatus: Invoice['status'] =
+      nextBalance <= 0.01 ? 'paid' : nextAmountPaid > 0 ? 'partial' : 'unpaid';
+
+    await db
+      .update(invoices)
+      .set({
+        amountPaid: nextAmountPaid,
+        balance: nextBalance,
+        status: nextStatus,
+        payments: nextPayments
+      })
+      .where(and(eq(invoices.id, invoice.id), eq(invoices.tenantId, invoice.tenantId)));
+
+    const events = await db
+      .select()
+      .from(paymentEvents)
+      .where(eq(paymentEvents.invoiceId, invoice.id));
+    const linkedEvent = events.find((event) => {
+      const metadata =
+        event.metadata && typeof event.metadata === 'object'
+          ? (event.metadata as Record<string, unknown>)
+          : {};
+      return metadata.receiptNumber === receipt.receiptNumber;
+    });
+    if (linkedEvent) {
+      const metadata =
+        linkedEvent.metadata && typeof linkedEvent.metadata === 'object'
+          ? (linkedEvent.metadata as Record<string, unknown>)
+          : {};
+      await db
+        .update(paymentEvents)
+        .set({
+          amount: nextReceipt.amount,
+          status: 'adjusted',
+          metadata: {
+            ...metadata,
+            method,
+            receiptNumber: receipt.receiptNumber,
+            amendmentReason: reason,
+            amendedBy: authUser.name
+          }
+        })
+        .where(eq(paymentEvents.id, linkedEvent.id));
+    }
+
+    await postPaymentAdjusted({
+      tenantId: invoice.tenantId,
+      receiptId: receipt.id,
+      receiptNumber: receipt.receiptNumber,
+      invoiceNumber: invoice.invoiceNumber,
+      previousAmount: receipt.amount,
+      nextAmount: nextReceipt.amount,
+      previousMethod: receipt.method,
+      nextMethod: method,
+      reason,
+      createdBy: authUser.name
+    });
+
+    await db.insert(auditLogs).values({
+      id: `log-rcp-edit-${crypto.randomUUID()}`,
+      tenantId: invoice.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Finance & Billing',
+      action: 'Receipt Edited',
+      details: `Receipt ${receipt.receiptNumber} on invoice ${invoice.invoiceNumber} edited: ${receipt.method} ${receipt.amount.toFixed(2)} → ${method} ${nextReceipt.amount.toFixed(2)}. Reason: ${reason}`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.json({
+      ok: true,
+      receipt: nextReceipt,
+      invoice: {
+        ...invoice,
+        amountPaid: nextAmountPaid,
+        balance: nextBalance,
+        status: nextStatus,
+        payments: nextPayments
+      }
+    });
+  } catch (err) {
+    handleRouteError(res, 'edit receipt', err);
+  }
+});
+
+apiRouter.delete('/invoices/:id/payments/:receiptId', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const invoiceId = req.params.id;
+    const receiptId = req.params.receiptId;
+    if (!assertValidId(invoiceId) || !assertValidId(receiptId)) {
+      sendError(res, 400, 'Invalid invoice or receipt identifier.', 'invalid_request');
+      return;
+    }
+    const authz = await requirePermission(req, res, 'finance.invoice.void');
+    if (!authz) return;
+    const authUser = authz.user;
+    if (!isFinanceAdministrator(authUser)) {
+      sendError(
+        res,
+        403,
+        'Only a Facility Administrator or the Platform Super Administrator may delete a receipt.',
+        'finance_admin_required'
+      );
+      return;
+    }
+    const reason = financialReason(req);
+    if (reason.length < 5) {
+      sendError(res, 400, 'A reason of at least 5 characters is required to delete a receipt.', 'reason_required');
+      return;
+    }
+
+    const rows = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+    const invoice = rows[0];
+    if (!invoice) {
+      sendError(res, 404, 'Invoice not found.', 'not_found');
+      return;
+    }
+    if (!isTenantAllowed(authUser, invoice.tenantId)) {
+      sendError(res, 403, 'Access denied: invoice belongs to another facility.', 'tenant_forbidden');
+      return;
+    }
+    const previousPayments = invoice.payments || [];
+    const receipt = previousPayments.find((payment) => payment.id === receiptId);
+    if (!receipt) {
+      sendError(res, 404, 'Receipt not found on this invoice.', 'not_found');
+      return;
+    }
+
+    const nextPayments = previousPayments.filter((payment) => payment.id !== receiptId);
+    const nextAmountPaid = Number(
+      nextPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0).toFixed(2)
+    );
+    const nextBalance = Number(Math.max(0, invoice.total - nextAmountPaid).toFixed(2));
+    const nextStatus: Invoice['status'] =
+      nextBalance <= 0.01 ? 'paid' : nextAmountPaid > 0 ? 'partial' : 'unpaid';
+
+    await db
+      .update(invoices)
+      .set({
+        amountPaid: nextAmountPaid,
+        balance: nextBalance,
+        status: nextStatus,
+        payments: nextPayments
+      })
+      .where(and(eq(invoices.id, invoice.id), eq(invoices.tenantId, invoice.tenantId)));
+
+    const events = await db
+      .select()
+      .from(paymentEvents)
+      .where(eq(paymentEvents.invoiceId, invoice.id));
+    const linkedEvent = events.find((event) => {
+      const metadata =
+        event.metadata && typeof event.metadata === 'object'
+          ? (event.metadata as Record<string, unknown>)
+          : {};
+      return metadata.receiptNumber === receipt.receiptNumber;
+    });
+    if (linkedEvent) {
+      const metadata =
+        linkedEvent.metadata && typeof linkedEvent.metadata === 'object'
+          ? (linkedEvent.metadata as Record<string, unknown>)
+          : {};
+      await db
+        .update(paymentEvents)
+        .set({
+          status: 'reversed',
+          metadata: {
+            ...metadata,
+            reversedReason: reason,
+            reversedBy: authUser.name,
+            reversedAt: new Date().toISOString()
+          }
+        })
+        .where(eq(paymentEvents.id, linkedEvent.id));
+    }
+
+    await postPaymentReversed({
+      tenantId: invoice.tenantId,
+      receiptId: receipt.id,
+      receiptNumber: receipt.receiptNumber,
+      invoiceNumber: invoice.invoiceNumber,
+      amount: receipt.amount,
+      method: receipt.method,
+      reason,
+      createdBy: authUser.name
+    });
+
+    await db.insert(auditLogs).values({
+      id: `log-rcp-del-${crypto.randomUUID()}`,
+      tenantId: invoice.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Finance & Billing',
+      action: 'Receipt Deleted',
+      details: `Receipt ${receipt.receiptNumber} on invoice ${invoice.invoiceNumber} deleted (${receipt.method}, ${receipt.amount.toFixed(2)}). Reason: ${reason}`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.json({
+      ok: true,
+      invoice: {
+        ...invoice,
+        amountPaid: nextAmountPaid,
+        balance: nextBalance,
+        status: nextStatus,
+        payments: nextPayments
+      }
+    });
+  } catch (err) {
+    handleRouteError(res, 'delete receipt', err);
   }
 });
 

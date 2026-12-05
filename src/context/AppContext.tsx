@@ -627,6 +627,39 @@ interface AppContextType {
       insuranceMemberNumber?: string;
     }
   ) => PaymentReceipt;
+  editInvoiceRecord: (
+    invoiceId: string,
+    payload: {
+      items: Invoice['items'];
+      discount?: number;
+      tax?: number;
+    },
+    reason: string
+  ) => Promise<{ ok: boolean; error?: string; invoice?: Invoice }>;
+  deleteInvoiceRecord: (
+    invoiceId: string,
+    reason: string,
+    options?: { cascadeReceipts?: boolean }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  editPaymentReceipt: (
+    invoiceId: string,
+    receiptId: string,
+    payload: {
+      amount: number;
+      method: PaymentMethod;
+      transactionRef?: string;
+      momoPhoneNumber?: string;
+      momoNetwork?: string;
+      insuranceProvider?: string;
+      insuranceMemberNumber?: string;
+    },
+    reason: string
+  ) => Promise<{ ok: boolean; error?: string; invoice?: Invoice; receipt?: PaymentReceipt }>;
+  deletePaymentReceipt: (
+    invoiceId: string,
+    receiptId: string,
+    reason: string
+  ) => Promise<{ ok: boolean; error?: string; invoice?: Invoice }>;
 
   // Audit & Notifications
   auditLogs: AuditLog[];
@@ -3691,6 +3724,117 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newReceipt;
   };
 
+  const financeMutation = async <T,>(
+    path: string,
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    body: unknown
+  ) => {
+    let result = await apiRequestWithResult<T>(path, method, body);
+    if (!result.ok && result.code === 'mfa_step_up_required') {
+      const verified = await requestStepUp();
+      if (!verified) {
+        return { ok: false as const, error: 'Finance action cancelled before MFA verification.' };
+      }
+      result = await apiRequestWithResult<T>(path, method, body);
+    }
+    return result;
+  };
+
+  const editInvoiceRecord: AppContextType['editInvoiceRecord'] = async (
+    invoiceId,
+    payload,
+    reason
+  ) => {
+    const result = await financeMutation<{ invoice: Invoice }>(
+      `/api/invoices/${encodeURIComponent(invoiceId)}`,
+      'PUT',
+      { ...payload, reason }
+    );
+    if (!result.ok || !result.data?.invoice) {
+      return { ok: false, error: result.error || 'The invoice could not be updated.' };
+    }
+    const invoice = result.data.invoice;
+    setInvoices((prev) => prev.map((item) => (item.id === invoice.id ? invoice : item)));
+    logAudit(
+      'Edit Invoice',
+      'Finance & Billing',
+      `Edited invoice ${invoice.invoiceNumber}. Reason: ${reason}`
+    );
+    return { ok: true, invoice };
+  };
+
+  const deleteInvoiceRecord: AppContextType['deleteInvoiceRecord'] = async (
+    invoiceId,
+    reason,
+    options
+  ) => {
+    const invoice = invoices.find((item) => item.id === invoiceId);
+    const result = await financeMutation<{ deletedInvoiceId: string }>(
+      `/api/invoices/${encodeURIComponent(invoiceId)}`,
+      'DELETE',
+      { reason, cascadeReceipts: Boolean(options?.cascadeReceipts) }
+    );
+    if (!result.ok) {
+      return { ok: false, error: result.error || 'The invoice could not be deleted.' };
+    }
+    setInvoices((prev) => prev.filter((item) => item.id !== invoiceId));
+    logAudit(
+      'Delete Invoice',
+      'Finance & Billing',
+      `Deleted invoice ${invoice?.invoiceNumber || invoiceId}. Reason: ${reason}`
+    );
+    return { ok: true };
+  };
+
+  const editPaymentReceipt: AppContextType['editPaymentReceipt'] = async (
+    invoiceId,
+    receiptId,
+    payload,
+    reason
+  ) => {
+    const result = await financeMutation<{ invoice: Invoice; receipt: PaymentReceipt }>(
+      `/api/invoices/${encodeURIComponent(invoiceId)}/payments/${encodeURIComponent(receiptId)}`,
+      'PATCH',
+      { ...payload, reason }
+    );
+    if (!result.ok || !result.data?.invoice) {
+      return { ok: false, error: result.error || 'The receipt could not be updated.' };
+    }
+    const invoice = result.data.invoice;
+    setInvoices((prev) => prev.map((item) => (item.id === invoice.id ? invoice : item)));
+    logAudit(
+      'Edit Receipt',
+      'Finance & Billing',
+      `Edited receipt ${result.data.receipt?.receiptNumber || receiptId} on invoice ${invoice.invoiceNumber}. Reason: ${reason}`
+    );
+    return { ok: true, invoice, receipt: result.data.receipt };
+  };
+
+  const deletePaymentReceipt: AppContextType['deletePaymentReceipt'] = async (
+    invoiceId,
+    receiptId,
+    reason
+  ) => {
+    const invoice = invoices.find((item) => item.id === invoiceId);
+    const receipt = invoice?.payments.find((payment) => payment.id === receiptId);
+    const result = await financeMutation<{ invoice: Invoice }>(
+      `/api/invoices/${encodeURIComponent(invoiceId)}/payments/${encodeURIComponent(receiptId)}`,
+      'DELETE',
+      { reason }
+    );
+    if (!result.ok || !result.data?.invoice) {
+      return { ok: false, error: result.error || 'The receipt could not be deleted.' };
+    }
+    const updated = result.data.invoice;
+    setInvoices((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    logAudit(
+      'Delete Receipt',
+      'Finance & Billing',
+      `Deleted receipt ${receipt?.receiptNumber || receiptId} on invoice ${updated.invoiceNumber}. Reason: ${reason}`
+    );
+    return { ok: true, invoice: updated };
+  };
+
   const placeMarketplaceOrder = async (payload: {
     customerName: string;
     customerPhone: string;
@@ -4103,6 +4247,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         invoices,
         createCombinedInvoice,
         recordPayment,
+        editInvoiceRecord,
+        deleteInvoiceRecord,
+        editPaymentReceipt,
+        deletePaymentReceipt,
         auditLogs,
         logAudit,
         notifications,

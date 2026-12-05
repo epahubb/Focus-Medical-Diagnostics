@@ -226,6 +226,140 @@ export async function postInvoiceCreated(params: {
   });
 }
 
+export async function postInvoiceAdjusted(params: {
+  tenantId: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  amountDelta: number;
+  reason: string;
+  createdBy: string;
+  entryDate?: string;
+}) {
+  if (Math.abs(params.amountDelta) < 0.005) return null;
+  const amount = Math.abs(params.amountDelta);
+  return postJournalEntry({
+    tenantId: params.tenantId,
+    description: `Invoice ${params.invoiceNumber} adjusted: ${params.reason}`,
+    sourceType: 'invoice_adjusted',
+    sourceId: `${params.invoiceId}:adjust:${crypto.randomUUID()}`,
+    createdBy: params.createdBy,
+    entryDate: params.entryDate,
+    lines:
+      params.amountDelta > 0
+        ? [
+            { accountCode: '1100', debit: amount, memo: 'Accounts receivable increased' },
+            { accountCode: '4000', credit: amount, memo: 'Diagnostic service revenue adjusted' }
+          ]
+        : [
+            { accountCode: '4000', debit: amount, memo: 'Diagnostic service revenue reversed' },
+            { accountCode: '1100', credit: amount, memo: 'Accounts receivable reduced' }
+          ]
+  });
+}
+
+export async function postInvoiceReversed(params: {
+  tenantId: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  total: number;
+  reason: string;
+  createdBy: string;
+  entryDate?: string;
+}) {
+  if (params.total <= 0) return null;
+  return postJournalEntry({
+    tenantId: params.tenantId,
+    description: `Invoice ${params.invoiceNumber} deleted: ${params.reason}`,
+    sourceType: 'invoice_reversed',
+    sourceId: `${params.invoiceId}:reverse:${crypto.randomUUID()}`,
+    createdBy: params.createdBy,
+    entryDate: params.entryDate,
+    lines: [
+      { accountCode: '4000', debit: params.total, memo: 'Diagnostic service revenue reversed' },
+      { accountCode: '1100', credit: params.total, memo: 'Accounts receivable reversed' }
+    ]
+  });
+}
+
+export async function postPaymentAdjusted(params: {
+  tenantId: string;
+  receiptId: string;
+  receiptNumber: string;
+  invoiceNumber: string;
+  previousAmount: number;
+  nextAmount: number;
+  previousMethod: string;
+  nextMethod: string;
+  reason: string;
+  createdBy: string;
+  entryDate?: string;
+}) {
+  const oldAmount = round(Math.max(0, params.previousAmount));
+  const newAmount = round(Math.max(0, params.nextAmount));
+  if (oldAmount === newAmount && params.previousMethod === params.nextMethod) return null;
+  const lines: JournalLineInput[] = [];
+  if (oldAmount > 0) {
+    lines.push(
+      { accountCode: '1100', debit: oldAmount, memo: 'Receipt reversal - receivable restored' },
+      {
+        accountCode: paymentAccount(params.previousMethod),
+        credit: oldAmount,
+        memo: 'Receipt reversal - previous payment account'
+      }
+    );
+  }
+  if (newAmount > 0) {
+    lines.push(
+      {
+        accountCode: paymentAccount(params.nextMethod),
+        debit: newAmount,
+        memo: 'Corrected receipt - payment account'
+      },
+      { accountCode: '1100', credit: newAmount, memo: 'Corrected receipt - receivable cleared' }
+    );
+  }
+  return postJournalEntry({
+    tenantId: params.tenantId,
+    description: `Receipt ${params.receiptNumber} for ${params.invoiceNumber} corrected: ${params.reason}`,
+    sourceType: 'payment_adjusted',
+    sourceId: `${params.receiptId}:adjust:${crypto.randomUUID()}`,
+    createdBy: params.createdBy,
+    entryDate: params.entryDate,
+    lines
+  });
+}
+
+export async function postPaymentReversed(params: {
+  tenantId: string;
+  receiptId: string;
+  receiptNumber: string;
+  invoiceNumber: string;
+  amount: number;
+  method: string;
+  reason: string;
+  createdBy: string;
+  entryDate?: string;
+}) {
+  const amount = round(Math.max(0, params.amount));
+  if (amount <= 0) return null;
+  return postJournalEntry({
+    tenantId: params.tenantId,
+    description: `Receipt ${params.receiptNumber} for ${params.invoiceNumber} deleted: ${params.reason}`,
+    sourceType: 'payment_reversed',
+    sourceId: `${params.receiptId}:reverse:${crypto.randomUUID()}`,
+    createdBy: params.createdBy,
+    entryDate: params.entryDate,
+    lines: [
+      { accountCode: '1100', debit: amount, memo: 'Accounts receivable restored' },
+      {
+        accountCode: paymentAccount(params.method),
+        credit: amount,
+        memo: 'Payment reversed from payment account'
+      }
+    ]
+  });
+}
+
 export async function postPaymentReceived(params: {
   tenantId: string;
   receiptId: string;

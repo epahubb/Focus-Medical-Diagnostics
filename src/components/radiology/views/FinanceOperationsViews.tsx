@@ -7,11 +7,13 @@ import {
   CreditCard,
   History,
   Loader2,
+  Pencil,
   Plus,
   Printer,
   Receipt,
   RotateCcw,
   ShieldCheck,
+  Trash2,
   TrendingUp,
   Users,
   Wallet,
@@ -23,6 +25,7 @@ import { roleHasPermission } from '../../../config/rbacCatalog';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
+import { FinanceCorrectionModal } from '../../common/FinanceCorrectionModal';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
@@ -114,6 +117,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
     'finance.receipt.view',
     currentTenant.rolePermissions
   );
+  const canAdministerFinance = ['super_admin', 'org_admin'].includes(activeUser.role);
   const currency = currentTenant.currency;
   const tenantInvoices = invoices.filter(
     (invoice) => invoice.tenantId === currentTenant.id && invoice.items.some((item) => item.module === 'radiology')
@@ -143,6 +147,11 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [receiptModal, setReceiptModal] = useState<{ invoice: Invoice; receipt: PaymentReceipt } | null>(null);
+  const [correction, setCorrection] = useState<{
+    mode: 'invoice-edit' | 'invoice-delete' | 'receipt-edit' | 'receipt-delete';
+    invoice: Invoice;
+    receipt?: PaymentReceipt;
+  } | null>(null);
   const [settleReferralId, setSettleReferralId] = useState<string | null>(null);
   const [settleMethod, setSettleMethod] = useState<'paystack' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel'>('paystack');
   const [settleReference, setSettleReference] = useState('');
@@ -934,7 +943,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Invoice</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 font-semibold">Procedure</th><th className="px-4 py-3 text-right font-semibold">Total</th><th className="px-4 py-3 text-right font-semibold">Balance</th><th className="px-4 py-3 text-right font-semibold">Collect</th></tr></thead>
+              <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Invoice</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 font-semibold">Procedure</th><th className="px-4 py-3 text-right font-semibold">Total</th><th className="px-4 py-3 text-right font-semibold">Balance</th><th className="px-4 py-3 text-right font-semibold">Actions</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredPendingInvoices.length === 0 ? <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">{pendingInvoices.length === 0 ? 'No pending payments.' : 'No pending payments match the current search or filters.'}</td></tr> : pendingPagination.paged.map((invoice) => (
                   <tr key={invoice.id} className="hover:bg-slate-50/70">
@@ -948,7 +957,34 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-slate-600">{currency} {invoice.total.toFixed(2)}</td>
                     <td className="px-4 py-3 text-right font-mono font-bold text-amber-700">{currency} {invoice.balance.toFixed(2)}</td>
-                    <td className="px-4 py-3 text-right">{canRecordPayment ? <RowAction variant="primary" icon={<CreditCard className="h-3 w-3" />} onClick={() => openPayment(invoice)}>Collect</RowAction> : <span className="text-[10px] font-semibold text-slate-400">View only</span>}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {canRecordPayment ? (
+                          <RowAction variant="primary" icon={<CreditCard className="h-3 w-3" />} onClick={() => openPayment(invoice)}>Collect</RowAction>
+                        ) : null}
+                        {canAdministerFinance ? (
+                          <>
+                            <RowAction
+                              variant="secondary"
+                              icon={<Pencil className="h-3 w-3" />}
+                              onClick={() => setCorrection({ mode: 'invoice-edit', invoice })}
+                            >
+                              Edit
+                            </RowAction>
+                            <RowAction
+                              variant="danger"
+                              icon={<Trash2 className="h-3 w-3" />}
+                              onClick={() => setCorrection({ mode: 'invoice-delete', invoice })}
+                            >
+                              Delete
+                            </RowAction>
+                          </>
+                        ) : null}
+                        {!canRecordPayment && !canAdministerFinance && (
+                          <span className="text-[10px] font-semibold text-slate-400">View only</span>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -980,6 +1016,14 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
           </div>
         )}
         {receiptModal && <MedicalReportPrintModal type="receipt" tenant={currentTenant} patient={patients.find((p) => p.id === receiptModal.invoice.patientId)} receiptData={{ ...receiptModal.receipt, invoice: receiptModal.invoice }} onClose={() => setReceiptModal(null)} />}
+        {correction && (
+          <FinanceCorrectionModal
+            mode={correction.mode}
+            invoice={correction.invoice}
+            receipt={correction.receipt}
+            onClose={() => setCorrection(null)}
+          />
+        )}
         {paystackInvoice && (
           <PaystackCheckoutModal
             open={Boolean(paystackInvoice)}
@@ -1055,7 +1099,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Receipt</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 font-semibold">Channel</th><th className="px-4 py-3 text-right font-semibold">Amount</th><th className="px-4 py-3 text-right font-semibold">Paid</th><th className="px-4 py-3 text-right font-semibold">Print</th></tr></thead>
+              <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Receipt</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 font-semibold">Channel</th><th className="px-4 py-3 text-right font-semibold">Amount</th><th className="px-4 py-3 text-right font-semibold">Paid</th><th className="px-4 py-3 text-right font-semibold">Actions</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredTenantPayments.length === 0 ? <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">{tenantPayments.length === 0 ? 'No receipts recorded.' : 'No receipts match the current search or filters.'}</td></tr> : receiptPagination.paged.map(({ payment, invoice }) => (
                   <tr key={payment.id} className="hover:bg-slate-50/70">
@@ -1064,7 +1108,34 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                     <td className="px-4 py-3 text-slate-600">{PAYMENT_LABELS[payment.method]}</td>
                     <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">{currency} {payment.amount.toFixed(2)}</td>
                     <td className="px-4 py-3 text-right font-mono text-[11px] text-slate-500">{new Date(payment.paidAt).toLocaleString()}</td>
-                    <td className="px-4 py-3 text-right">{canPrintReceipt ? <RowAction variant="ghost" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => setReceiptModal({ invoice, receipt: payment })} aria-label={`Print receipt ${payment.receiptNumber}`} title="Print receipt" /> : <span className="text-[10px] text-slate-400">No print access</span>}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {canPrintReceipt && (
+                          <RowAction variant="ghost" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => setReceiptModal({ invoice, receipt: payment })} aria-label={`Print receipt ${payment.receiptNumber}`} title="Print receipt" />
+                        )}
+                        {canAdministerFinance && (
+                          <>
+                            <RowAction
+                              variant="secondary"
+                              icon={<Pencil className="h-3 w-3" />}
+                              onClick={() => setCorrection({ mode: 'receipt-edit', invoice, receipt: payment })}
+                            >
+                              Edit
+                            </RowAction>
+                            <RowAction
+                              variant="danger"
+                              icon={<Trash2 className="h-3 w-3" />}
+                              onClick={() => setCorrection({ mode: 'receipt-delete', invoice, receipt: payment })}
+                            >
+                              Delete
+                            </RowAction>
+                          </>
+                        )}
+                        {!canPrintReceipt && !canAdministerFinance && (
+                          <span className="text-[10px] text-slate-400">View only</span>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1079,6 +1150,14 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
           />
         </div>
         {receiptModal && <MedicalReportPrintModal type="receipt" tenant={currentTenant} patient={patients.find((p) => p.id === receiptModal.invoice.patientId)} receiptData={{ ...receiptModal.receipt, invoice: receiptModal.invoice }} onClose={() => setReceiptModal(null)} />}
+        {correction && (
+          <FinanceCorrectionModal
+            mode={correction.mode}
+            invoice={correction.invoice}
+            receipt={correction.receipt}
+            onClose={() => setCorrection(null)}
+          />
+        )}
       </div>
     );
   }

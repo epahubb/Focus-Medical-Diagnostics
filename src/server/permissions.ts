@@ -201,6 +201,8 @@ const STEP_UP_PERMISSIONS = new Set<Permission>([
   'facility.integration.manage',
   'radiology.pacs.manage',
   'finance.payment.refund',
+  'finance.invoice.edit',
+  'finance.invoice.void',
   'staff.compensation.manage',
   'staff.earnings.payout',
   'patient.export',

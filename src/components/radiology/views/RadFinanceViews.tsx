@@ -5,8 +5,10 @@ import {
   RotateCcw,
   BarChart3,
   CheckCircle2,
+  Pencil,
   Printer,
   Shield,
+  Trash2,
   Plus
 } from 'lucide-react';
 import { RadiologyNavMenu } from '../../../types/radiology';
@@ -14,6 +16,7 @@ import { Invoice, PaymentMethod, PaymentReceipt } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { FinanceCorrectionModal } from '../../common/FinanceCorrectionModal';
 import { StaffCompensationView } from '../../compensation/StaffCompensationView';
 import { AccountingView } from '../../finance/AccountingView';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
@@ -59,6 +62,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
     'finance.receipt.print',
     currentTenant.rolePermissions
   );
+  const canAdministerFinance = ['super_admin', 'org_admin'].includes(activeUser.role);
 
   const tenantPatients = patients.filter((p) => p.tenantId === currentTenant.id);
   const radOrders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
@@ -72,6 +76,11 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   const [payMethod, setPayMethod] = useState<PaymentMethod>('momo_mtn');
   const [momoPhone, setMomoPhone] = useState('');
   const [receiptModal, setReceiptModal] = useState<{ invoice: Invoice; receipt: PaymentReceipt } | null>(null);
+  const [correction, setCorrection] = useState<{
+    mode: 'invoice-edit' | 'invoice-delete' | 'receipt-edit' | 'receipt-delete';
+    invoice: Invoice;
+    receipt?: PaymentReceipt;
+  } | null>(null);
   const [paystackInvoice, setPaystackInvoice] = useState<Invoice | null>(null);
 
   // Manual invoice generator
@@ -443,22 +452,42 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        {inv.balance > 0 && canRecordPayment ? (
-                          <RowAction
-                            variant="primary"
-                            icon={<CreditCard className="h-3 w-3" />}
-                            onClick={() => {
-                              setSelectedInvoiceId(inv.id);
-                              setActiveMenu('fin_payments');
-                            }}
-                          >
-                            Collect
-                          </RowAction>
-                        ) : inv.balance > 0 ? (
-                          <span className="text-[10px] font-semibold text-slate-400">Payment pending</span>
-                        ) : (
-                          <span className="text-[10px] font-semibold text-emerald-700">Settled</span>
-                        )}
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {inv.balance > 0 && canRecordPayment ? (
+                            <RowAction
+                              variant="primary"
+                              icon={<CreditCard className="h-3 w-3" />}
+                              onClick={() => {
+                                setSelectedInvoiceId(inv.id);
+                                setActiveMenu('fin_payments');
+                              }}
+                            >
+                              Collect
+                            </RowAction>
+                          ) : inv.balance > 0 ? (
+                            <span className="text-[10px] font-semibold text-slate-400">Payment pending</span>
+                          ) : (
+                            <span className="text-[10px] font-semibold text-emerald-700">Settled</span>
+                          )}
+                          {canAdministerFinance && (
+                            <>
+                              <RowAction
+                                variant="secondary"
+                                icon={<Pencil className="h-3 w-3" />}
+                                onClick={() => setCorrection({ mode: 'invoice-edit', invoice: inv })}
+                              >
+                                Edit
+                              </RowAction>
+                              <RowAction
+                                variant="danger"
+                                icon={<Trash2 className="h-3 w-3" />}
+                                onClick={() => setCorrection({ mode: 'invoice-delete', invoice: inv })}
+                              >
+                                Delete
+                              </RowAction>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -467,6 +496,14 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
             </table>
           </div>
         </div>
+        {correction && (
+          <FinanceCorrectionModal
+            mode={correction.mode}
+            invoice={correction.invoice}
+            receipt={correction.receipt}
+            onClose={() => setCorrection(null)}
+          />
+        )}
       </div>
     );
   }
@@ -712,7 +749,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                     <th className="py-2.5 px-4 font-semibold">Patient</th>
                     <th className="py-2.5 px-4 font-semibold">Channel</th>
                     <th className="py-2.5 px-4 font-semibold text-right">Amount</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Print</th>
+                    <th className="py-2.5 px-4 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -739,15 +776,39 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                             {currency} {r.amount.toFixed(2)}
                           </td>
                           <td className="py-3 px-4 text-right">
-                            {parentInv && canPrintReceipt && (
-                              <RowAction
-                                variant="ghost"
-                                icon={<Printer className="w-3.5 w-3.5" />}
-                                onClick={() => setReceiptModal({ invoice: parentInv, receipt: r })}
-                                aria-label={`Print receipt ${r.receiptNumber}`}
-                                title="Print Receipt"
-                              />
-                            )}
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              {parentInv && canPrintReceipt && (
+                                <RowAction
+                                  variant="ghost"
+                                  icon={<Printer className="w-3.5 w-3.5" />}
+                                  onClick={() => setReceiptModal({ invoice: parentInv, receipt: r })}
+                                  aria-label={`Print receipt ${r.receiptNumber}`}
+                                  title="Print Receipt"
+                                />
+                              )}
+                              {parentInv && canAdministerFinance && (
+                                <>
+                                  <RowAction
+                                    variant="secondary"
+                                    icon={<Pencil className="h-3 w-3" />}
+                                    onClick={() =>
+                                      setCorrection({ mode: 'receipt-edit', invoice: parentInv, receipt: r })
+                                    }
+                                  >
+                                    Edit
+                                  </RowAction>
+                                  <RowAction
+                                    variant="danger"
+                                    icon={<Trash2 className="h-3 w-3" />}
+                                    onClick={() =>
+                                      setCorrection({ mode: 'receipt-delete', invoice: parentInv, receipt: r })
+                                    }
+                                  >
+                                    Delete
+                                  </RowAction>
+                                </>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -772,6 +833,14 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
             patient={patients.find((p) => p.id === receiptModal.invoice.patientId)}
             receiptData={{ ...receiptModal.receipt, invoice: receiptModal.invoice }}
             onClose={() => setReceiptModal(null)}
+          />
+        )}
+        {correction && (
+          <FinanceCorrectionModal
+            mode={correction.mode}
+            invoice={correction.invoice}
+            receipt={correction.receipt}
+            onClose={() => setCorrection(null)}
           />
         )}
         {paystackInvoice && (

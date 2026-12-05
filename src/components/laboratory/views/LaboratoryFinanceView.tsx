@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Receipt, Wallet } from 'lucide-react';
+import { Pencil, Receipt, Trash2, Wallet } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
+import { RowAction } from '../../common/RowAction';
+import { FinanceCorrectionModal } from '../../common/FinanceCorrectionModal';
 import { formatLabDate } from '../../../utils/laboratory';
 
 interface Props {
@@ -10,9 +12,16 @@ interface Props {
 }
 
 export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => {
-  const { currentTenant, invoices, patients } = useApp();
+  const { currentTenant, invoices, patients, authenticatedUser, currentUser } = useApp();
+  const activeUser = authenticatedUser || currentUser;
+  const canAdministerFinance = ['super_admin', 'org_admin'].includes(activeUser.role);
   const [search, setSearch] = useState(searchQuery);
   const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'partial' | 'paid'>('all');
+  const [correction, setCorrection] = useState<{
+    mode: 'invoice-edit' | 'invoice-delete' | 'receipt-edit' | 'receipt-delete';
+    invoice: (typeof invoices)[number];
+    receipt?: (typeof invoices)[number]['payments'][number];
+  } | null>(null);
 
   React.useEffect(() => {
     setSearch(searchQuery);
@@ -46,6 +55,19 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
     const outstanding = labInvoices.reduce((sum, invoice) => sum + invoice.balance, 0);
     return { total, paid, outstanding, unpaid: labInvoices.filter((invoice) => invoice.status !== 'paid').length };
   }, [labInvoices]);
+
+  const labPayments = useMemo(
+    () =>
+      labInvoices
+        .flatMap((invoice) =>
+          (invoice.payments || []).map((payment) => ({
+            payment,
+            invoice
+          }))
+        )
+        .sort((a, b) => new Date(b.payment.paidAt).getTime() - new Date(a.payment.paidAt).getTime()),
+    [labInvoices]
+  );
 
   const currency = currentTenant.currency;
 
@@ -108,6 +130,7 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
                 <th className="px-4 py-3">Balance</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Created</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -136,13 +159,116 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
                       </span>
                     </td>
                     <td className="px-4 py-3 font-mono text-[10px] text-slate-500">{formatLabDate(invoice.createdAt)}</td>
+                    <td className="px-4 py-3 text-right">
+                      {canAdministerFinance ? (
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <RowAction
+                            variant="secondary"
+                            icon={<Pencil className="h-3 w-3" />}
+                            onClick={() => setCorrection({ mode: 'invoice-edit', invoice })}
+                          >
+                            Edit
+                          </RowAction>
+                          <RowAction
+                            variant="danger"
+                            icon={<Trash2 className="h-3 w-3" />}
+                            onClick={() => setCorrection({ mode: 'invoice-delete', invoice })}
+                          >
+                            Delete
+                          </RowAction>
+                        </div>
+                      ) : (
+                        <span className="text-[10px] font-semibold text-slate-400">View only</span>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
               {labInvoices.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-xs text-slate-400">
+                  <td colSpan={9} className="px-4 py-12 text-center text-xs text-slate-400">
                     No laboratory invoices match the current filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="border-b border-slate-100 px-4 py-3">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Receipt className="h-4 w-4 text-teal-700" /> Laboratory receipts
+          </h3>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            Receipts attached to laboratory invoices. Facility administrators may correct or delete a receipt with a
+            documented reason.
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Receipt</th>
+                <th className="px-4 py-3">Patient / Invoice</th>
+                <th className="px-4 py-3">Method</th>
+                <th className="px-4 py-3 text-right">Amount</th>
+                <th className="px-4 py-3">Paid</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {labPayments.map(({ payment, invoice }) => (
+                <tr key={payment.id} className="hover:bg-slate-50/60">
+                  <td className="px-4 py-3 font-mono text-[11px] font-bold text-slate-800">
+                    {payment.receiptNumber}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-700">{invoice.patientName}</div>
+                    <div className="font-mono text-[10px] text-slate-400">{invoice.invoiceNumber}</div>
+                  </td>
+                  <td className="px-4 py-3 capitalize text-slate-600">
+                    {payment.method.replace(/_/g, ' ')}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono font-semibold text-emerald-700">
+                    {currency} {payment.amount.toFixed(2)}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-[10px] text-slate-500">
+                    {formatLabDate(payment.paidAt)}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {canAdministerFinance ? (
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        <RowAction
+                          variant="secondary"
+                          icon={<Pencil className="h-3 w-3" />}
+                          onClick={() =>
+                            setCorrection({ mode: 'receipt-edit', invoice, receipt: payment })
+                          }
+                        >
+                          Edit
+                        </RowAction>
+                        <RowAction
+                          variant="danger"
+                          icon={<Trash2 className="h-3 w-3" />}
+                          onClick={() =>
+                            setCorrection({ mode: 'receipt-delete', invoice, receipt: payment })
+                          }
+                        >
+                          Delete
+                        </RowAction>
+                      </div>
+                    ) : (
+                      <span className="text-[10px] font-semibold text-slate-400">View only</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {labPayments.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-10 text-center text-xs text-slate-400">
+                    No laboratory receipts recorded yet.
                   </td>
                 </tr>
               )}
@@ -156,6 +282,15 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
         Payment collection and receipts are handled through the facility finance ledger so laboratory and imaging
         revenue remain reconciled in one place.
       </div>
+
+      {correction && (
+        <FinanceCorrectionModal
+          mode={correction.mode}
+          invoice={correction.invoice}
+          receipt={correction.receipt}
+          onClose={() => setCorrection(null)}
+        />
+      )}
     </div>
   );
 };

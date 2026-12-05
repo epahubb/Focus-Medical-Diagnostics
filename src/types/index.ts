@@ -797,6 +797,10 @@ export interface PaymentReceipt {
   securityHash?: string;
   /** Key identifier used for the signature; absent on pre-migration records. */
   signingKeyId?: string;
+  /** Administrative correction metadata. */
+  amendedAt?: string;
+  amendedBy?: string;
+  amendmentReason?: string;
 }
 
 export interface Invoice {

@@ -287,21 +287,203 @@ test('06 invoice balances can only change through authoritative payment records'
   assert.equal(overpay.body.invoice.status, 'paid');
 
   const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
-  const tamper = await admin.put('/api/invoices/inv-sec-1', {
+  const missingReason = await admin.put('/api/invoices/inv-sec-1', {
     items: [],
     amountPaid: 0,
     balance: 0,
     status: 'paid',
     payments: []
   });
-  assert.equal(tamper.status, 409, JSON.stringify(tamper.body));
-  assert.equal(tamper.body.code, 'invoice_locked');
+  assert.equal(missingReason.status, 400, JSON.stringify(missingReason.body));
+  assert.equal(missingReason.body.code, 'reason_required');
+
+  const tamper = await admin.put('/api/invoices/inv-sec-1', {
+    items: [
+      {
+        id: 'it-1',
+        module: 'lab',
+        serviceCode: 'CBC',
+        description: 'Full blood count',
+        quantity: 1,
+        unitPrice: 100,
+        total: 100,
+        referenceId: 'inv-sec-1'
+      }
+    ],
+    amountPaid: 0,
+    balance: 0,
+    status: 'paid',
+    payments: [],
+    reason: 'Security verification of authoritative invoice edit'
+  });
+  assert.equal(tamper.status, 200, JSON.stringify(tamper.body));
+  assert.equal(tamper.body.invoice.amountPaid, 100);
+  assert.equal(tamper.body.invoice.balance, 0);
+  assert.equal(tamper.body.invoice.payments.length, 2);
 
   const shell = await login('finance@teapcare.test', ADMIN_PASS);
   const bootstrap = await shell.get('/api/bootstrap');
   const invoice = bootstrap.body.invoices.find((i: any) => i.id === 'inv-sec-1');
   assert.equal(invoice.amountPaid, 100);
   assert.equal(invoice.balance, 0);
+});
+
+test('06b administrators can edit and delete invoices and receipts with a reason', async () => {
+  const cashier = await login('finance@teapcare.test', ADMIN_PASS);
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const invoiceId = 'inv-admin-correction-1';
+  const created = await cashier.post('/api/invoices', {
+    id: invoiceId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    invoiceNumber: 'INV-ADMIN-CORRECTION-1',
+    patientId: epahubbPatientId,
+    patientName: 'Correction Test Patient',
+    items: [
+      {
+        id: 'corr-it-1',
+        module: 'lab',
+        serviceCode: 'CBC',
+        description: 'Full blood count',
+        quantity: 1,
+        unitPrice: 100,
+        total: 100,
+        referenceId: invoiceId
+      }
+    ],
+    subtotal: 100,
+    discount: 0,
+    tax: 0,
+    total: 100,
+    amountPaid: 0,
+    balance: 100,
+    status: 'unpaid',
+    payments: [],
+    createdAt: new Date().toISOString()
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const paid = await cashier.post(`/api/invoices/${invoiceId}/payments`, {
+    amount: 40,
+    method: 'cash'
+  });
+  assert.equal(paid.status, 201, JSON.stringify(paid.body));
+  const receiptId = paid.body.receipt.id as string;
+
+  const denied = await cashier.request('DELETE', `/api/invoices/${invoiceId}`, {
+    reason: 'Cashier must not be allowed to delete an invoice'
+  });
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+
+  const missingReason = await admin.put(`/api/invoices/${invoiceId}`, {
+    items: [
+      {
+        id: 'corr-it-1',
+        module: 'lab',
+        serviceCode: 'CBC',
+        description: 'Full blood count',
+        quantity: 1,
+        unitPrice: 100,
+        total: 100,
+        referenceId: invoiceId
+      }
+    ],
+    reason: ''
+  });
+  assert.equal(missingReason.status, 400, JSON.stringify(missingReason.body));
+  assert.equal(missingReason.body.code, 'reason_required');
+
+  const belowPaid = await admin.put(`/api/invoices/${invoiceId}`, {
+    items: [
+      {
+        id: 'corr-it-1',
+        module: 'lab',
+        serviceCode: 'CBC',
+        description: 'Full blood count',
+        quantity: 1,
+        unitPrice: 30,
+        total: 30,
+        referenceId: invoiceId
+      }
+    ],
+    reason: 'Attempt to reduce below the receipted amount'
+  });
+  assert.equal(belowPaid.status, 409, JSON.stringify(belowPaid.body));
+  assert.equal(belowPaid.body.code, 'invoice_total_below_paid');
+
+  const edited = await admin.put(`/api/invoices/${invoiceId}`, {
+    items: [
+      {
+        id: 'corr-it-1',
+        module: 'lab',
+        serviceCode: 'CBC',
+        description: 'Full blood count corrected',
+        quantity: 1,
+        unitPrice: 120,
+        total: 120,
+        referenceId: invoiceId
+      }
+    ],
+    reason: 'Corrected the billed amount'
+  });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(edited.body.invoice.total, 120);
+  assert.equal(edited.body.invoice.amountPaid, 40);
+  assert.equal(edited.body.invoice.balance, 80);
+  assert.equal(edited.body.invoice.payments.length, 1);
+
+  const editedReceipt = await admin.request(
+    'PATCH',
+    `/api/invoices/${invoiceId}/payments/${receiptId}`,
+    {
+      amount: 60,
+      method: 'cash',
+      transactionRef: 'CORR-CASH-1',
+      reason: 'Corrected the cash receipt amount'
+    }
+  );
+  assert.equal(editedReceipt.status, 200, JSON.stringify(editedReceipt.body));
+  assert.equal(editedReceipt.body.receipt.amount, 60);
+  assert.equal(editedReceipt.body.invoice.amountPaid, 60);
+  assert.equal(editedReceipt.body.invoice.balance, 60);
+
+  const missingReceiptReason = await admin.request(
+    'PATCH',
+    `/api/invoices/${invoiceId}/payments/${receiptId}`,
+    { amount: 70, method: 'cash' }
+  );
+  assert.equal(missingReceiptReason.status, 400, JSON.stringify(missingReceiptReason.body));
+  assert.equal(missingReceiptReason.body.code, 'reason_required');
+
+  const receiptExceeds = await admin.request(
+    'PATCH',
+    `/api/invoices/${invoiceId}/payments/${receiptId}`,
+    { amount: 200, method: 'cash', reason: 'Too large on purpose' }
+  );
+  assert.equal(receiptExceeds.status, 409, JSON.stringify(receiptExceeds.body));
+  assert.equal(receiptExceeds.body.code, 'receipt_exceeds_invoice');
+
+  const deletedReceipt = await admin.request(
+    'DELETE',
+    `/api/invoices/${invoiceId}/payments/${receiptId}`,
+    { reason: 'Receipt was entered against the wrong invoice' }
+  );
+  assert.equal(deletedReceipt.status, 200, JSON.stringify(deletedReceipt.body));
+  assert.equal(deletedReceipt.body.invoice.amountPaid, 0);
+  assert.equal(deletedReceipt.body.invoice.balance, 120);
+  assert.equal(deletedReceipt.body.invoice.status, 'unpaid');
+
+  const deletedInvoice = await admin.request('DELETE', `/api/invoices/${invoiceId}`, {
+    reason: 'Invoice was created in error'
+  });
+  assert.equal(deletedInvoice.status, 200, JSON.stringify(deletedInvoice.body));
+
+  const bootstrap = await admin.get('/api/bootstrap');
+  assert.equal(
+    bootstrap.body.invoices.find((invoice: any) => invoice.id === invoiceId),
+    undefined,
+    'the deleted invoice must not be returned from bootstrap'
+  );
 });
 
 test('07 unverified Paystack references are rejected without changing balances', async () => {
