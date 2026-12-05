@@ -586,6 +586,7 @@ interface AppContextType {
     contrastReadiness?: RadiologyContrastReadiness;
   }) => RadiologyOrder;
   updateRadiologyOrder: (order: RadiologyOrder) => void;
+  deleteRadiologyOrder: (orderId: string, reason?: string) => Promise<{ ok: boolean; error?: string }>;
   verifyRadiologyOrder: (
     orderId: string,
     findings: string,
@@ -3093,6 +3094,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logAudit('Update Radiology Study', 'Radiology', `Updated examination report for ${updated.accessionNumber}`);
   };
 
+  const deleteRadiologyOrder: AppContextType['deleteRadiologyOrder'] = async (orderId, reason) => {
+    const order = radiologyOrders.find((o) => o.id === orderId);
+    const result = await apiRequestWithResult<{ ok: boolean }>(
+      `/api/radiology-orders/${encodeURIComponent(orderId)}`,
+      'DELETE',
+      { reason: reason || 'Deleted from the RIS-PACS study pipeline.' }
+    );
+    if (!result.ok) {
+      return { ok: false, error: result.error || 'The study could not be deleted.' };
+    }
+    setRadiologyOrders((prev) => prev.filter((o) => o.id !== orderId));
+    logAudit(
+      'Delete Radiology Study',
+      'Radiology',
+      order
+        ? `Deleted imaging study ${order.accessionNumber} (${order.examName}) for patient ${order.patientId}.`
+        : `Deleted imaging study ${orderId}.`
+    );
+    return { ok: true };
+  };
+
   const verifyRadiologyOrder = (
     orderId: string,
     findings: string,
@@ -4280,6 +4302,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         radiologyOrders,
         addRadiologyOrder,
         updateRadiologyOrder,
+        deleteRadiologyOrder,
         verifyRadiologyOrder,
         medicines,
         addNewMedicine,

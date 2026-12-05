@@ -13,6 +13,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
+import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
 import { PortalHero } from '../../ui/PortalHero';
 
 interface RadiologyOverviewDashboardProps {
@@ -24,12 +25,49 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
   title = 'Radiology & PACS Command Overview',
   subtitle = 'Unified RIS scheduling, modality acquisition, Orthanc PACS storage, and radiologist reporting.'
 }) => {
-  const { currentTenant, radiologyOrders, patients } = useApp();
-  const { modalities, storagePools, openStudyInDicomViewer, setActiveMenu, allowedRoles } = useRadiology();
+  const { currentTenant, radiologyOrders, patients, deleteRadiologyOrder } = useApp();
+  const {
+    modalities,
+    storagePools,
+    openStudyInDicomViewer,
+    setActiveMenu,
+    allowedRoles,
+    pushToast
+  } = useRadiology();
   const [branchFilter, setBranchFilter] = useState<'all' | 'active'>('all');
   const [tableSearch, setTableSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [modalityFilter, setModalityFilter] = useState('all');
+  const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
+
+  const handleDeleteStudy = async (order: {
+    id: string;
+    accessionNumber: string;
+    examName: string;
+    patientId: string;
+  }) => {
+    const patient = patients.find((item) => item.id === order.patientId);
+    const patientLabel = patient
+      ? `${patient.firstName} ${patient.lastName}`
+      : 'this patient';
+    const confirmed = window.confirm(
+      `Permanently delete study ${order.accessionNumber} (${order.examName}) for ${patientLabel}?\n\n` +
+        'The RIS study will be removed from the pipeline. Linked invoices and audit history are retained.'
+    );
+    if (!confirmed) return;
+
+    setDeletingOrderId(order.id);
+    const result = await deleteRadiologyOrder(
+      order.id,
+      'Deleted from the RIS-PACS study pipeline'
+    );
+    setDeletingOrderId(null);
+    if (!result.ok) {
+      pushToast('error', result.error || 'The study could not be deleted.');
+      return;
+    }
+    pushToast('success', `Study ${order.accessionNumber} deleted.`);
+  };
 
   const orders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
   const acquiredOrReported = orders.filter((o) => o.status === 'acquired' || o.status === 'reported');
@@ -506,18 +544,26 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
                       {o.compressedSizeMb ? `${o.compressedSizeMb} MB` : '—'}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {allowedRoles.includes('radiologist') || allowedRoles.includes('pacs_admin') ? (
-                        <RowAction
-                          icon={<MonitorPlay className="h-3.5 w-3.5" />}
-                          onClick={() => openStudyInDicomViewer(o.id, true)}
-                        >
-                          Open DICOM
-                        </RowAction>
-                      ) : (
-                        <span className="text-[10px] font-semibold text-slate-400">
-                          Impersonate a radiologist to view
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {allowedRoles.includes('radiologist') || allowedRoles.includes('pacs_admin') ? (
+                          <RowAction
+                            icon={<MonitorPlay className="h-3.5 w-3.5" />}
+                            onClick={() => openStudyInDicomViewer(o.id, true)}
+                          >
+                            Open DICOM
+                          </RowAction>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            Impersonate a radiologist to view
+                          </span>
+                        )}
+                        <SuperAdminDeleteButton
+                          label={deletingOrderId === o.id ? 'Deleting…' : 'Delete'}
+                          disabled={deletingOrderId === o.id}
+                          onClick={() => void handleDeleteStudy(o)}
+                          title="Permanently delete this imaging study from the RIS-PACS pipeline"
+                        />
+                      </div>
                     </td>
                   </tr>
                 );

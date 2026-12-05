@@ -125,6 +125,7 @@ import {
 } from './storage.ts';
 import { runDatabaseBackup, verifyBackupFile } from './backup.ts';
 import {
+  deleteStudy,
   getOrthancStatistics,
   getStudy,
   getStudyArchive,
@@ -8423,6 +8424,75 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
     res.json({ ok: true });
   } catch (err) {
     handleRouteError(res, 'update radiology order', err);
+  }
+});
+
+apiRouter.delete('/radiology-orders/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'facility.record.delete');
+    if (!authz) return;
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid radiology order ID.', 'invalid_request');
+      return;
+    }
+    const rows = await db.select().from(radiologyOrders).where(eq(radiologyOrders.id, id)).limit(1);
+    const order = rows[0];
+    if (!order) {
+      sendError(res, 404, 'Radiology order not found.', 'not_found');
+      return;
+    }
+    if (!isTenantAllowed(authz.user, order.tenantId)) {
+      sendError(res, 403, 'Access denied: study belongs to another facility.', 'tenant_forbidden');
+      return;
+    }
+
+    // Remove the archived images first when PACS is configured. If that fails,
+    // keep the RIS record so the two systems never disagree about the study.
+    if (order.orthancStudyId && isPacsConfigured()) {
+      const pacsResult = await deleteStudy(order.orthancStudyId);
+      if (!pacsResult.ok && pacsResult.status !== 404) {
+        sendError(
+          res,
+          502,
+          'The study could not be removed from PACS. Nothing was deleted from the RIS; try again or archive the study first.',
+          'pacs_delete_failed',
+          { pacsError: pacsResult.error }
+        );
+        return;
+      }
+    }
+
+    await db.transaction(async (tx) => {
+      // Keep referral history but remove the pointer to the study that no
+      // longer exists.
+      await tx
+        .update(physicianReferrals)
+        .set({ radiologyOrderId: null })
+        .where(eq(physicianReferrals.radiologyOrderId, order.id));
+      await tx.delete(radiologyOrders).where(eq(radiologyOrders.id, order.id));
+    });
+
+    const reason =
+      asTrimmedString(req.body?.reason, 400) ||
+      'Administrative deletion from the RIS-PACS study pipeline.';
+    await db.insert(auditLogs).values({
+      id: `log-rad-delete-${crypto.randomUUID()}`,
+      tenantId: order.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Radiology',
+      action: 'Deleted Radiology Study',
+      details: `Deleted imaging study ${order.accessionNumber} (${order.examName}, ${order.modality}) for patient ${order.patientId}; status ${order.status}; PACS ${
+        order.orthancStudyId ? 'archive cleanup requested' : 'not linked'
+      }. Reason: ${reason}`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.json({ ok: true, deletedOrderId: order.id, accessionNumber: order.accessionNumber });
+  } catch (err) {
+    handleRouteError(res, 'delete radiology order', err);
   }
 });
 

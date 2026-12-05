@@ -431,6 +431,7 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'POST', test: /^\/patients$/, permission: 'patient.create' },
   { method: 'PUT', test: /^\/patients\/[^/]+$/, permission: 'patient.edit' },
   { method: 'DELETE', test: /^\/patients\/[^/]+$/, permission: 'facility.record.delete' },
+  { method: 'DELETE', test: /^\/radiology-orders\/[^/]+$/, permission: 'facility.record.delete' },
   { method: 'PUT', test: /^\/subscription-plans$/, permission: 'platform.plan.manage' },
   { method: 'PUT', test: /^\/facility\/role-permissions$/, permission: 'facility.user.manage' },
   { method: 'PUT', test: /^\/facility\/payment-settings$/, permission: 'facility.payments.manage' },

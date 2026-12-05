@@ -2031,5 +2031,53 @@ test('30 administrator deletes are protected and audit friendly', async () => {
   );
 });
 
+test('31 administrators can delete a study from the live RIS-PACS pipeline', async () => {
+  const stamp = Date.now();
+  const orderId = `rad-del-${stamp}`;
+  const created = await superClient.post('/api/radiology-orders', {
+    id: orderId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    accessionNumber: `ACC-DEL-${stamp}`,
+    studyInstanceUid: `1.2.826.0.1.3680043.10.543.${stamp}`,
+    patientId: epahubbPatientId,
+    examId: 'DX-CHEST',
+    examName: 'Chest X-ray (pipeline delete test)',
+    modality: 'DX',
+    referringDoctor: 'Dr. Pipeline Test',
+    clinicalHistory: 'Integration test for study deletion.',
+    priority: 'routine',
+    status: 'scheduled',
+    scheduledDate: new Date().toISOString().slice(0, 10),
+    dicomSeries: []
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const receptionist = await login('reception@teapcare.test', ADMIN_PASS);
+  const denied = await receptionist.request('DELETE', `/api/radiology-orders/${orderId}`, {
+    reason: 'Receptionist must not be able to delete studies'
+  });
+  assert.equal(denied.status, 403, 'receptionists must not delete imaging studies');
+
+  const facilityAdmin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const removed = await facilityAdmin.request('DELETE', `/api/radiology-orders/${orderId}`, {
+    reason: 'Duplicate integration-test study'
+  });
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  assert.equal(removed.body.deletedOrderId, orderId);
+
+  const bootstrap = await facilityAdmin.get('/api/bootstrap');
+  assert.equal(
+    bootstrap.body.radiologyOrders.some((order: any) => order.id === orderId),
+    false,
+    'deleted study must no longer appear in the RIS-PACS pipeline'
+  );
+
+  const secondDelete = await facilityAdmin.request('DELETE', `/api/radiology-orders/${orderId}`, {
+    reason: 'Second delete should return a clean not-found response'
+  });
+  assert.equal(secondDelete.status, 404, JSON.stringify(secondDelete.body));
+});
+
 
 
