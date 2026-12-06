@@ -27,7 +27,7 @@ export interface NotificationDispatchResult {
 }
 
 export function publicAppUrl(): string {
-  return (config.appUrl || 'http://localhost:5173').replace(/\/+$/, '');
+  return (config.publicUrl || config.appUrl || 'http://localhost:5173').replace(/\/+$/, '');
 }
 
 export function patientPortalUrl(): string {

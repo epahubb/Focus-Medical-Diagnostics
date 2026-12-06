@@ -124,6 +124,8 @@ export interface AppConfig {
   isTest: boolean;
   port: number;
   appUrl: string;
+  /** Canonical URL used in outbound SMS, email, WhatsApp and invitation links. */
+  publicUrl: string;
   trustProxy: number | boolean;
   cookie: {
     name: string;
@@ -241,6 +243,11 @@ function buildConfig(): AppConfig {
   const isStaging = appEnv === 'staging';
 
   const appUrl = env('APP_URL').replace(/\/+$/, '');
+  const configuredPublicUrl = env('PUBLIC_APP_URL').replace(/\/+$/, '');
+  const publicUrl =
+    configuredPublicUrl ||
+    (appUrl.includes('railway.app') ? 'https://fmdghana.com' : appUrl) ||
+    'http://localhost:5173';
   const devSecrets = !isProduction && !isStaging ? loadDevSecrets() : null;
   const sessionSecret = env('SESSION_SECRET') || devSecrets?.session || '';
   // Report signing must use a dedicated key, never the session secret.
@@ -268,6 +275,7 @@ function buildConfig(): AppConfig {
     isTest,
     port: int('PORT', 3000, 1, 65535),
     appUrl,
+    publicUrl,
     trustProxy: env('TRUST_PROXY') === 'false' ? false : int('TRUST_PROXY', 1, 0, 10),
     cookie: {
       name: env('SESSION_COOKIE_NAME') || 'teapcare_session',

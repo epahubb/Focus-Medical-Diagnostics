@@ -2252,6 +2252,22 @@ test('33 a marketing role with referral access can invite referring physicians',
       403,
       'referral access alone must not grant patient invitation rights'
     );
+
+    const bootstrap = await admin.get('/api/bootstrap');
+    const earnedReferral = bootstrap.body.physicianReferrals.find(
+      (item: any) =>
+        item.tenantId === 'tenant-epahubb' && item.commissionStatus === 'earned'
+    );
+    if (earnedReferral) {
+      const settled = await marketer.post(
+        `/api/physician/referrals/${earnedReferral.id}/commission-payout`,
+        { method: 'cash', reference: 'CASH-TEST-001' }
+      );
+      assert.equal(settled.status, 200, JSON.stringify(settled.body));
+      assert.equal(settled.body.referral.commissionStatus, 'paid');
+      assert.equal(settled.body.referral.commissionPayouts[0].method, 'cash');
+      assert.equal(settled.body.referral.commissionPayouts[0].reference, 'CASH-TEST-001');
+    }
   } finally {
     await admin.put('/api/facility/role-permissions', {
       overrides: before.body.overrides

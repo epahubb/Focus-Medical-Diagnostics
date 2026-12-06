@@ -4037,7 +4037,7 @@ apiRouter.post('/auth/password-reset/request', async (req: Request, res: Respons
       const tenantRows = await db.select().from(tenants).where(eq(tenants.id, userRow.tenantId)).limit(1);
       const tenant = tenantRows[0];
       if (tenant?.mnotifyEnabled && tenant.mnotifyApiKey) {
-        const link = `${config.appUrl || 'https://teapcare.com'}/?resetToken=${encodeURIComponent(token)}`;
+        const link = `${config.publicUrl || config.appUrl || 'https://fmdghana.com'}/?resetToken=${encodeURIComponent(token)}`;
         const sms = await sendFacilitySms(
           tenant,
           userRow.phone,
@@ -4048,7 +4048,7 @@ apiRouter.post('/auth/password-reset/request', async (req: Request, res: Respons
       }
     }
     if (userRow.email) {
-      const link = `${config.appUrl || 'https://teapcare.com'}/?resetToken=${encodeURIComponent(token)}`;
+      const link = `${config.publicUrl || config.appUrl || 'https://fmdghana.com'}/?resetToken=${encodeURIComponent(token)}`;
       const email = await sendTransactionalEmail({
         to: userRow.email,
         subject: 'Reset your TeapCare password',
@@ -12145,11 +12145,16 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
       return;
     }
 
-    if (
-      authUser.role !== 'super_admin' &&
-      !(['org_admin', 'cashier', 'receptionist'].includes(authUser.role) && authUser.tenantId === existing.tenantId)
-    ) {
-      res.status(403).json({ error: 'Only facility billing or administration may update referral quotations or commissions.' });
+    if (authUser.role !== 'super_admin' && authUser.tenantId !== existing.tenantId) {
+      sendError(res, 403, ACCESS_DENIED_MESSAGE, 'tenant_forbidden');
+      return;
+    }
+    const canManageReferralCommissions =
+      ['super_admin', 'org_admin', 'cashier', 'receptionist'].includes(authUser.role) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'referral.manage')) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'finance.payment.record'));
+    if (!canManageReferralCommissions) {
+      sendError(res, 403, ACCESS_DENIED_MESSAGE, 'permission_denied');
       return;
     }
 
@@ -12272,8 +12277,31 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
 apiRouter.post('/physician/referrals/:id/commission-payout', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
-    const authz = await requirePermission(req, res, 'finance.payment.record');
-    if (!authz) return;
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const canRecordPayment = await hasTenantPermission(
+      authUser.role,
+      authUser.tenantId,
+      'finance.payment.record'
+    );
+    const canManageReferrals = await hasTenantPermission(
+      authUser.role,
+      authUser.tenantId,
+      'referral.manage'
+    );
+    if (!canRecordPayment && !canManageReferrals) {
+      sendError(res, 403, ACCESS_DENIED_MESSAGE, 'permission_denied');
+      return;
+    }
+    // Finance users still need the normal step-up checks; referral managers can
+    // settle their facility's commissions without gaining broader finance access.
+    if (canRecordPayment) {
+      const authz = await requirePermission(req, res, 'finance.payment.record');
+      if (!authz) return;
+    }
     const id = req.params.id;
     if (!assertValidId(id)) {
       sendError(res, 400, 'Invalid referral ID.', 'invalid_request');
@@ -12282,7 +12310,7 @@ apiRouter.post('/physician/referrals/:id/commission-payout', async (req: Request
     const rows = await db
       .select()
       .from(physicianReferrals)
-      .where(and(eq(physicianReferrals.id, id), eq(physicianReferrals.tenantId, authz.user.tenantId)))
+      .where(and(eq(physicianReferrals.id, id), eq(physicianReferrals.tenantId, authUser.tenantId)))
       .limit(1);
     const referral = rows[0];
     if (!referral) {
@@ -12324,7 +12352,7 @@ apiRouter.post('/physician/referrals/:id/commission-payout', async (req: Request
       method: method as CommissionPayout['method'],
       reference: reference || undefined,
       paidAt: new Date().toISOString(),
-      paidBy: authz.user.name
+      paidBy: authUser.name
     };
     const payouts = [...((referral.commissionPayouts as CommissionPayout[] | null) || []), payout];
     await db
@@ -12339,14 +12367,14 @@ apiRouter.post('/physician/referrals/:id/commission-payout', async (req: Request
       physicianName: referral.physicianName,
       amount,
       method,
-      paidBy: authz.user.name
+      paidBy: authUser.name
     });
 
     await db.insert(auditLogs).values({
       id: `log-comm-pay-${crypto.randomUUID()}`,
       tenantId: referral.tenantId,
-      userName: authz.user.name,
-      role: authz.user.role,
+      userName: authUser.name,
+      role: authUser.role,
       module: 'Referral Commissions',
       action: 'Commission Settled',
       details: `${referral.referralNumber}: ${formatCurrency(amount, 'GHS')} paid via ${method}${
@@ -14565,7 +14593,7 @@ apiRouter.post('/facility-invitations', async (req: Request, res: Response) => {
     const headerOrigin = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
       ? req.headers.origin
       : `${req.protocol}://${req.get('host')}`;
-    const inviteOrigin = config.appUrl || headerOrigin;
+    const inviteOrigin = config.publicUrl || config.appUrl || headerOrigin;
     const inviteUrl = `${inviteOrigin.replace(/\/+$/, '')}/?invite=${token}`;
 
     const roleLabel = role === 'physician' ? 'Referring Clinician' : 'Patient';

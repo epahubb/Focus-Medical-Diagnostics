@@ -640,6 +640,7 @@ test('configuration refuses placeholder secrets in production', async () => {
     isTest: false,
     port: 443,
     appUrl: 'https://teapcare.example',
+    publicUrl: 'https://fmdghana.com',
     trustProxy: 1,
     cookie: { name: 's', secure: true, sameSite: 'lax', domain: '', partition: false },
     session: { absoluteMinutes: 60, idleMinutes: 30, rotateAfterMinutes: 60 },

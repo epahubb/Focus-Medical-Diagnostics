@@ -9,7 +9,8 @@ import {
   Save,
   Trash2,
   TrendingUp,
-  Users
+  Users,
+  X
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
@@ -40,6 +41,7 @@ export const ReferralsCommissionsView: React.FC = () => {
     physicianReferrals,
     saveFacilityProfile,
     updateReferralQuotation,
+    settleReferralCommission,
     refreshBootstrap
   } = useApp();
   const { examCatalogue, pushToast } = useRadiology();
@@ -74,6 +76,12 @@ export const ReferralsCommissionsView: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyReferral, setBusyReferral] = useState<string | null>(null);
+  const [settleReferralId, setSettleReferralId] = useState<string | null>(null);
+  const [settleMethod, setSettleMethod] = useState<
+    'paystack' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel'
+  >('cash');
+  const [settleReference, setSettleReference] = useState('');
+  const [settling, setSettling] = useState(false);
   const [deletingReferral, setDeletingReferral] = useState<string | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [error, setError] = useState('');
@@ -121,10 +129,14 @@ export const ReferralsCommissionsView: React.FC = () => {
     if (!ruleServiceKey && ruleOptions[0]) setRuleServiceKey(ruleOptions[0].key);
   }, [ruleOptions, ruleServiceKey]);
 
+  const tenantReferrals = useMemo(
+    () => physicianReferrals.filter((referral) => referral.tenantId === currentTenant.id),
+    [physicianReferrals, currentTenant.id]
+  );
+
   const filteredReferrals = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return physicianReferrals
-      .filter((referral) => referral.tenantId === currentTenant.id)
+    return tenantReferrals
       .filter((referral) => {
         if (statusFilter !== 'all' && (referral.commissionStatus || 'pending') !== statusFilter) return false;
         const referralDate = referral.createdAt.slice(0, 10);
@@ -143,7 +155,7 @@ export const ReferralsCommissionsView: React.FC = () => {
           .some((value) => String(value).toLowerCase().includes(term));
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [physicianReferrals, currentTenant.id, statusFilter, search, dateFrom, dateTo]);
+  }, [tenantReferrals, statusFilter, search, dateFrom, dateTo]);
 
   const referralPagination = useTablePagination(filteredReferrals, 10);
   const referralSelection = useTableSelection(referralPagination.paged);
@@ -207,24 +219,27 @@ export const ReferralsCommissionsView: React.FC = () => {
     };
   };
 
-  const procedureCount = filteredReferrals.reduce(
+  // The ledger summary is a facility-wide overview. The table below remains
+  // filterable by date/status/search, but the headline figures must not drop
+  // to zero just because a narrow date range is selected.
+  const procedureCount = tenantReferrals.reduce(
     (sum, referral) => sum + countReferralProcedures(referral),
     0
   );
-  const outstanding = filteredReferrals.reduce((sum, referral) => {
+  const outstanding = tenantReferrals.reduce((sum, referral) => {
     if ((referral.commissionStatus || 'pending') === 'paid') return sum;
     return sum + (referral.commissionAmount || 0);
   }, 0);
-  const paid = filteredReferrals
+  const paid = tenantReferrals
     .filter((referral) => referral.commissionStatus === 'paid')
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const commissionEarned = filteredReferrals
+  const commissionEarned = tenantReferrals
     .filter(
       (referral) =>
         referral.commissionStatus === 'earned' || referral.commissionStatus === 'paid'
     )
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const referredValue = filteredReferrals.reduce(
+  const referredValue = tenantReferrals.reduce(
     (sum, referral) => sum + (referral.totalCost || 0),
     0
   );
@@ -319,6 +334,36 @@ export const ReferralsCommissionsView: React.FC = () => {
       return;
     }
     pushToast('success', `Commission marked ${status}`);
+  };
+
+  const settleReferral = settleReferralId
+    ? tenantReferrals.find((referral) => referral.id === settleReferralId) || null
+    : null;
+
+  const submitSettlement = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!settleReferral) return;
+    if (settleMethod !== 'cash' && settleReference.trim().length < 3) {
+      setError('Enter the Paystack, mobile-money or bank transfer reference.');
+      return;
+    }
+    setSettling(true);
+    setError('');
+    setSuccess('');
+    const result = await settleReferralCommission(settleReferral.id, {
+      method: settleMethod,
+      reference: settleReference.trim() || undefined
+    });
+    setSettling(false);
+    if (!result.ok) {
+      setError(result.error || 'Commission payment could not be recorded.');
+      return;
+    }
+    setSettleReferralId(null);
+    setSettleReference('');
+    setSuccess('Commission payment recorded with its payment method.');
+    pushToast('success', 'Commission payment recorded');
+    await refreshBootstrap();
   };
 
   const deleteReferral = async (
@@ -461,22 +506,22 @@ export const ReferralsCommissionsView: React.FC = () => {
           {
             label: 'Procedures',
             value: procedureCount,
-            hint: `${filteredReferrals.length} referral${filteredReferrals.length === 1 ? '' : 's'} in view`
+            hint: `${tenantReferrals.length} referral${tenantReferrals.length === 1 ? '' : 's'} total · ${filteredReferrals.length} in filtered view`
           },
           {
             label: 'Referred value',
             value: `${currentTenant.currency} ${referredValue.toFixed(2)}`,
-            hint: 'Quoted services in view'
+            hint: 'All facility referrals'
           },
           {
             label: 'Commission earned',
             value: `${currentTenant.currency} ${commissionEarned.toFixed(2)}`,
-            hint: `Outstanding ${currentTenant.currency} ${outstanding.toFixed(2)}`
+            hint: `Outstanding ${currentTenant.currency} ${outstanding.toFixed(2)} · all facility referrals`
           },
           {
             label: 'Commission paid',
             value: `${currentTenant.currency} ${paid.toFixed(2)}`,
-            hint: 'Settled within this view'
+            hint: 'All time'
           }
         ].map((stat) => (
           <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
@@ -791,16 +836,27 @@ export const ReferralsCommissionsView: React.FC = () => {
           This month
         </button>
         {(dateFrom || dateTo) && (
-          <button
-            type="button"
-            onClick={() => {
-              setDateFrom('');
-              setDateTo('');
-            }}
-            className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
-          >
-            Clear range
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setDateFrom('');
+                setDateTo('');
+              }}
+              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+            >
+              All dates
+            </button>
+            <span
+              className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
+                filteredReferrals.length === 0
+                  ? 'bg-amber-50 text-amber-700'
+                  : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              Showing {filteredReferrals.length} of {tenantReferrals.length} referrals
+            </span>
+          </>
         )}
       </div>
 
@@ -844,12 +900,17 @@ export const ReferralsCommissionsView: React.FC = () => {
               {filteredReferrals.length === 0 ? (
                 <tr>
                   <td colSpan={canDelete ? 8 : 7} className="px-4 py-10 text-center text-slate-400">
-                    No referrals match the current search or filter.
+                    {tenantReferrals.length === 0
+                      ? 'No referrals have been created for this facility yet.'
+                      : `No referrals match the current search or filters. Clear the date range to see all ${tenantReferrals.length} referral${tenantReferrals.length === 1 ? '' : 's'}.`}
                   </td>
                 </tr>
               ) : (
                 referralPagination.paged.map((referral) => {
                   const status = referral.commissionStatus || 'pending';
+                  const latestPayout = referral.commissionPayouts?.length
+                    ? referral.commissionPayouts[referral.commissionPayouts.length - 1]
+                    : null;
                   return (
                     <tr
                       key={referral.id}
@@ -901,6 +962,12 @@ export const ReferralsCommissionsView: React.FC = () => {
                         >
                           {status}
                         </span>
+                        {status === 'paid' && latestPayout && (
+                          <div className="mt-1 text-[9px] font-medium text-slate-500">
+                            {latestPayout.method.replace(/_/g, ' ')}
+                            {latestPayout.reference ? ` · ${latestPayout.reference}` : ''}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -908,12 +975,17 @@ export const ReferralsCommissionsView: React.FC = () => {
                             <RowAction
                               variant="success"
                               disabled={busyReferral === referral.id}
-                              onClick={() =>
-                                void markCommission(
-                                  referral.id,
-                                  status === 'pending' ? 'earned' : 'paid'
-                                )
-                              }
+                              onClick={() => {
+                                if (status === 'pending') {
+                                  void markCommission(referral.id, 'earned');
+                                  return;
+                                }
+                                setError('');
+                                setSuccess('');
+                                setSettleMethod('cash');
+                                setSettleReference('');
+                                setSettleReferralId(referral.id);
+                              }}
                               icon={
                                 busyReferral === referral.id ? (
                                   <Loader2 className="h-3 w-3 animate-spin" />
@@ -922,7 +994,7 @@ export const ReferralsCommissionsView: React.FC = () => {
                                 )
                               }
                             >
-                              {status === 'pending' ? 'Mark earned' : 'Mark paid'}
+                              {status === 'pending' ? 'Mark earned' : 'Settle payment'}
                             </RowAction>
                           ) : status === 'paid' ? (
                             <span className="text-[10px] text-slate-400">Settled</span>
@@ -955,6 +1027,111 @@ export const ReferralsCommissionsView: React.FC = () => {
           onPageChange={referralPagination.setPage}
           onPageSizeChange={referralPagination.setPageSize}
         />
+
+        {settleReferral && (
+          <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
+            <form
+              onSubmit={submitSettlement}
+              className="my-8 w-full max-w-md space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Record commission payment</h3>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {settleReferral.referralNumber} · {settleReferral.physicianName}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSettleReferralId(null)}
+                  aria-label="Close commission payment"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="rounded-xl bg-emerald-50 p-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span>Commission amount</span>
+                  <strong className="font-mono text-emerald-800">
+                    {currentTenant.currency} {(settleReferral.commissionAmount || 0).toFixed(2)}
+                  </strong>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Payment method
+                </label>
+                <select
+                  value={settleMethod}
+                  onChange={(event) =>
+                    setSettleMethod(event.target.value as typeof settleMethod)
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"
+                >
+                  <option value="cash">Cash</option>
+                  <option value="momo_mtn">MTN Mobile Money</option>
+                  <option value="momo_telecel">Telecel Cash</option>
+                  <option value="bank_transfer">Bank transfer</option>
+                  <option value="paystack">Paystack transfer</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  {settleMethod === 'cash'
+                    ? 'Reference (optional)'
+                    : 'Payment reference'}
+                </label>
+                <input
+                  value={settleReference}
+                  onChange={(event) => setSettleReference(event.target.value)}
+                  placeholder={
+                    settleMethod === 'cash'
+                      ? 'Cash voucher / receipt number'
+                      : 'Mobile-money, bank or Paystack reference'
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900"
+                />
+                {settleMethod !== 'cash' && (
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    The reference is stored with the commission payout for reconciliation.
+                  </p>
+                )}
+              </div>
+
+              {error && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-800">
+                  {error}
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setSettleReferralId(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={settling}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+                >
+                  {settling ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  )}
+                  {settling ? 'Recording…' : 'Record payment'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
       </div>
       ) : (
         <div className="order-2 overflow-hidden rounded-2xl border border-slate-200 bg-white">
