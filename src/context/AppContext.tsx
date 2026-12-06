@@ -174,6 +174,13 @@ interface AppContextType {
   testSmtpSettings: (
     to: string
   ) => Promise<{ ok: boolean; error?: string; message?: string }>;
+  testMessagingChannel: (payload: {
+    channel: 'sms' | 'whatsapp' | 'email';
+    to: string;
+    message?: string;
+    subject?: string;
+    tenantId?: string;
+  }) => Promise<{ ok: boolean; delivered?: boolean; message?: string; error?: string }>;
   saveMessagingSettings: (
     settings: MessagingSettingsInput
   ) => Promise<{ ok: boolean; error?: string; settings?: MessagingSettingsView }>;
@@ -2807,6 +2814,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, message: result.data?.message };
   };
 
+  const testMessagingChannel: AppContextType['testMessagingChannel'] = async (payload) => {
+    const result = await apiRequestWithResult<{ delivered: boolean; message: string }>(
+      '/api/messaging/test',
+      'POST',
+      {
+        ...payload,
+        tenantId: payload.tenantId || currentTenant.id
+      }
+    );
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Messaging test failed.' };
+    }
+    return {
+      ok: true,
+      delivered: result.data.delivered,
+      message: result.data.message
+    };
+  };
+
   const saveMessagingSettings: AppContextType['saveMessagingSettings'] = async (settings) => {
     const result = await apiRequestWithResult<{ settings: MessagingSettingsView }>(
       '/api/facility/messaging-settings',
@@ -4340,6 +4366,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         getSmtpSettings,
         saveSmtpSettings,
         testSmtpSettings,
+        testMessagingChannel,
         saveMessagingSettings,
         registerFacility,
         publicRegisterFacility,

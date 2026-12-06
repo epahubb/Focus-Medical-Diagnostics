@@ -2259,5 +2259,34 @@ test('33 a marketing role with referral access can invite referring physicians',
   }
 });
 
+test('34 superadmin can test SMS, WhatsApp and email delivery channels', async () => {
+  const disabled = await superClient.put('/api/facility/messaging-settings', {
+    mnotifyEnabled: false,
+    whatsappEnabled: false
+  });
+  assert.equal(disabled.status, 200, JSON.stringify(disabled.body));
+
+  for (const channel of ['sms', 'whatsapp'] as const) {
+    const result = await superClient.post('/api/messaging/test', {
+      channel,
+      to: '+233240000000',
+      message: `Integration ${channel} delivery test`
+    });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.equal(result.body.channel, channel);
+    assert.equal(result.body.delivered, false, 'unconfigured gateways must report queued, not fake delivery');
+  }
+
+  const email = await superClient.post('/api/messaging/test', {
+    channel: 'email',
+    to: 'delivery.test@example.com',
+    subject: 'Integration email delivery test',
+    message: 'Integration email delivery test'
+  });
+  assert.equal(email.status, 200, JSON.stringify(email.body));
+  assert.equal(email.body.channel, 'email');
+  assert.equal(email.body.delivered, false, 'unconfigured SMTP must report queued, not fake delivery');
+});
+
 
 

@@ -29,6 +29,7 @@ export const GatewayConfigurationPanel: React.FC = () => {
     getSmtpSettings,
     saveSmtpSettings,
     testSmtpSettings,
+    testMessagingChannel,
     saveMessagingSettings
   } = useApp();
   const { pushToast } = useRadiology();
@@ -56,6 +57,10 @@ export const GatewayConfigurationPanel: React.FC = () => {
     accessToken: ''
   });
   const [messagingSaving, setMessagingSaving] = useState(false);
+  const [smsTestPhone, setSmsTestPhone] = useState('');
+  const [whatsappTestPhone, setWhatsAppTestPhone] = useState('');
+  const [smsTesting, setSmsTesting] = useState(false);
+  const [whatsappTesting, setWhatsAppTesting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -149,6 +154,61 @@ export const GatewayConfigurationPanel: React.FC = () => {
     }
     setSuccess(result.message || 'SMTP test email accepted.');
     pushToast('success', 'SMTP test sent');
+  };
+
+  const runSmsTest = async () => {
+    if (!smsTestPhone.trim()) {
+      setError('Enter a phone number for the SMS test.');
+      return;
+    }
+    setSmsTesting(true);
+    setError('');
+    setSuccess('');
+    const result = await testMessagingChannel({
+      channel: 'sms',
+      to: smsTestPhone.trim(),
+      message: `${currentTenant.name}: this is an SMS delivery test from your notification settings.`
+    });
+    setSmsTesting(false);
+    if (!result.ok) {
+      setError(result.error || 'SMS test failed.');
+      return;
+    }
+    setSuccess(
+      result.delivered
+        ? `Test SMS accepted for ${smsTestPhone.trim()}.`
+        : `SMS test was logged as queued: ${result.message || 'gateway did not confirm delivery'}`
+    );
+    pushToast(result.delivered ? 'success' : 'warning', result.delivered ? 'Test SMS sent' : 'Test SMS queued');
+  };
+
+  const runWhatsAppTest = async () => {
+    if (!whatsappTestPhone.trim()) {
+      setError('Enter a phone number for the WhatsApp test.');
+      return;
+    }
+    setWhatsAppTesting(true);
+    setError('');
+    setSuccess('');
+    const result = await testMessagingChannel({
+      channel: 'whatsapp',
+      to: whatsappTestPhone.trim(),
+      message: `${currentTenant.name}: this is a WhatsApp delivery test from your notification settings.`
+    });
+    setWhatsAppTesting(false);
+    if (!result.ok) {
+      setError(result.error || 'WhatsApp test failed.');
+      return;
+    }
+    setSuccess(
+      result.delivered
+        ? `Test WhatsApp message accepted for ${whatsappTestPhone.trim()}.`
+        : `WhatsApp test was logged as queued: ${result.message || 'gateway did not confirm delivery'}`
+    );
+    pushToast(
+      result.delivered ? 'success' : 'warning',
+      result.delivered ? 'Test WhatsApp sent' : 'Test WhatsApp queued'
+    );
   };
 
   const saveMessaging = async () => {
@@ -298,7 +358,7 @@ export const GatewayConfigurationPanel: React.FC = () => {
               className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-60"
             >
               {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-              Test
+              Test email
             </button>
           </div>
           <button
@@ -356,6 +416,30 @@ export const GatewayConfigurationPanel: React.FC = () => {
                 className={inputClass}
               />
             </div>
+            <div className="border-t border-slate-100 pt-3">
+              <label className={labelClass}>Test SMS after saving</label>
+              <div className="flex gap-2">
+                <input
+                  value={smsTestPhone}
+                  onChange={(event) => setSmsTestPhone(event.target.value)}
+                  placeholder="+233 24 000 0000"
+                  className={inputClass}
+                />
+                <button
+                  type="button"
+                  onClick={() => void runSmsTest()}
+                  disabled={smsTesting}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-60"
+                >
+                  {smsTesting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  Test SMS
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -405,7 +489,7 @@ export const GatewayConfigurationPanel: React.FC = () => {
             <div>
               <label className={labelClass}>
                 Access token{' '}
-                {currentTenant.whatsappConfigured ? '(saved — leave blank to keep)' : ''}
+                {currentTenant.whatsappConfigured ? '(saved - leave blank to keep)' : ''}
               </label>
               <input
                 type="password"
@@ -416,6 +500,30 @@ export const GatewayConfigurationPanel: React.FC = () => {
                 placeholder="Meta permanent access token"
                 className={inputClass}
               />
+            </div>
+            <div className="border-t border-slate-100 pt-3">
+              <label className={labelClass}>Test WhatsApp after saving</label>
+              <div className="flex gap-2">
+                <input
+                  value={whatsappTestPhone}
+                  onChange={(event) => setWhatsAppTestPhone(event.target.value)}
+                  placeholder="+233 24 000 0000"
+                  className={inputClass}
+                />
+                <button
+                  type="button"
+                  onClick={() => void runWhatsAppTest()}
+                  disabled={whatsappTesting}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-60"
+                >
+                  {whatsappTesting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  Test WhatsApp
+                </button>
+              </div>
             </div>
           </div>
         </div>
