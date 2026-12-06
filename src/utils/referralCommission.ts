@@ -3,6 +3,24 @@ import type { Invoice, PhysicianReferral } from '../types';
 export type ReferralCommissionDisplayStatus = 'processing' | 'earned' | 'paid';
 
 /**
+ * Referred service value is commercially sensitive. It is limited to platform
+ * owners, facility administrators and the finance/reception desk; referring
+ * clinicians and clinical/technical staff must not see it.
+ */
+const REFERRED_VALUE_ROLES = new Set([
+  'super_admin',
+  'org_admin',
+  'branch_admin',
+  'finance_officer',
+  'cashier',
+  'receptionist'
+]);
+
+export function roleCanViewReferredValue(role: string | undefined | null): boolean {
+  return !!role && REFERRED_VALUE_ROLES.has(role);
+}
+
+/**
  * A referral commission is only earned once its invoice has been created.
  * Referrals without a linked invoice remain in processing, even if an older
  * record was stored with an "earned" status.

@@ -27,9 +27,10 @@ import {
   useTableSelection
 } from '../../common/TableSelection';
 import { superAdminDelete } from '../../../utils/superAdminDelete';
-import { countReferralProcedures } from '../../../utils/referralCommission';
+import { countReferralProcedures, roleCanViewReferredValue } from '../../../utils/referralCommission';
 import { ClinicianCommissionDetailModal } from './ClinicianCommissionDetailModal';
 import type { ClinicianCommissionSummary } from './ClinicianCommissionDetailModal';
+import { CommissionEarnedDetailModal } from './CommissionEarnedDetailModal';
 
 type CommissionType = 'percentage' | 'fixed';
 
@@ -51,6 +52,9 @@ export const ReferralsCommissionsView: React.FC = () => {
   const canManage =
     roleHasPermission(activeUser.role, 'referral.manage', currentTenant.rolePermissions) ||
     roleHasPermission(activeUser.role, 'facility.settings.manage', currentTenant.rolePermissions);
+  // Referred service value is commercially sensitive. Only platform owners,
+  // facility administrators and the finance/reception desk may see it.
+  const canViewReferredValue = roleCanViewReferredValue(activeUser.role);
 
   const [mode, setMode] = useState<ReferralCommissionMode>(
     currentTenant.referralCommissionMode === 'per_procedure' ? 'per_procedure' : 'uniform'
@@ -82,6 +86,7 @@ export const ReferralsCommissionsView: React.FC = () => {
   >('cash');
   const [settleReference, setSettleReference] = useState('');
   const [settling, setSettling] = useState(false);
+  const [commissionDetailOpen, setCommissionDetailOpen] = useState(false);
   const [deletingReferral, setDeletingReferral] = useState<string | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [error, setError] = useState('');
@@ -430,6 +435,39 @@ export const ReferralsCommissionsView: React.FC = () => {
   const commissionPreview = (total: number) =>
     type === 'percentage' ? (total * Number(value || 0)) / 100 : Number(value || 0);
 
+  const summaryStats: Array<{
+    label: string;
+    value: string;
+    hint: string;
+    showDetail?: boolean;
+  }> = [
+    {
+      label: 'Procedures',
+      value: String(procedureCount),
+      hint: `${tenantReferrals.length} referral${tenantReferrals.length === 1 ? '' : 's'} total · ${filteredReferrals.length} in filtered view`
+    },
+    ...(canViewReferredValue
+      ? [
+          {
+            label: 'Referred value',
+            value: `${currentTenant.currency} ${referredValue.toFixed(2)}`,
+            hint: 'All facility referrals'
+          }
+        ]
+      : []),
+    {
+      label: 'Commission earned',
+      value: `${currentTenant.currency} ${commissionEarned.toFixed(2)}`,
+      hint: `Outstanding ${currentTenant.currency} ${outstanding.toFixed(2)} · all facility referrals`,
+      showDetail: true
+    },
+    {
+      label: 'Commission paid',
+      value: `${currentTenant.currency} ${paid.toFixed(2)}`,
+      hint: 'All time'
+    }
+  ];
+
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -501,31 +539,28 @@ export const ReferralsCommissionsView: React.FC = () => {
         </button>
       </div>
 
-      <div className="order-1 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          {
-            label: 'Procedures',
-            value: procedureCount,
-            hint: `${tenantReferrals.length} referral${tenantReferrals.length === 1 ? '' : 's'} total · ${filteredReferrals.length} in filtered view`
-          },
-          {
-            label: 'Referred value',
-            value: `${currentTenant.currency} ${referredValue.toFixed(2)}`,
-            hint: 'All facility referrals'
-          },
-          {
-            label: 'Commission earned',
-            value: `${currentTenant.currency} ${commissionEarned.toFixed(2)}`,
-            hint: `Outstanding ${currentTenant.currency} ${outstanding.toFixed(2)} · all facility referrals`
-          },
-          {
-            label: 'Commission paid',
-            value: `${currentTenant.currency} ${paid.toFixed(2)}`,
-            hint: 'All time'
-          }
-        ].map((stat) => (
+      <div
+        className={`order-1 grid grid-cols-1 gap-4 sm:grid-cols-2 ${
+          canViewReferredValue ? 'xl:grid-cols-4' : 'xl:grid-cols-3'
+        }`}
+      >
+        {summaryStats.map((stat) => (
           <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{stat.label}</div>
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                {stat.label}
+              </div>
+              {stat.showDetail && (
+                <button
+                  type="button"
+                  onClick={() => setCommissionDetailOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
+                >
+                  <Eye className="h-3 w-3" />
+                  Detail
+                </button>
+              )}
+            </div>
             <div className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">{stat.value}</div>
             <div className="mt-1 text-[11px] text-slate-500">{stat.hint}</div>
           </div>
@@ -1142,7 +1177,9 @@ export const ReferralsCommissionsView: React.FC = () => {
                   <th className="px-4 py-3 font-semibold">Clinician</th>
                   <th className="px-4 py-3 text-center font-semibold">Referrals</th>
                   <th className="px-4 py-3 text-center font-semibold">Procedures</th>
-                  <th className="px-4 py-3 text-right font-semibold">Referred value</th>
+                  {canViewReferredValue && (
+                    <th className="px-4 py-3 text-right font-semibold">Referred value</th>
+                  )}
                   <th className="px-4 py-3 text-right font-semibold">Commission earned</th>
                   <th className="px-4 py-3 text-right font-semibold">Outstanding</th>
                   <th className="px-4 py-3 text-right font-semibold">Paid</th>
@@ -1153,7 +1190,7 @@ export const ReferralsCommissionsView: React.FC = () => {
               <tbody className="divide-y divide-slate-100">
                 {clinicianRows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
+                    <td colSpan={canViewReferredValue ? 9 : 8} className="px-4 py-10 text-center text-slate-400">
                       No referring clinicians match the current search or filter.
                     </td>
                   </tr>
@@ -1175,9 +1212,11 @@ export const ReferralsCommissionsView: React.FC = () => {
                         <td className="px-4 py-3 text-center font-mono font-semibold text-slate-700">
                           {totals.procedures}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-800">
-                          {currentTenant.currency} {totals.referredValue.toFixed(2)}
-                        </td>
+                        {canViewReferredValue && (
+                          <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-800">
+                            {currentTenant.currency} {totals.referredValue.toFixed(2)}
+                          </td>
+                        )}
                         <td className="px-4 py-3 text-right font-mono font-bold tabular-nums text-emerald-700">
                           {currentTenant.currency} {totals.commissionEarned.toFixed(2)}
                         </td>
@@ -1220,9 +1259,18 @@ export const ReferralsCommissionsView: React.FC = () => {
           clinician={selectedClinician}
           currency={currentTenant.currency}
           canManage={canManage}
+          canViewReferredValue={canViewReferredValue}
           busyReferral={busyReferral}
           onMarkCommission={(referralId, status) => void markCommission(referralId, status)}
           onClose={() => setSelectedClinicianId(null)}
+        />
+      )}
+      {commissionDetailOpen && (
+        <CommissionEarnedDetailModal
+          referrals={tenantReferrals}
+          currency={currentTenant.currency}
+          canViewReferredValue={canViewReferredValue}
+          onClose={() => setCommissionDetailOpen(false)}
         />
       )}
     </div>

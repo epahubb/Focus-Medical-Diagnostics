@@ -17,6 +17,7 @@ interface ClinicianCommissionDetailModalProps {
   clinician: ClinicianCommissionSummary;
   currency: string;
   canManage: boolean;
+  canViewReferredValue: boolean;
   busyReferral: string | null;
   onMarkCommission: (referralId: string, status: 'pending' | 'earned' | 'paid') => void;
   onClose: () => void;
@@ -42,6 +43,7 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
   clinician,
   currency,
   canManage,
+  canViewReferredValue,
   busyReferral,
   onMarkCommission,
   onClose
@@ -135,16 +137,23 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
   );
 
   const downloadStatement = () => {
-    const rows: string[][] = [
-      ['Referral ID', 'Patient', 'Referral date', 'Procedures', 'Referred value', 'Commission', 'Status']
+    const header = [
+      'Referral ID',
+      'Patient',
+      'Referral date',
+      'Procedures',
+      ...(canViewReferredValue ? ['Referred value'] : []),
+      'Commission',
+      'Status'
     ];
+    const rows: string[][] = [header];
     referrals.forEach((referral) => {
       rows.push([
         referral.referralNumber,
         referral.patientName,
         new Date(referral.createdAt).toISOString().slice(0, 10),
         referral.serviceSummary,
-        (referral.totalCost || 0).toFixed(2),
+        ...(canViewReferredValue ? [(referral.totalCost || 0).toFixed(2)] : []),
         (referral.commissionAmount || 0).toFixed(2),
         statusLabel(referral.commissionStatus)
       ]);
@@ -166,7 +175,9 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
   const statCards = [
     { label: 'Referrals', value: String(totals.referrals), hint: `${totals.pending} pending` },
     { label: 'Procedures', value: String(totals.procedures), hint: 'Billable procedure lines' },
-    { label: 'Referred value', value: money(currency, totals.referredValue), hint: 'Quoted services' },
+    ...(canViewReferredValue
+      ? [{ label: 'Referred value', value: money(currency, totals.referredValue), hint: 'Quoted services' }]
+      : []),
     { label: 'Commission earned', value: money(currency, totals.commissionEarned), hint: 'Earned and paid' },
     { label: 'Outstanding', value: money(currency, totals.commissionOutstanding), hint: 'Earned, not yet paid' },
     { label: 'Paid', value: money(currency, totals.commissionPaid), hint: 'Settled to date' }
@@ -261,7 +272,9 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
                       <th className="px-3 py-2.5 font-semibold">Patient</th>
                       <th className="px-3 py-2.5 font-semibold">Date</th>
                       <th className="px-3 py-2.5 font-semibold">Procedures</th>
-                      <th className="px-3 py-2.5 text-right font-semibold">Value</th>
+                      {canViewReferredValue && (
+                        <th className="px-3 py-2.5 text-right font-semibold">Value</th>
+                      )}
                       <th className="px-3 py-2.5 text-right font-semibold">Commission</th>
                       <th className="px-3 py-2.5 text-center font-semibold">Status</th>
                       <th className="px-3 py-2.5 text-right font-semibold">Action</th>
@@ -270,7 +283,7 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
                   <tbody className="divide-y divide-slate-100">
                     {referrals.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                        <td colSpan={canViewReferredValue ? 8 : 7} className="px-4 py-8 text-center text-slate-400">
                           No referrals for this clinician.
                         </td>
                       </tr>
@@ -298,9 +311,11 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
                                 {countReferralProcedures(referral) === 1 ? '' : 's'}
                               </div>
                             </td>
-                            <td className="px-3 py-2.5 text-right font-mono text-slate-700">
-                              {money(currency, referral.totalCost || 0)}
-                            </td>
+                            {canViewReferredValue && (
+                              <td className="px-3 py-2.5 text-right font-mono text-slate-700">
+                                {money(currency, referral.totalCost || 0)}
+                              </td>
+                            )}
                             <td className="px-3 py-2.5 text-right font-mono font-bold text-emerald-700">
                               {money(currency, referral.commissionAmount || 0)}
                             </td>
@@ -346,7 +361,9 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
                     <tr>
                       <th className="px-3 py-2.5 font-semibold">Procedure</th>
                       <th className="px-3 py-2.5 font-semibold">Referral / patient</th>
-                      <th className="px-3 py-2.5 text-right font-semibold">Base amount</th>
+                      {canViewReferredValue && (
+                        <th className="px-3 py-2.5 text-right font-semibold">Base amount</th>
+                      )}
                       <th className="px-3 py-2.5 text-right font-semibold">Rate</th>
                       <th className="px-3 py-2.5 text-right font-semibold">Commission</th>
                       <th className="px-3 py-2.5 text-center font-semibold">Status</th>
@@ -355,7 +372,7 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
                   <tbody className="divide-y divide-slate-100">
                     {procedureLines.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                        <td colSpan={canViewReferredValue ? 6 : 5} className="px-4 py-8 text-center text-slate-400">
                           No procedure commission lines for this clinician.
                         </td>
                       </tr>
@@ -370,9 +387,11 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
                             <div className="font-mono text-[11px] text-slate-600">{line.referralNumber}</div>
                             <div className="text-[10px] text-slate-400">{line.patientName}</div>
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-slate-700">
-                            {money(currency, line.baseAmount)}
-                          </td>
+                          {canViewReferredValue && (
+                            <td className="px-3 py-2.5 text-right font-mono text-slate-700">
+                              {money(currency, line.baseAmount)}
+                            </td>
+                          )}
                           <td className="px-3 py-2.5 text-right font-mono text-slate-500">
                             {line.commissionType === 'percentage'
                               ? `${line.commissionRate}%`

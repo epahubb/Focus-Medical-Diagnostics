@@ -743,6 +743,34 @@ test('referral commission stays processing until the patient invoice exists', as
   );
 });
 
+test('referred value visibility is limited to administrative and finance roles', async () => {
+  const { roleCanViewReferredValue } = await import('../src/utils/referralCommission.ts');
+
+  for (const role of [
+    'super_admin',
+    'org_admin',
+    'branch_admin',
+    'finance_officer',
+    'cashier',
+    'receptionist'
+  ]) {
+    assert.equal(roleCanViewReferredValue(role), true, `${role} may see referred value`);
+  }
+
+  for (const role of [
+    'physician',
+    'radiologist',
+    'radiographer',
+    'sonographer',
+    'lab_manager',
+    'pharmacist',
+    'patient',
+    undefined
+  ]) {
+    assert.equal(roleCanViewReferredValue(role), false, `${String(role)} must not see referred value`);
+  }
+});
+
 test('uniform and per-procedure facility commissions calculate correctly', async () => {
   const { computeReferralCommission, sanitizeProcedureCommissions } = await import(
     '../src/server/commissions.ts'
