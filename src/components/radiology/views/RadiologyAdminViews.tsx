@@ -23,6 +23,7 @@ import { buildModalityOptions } from '../../../config/radiologyModalities';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { BrandingSettingsView } from './BrandingSettingsView';
 import { FacilityUserManagementView } from './FacilityUserManagementView';
+import { PhysicianInvitationsView } from './PhysicianInvitationsView';
 import { StudyAssignmentView } from './StudyAssignmentView';
 import { PortalProfileView } from './PortalAccountViews';
 import { UploadedReportsView } from './UploadedReportsView';
@@ -588,6 +589,10 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
 
   if (menu === 'admin_users') {
     return <FacilityUserManagementView />;
+  }
+
+  if (menu === 'admin_invite_physician') {
+    return <PhysicianInvitationsView />;
   }
 
   if (menu === 'admin_workflows') {

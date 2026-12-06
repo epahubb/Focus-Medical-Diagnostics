@@ -14495,12 +14495,22 @@ apiRouter.post('/facility-invitations', async (req: Request, res: Response) => {
       res.status(401).json({ error: 'Authentication required.' });
       return;
     }
-    if (!(await hasTenantPermission(authUser.role, authUser.tenantId, 'facility.invitation.create'))) {
-      res.status(403).json({ error: 'You do not have permission to send facility invitations.' });
+    const role = req.body?.role === 'physician' ? 'physician' : req.body?.role === 'patient' ? 'patient' : null;
+    const canCreateInvitation = await hasTenantPermission(
+      authUser.role,
+      authUser.tenantId,
+      'facility.invitation.create'
+    );
+    // Referral/marketing roles may invite referring physicians as part of
+    // their marketing workflow. Patient invitations still require the explicit
+    // facility-invitation permission.
+    const canInvitePhysician =
+      role === 'physician' &&
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'referral.manage'));
+    if (!canCreateInvitation && !canInvitePhysician) {
+      sendError(res, 403, ACCESS_DENIED_MESSAGE, 'permission_denied');
       return;
     }
-
-    const role = req.body?.role === 'physician' ? 'physician' : req.body?.role === 'patient' ? 'patient' : null;
     const inviteeName = asTrimmedString(req.body?.inviteeName, 140);
     const inviteeEmail = asTrimmedString(req.body?.inviteeEmail || '', 160).toLowerCase() || undefined;
     const inviteePhone = asTrimmedString(req.body?.inviteePhone || '', 40) || undefined;

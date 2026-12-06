@@ -94,7 +94,9 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     .filter(
       (item) =>
         !item.permission ||
-        roleHasPermission(activeUser.role, item.permission, currentTenant.rolePermissions)
+        roleHasPermission(activeUser.role, item.permission, currentTenant.rolePermissions) ||
+        (item.id === 'admin_invite_physician' &&
+          roleHasPermission(activeUser.role, 'referral.manage', currentTenant.rolePermissions))
     )
     .map((item) => ({ ...item, ...badgeFor(item.id) }));
   const labItems =

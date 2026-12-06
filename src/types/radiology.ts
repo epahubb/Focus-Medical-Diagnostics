@@ -22,6 +22,7 @@ export type RadiologyNavMenu =
   | 'admin_departments'
   | 'admin_modalities'
   | 'admin_study_assignment'
+  | 'admin_invite_physician'
   | 'admin_users'
   | 'admin_workflows'
   | 'admin_branding'

@@ -2206,5 +2206,58 @@ test('32 six-digit IDs, patient portal provisioning and notification templates',
   );
 });
 
+test('33 a marketing role with referral access can invite referring physicians', async () => {
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const before = await admin.get('/api/facility/role-permissions');
+  const stamp = Date.now();
+  const email = `marketing.invite.${stamp}@example.com`;
+
+  const created = await admin.post('/api/users', {
+    name: 'Marketing Invite Test',
+    email,
+    role: 'marketing_invite_test',
+    baseRole: 'branch_admin',
+    designation: 'Marketing Officer',
+    password: STRONG,
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const overrides = {
+    ...before.body.overrides,
+    marketing_invite_test: ['referral.manage']
+  };
+  const updated = await admin.put('/api/facility/role-permissions', { overrides });
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+
+  try {
+    const marketer = await login(email, STRONG);
+    const physicianInvite = await marketer.post('/api/facility-invitations', {
+      role: 'physician',
+      inviteeName: 'Dr. Referral Partner',
+      inviteeEmail: `referral.partner.${stamp}@example.com`,
+      tenantId: 'tenant-epahubb'
+    });
+    assert.equal(physicianInvite.status, 201, JSON.stringify(physicianInvite.body));
+    assert.match(physicianInvite.body.inviteUrl, /\?invite=/);
+
+    const patientInvite = await marketer.post('/api/facility-invitations', {
+      role: 'patient',
+      inviteeName: 'Should Not Invite',
+      inviteeEmail: `patient.invite.${stamp}@example.com`,
+      tenantId: 'tenant-epahubb'
+    });
+    assert.equal(
+      patientInvite.status,
+      403,
+      'referral access alone must not grant patient invitation rights'
+    );
+  } finally {
+    await admin.put('/api/facility/role-permissions', {
+      overrides: before.body.overrides
+    });
+  }
+});
+
 
 

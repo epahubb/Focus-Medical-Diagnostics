@@ -451,7 +451,8 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'POST', test: /^\/staff\/referrals$/, permission: 'referral.create' },
   { method: 'DELETE', test: /^\/physician\/referrals\/[^/]+$/, permission: 'facility.record.delete' },
   { method: 'DELETE', test: /^\/staff-compensation\/rates\/[^/]+$/, permission: 'facility.record.delete' },
-  { method: 'POST', test: /^\/facility-invitations$/, permission: 'facility.invitation.create' },
+  // Facility invitations are authorised inside the handler so a marketing role
+  // with referral.manage may invite physicians without gaining patient-invite rights.
   { method: 'DELETE', test: /^\/facility-invitations\/[^/]+$/, permission: 'facility.record.delete' },
   { method: 'DELETE', test: /^\/website-callback-requests\/[^/]+$/, permission: 'facility.record.delete' }
 ];
