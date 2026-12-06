@@ -159,6 +159,8 @@ export type NotificationTemplateKey =
   | 'registration.patient'
   | 'registration.staff'
   | 'registration.physician'
+  | 'physician.invite'
+  | 'patient.invite'
   | 'appointment.confirmed'
   | 'lab.result.ready'
   | 'radiology.report.ready'

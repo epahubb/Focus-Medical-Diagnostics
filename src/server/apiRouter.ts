@@ -14568,17 +14568,21 @@ apiRouter.post('/facility-invitations', async (req: Request, res: Response) => {
     const inviteOrigin = config.appUrl || headerOrigin;
     const inviteUrl = `${inviteOrigin.replace(/\/+$/, '')}/?invite=${token}`;
 
-    let smsSent = false;
-    if (inviteePhone) {
-      const roleLabel = role === 'physician' ? 'Referring Clinician' : 'Patient';
-      const smsRes = await sendFacilitySms(
-        facility,
-        inviteePhone,
-        `${facility.name} ${roleLabel} Invitation`,
-        `Hello ${inviteeName}, ${facility.name} has invited you to their ${roleLabel} portal. Join cleanly via: ${inviteUrl}`
-      );
-      smsSent = smsRes.deliveredLive;
-    }
+    const roleLabel = role === 'physician' ? 'Referring Clinician' : 'Patient';
+    const invitationDispatch = await dispatchTenantNotification({
+      tenant: facility,
+      key: role === 'physician' ? 'physician.invite' : 'patient.invite',
+      phone: inviteePhone,
+      email: inviteeEmail,
+      variables: {
+        recipientName: inviteeName,
+        roleLabel,
+        inviteUrl
+      }
+    });
+    const smsSent = invitationDispatch.results.some(
+      (result) => result.channel === 'sms' && result.delivered
+    );
 
     await db.insert(auditLogs).values({
       id: `log-inv-${Date.now()}`,
@@ -14591,7 +14595,13 @@ apiRouter.post('/facility-invitations', async (req: Request, res: Response) => {
       timestamp: nowIso
     });
 
-    res.status(201).json({ ok: true, invitation: record, inviteUrl, smsSent });
+    res.status(201).json({
+      ok: true,
+      invitation: record,
+      inviteUrl,
+      smsSent,
+      messageResults: invitationDispatch.results
+    });
   } catch (err) {
     handleRouteError(res, 'create facility invitation', err);
   }

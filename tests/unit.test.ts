@@ -167,10 +167,8 @@ test('permissions are granular per role', async () => {
   // Front desk can invite referring physicians without staff-management rights.
   assert.equal(hasPermission('receptionist', 'facility.invitation.create'), true);
   assert.equal(hasPermission('radiographer', 'facility.invitation.create'), false);
-  const invitationGuard = ROUTE_GUARDS.find(
-    (guard) => guard.method === 'POST' && guard.test.test('/facility-invitations')
-  );
-  assert.equal(invitationGuard?.permission, 'facility.invitation.create');
+  // Physician invitations are authorised in the handler so a marketing role
+  // with referral.manage can invite physicians without patient-invite rights.
   const brandingGuard = ROUTE_GUARDS.find(
     (guard) => guard.method === 'PUT' && guard.test.test('/system-branding')
   );

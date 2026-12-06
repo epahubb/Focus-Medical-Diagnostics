@@ -9,6 +9,8 @@ export const NOTIFICATION_TEMPLATE_LABELS: Record<NotificationTemplateKey, strin
   'registration.patient': 'Patient registration / portal access',
   'registration.staff': 'Staff account creation',
   'registration.physician': 'Referring physician registration',
+  'physician.invite': 'Referring physician invitation link',
+  'patient.invite': 'Patient invitation link',
   'appointment.confirmed': 'Appointment confirmation',
   'lab.result.ready': 'Laboratory result ready',
   'radiology.report.ready': 'Radiology report ready',
@@ -57,6 +59,28 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: NotificationTemplates = {
       '{{facilityName}}: Referring physician portal ready. ID {{publicId}}. Login {{email}}. Password {{password}}. Open {{portalUrl}}',
     whatsappBody:
       'Hello Dr. {{recipientName}}, your {{facilityName}} referring physician portal is ready. Physician ID: {{publicId}}. Login: {{email}}. Password: {{password}}. Open {{portalUrl}}'
+  },
+  'physician.invite': {
+    enabled: true,
+    channels: ALL_CHANNELS,
+    emailSubject: 'You are invited to the {{facilityName}} referring physician portal',
+    emailBody:
+      'Hello Dr. {{recipientName}},\n\n{{facilityName}} has invited you to join as a referring physician.\n\nOpen this secure link to register and set your password:\n{{inviteUrl}}\n\nThe link expires in 7 days and can be revoked by the facility.\n\n{{facilityName}}',
+    smsBody:
+      '{{facilityName}}: Dr. {{recipientName}}, join our referring physician portal securely: {{inviteUrl}}',
+    whatsappBody:
+      'Hello Dr. {{recipientName}}, {{facilityName}} has invited you to the referring physician portal. Register securely here: {{inviteUrl}}'
+  },
+  'patient.invite': {
+    enabled: true,
+    channels: ALL_CHANNELS,
+    emailSubject: 'You are invited to the {{facilityName}} patient portal',
+    emailBody:
+      'Hello {{recipientName}},\n\n{{facilityName}} has invited you to the patient portal.\n\nOpen this secure link to register and set your password:\n{{inviteUrl}}\n\nThe link expires in 7 days and can be revoked by the facility.\n\n{{facilityName}}',
+    smsBody:
+      '{{facilityName}}: {{recipientName}}, join our patient portal securely: {{inviteUrl}}',
+    whatsappBody:
+      'Hello {{recipientName}}, {{facilityName}} has invited you to the patient portal. Register securely here: {{inviteUrl}}'
   },
   'appointment.confirmed': {
     enabled: true,
