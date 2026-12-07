@@ -23,6 +23,7 @@ import { buildModalityOptions } from '../../../config/radiologyModalities';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { BrandingSettingsView } from './BrandingSettingsView';
 import { FacilityUserManagementView } from './FacilityUserManagementView';
+import { ReceptionPatientRegistryView } from './ReceptionPatientRegistryView';
 import { PhysicianInvitationsView } from './PhysicianInvitationsView';
 import { StudyAssignmentView } from './StudyAssignmentView';
 import { PortalProfileView } from './PortalAccountViews';
@@ -130,6 +131,10 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
         subtitle="Manage radiology departments, imaging modalities, clinical staff permissions, and automated RISâ€“PACS workflows."
       />
     );
+  }
+
+  if (menu === 'rec_register') {
+    return <ReceptionPatientRegistryView />;
   }
 
   if (menu === 'admin_departments') {

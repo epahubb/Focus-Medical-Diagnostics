@@ -84,6 +84,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
   ],
   rad_admin: [
     { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'rec_register', label: 'Patients & Registration', icon: UserPlus, permission: 'patient.create' },
     { id: 'admin_departments', label: 'Departments', icon: Building2 },
     { id: 'admin_modalities', label: 'Modalities & Equipment', icon: Cpu },
     { id: 'admin_study_assignment', label: 'Radiologist Assignment', icon: UserCheck, permission: 'radiology.study.assign' },
