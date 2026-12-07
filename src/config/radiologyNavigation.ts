@@ -52,6 +52,8 @@ export interface RadiologyMenuItem {
   icon: ComponentType<{ className?: string }>;
   /** Optional capability required to display this workspace. */
   permission?: string;
+  /** Configuration and platform controls reserved for the platform owner. */
+  superAdminOnly?: boolean;
 }
 
 /**
@@ -86,18 +88,18 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'rec_register', label: 'Patients & Registration', icon: UserPlus, permission: 'patient.create' },
     { id: 'admin_departments', label: 'Departments', icon: Building2 },
-    { id: 'admin_modalities', label: 'Modalities & Equipment', icon: Cpu },
+    { id: 'admin_modalities', label: 'Modalities & Equipment', icon: Cpu, superAdminOnly: true },
     { id: 'admin_study_assignment', label: 'Radiologist Assignment', icon: UserCheck, permission: 'radiology.study.assign' },
     { id: 'admin_users', label: 'Users & Access', icon: Users },
     { id: 'admin_security', label: 'Account Security', icon: ShieldCheck },
-    { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog },
+    { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog, superAdminOnly: true },
     { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt },
     { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp },
     { id: 'admin_staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view' },
-    { id: 'admin_website', label: 'Website Content', icon: Globe, permission: 'platform.branding.manage' },
+    { id: 'admin_website', label: 'Website Content', icon: Globe, permission: 'platform.branding.manage', superAdminOnly: true },
     { id: 'admin_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
     { id: 'admin_accounting', label: 'Accounting Ledger', icon: BookOpen, permission: 'finance.accounting.view' },
-    { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage' },
+    { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage', superAdminOnly: true },
     {
       id: 'cash_pending',
       label: 'Pending Payments',
@@ -110,14 +112,14 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
       icon: CreditCard,
       permission: 'finance.receipt.view'
     },
-    { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare },
+    { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare, superAdminOnly: true },
     { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText },
     { id: 'admin_uploaded_reports', label: 'Uploaded Reports', icon: FileText },
-    { id: 'admin_facility', label: 'Facility Settings', icon: Building },
-    { id: 'admin_compliance', label: 'Compliance & License', icon: ShieldCheck },
-    { id: 'admin_workflows', label: 'Workflows', icon: GitBranch },
-    { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette },
-    { id: 'admin_settings', label: 'Integrations & PACS', icon: Settings }
+    { id: 'admin_facility', label: 'Facility Settings', icon: Building, superAdminOnly: true },
+    { id: 'admin_compliance', label: 'Compliance & License', icon: ShieldCheck, superAdminOnly: true },
+    { id: 'admin_workflows', label: 'Workflows', icon: GitBranch, superAdminOnly: true },
+    { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette, superAdminOnly: true },
+    { id: 'admin_settings', label: 'Integrations & PACS', icon: Settings, superAdminOnly: true }
   ],
   radiologist: [
     { id: 'rad_dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -228,7 +230,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
       permission: 'facility.invitation.create'
     },
     { id: 'admin_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
-    { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare, permission: 'message.send' },
+    { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare, permission: 'message.send', superAdminOnly: true },
     { id: 'admin_security', label: 'Account Security', icon: ShieldCheck }
   ],
   rad_management: [
@@ -294,12 +296,7 @@ const PERMISSION_MENU_GRANTS: Record<string, CustomMenuGrant[]> = {
     { role: 'radiologist', menu: 'rad_history' },
     { role: 'radiologist', menu: 'rad_viewer' }
   ],
-  'radiology.pacs.manage': [
-    { role: 'pacs_admin', menu: 'pacs_dashboard' },
-    { role: 'pacs_admin', menu: 'pacs_studies' },
-    { role: 'pacs_admin', menu: 'pacs_devices' },
-    { role: 'rad_admin', menu: 'admin_settings' }
-  ],
+  'radiology.pacs.manage': [],
   'finance.invoice.create': [
     { role: 'rad_finance', menu: 'fin_invoices' },
     { role: 'rad_marketing', menu: 'fin_invoices' }

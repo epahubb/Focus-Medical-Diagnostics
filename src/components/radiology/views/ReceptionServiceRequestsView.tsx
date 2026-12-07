@@ -764,10 +764,6 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         setFormError('Select the examination side (left, right or bilateral).');
         return;
       }
-      if (pregnancyRequired && !pregnancyStatus) {
-        setFormError('Record the patient’s pregnancy status before continuing.');
-        return;
-      }
       if (contrastRequired && !contrastReadiness) {
         setFormError('Record contrast readiness before continuing.');
         return;
@@ -1677,7 +1673,9 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
 
               {pregnancyRequired && (
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Pregnancy status *</label>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Pregnancy status (optional safety check)
+                  </label>
                   <select
                     value={pregnancyStatus}
                     onChange={(event) =>
@@ -1685,12 +1683,15 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                     }
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-[#2589FF] focus:outline-none"
                   >
-                    <option value="">Select status…</option>
+                    <option value="">Not assessed — clinical review</option>
                     <option value="not_pregnant">Not pregnant</option>
                     <option value="pregnant">Pregnant</option>
                     <option value="unknown">Unknown — needs review</option>
                     <option value="not_applicable">Not applicable</option>
                   </select>
+                  <p className="mt-1 text-[10px] text-slate-400">
+                    Billing and receipt creation do not require this. Clinical staff can confirm before acquisition.
+                  </p>
                 </div>
               )}
 

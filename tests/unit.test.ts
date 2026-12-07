@@ -1043,7 +1043,7 @@ test('pending payments and receipt visibility are granular finance permissions',
   assert.ok(ALL_CONFIGURABLE_PERMISSIONS.includes('finance.receipt.view'));
 });
 
-test('radiology workspace routing grants leaders PACS and management access', async () => {
+test('radiology workspace routing keeps PACS with the platform owner', async () => {
   const { getAllowedRadiologyRoles, RADIOLOGY_DEFAULT_MENU } = await import(
     '../src/context/RadiologyContext.tsx'
   );
@@ -1055,7 +1055,6 @@ test('radiology workspace routing grants leaders PACS and management access', as
   assert.equal(RADIOLOGY_DEFAULT_MENU.platform_admin, 'admin_website');
   assert.deepEqual(getAllowedRadiologyRoles('org_admin'), [
     'rad_admin',
-    'pacs_admin',
     'rad_management',
     'rad_marketing',
     'radiologist',
@@ -1064,6 +1063,11 @@ test('radiology workspace routing grants leaders PACS and management access', as
     'rad_reception',
     'rad_cashier'
   ]);
+  assert.equal(
+    getAllowedRadiologyRoles('org_admin').includes('pacs_admin'),
+    false,
+    'PACS administration is reserved for the platform owner'
+  );
   assert.equal(RADIOLOGY_DEFAULT_MENU.rad_marketing, 'admin_referrals');
   assert.deepEqual(getAllowedRadiologyRoles('receptionist'), ['rad_reception', 'rad_cashier']);
   assert.deepEqual(getAllowedRadiologyRoles('sonographer'), ['sonographer', 'sono_technician']);
@@ -1101,6 +1105,23 @@ test('radiology navigation has one clear destination per menu', async () => {
   assert.ok(!clinicianMenus.includes('ref_new_referral'), 'referral creation is merged into the referrals page');
   assert.ok(!clinicianMenus.includes('ref_images'), 'images are reached from the reports workspace');
   assert.ok(!clinicianMenus.includes('ref_analytics'), 'analytics is removed from the primary navigation');
+
+  const adminOnlyMenus = [
+    'admin_modalities',
+    'admin_rbac',
+    'admin_website',
+    'admin_maintenance',
+    'admin_messages',
+    'admin_facility',
+    'admin_compliance',
+    'admin_workflows',
+    'admin_branding',
+    'admin_settings'
+  ];
+  for (const menuId of adminOnlyMenus) {
+    const item = RADIOLOGY_NAVIGATION.rad_admin.find((entry) => entry.id === menuId);
+    assert.ok(item?.superAdminOnly, `${menuId} must be restricted to the super admin`);
+  }
 });
 
 test('Horos launch links encode the study identifiers', async () => {

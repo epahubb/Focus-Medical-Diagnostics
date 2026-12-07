@@ -159,12 +159,11 @@ export function getAllowedRadiologyRoles(
     ];
   }
   if (userRole === 'org_admin' || userRole === 'branch_admin') {
-    // Facility leaders can inspect the PACS operations and management
-    // analytics workspaces without creating a second account. Clinical
-    // reporting remains protected by the server-side RBAC matrix.
+    // Facility leaders can inspect clinical, finance and management workspaces.
+    // PACS administration and platform configuration remain with the platform
+    // owner so infrastructure controls are not delegated through the UI.
     return [
       'rad_admin',
-      'pacs_admin',
       'rad_management',
       'rad_marketing',
       'radiologist',
@@ -538,9 +537,10 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const navigation = custom
       ? getCustomRoleNavigation(activeUser.role, currentTenant.rolePermissions)
       : [];
-    const allowedMenus = new Set(
-      (custom ? navigation : RADIOLOGY_NAVIGATION[activeRole]).map((item) => item.id)
+    const visibleNavigation = (custom ? navigation : RADIOLOGY_NAVIGATION[activeRole]).filter(
+      (item) => !item.superAdminOnly || activeUser.role === 'super_admin'
     );
+    const allowedMenus = new Set(visibleNavigation.map((item) => item.id));
 
     if (!allowed.includes(activeRole)) {
       const nextMenu = custom ? navigation[0]?.id : undefined;
@@ -1763,7 +1763,9 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         activeRole,
         allowedRoles,
         isCustomRole,
-        navigationItems: isCustomRole ? customNavigation : RADIOLOGY_NAVIGATION[activeRole],
+        navigationItems: (
+          isCustomRole ? customNavigation : RADIOLOGY_NAVIGATION[activeRole]
+        ).filter((item) => !item.superAdminOnly || activeUser.role === 'super_admin'),
         setActiveRole,
         activeMenu,
         setActiveMenu,

@@ -237,7 +237,7 @@ export const RadiologyWorkspace: React.FC<{
         </div>
 
         <div className={`flex-1 ${isViewerMenu ? 'bg-[#070A0D] p-3 sm:p-4' : 'p-5 sm:p-7'}`}>
-          {(activeRole === 'pacs_admin' || activeRole === 'rad_admin') &&
+          {activeRole === 'pacs_admin' &&
             activeMenu !== 'pacs_connect_guide' && <PacsConnectionAlert />}
           {activeMenu === 'admin_security' ? (
             <RadiologyAdminViews menu={activeMenu} />

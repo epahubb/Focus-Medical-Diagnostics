@@ -52,6 +52,19 @@ interface Props {
   menu: RadiologyNavMenu;
 }
 
+const SUPER_ADMIN_ONLY_MENUS = new Set<RadiologyNavMenu>([
+  'admin_modalities',
+  'admin_rbac',
+  'admin_website',
+  'admin_maintenance',
+  'admin_messages',
+  'admin_facility',
+  'admin_compliance',
+  'admin_workflows',
+  'admin_branding',
+  'admin_settings'
+]);
+
 export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   const { currentTenant, currentUser, authenticatedUser } = useApp();
   const activeUser = authenticatedUser || currentUser;
@@ -123,6 +136,14 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   useEffect(() => {
     setSettingsDraft(settings);
   }, [settings]);
+
+  if (SUPER_ADMIN_ONLY_MENUS.has(menu) && activeUser.role !== 'super_admin') {
+    return (
+      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
+        Access denied, contact administrator.
+      </div>
+    );
+  }
 
   if (menu === 'admin_dashboard') {
     return (

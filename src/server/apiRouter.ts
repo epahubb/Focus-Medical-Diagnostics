@@ -1524,8 +1524,7 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
         patient: pat
           ? {
               name: maskPatientName(pat.firstName, pat.lastName),
-              maskedName: maskPatientName(pat.firstName, pat.lastName),
-              mrn: pat.mrn
+              maskedName: maskPatientName(pat.firstName, pat.lastName)
             }
           : undefined,
         verificationCode: rawCode,
@@ -1726,8 +1725,7 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
               patient: patientRows[0]
                 ? {
                     name: maskPatientName(patientRows[0].firstName, patientRows[0].lastName),
-                    maskedName: maskPatientName(patientRows[0].firstName, patientRows[0].lastName),
-                    mrn: patientRows[0].mrn
+                    maskedName: maskPatientName(patientRows[0].firstName, patientRows[0].lastName)
                   }
                 : undefined,
               verificationCode: rawCode,
@@ -1779,8 +1777,7 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
               patient: patientRows[0]
                 ? {
                     name: maskPatientName(patientRows[0].firstName, patientRows[0].lastName),
-                    maskedName: maskPatientName(patientRows[0].firstName, patientRows[0].lastName),
-                    mrn: patientRows[0].mrn
+                    maskedName: maskPatientName(patientRows[0].firstName, patientRows[0].lastName)
                   }
                 : undefined,
               verificationCode: rawCode,
