@@ -6267,6 +6267,15 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
     const radExamIds = Array.isArray(req.body?.radExamIds)
       ? (req.body.radExamIds.filter((id: unknown): id is string => typeof id === 'string') as string[])
       : [];
+    // Referring physicians describe the investigations they want; the facility
+    // later maps them to priced catalogue procedures and creates the invoice.
+    const investigations = asTrimmedString(req.body?.investigations, 1500);
+    if (investigations.length < 3) {
+      res.status(400).json({
+        error: 'Enter the investigations requested for this patient.'
+      });
+      return;
+    }
 
     if (!assertValidId(tenantId)) {
       res.status(400).json({ error: 'Please select an affiliated facility.' });
@@ -6315,378 +6324,199 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'Patient first name, last name, and valid phone number are required.' });
       return;
     }
-    if (labTestIds.length === 0 && radExamIds.length === 0) {
-      res.status(400).json({ error: 'Select at least one Laboratory test or Radiology examination to refer.' });
-      return;
-    }
-    if (clinicalIndication.length > 0 && clinicalIndication.length < 3) {
-      res.status(400).json({ error: 'Clinical indication is too short. Leave it blank or add a brief note.' });
-      return;
-    }
 
-    const affRows = await db
-      .select()
-      .from(physicianAffiliations)
-      .where(
-        and(
-          eq(physicianAffiliations.physicianUserId, authUser.id),
-          eq(physicianAffiliations.tenantId, tenantId)
+    // Request-only referral flow: store the clinical request and notify the
+    // facility. No invoice, laboratory order or radiology order is created
+    // here. Reception, marketing, facility administrators and the super admin
+    // price the request and generate the invoice later.
+    {
+      const affRows = await db
+        .select()
+        .from(physicianAffiliations)
+        .where(
+          and(
+            eq(physicianAffiliations.physicianUserId, authUser.id),
+            eq(physicianAffiliations.tenantId, tenantId)
+          )
         )
-      )
-      .limit(1);
+        .limit(1);
 
-    if (!affRows[0] || affRows[0].status !== 'approved') {
-      res.status(403).json({ error: 'You must be affiliated with this facility before referring patients.' });
-      return;
-    }
-
-    const tenantRows = await db
-      .select()
-      .from(tenants)
-      .where(and(eq(tenants.id, tenantId), eq(tenants.status, 'active')))
-      .limit(1);
-    const targetTenant = tenantRows[0];
-    if (!targetTenant) {
-      res.status(404).json({ error: 'Target diagnostic facility is unavailable.' });
-      return;
-    }
-    await setPublicRlsContext({ flow: true, tenantId: targetTenant.id });
-
-    if (labTestIds.length > 0 && !targetTenant.subscribedModules.includes('lab')) {
-      res.status(400).json({ error: `${targetTenant.name} does not offer Laboratory services.` });
-      return;
-    }
-    if (radExamIds.length > 0 && !targetTenant.subscribedModules.includes('radiology')) {
-      res.status(400).json({ error: `${targetTenant.name} does not offer Radiology imaging services.` });
-      return;
-    }
-
-    const nowIso = new Date().toISOString();
-    const normPhone = patientPhone.replace(/\s+/g, '');
-    const referralPatientPublicId = await resolvePatientPortalId();
-
-    const result = await db.transaction(async (tx) => {
-      const tenantPatients = await tx.select().from(patients).where(eq(patients.tenantId, targetTenant.id));
-      let matchedPatient = tenantPatients.find(
-        (p) =>
-          (existingPatientId && p.id === existingPatientId) ||
-          (p.registeredByUserId === authUser.id &&
-            (p.phone.replace(/\s+/g, '') === normPhone ||
-              (patientEmail && p.email.toLowerCase() === patientEmail)))
-      );
-
-      if (!matchedPatient) {
-        const count = tenantPatients.length + 1;
-        const birthYear = Math.max(1910, new Date().getFullYear() - patientAge);
-        const createdPatRow = {
-          id: `pat-ref-${Date.now()}`,
-          publicId: referralPatientPublicId,
-          tenantId: targetTenant.id,
-          mrn: `TPC-${new Date().getFullYear()}-${String(count + Math.floor(Math.random() * 900)).padStart(4, '0')}`,
-          firstName: patientFirstName,
-          middleName: null,
-          lastName: patientLastName,
-          dateOfBirth: 'Not Recorded',
-          age: patientAge,
-          gender: patientGender,
-          phone: patientPhone,
-          email: patientEmail || '',
-          nationalId: '',
-          address: `Referred by ${authUser.name}`,
-          city: null,
-          region: null,
-          bloodGroup: 'Unknown',
-          genotype: 'Not Recorded',
-          allergies: [] as string[],
-          emergencyContact: {
-            name: `${patientFirstName} ${patientLastName}`,
-            relationship: 'Self',
-            phone: patientPhone
-          },
-          registeredByUserId: authUser.id,
-          identityVerificationStatus: 'unverified',
-          accountLinkedAt: null,
-          createdAt: nowIso
-        };
-        await tx.insert(patients).values(createdPatRow);
-        matchedPatient = createdPatRow;
+      if (!affRows[0] || affRows[0].status !== 'approved') {
+        res.status(403).json({ error: 'You must be affiliated with this facility before referring patients.' });
+        return;
       }
 
-      const refPatient = matchedPatient!;
-      const invoiceId = `inv-ref-${Date.now()}`;
-      const invoiceNumber = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
-      const invoiceItems: Invoice['items'] = [];
-      const summaryParts: string[] = [];
+      const tenantRows = await db
+        .select()
+        .from(tenants)
+        .where(and(eq(tenants.id, tenantId), eq(tenants.status, 'active')))
+        .limit(1);
+      const targetTenant = tenantRows[0];
+      if (!targetTenant) {
+        res.status(404).json({ error: 'Target diagnostic facility is unavailable.' });
+        return;
+      }
+      if (
+        !targetTenant.subscribedModules.includes('lab') &&
+        !targetTenant.subscribedModules.includes('radiology')
+      ) {
+        res.status(400).json({ error: `${targetTenant.name} does not offer diagnostic services.` });
+        return;
+      }
 
-      let createdLabOrder: LabOrder | null = null;
-      if (labTestIds.length > 0) {
-        const activeLabCatalog = (await getActiveLabCatalog(targetTenant.id)) as ActiveLabCatalogEntry[];
-        const matchedTests = labTestIds
-          .map((tid) => activeLabCatalog.find((t) => t.id === tid))
-          .filter((t: ActiveLabCatalogEntry | undefined): t is ActiveLabCatalogEntry => Boolean(t));
-        if (matchedTests.length > 0) {
-          const labOrderId = `lo-ref-${Date.now()}`;
-          createdLabOrder = {
-            id: labOrderId,
+      const nowIso = new Date().toISOString();
+      const normPhone = patientPhone.replace(/\s+/g, '');
+      const referralPatientPublicId = await resolvePatientPortalId();
+
+      const result = await db.transaction(async (tx) => {
+        const tenantPatients = await tx.select().from(patients).where(eq(patients.tenantId, targetTenant.id));
+        let matchedPatient = tenantPatients.find(
+          (p) =>
+            (existingPatientId && p.id === existingPatientId) ||
+            (p.registeredByUserId === authUser.id &&
+              (p.phone.replace(/\s+/g, '') === normPhone ||
+                (patientEmail && p.email.toLowerCase() === patientEmail)))
+        );
+
+        if (!matchedPatient) {
+          const count = tenantPatients.length + 1;
+          const createdPatRow = {
+            id: `pat-ref-${Date.now()}`,
+            publicId: referralPatientPublicId,
             tenantId: targetTenant.id,
-            branchId: targetTenant.activeBranchId,
-            orderNumber: `LIS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
-            patientId: refPatient.id,
-            testIds: matchedTests.map((t) => t.id),
-            testNames: matchedTests.map((t) => t.name),
-            doctorName: `${authUser.name} (${authUser.licenseNumber || 'Referring MD'})`,
-            clinicalIndication,
-            priority,
-            status: 'ordered',
-            sampleBarcode: `SMP-${Math.floor(100000 + Math.random() * 900000)}`,
-            specimenType: matchedTests[0].specimenType,
-            results: {},
-            invoiceId,
+            mrn: `TPC-${new Date().getFullYear()}-${String(count + Math.floor(Math.random() * 900)).padStart(4, '0')}`,
+            firstName: patientFirstName,
+            middleName: null,
+            lastName: patientLastName,
+            dateOfBirth: 'Not Recorded',
+            age: patientAge,
+            gender: patientGender,
+            phone: patientPhone,
+            email: patientEmail || '',
+            nationalId: '',
+            address: `Referred by ${authUser.name}`,
+            city: null,
+            region: null,
+            bloodGroup: 'Unknown',
+            genotype: 'Not Recorded',
+            allergies: [] as string[],
+            emergencyContact: {
+              name: `${patientFirstName} ${patientLastName}`,
+              relationship: 'Self',
+              phone: patientPhone
+            },
+            registeredByUserId: authUser.id,
+            identityVerificationStatus: 'unverified',
+            accountLinkedAt: null,
             createdAt: nowIso
           };
-          await tx.insert(labOrders).values(createdLabOrder);
-          matchedTests.forEach((t, idx) => {
-            summaryParts.push(t.name);
-            invoiceItems.push({
-              id: `ref-ii-lab-${Date.now()}-${idx}`,
-              module: 'lab',
-              serviceCode: t.code,
-              description: t.name,
-              quantity: 1,
-              unitPrice: t.price,
-              total: t.price,
-              referenceId: labOrderId
-            });
-          });
+          await tx.insert(patients).values(createdPatRow);
+          matchedPatient = createdPatRow;
         }
-      }
 
-      const createdRadOrders: RadiologyOrder[] = [];
-      if (radExamIds.length > 0) {
-        const activeRadCatalog = (await getActiveRadCatalog(targetTenant.id)) as ActiveRadCatalogEntry[];
-        const matchedExams = radExamIds
-          .map((eid) => activeRadCatalog.find((e) => e.id === eid))
-          .filter((e: ActiveRadCatalogEntry | undefined): e is ActiveRadCatalogEntry => Boolean(e));
-        for (let rIdx = 0; rIdx < matchedExams.length; rIdx += 1) {
-          const exam = matchedExams[rIdx];
-          const radOrderId = `ro-ref-${Date.now()}-${rIdx}`;
-          const studyUid = `1.2.826.0.1.3680043.8.498.${Date.now()}${rIdx}`;
-          const radOrder: RadiologyOrder = {
-            id: radOrderId,
-            tenantId: targetTenant.id,
-            branchId: targetTenant.activeBranchId,
-            accessionNumber: `ACC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
-            studyInstanceUid: studyUid,
-            patientId: refPatient.id,
-            examId: exam.id,
-            examName: exam.name,
-            modality: exam.modality,
-            referringDoctor: `${authUser.name} (${authUser.licenseNumber || 'Referring MD'})`,
-            clinicalHistory: clinicalIndication,
-            priority,
-            status: 'scheduled',
-            scheduledDate: appointmentDate || new Date(Date.now() + 86400000).toISOString().slice(0, 16),
-            dicomSeries: [
-              {
-                seriesUid: `${studyUid}.1`,
-                seriesDescription: `${exam.name} Diagnostic Series`,
-                modality: exam.modality,
-                slicesCount: 1,
-                defaultWindowWidth: 1500,
-                defaultWindowCenter: -600,
-                slices: [
-                  {
-                    sliceIndex: 1,
-                    thickness: '1.0 mm',
-                    description: `Image 1 · ${exam.name}`,
-                    kvp: 120,
-                    mas: 3.2,
-                    renderPreset:
-                      exam.modality === 'US'
-                        ? 'abdomen_us'
-                        : exam.modality === 'CT'
-                        ? 'brain_ct'
-                        : exam.modality === 'MR'
-                        ? 'spine_mri'
-                        : 'chest_xray'
-                  }
-                ]
-              }
-            ],
-            invoiceId,
-            createdAt: nowIso
-          };
-          await tx.insert(radiologyOrders).values(radOrder);
-          createdRadOrders.push(radOrder);
-          summaryParts.push(exam.name);
-          invoiceItems.push({
-            id: `ref-ii-rad-${Date.now()}-${rIdx}`,
-            module: 'radiology',
-            serviceCode: exam.code,
-            description: `${exam.name} (${exam.modality})`,
-            quantity: 1,
-            unitPrice: exam.price,
-            total: exam.price,
-            referenceId: radOrderId
-          });
-        }
-      }
-
-      if (invoiceItems.length === 0) {
-        throw new Error('No recognized laboratory tests or radiology procedures selected.');
-      }
-
-      const totalCost = invoiceItems.reduce((sum, item) => sum + item.total, 0);
-      const commission = computeReferralCommission(
-        targetTenant,
-        totalCost,
-        invoiceItems.map((item) => ({
-          serviceCode: item.serviceCode,
-          serviceName: item.description,
-          module: item.module,
-          total: item.total
-        }))
-      );
-
-      const patientRecord = matchedPatient!;
-      const newInvoice: Invoice = {
-        id: invoiceId,
-        tenantId: targetTenant.id,
-        branchId: targetTenant.activeBranchId,
-        invoiceNumber,
-        patientId: patientRecord.id,
-        patientName: `${patientRecord.firstName} ${patientRecord.lastName}`,
-        items: invoiceItems,
-        subtotal: totalCost,
-        discount: 0,
-        tax: 0,
-        total: totalCost,
-        amountPaid: 0,
-        balance: totalCost,
-        status: 'unpaid',
-        createdAt: nowIso,
-        payments: []
-      };
-      await tx.insert(invoices).values(newInvoice);
-
-      const referral: PhysicianReferral = {
-        id: `ref-${Date.now()}`,
-        referralNumber: `REF-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
-        physicianUserId: authUser.id,
-        physicianName: authUser.name,
-        physicianEmail: authUser.email,
-        licenseNumber: authUser.licenseNumber || 'Not provided',
-        tenantId: targetTenant.id,
-        tenantName: targetTenant.name,
-        branchId: targetTenant.activeBranchId,
-        patientId: patientRecord.id,
-        patientName: `${patientRecord.firstName} ${patientRecord.lastName}`,
-        patientPhone: patientRecord.phone,
-        clinicalIndication,
-        priority,
-        labOrderId: createdLabOrder?.id,
-        radiologyOrderId: createdRadOrders[0]?.id,
-        invoiceId,
-        serviceSummary: summaryParts.join(', '),
-        totalCost,
-        quotationStatus: 'quoted',
-        quotedAmount: totalCost,
-        quotationNotes: 'Standard facility schedule tariff applied.',
-        commissionType: commission.commissionType,
-        commissionRate: commission.commissionRate,
-        commissionAmount: commission.commissionAmount,
-        commissionBreakdown: commission.commissionBreakdown,
-        commissionStatus: 'pending',
-        appointmentDate: appointmentDate || undefined,
-        createdAt: nowIso
-      };
-      await tx.insert(physicianReferrals).values(referral);
-
-      let createdAppointment: PatientAppointment | null = null;
-      if (appointmentDate) {
-        const apptBranch =
-          targetTenant.branches.find((b) => b.id === targetTenant.activeBranchId) || targetTenant.branches[0];
-        createdAppointment = {
-          id: `appt-ref-${Date.now()}`,
+        const patientRecord = matchedPatient!;
+        const referral: PhysicianReferral = {
+          id: `ref-${crypto.randomUUID()}`,
+          referralNumber: `REF-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
+          physicianUserId: authUser.id,
+          physicianName: authUser.name,
+          physicianEmail: authUser.email,
+          licenseNumber: authUser.licenseNumber || 'Not provided',
           tenantId: targetTenant.id,
           tenantName: targetTenant.name,
           branchId: targetTenant.activeBranchId,
-          branchName: apptBranch?.name || 'Main Hub',
           patientId: patientRecord.id,
           patientName: `${patientRecord.firstName} ${patientRecord.lastName}`,
           patientPhone: patientRecord.phone,
-          serviceType: createdRadOrders.length > 0 && !createdLabOrder ? 'radiology' : 'lab',
-          serviceName: summaryParts.join(', '),
-          catalogId: labTestIds[0] || radExamIds[0],
-          scheduledDate: appointmentDate.includes('T') ? appointmentDate : `${appointmentDate}T09:30`,
-          visitMode: 'walk_in',
-          status: 'confirmed',
-          amount: totalCost,
-          invoiceId,
-          notes: clinicalIndication,
+          clinicalIndication,
+          priority,
+          serviceSummary: investigations,
+          totalCost: 0,
+          quotationStatus: 'pending_quotation',
+          quotedAmount: 0,
+          quotationNotes: 'Awaiting facility pricing and invoice.',
+          commissionStatus: 'pending',
+          appointmentDate: appointmentDate || undefined,
           createdAt: nowIso
         };
-        await tx.insert(patientAppointments).values(createdAppointment);
-      }
+        await tx.insert(physicianReferrals).values(referral);
 
-      await tx.insert(notifications).values({
-        id: `notif-ref-${Date.now()}`,
-        tenantId: targetTenant.id,
-        type: 'system',
-        recipient: targetTenant.email,
-        title: `Physician Referral ${referral.referralNumber}`,
-        message: `${authUser.name} referred ${referral.patientName} for ${referral.serviceSummary} (${formatCurrency(totalCost, targetTenant.currency)}).`,
-        timestamp: nowIso,
-        status: 'logged'
+        let createdAppointment: PatientAppointment | null = null;
+        if (appointmentDate) {
+          const apptBranch =
+            targetTenant.branches.find((b) => b.id === targetTenant.activeBranchId) ||
+            targetTenant.branches[0];
+          createdAppointment = {
+            id: `appt-ref-${crypto.randomUUID()}`,
+            tenantId: targetTenant.id,
+            tenantName: targetTenant.name,
+            branchId: targetTenant.activeBranchId,
+            branchName: apptBranch?.name || 'Main Hub',
+            patientId: patientRecord.id,
+            patientName: `${patientRecord.firstName} ${patientRecord.lastName}`,
+            patientPhone: patientRecord.phone,
+            serviceType: targetTenant.subscribedModules.includes('radiology') ? 'radiology' : 'lab',
+            serviceName: investigations,
+            scheduledDate: appointmentDate.includes('T') ? appointmentDate : `${appointmentDate}T09:30`,
+            visitMode: 'walk_in',
+            status: 'scheduled',
+            amount: 0,
+            notes: clinicalIndication,
+            createdAt: nowIso
+          };
+          await tx.insert(patientAppointments).values(createdAppointment);
+        }
+
+        await tx.insert(notifications).values({
+          id: `notif-ref-${crypto.randomUUID()}`,
+          tenantId: targetTenant.id,
+          type: 'system',
+          recipient: targetTenant.email,
+          title: `Physician Referral Request ${referral.referralNumber}`,
+          message: `${authUser.name} requested: ${investigations}. Patient: ${referral.patientName}. Awaiting pricing and invoice.`,
+          timestamp: nowIso,
+          status: 'logged'
+        });
+
+        await tx.insert(auditLogs).values({
+          id: `log-ref-${crypto.randomUUID()}`,
+          tenantId: targetTenant.id,
+          userName: authUser.name,
+          role: 'Referring Physician',
+          module: 'Physician Referrals',
+          action: 'Submitted Referral Request',
+          details: `${referral.referralNumber} -> ${referral.patientName}: ${investigations}. No invoice created; facility to price and invoice.`,
+          timestamp: nowIso
+        });
+
+        return {
+          referral,
+          patient: patientRecord,
+          labOrder: null,
+          radiologyOrder: null,
+          radiologyOrders: [] as RadiologyOrder[],
+          invoice: null,
+          appointment: createdAppointment
+        };
       });
 
-      await tx.insert(auditLogs).values({
-        id: `log-ref-${Date.now()}`,
-        tenantId: targetTenant.id,
-        userName: authUser.name,
-        role: 'Referring Physician',
-        module: 'Physician Referrals',
-        action: 'Created Patient Referral',
-        details: `${referral.referralNumber} -> ${referral.patientName}: ${referral.serviceSummary} (${formatCurrency(totalCost, targetTenant.currency)}, Comm: ${formatCurrency(commission.commissionAmount, targetTenant.currency)})`,
-        timestamp: nowIso
+      await dispatchTenantNotification({
+        tenant: targetTenant,
+        key: 'referral.created',
+        phone: result.patient.phone,
+        email: result.patient.email,
+        variables: {
+          recipientName: `${result.patient.firstName} ${result.patient.lastName}`.trim(),
+          referralNumber: result.referral.referralNumber,
+          serviceSummary: result.referral.serviceSummary,
+          portalUrl: patientPortalUrl()
+        }
       });
 
-      return {
-        referral,
-        patient: patientRecord,
-        labOrder: createdLabOrder,
-        radiologyOrder: createdRadOrders[0] || null,
-        radiologyOrders: createdRadOrders,
-        invoice: newInvoice,
-        appointment: createdAppointment
-      };
-    });
+      res.status(201).json({ ok: true, ...result });
+      return;
+    }
 
-    await dispatchTenantNotification({
-      tenant: targetTenant,
-      key: 'referral.created',
-      phone: result.patient.phone,
-      email: result.patient.email,
-      variables: {
-        recipientName: `${result.patient.firstName} ${result.patient.lastName}`.trim(),
-        referralNumber: result.referral.referralNumber,
-        serviceSummary: result.referral.serviceSummary,
-        portalUrl: patientPortalUrl()
-      }
-    });
-
-    await postInvoiceCreated({
-      tenantId: result.invoice.tenantId,
-      invoiceId: result.invoice.id,
-      invoiceNumber: result.invoice.invoiceNumber,
-      total: result.invoice.total,
-      createdBy: authUser.name,
-      entryDate: result.invoice.createdAt
-    });
-    // Commission stays pending until the patient settles the invoice. The
-    // payment/receipt endpoint triggers the commission engine.
-
-    res.status(201).json({ ok: true, ...result });
   } catch (err) {
     handleRouteError(res, 'create physician referral', err);
   }
@@ -6701,6 +6531,11 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
     const physicianUserId = asTrimmedString(req.body?.physicianUserId, 120);
     const patientId = asTrimmedString(req.body?.patientId, 120);
     const invoiceId = asTrimmedString(req.body?.invoiceId, 120);
+    const referralId = asTrimmedString(req.body?.referralId, 120);
+    if (referralId && !assertValidId(referralId)) {
+      sendError(res, 400, 'Invalid referral request identifier.', 'invalid_request');
+      return;
+    }
     if (!assertValidId(physicianUserId) || !assertValidId(patientId) || !invoiceId) {
       sendError(res, 400, 'Physician, patient and invoice are required.', 'invalid_request');
       return;
@@ -6734,6 +6569,32 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
       return;
     }
 
+    let targetReferral: typeof physicianReferrals.$inferSelect | undefined;
+    if (referralId) {
+      const referralRows = await db
+        .select()
+        .from(physicianReferrals)
+        .where(and(eq(physicianReferrals.id, referralId), eq(physicianReferrals.tenantId, authUser.tenantId)))
+        .limit(1);
+      targetReferral = referralRows[0];
+      if (!targetReferral) {
+        sendError(res, 404, 'Referral request not found in this facility.', 'referral_not_found');
+        return;
+      }
+      if (targetReferral.patientId !== patient.id || targetReferral.physicianUserId !== physician.id) {
+        sendError(res, 409, 'The referral request does not match this patient and physician.', 'referral_mismatch');
+        return;
+      }
+      if (targetReferral.invoiceId && targetReferral.invoiceId !== invoiceId) {
+        sendError(res, 409, 'This referral request is already linked to another invoice.', 'referral_already_linked');
+        return;
+      }
+      if (targetReferral.commissionStatus === 'paid') {
+        sendError(res, 409, 'This referral commission has already been settled.', 'already_paid');
+        return;
+      }
+    }
+
     const existing = await db
       .select({ id: physicianReferrals.id })
       .from(physicianReferrals)
@@ -6745,7 +6606,7 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
         )
       )
       .limit(1);
-    if (existing[0]) {
+    if (existing[0] && existing[0].id !== referralId) {
       sendError(res, 409, 'A referral commission already exists for this physician and invoice.', 'referral_exists');
       return;
     }
@@ -6814,8 +6675,10 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
       : [];
     const nowIso = new Date().toISOString();
     const referral: PhysicianReferral = {
-      id: `ref-${crypto.randomUUID()}`,
-      referralNumber: `REF-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
+      id: targetReferral?.id || `ref-${crypto.randomUUID()}`,
+      referralNumber:
+        targetReferral?.referralNumber ||
+        `REF-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
       physicianUserId: physician.id,
       physicianName: physician.name,
       physicianEmail: physician.email,
@@ -6844,18 +6707,45 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
       commissionAmount: commission.commissionAmount,
       commissionBreakdown: commission.commissionBreakdown,
       commissionStatus: 'pending',
-      appointmentDate: asTrimmedString(req.body?.appointmentDate, 60) || undefined,
-      createdAt: nowIso
+      appointmentDate:
+        asTrimmedString(req.body?.appointmentDate, 60) || targetReferral?.appointmentDate || undefined,
+      createdAt: targetReferral?.createdAt || nowIso
     };
-    await db.insert(physicianReferrals).values(referral);
+    if (targetReferral) {
+      await db
+        .update(physicianReferrals)
+        .set({
+          labOrderId: referral.labOrderId,
+          radiologyOrderId: referral.radiologyOrderId,
+          invoiceId: referral.invoiceId,
+          serviceSummary: referral.serviceSummary,
+          totalCost: referral.totalCost,
+          quotationStatus: referral.quotationStatus,
+          quotedAmount: referral.quotedAmount,
+          quotationNotes: referral.quotationNotes,
+          commissionType: referral.commissionType,
+          commissionRate: referral.commissionRate,
+          commissionAmount: referral.commissionAmount,
+          commissionBreakdown: referral.commissionBreakdown,
+          commissionStatus: referral.commissionStatus,
+          appointmentDate: referral.appointmentDate,
+          clinicalIndication: referral.clinicalIndication,
+          priority: referral.priority
+        })
+        .where(eq(physicianReferrals.id, referral.id));
+    } else {
+      await db.insert(physicianReferrals).values(referral);
+    }
     await db.insert(auditLogs).values({
       id: `log-staff-ref-${crypto.randomUUID()}`,
       tenantId: targetTenant.id,
       userName: authUser.name,
       role: authUser.designation || authUser.role,
       module: 'Referral Commissions',
-      action: 'Service Request Referral Recorded',
-      details: `${referral.referralNumber}: ${physician.name} referred ${referral.patientName} for ${serviceSummary}; commission ${formatCurrency(commission.commissionAmount, targetTenant.currency)} earned on invoice ${invoiceId}.`,
+      action: targetReferral ? 'Referral Request Priced' : 'Service Request Referral Recorded',
+      details: targetReferral
+        ? `${referral.referralNumber}: ${physician.name}'s request for ${referral.patientName} priced at ${formatCurrency(totalCost, targetTenant.currency)} on invoice ${invoiceId}; commission ${formatCurrency(commission.commissionAmount, targetTenant.currency)}.`
+        : `${referral.referralNumber}: ${physician.name} referred ${referral.patientName} for ${serviceSummary}; commission ${formatCurrency(commission.commissionAmount, targetTenant.currency)} recorded on invoice ${invoiceId}.`,
       timestamp: nowIso
     });
 
@@ -8746,6 +8636,103 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
   }
 });
 
+apiRouter.delete('/lab-orders/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'facility.record.delete');
+    if (!authz) return;
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid laboratory order ID.', 'invalid_request');
+      return;
+    }
+    const rows = await db.select().from(labOrders).where(eq(labOrders.id, id)).limit(1);
+    const order = rows[0];
+    if (!order) {
+      sendError(res, 404, 'Laboratory order not found.', 'not_found');
+      return;
+    }
+    if (!isTenantAllowed(authz.user, order.tenantId)) {
+      sendError(res, 403, ACCESS_DENIED_MESSAGE, 'tenant_forbidden');
+      return;
+    }
+    if (order.invoiceId) {
+      sendError(
+        res,
+        409,
+        'This laboratory request is attached to an invoice. Delete or void the invoice first.',
+        'invoice_attached'
+      );
+      return;
+    }
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(physicianReferrals)
+        .set({ labOrderId: null })
+        .where(eq(physicianReferrals.labOrderId, order.id));
+      await tx.delete(labOrders).where(eq(labOrders.id, order.id));
+    });
+
+    await db.insert(auditLogs).values({
+      id: `log-lab-delete-${crypto.randomUUID()}`,
+      tenantId: order.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Laboratory',
+      action: 'Deleted Laboratory Request',
+      details: `Deleted laboratory request ${order.orderNumber} (${order.testNames.join(', ')}) for patient ${order.patientId}. Reason: ${
+        asTrimmedString(req.body?.reason, 400) || 'Administrative deletion from the laboratory worklist.'
+      }`,
+      timestamp: new Date().toISOString()
+    });
+
+    res.json({ ok: true, deletedOrderId: order.id, orderNumber: order.orderNumber });
+  } catch (err) {
+    handleRouteError(res, 'delete laboratory order', err);
+  }
+});
+
+apiRouter.delete('/appointments/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'facility.record.delete');
+    if (!authz) return;
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid appointment ID.', 'invalid_request');
+      return;
+    }
+    const rows = await db.select().from(patientAppointments).where(eq(patientAppointments.id, id)).limit(1);
+    const appointment = rows[0];
+    if (!appointment) {
+      sendError(res, 404, 'Appointment not found.', 'not_found');
+      return;
+    }
+    if (!isTenantAllowed(authz.user, appointment.tenantId)) {
+      sendError(res, 403, ACCESS_DENIED_MESSAGE, 'tenant_forbidden');
+      return;
+    }
+
+    await db.delete(patientAppointments).where(eq(patientAppointments.id, appointment.id));
+    await db.insert(auditLogs).values({
+      id: `log-appt-delete-${crypto.randomUUID()}`,
+      tenantId: appointment.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Appointments',
+      action: 'Deleted Appointment',
+      details: `Deleted appointment ${appointment.id} for ${appointment.patientName} (${appointment.serviceName}) scheduled ${appointment.scheduledDate}. Reason: ${
+        asTrimmedString(req.body?.reason, 400) || 'Administrative appointment removal.'
+      }`,
+      timestamp: new Date().toISOString()
+    });
+    res.json({ ok: true, deletedAppointmentId: appointment.id });
+  } catch (err) {
+    handleRouteError(res, 'delete appointment', err);
+  }
+});
+
 apiRouter.delete('/radiology-orders/:id', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -9373,6 +9360,15 @@ apiRouter.post('/invoices', async (req: Request, res: Response) => {
     const authz = await requirePermission(req, res, 'finance.invoice.create');
     if (!authz) return;
     const authUser = authz.user;
+    if (authUser.role === 'physician') {
+      sendError(
+        res,
+        403,
+        'Referring physicians create diagnostic requests, not invoices. Reception, marketing or a facility administrator must create the invoice.',
+        'physician_invoice_forbidden'
+      );
+      return;
+    }
     const targetTenantId =
       authUser.role === 'super_admin' ? asTrimmedString(inv.tenantId, 120) || authUser.tenantId : authUser.tenantId;
     if (!isTenantAllowed(authUser, targetTenantId)) {

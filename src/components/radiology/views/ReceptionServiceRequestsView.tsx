@@ -27,6 +27,7 @@ import { assessRadiologyEligibility } from '../../../utils/radiologyEligibility'
 import { RowAction } from '../../common/RowAction';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { CombinedServiceRequestList } from '../../diagnostics/CombinedServiceRequestList';
+import { SearchableSelect } from '../../common/SearchableSelect';
 import type {
   LabOrder,
   Patient,
@@ -159,15 +160,19 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     availableUsers,
     physicianAffiliations,
     facilityInvitations,
+    physicianReferrals,
     createFacilityInvitation,
     createCombinedInvoice,
-    recordStaffReferral
+    recordStaffReferral,
+    deleteRadiologyOrder,
+    deleteLabOrder
   } = useApp();
   const {
     examCatalogue,
     activeBranchId,
     createIntegratedImagingRequest,
-    checkInRadiologyPatient
+    checkInRadiologyPatient,
+    pushToast
   } = useRadiology();
   const { testCatalogue, createLabRequisition, specimens } = useLaboratory();
 
@@ -281,6 +286,19 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     return options;
   }, [availableUsers, physicianAffiliations, facilityInvitations, currentTenant.id]);
 
+  const pendingReferralRequests = useMemo(
+    () =>
+      physicianReferrals
+        .filter(
+          (referral) =>
+            referral.tenantId === currentTenant.id &&
+            !referral.invoiceId &&
+            referral.commissionStatus !== 'paid'
+        )
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [physicianReferrals, currentTenant.id]
+  );
+
   const [showForm, setShowForm] = useState(false);
   const [success, setSuccess] = useState('');
   const [formError, setFormError] = useState('');
@@ -298,6 +316,10 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [labStatusFilter, setLabStatusFilter] = useState<'all' | LabOrder['status']>('all');
   const [printLabOrder, setPrintLabOrder] = useState<LabOrder | null>(null);
   const [referringPhysicianValue, setReferringPhysicianValue] = useState('');
+  const [linkedReferralId, setLinkedReferralId] = useState<string | null>(null);
+  const [linkedReferralNumber, setLinkedReferralNumber] = useState('');
+  const [linkedReferralPhysicianUserId, setLinkedReferralPhysicianUserId] = useState('');
+  const [linkedReferralPhysicianName, setLinkedReferralPhysicianName] = useState('');
   const [showPhysicianRegistration, setShowPhysicianRegistration] = useState(false);
   const [physicianName, setPhysicianName] = useState('');
   const [physicianEmail, setPhysicianEmail] = useState('');
@@ -556,18 +578,56 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     setPregnancyStatus('');
     setContrastReadiness(selectedExams.some((exam) => exam.contrastRequired) ? '' : 'not_required');
     setDuplicateAcknowledged(false);
+    setLinkedReferralId(null);
+    setLinkedReferralNumber('');
+    setLinkedReferralPhysicianUserId('');
+    setLinkedReferralPhysicianName('');
     setFormError('');
   };
 
   const openForm = () => {
     setSuccess('');
     setFormError('');
+    setLinkedReferralId(null);
+    setLinkedReferralNumber('');
+    setLinkedReferralPhysicianUserId('');
+    setLinkedReferralPhysicianName('');
     setShowForm(true);
   };
 
   const closeForm = () => {
     setShowForm(false);
+    setLinkedReferralId(null);
+    setLinkedReferralNumber('');
     resetForm();
+  };
+
+  const startReferralRequest = (referral: (typeof pendingReferralRequests)[number]) => {
+    const option =
+      referringPhysicianOptions.find((item) => item.value === `usr:${referral.physicianUserId}`) ||
+      referringPhysicianOptions.find(
+        (item) => item.name.trim().toLowerCase() === referral.physicianName.trim().toLowerCase()
+      );
+    setPatientId(referral.patientId);
+    setPatientQuery(referral.patientName);
+    setReferringPhysicianValue(option?.value || '');
+    setClinicalHistory(referral.clinicalIndication || referral.serviceSummary);
+    setPriority(referral.priority || 'routine');
+    setScheduledDate(
+      referral.appointmentDate
+        ? new Date(referral.appointmentDate).toISOString().slice(0, 16)
+        : defaultSlot()
+    );
+    setLinkedReferralId(referral.id);
+    setLinkedReferralNumber(referral.referralNumber);
+    setLinkedReferralPhysicianUserId(referral.physicianUserId);
+    setLinkedReferralPhysicianName(referral.physicianName);
+    setSuccess('');
+    setFormError('');
+    setShowForm(true);
+    window.setTimeout(() => {
+      document.getElementById('service-request-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
   };
 
   const registerReferringPhysician = async () => {
@@ -682,15 +742,18 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       setFormError('Your role cannot create laboratory requests. Remove the laboratory tests or contact an administrator.');
       return;
     }
-    if (!selectedReferrer) {
+    if (!selectedReferrer && !linkedReferralId) {
       setFormError('Select a registered referring physician, or register the physician first.');
       return;
     }
+    const referrerName = selectedReferrer?.name || linkedReferralPhysicianName;
     const affiliatedPhysician =
-      selectedReferrer.value.startsWith('aff:')
+      selectedReferrer?.value.startsWith('aff:')
         ? physicianAffiliations.find((affiliation) => `aff:${affiliation.id}` === selectedReferrer.value)
         : null;
-    const referralPhysicianUserId = selectedReferrer.value.startsWith('usr:')
+    const referralPhysicianUserId = linkedReferralId
+      ? linkedReferralPhysicianUserId
+      : selectedReferrer?.value.startsWith('usr:')
       ? selectedReferrer.value.slice(4)
       : affiliatedPhysician?.physicianUserId || '';
     if (selectedExams.length > 0) {
@@ -755,7 +818,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         createIntegratedImagingRequest({
           patientId: selectedPatient.id,
           examId: exam.id,
-          referringDoctor: selectedReferrer.name,
+          referringDoctor: referrerName,
           clinicalHistory: clinicalHistory.trim(),
           priority,
           scheduledDate: new Date(scheduledDate).toISOString(),
@@ -780,7 +843,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         ? createLabRequisition({
             patientId: selectedPatient.id,
             testIds: selectedLabTests.map((test) => test.id),
-            doctorName: selectedReferrer.name,
+            doctorName: referrerName,
             clinicalIndication: clinicalHistory.trim() || 'Diagnostic laboratory investigation.',
             priority,
             fastingStatus: labFastingStatus,
@@ -799,6 +862,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     let commissionNote = '';
     if (referralPhysicianUserId) {
       const referralResult = await recordStaffReferral({
+        referralId: linkedReferralId || undefined,
         physicianUserId: referralPhysicianUserId,
         patientId: selectedPatient.id,
         invoiceId: invoice.id,
@@ -837,6 +901,8 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       }${createdLab ? ' with specimen barcode ' + createdLab.sampleBarcode : ''}.${commissionNote}`
     );
     setShowForm(false);
+    setLinkedReferralId(null);
+    setLinkedReferralNumber('');
     resetForm();
     setPage(1);
   };
@@ -1044,6 +1110,63 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         ))}
       </div>
 
+      {pendingReferralRequests.length > 0 && (
+        <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-100 pb-3">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-blue-950">
+                <ClipboardList className="h-4 w-4" /> Physician referral requests
+              </h3>
+              <p className="mt-0.5 text-[11px] text-blue-800">
+                Clinical requests waiting for procedure selection, pricing and an invoice.
+              </p>
+            </div>
+            <span className="rounded-lg bg-white px-2.5 py-1 text-[10px] font-bold text-blue-700">
+              {pendingReferralRequests.length} awaiting pricing
+            </span>
+          </div>
+          <div className="mt-3 space-y-2">
+            {pendingReferralRequests.slice(0, 6).map((referral) => (
+              <div
+                key={referral.id}
+                className="flex flex-col gap-2 rounded-xl border border-blue-100 bg-white p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-slate-900">{referral.patientName}</span>
+                    <span className="font-mono text-[10px] text-slate-400">{referral.referralNumber}</span>
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500">
+                      {referral.priority}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-600">
+                    {referral.physicianName} · {referral.serviceSummary}
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    Requested {new Date(referral.createdAt).toLocaleString()}
+                    {referral.appointmentDate
+                      ? ` · Preferred ${new Date(referral.appointmentDate).toLocaleString()}`
+                      : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => startReferralRequest(referral)}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white hover:bg-blue-600"
+                >
+                  <FilePlus2 className="h-3.5 w-3.5" /> Price &amp; invoice
+                </button>
+              </div>
+            ))}
+            {pendingReferralRequests.length > 6 && (
+              <div className="text-[10px] font-semibold text-blue-800">
+                Showing the 6 most recent. Search the table below for older requests.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {success && (
         <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-semibold text-emerald-800">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
@@ -1053,6 +1176,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
 
       {showForm && (
         <form
+          id="service-request-form"
           onSubmit={submitRequest}
           className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"
         >
@@ -1072,6 +1196,25 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
               <X className="h-4 w-4" />
             </button>
           </div>
+
+          {linkedReferralId && (
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs font-semibold text-blue-900">
+              <span>
+                Pricing physician request <strong className="font-mono">{linkedReferralNumber}</strong>. The invoice
+                and selected procedures will be linked back to this request.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLinkedReferralId(null);
+                  setLinkedReferralNumber('');
+                }}
+                className="shrink-0 rounded-lg border border-blue-200 bg-white px-2 py-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100"
+              >
+                Unlink
+              </button>
+            </div>
+          )}
 
           {formError && (
             <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
@@ -1359,24 +1502,25 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                     </button>
                   )}
                 </div>
-                <select
-                  id="referring-physician"
-                  required
+                <SearchableSelect
                   value={referringPhysicianValue}
-                  onChange={(event) => setReferringPhysicianValue(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
-                >
-                  <option value="">
-                    {referringPhysicianOptions.length === 0
+                  onChange={setReferringPhysicianValue}
+                  required
+                  placeholder={
+                    referringPhysicianOptions.length === 0
                       ? 'No registered physicians yet…'
-                      : 'Select a registered referring physician…'}
-                  </option>
-                  {referringPhysicianOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.name} · {option.meta}
-                    </option>
-                  ))}
-                </select>
+                      : 'Select a registered referring physician…'
+                  }
+                  searchPlaceholder="Search physician by name, email or phone…"
+                  emptyMessage="No matching physician. Register the physician if they are not listed."
+                  ariaLabel="Referring physician"
+                  options={referringPhysicianOptions.map((option) => ({
+                    value: option.value,
+                    label: option.name,
+                    meta: option.meta,
+                    keywords: option.source
+                  }))}
+                />
                 {selectedReferrer ? (
                   <div className="mt-1 text-[11px] font-medium text-slate-500">
                     {selectedReferrer.source === 'registered'
@@ -1729,6 +1873,22 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         onViewImaging={setViewing}
         onCheckInImaging={checkInRadiologyPatient}
         onPrintLab={setPrintLabOrder}
+        onDeleteImaging={(order) => {
+          void deleteRadiologyOrder(order.id, 'Deleted from the service request table.').then((result) => {
+            pushToast(
+              result.ok ? 'success' : 'error',
+              result.ok ? 'Imaging request deleted' : result.error || 'Could not delete the imaging request'
+            );
+          });
+        }}
+        onDeleteLab={(order) => {
+          void deleteLabOrder(order.id, 'Deleted from the service request table.').then((result) => {
+            pushToast(
+              result.ok ? 'success' : 'error',
+              result.ok ? 'Laboratory request deleted' : result.error || 'Could not delete the laboratory request'
+            );
+          });
+        }}
       />
       {viewing && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">

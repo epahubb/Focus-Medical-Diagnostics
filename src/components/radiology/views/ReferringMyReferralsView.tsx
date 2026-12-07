@@ -470,9 +470,9 @@ export const ReferringMyReferralsView: React.FC = () => {
           </div>
 
           <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-[11px] leading-relaxed text-sky-900">
-            Commission becomes <strong>Earned</strong> as soon as the referral invoice exists. It is then paid
-            automatically when your payout account and the facility gateway are configured, otherwise finance can
-            settle it. Every payout is recorded with its reference.
+            Commission becomes <strong>Earned</strong> only after the patient has fully paid the invoice and a
+            receipt exists. It is then paid automatically when your payout account and the facility gateway are
+            configured, otherwise finance can settle it. Every payout is recorded with its reference.
           </div>
 
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">

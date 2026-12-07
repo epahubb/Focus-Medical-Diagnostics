@@ -167,6 +167,15 @@ test('permissions are granular per role', async () => {
   // Front desk can invite referring physicians without staff-management rights.
   assert.equal(hasPermission('receptionist', 'facility.invitation.create'), true);
   assert.equal(hasPermission('radiographer', 'facility.invitation.create'), false);
+  // Referring physicians request investigations; they do not create invoices.
+  assert.equal(hasPermission('physician', 'finance.invoice.create'), false);
+  assert.equal(hasPermission('receptionist', 'finance.invoice.create'), true);
+  assert.equal(hasPermission('cashier', 'finance.invoice.create'), true);
+  // New administrative delete routes are guarded by the same facility delete permission.
+  for (const path of ['/lab-orders/abc', '/appointments/abc']) {
+    const guard = ROUTE_GUARDS.find((item) => item.method === 'DELETE' && item.test.test(path));
+    assert.equal(guard?.permission, 'facility.record.delete', `${path} must require facility.record.delete`);
+  }
   // Physician invitations are authorised in the handler so a marketing role
   // with referral.manage can invite physicians without patient-invite rights.
   const brandingGuard = ROUTE_GUARDS.find(
@@ -1086,6 +1095,28 @@ test('radiology navigation has one clear destination per menu', async () => {
       assert.equal(getRadiologyMenuLabel(role as RadiologyPortalRole, item.id), item.label);
     }
   }
+
+  const clinicianMenus = RADIOLOGY_NAVIGATION.referring_clinician.map((item) => item.id);
+  assert.ok(clinicianMenus.includes('ref_referrals'));
+  assert.ok(!clinicianMenus.includes('ref_new_referral'), 'referral creation is merged into the referrals page');
+  assert.ok(!clinicianMenus.includes('ref_images'), 'images are reached from the reports workspace');
+  assert.ok(!clinicianMenus.includes('ref_analytics'), 'analytics is removed from the primary navigation');
+});
+
+test('Horos launch links encode the study identifiers', async () => {
+  const { buildHorosLaunchUrl } = await import('../src/utils/horos.ts');
+  const link = buildHorosLaunchUrl(undefined, {
+    accession: 'ACC 2026/001',
+    studyUid: '1.2.3.4',
+    patientName: 'Ama Mensah'
+  });
+  assert.equal(link, 'horos://openStudy?accession=ACC%202026%2F001');
+
+  const custom = buildHorosLaunchUrl(
+    'horos://openStudy?uid={studyUid}&patient={patientName}',
+    { studyUid: '1.2.3.4', patientName: 'Ama Mensah' }
+  );
+  assert.equal(custom, 'horos://openStudy?uid=1.2.3.4&patient=Ama%20Mensah');
 });
 
 const eligibilityPatient = (overrides: Partial<Patient> = {}): Patient => ({

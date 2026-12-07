@@ -101,10 +101,21 @@ export const MachineConnectionGuide: React.FC = () => {
       {
         title: 'Configure the local PACS server',
         description:
-          'Set the local SCP AE Title, LAN IP, DICOM port, Orthanc URL, retention and compression.',
+          'Set the local SCP AE Title, LAN IP, DICOM port, PACS URL, retention and compression.',
         done: localPacsConfigured,
         action: 'Open Local Server & Sync',
         onAction: () => setActiveMenu('pacs_local_server')
+      },
+      {
+        title: 'Configure the Horos workstation',
+        description:
+          'Install Horos on the reporting Mac, add this PACS as a DICOM node (AE Title, host and port), then save the horos:// launch URL in Radiology Settings.',
+        done: Boolean((settings.pacsViewer || 'horos') === 'horos' && settings.horosViewerUrl),
+        action: 'Open viewer settings',
+        onAction: () => {
+          setActiveRole('rad_admin');
+          setActiveMenu('admin_settings');
+        }
       },
       {
         title: 'Configure the machine destination',
@@ -184,7 +195,7 @@ export const MachineConnectionGuide: React.FC = () => {
             <h2 className="mt-3 text-2xl font-extrabold tracking-tight">Connect a radiology machine</h2>
             <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-300">
               Follow the steps, run a C-ECHO test, then send one test study. Images stay on the local PACS;
-              Railway stores only metadata, reports and workflow records.
+              Horos is the diagnostic workstation, and Railway stores only metadata, reports and workflow records.
             </p>
           </div>
           <div className="min-w-[220px] rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
@@ -314,10 +325,10 @@ export const MachineConnectionGuide: React.FC = () => {
               <Cloud className="h-4 w-4" /> Railway data policy
             </h3>
             <ul className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-sky-900">
-              <li>• Images and DICOM archives stay on the local Orthanc PACS.</li>
+              <li>• Images and DICOM archives stay on the local PACS node.</li>
               <li>• Railway stores metadata, reports, worklists and audit records.</li>
-              <li>• Keep the local server online for image viewing.</li>
-              <li>• Use the cloud only for backup, reporting and remote workflow.</li>
+              <li>• Horos on the reporting Mac opens studies through the PACS node.</li>
+              <li>• Keep the local server online for Horos image viewing.</li>
             </ul>
             <div className="mt-3 flex items-center gap-2 rounded-xl border border-sky-200 bg-white p-3 text-[11px] text-sky-900">
               <Server className="h-4 w-4 text-sky-600" />

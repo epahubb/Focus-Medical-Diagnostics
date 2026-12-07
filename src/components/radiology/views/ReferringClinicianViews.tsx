@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   FilePlus2,
   FileText,
@@ -19,6 +19,7 @@ import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
+import { openHorosStudy } from '../../../utils/horos';
 import { ReferringClinicianPortalViews } from './ReferringClinicianPortalViews';
 
 interface Props {
@@ -27,54 +28,20 @@ interface Props {
 }
 
 export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
-  const { currentTenant, currentUser, authenticatedUser, patients, radiologyOrders } = useApp();
-  const activeUser = authenticatedUser || currentUser;
+  const { currentTenant, patients, radiologyOrders } = useApp();
   const {
-    examCatalogue,
     selectedViewerOrderId,
     setSelectedViewerOrderId,
     setActiveMenu,
     sharedLinks,
     createSharedLink,
-    createIntegratedImagingRequest,
-    activeBranchId
+    settings
   } = useRadiology();
 
   const tenantOrders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
-  const tenantPatients = patients.filter((p) => p.tenantId === currentTenant.id);
-
-  // New Imaging Request state
-  const [reqPatientId, setReqPatientId] = useState<string>(tenantPatients[0]?.id || '');
-  const [reqExamId, setReqExamId] = useState<string>(examCatalogue[0]?.id || '');
-  const [reqPriority, setReqPriority] = useState<'routine' | 'urgent' | 'stat'>('routine');
-  const [reqHistory, setReqHistory] = useState('');
-  const [reqDate, setReqDate] = useState(() => {
-    const dt = new Date(Date.now() + 3600000);
-    return dt.toISOString().slice(0, 16);
-  });
-  const [reqDoctor, setReqDoctor] = useState(activeUser.name || '');
-
-  useEffect(() => {
-    setReqPatientId((prev) =>
-      tenantPatients.some((p) => p.id === prev) ? prev : (tenantPatients[0]?.id || '')
-    );
-  }, [currentTenant.id, tenantPatients.length]);
-
-  useEffect(() => {
-    setReqExamId((prev) =>
-      examCatalogue.some((e) => e.id === prev) ? prev : (examCatalogue[0]?.id || '')
-    );
-  }, [examCatalogue.length]);
-
-  useEffect(() => {
-    if (activeUser?.name) setReqDoctor(activeUser.name);
-  }, [activeUser?.name, currentTenant.id]);
 
   // Reports filter & modal state
   const [reportFilter, setReportFilter] = useState<'all' | 'verified' | 'critical'>('all');
-  const [referralSearch, setReferralSearch] = useState('');
-  const [referralStatusFilter, setReferralStatusFilter] = useState('all');
-  const [referralPriorityFilter, setReferralPriorityFilter] = useState('all');
   const [printOrder, setPrintOrder] = useState<RadiologyOrder | null>(null);
   const [shareRecipient, setShareRecipient] = useState('Specialist Consultation Team');
 
@@ -91,23 +58,6 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
     );
   });
 
-  const handleSubmitRequest = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reqPatientId || !reqExamId) return;
-    const created = createIntegratedImagingRequest({
-      patientId: reqPatientId,
-      examId: reqExamId,
-      referringDoctor: reqDoctor,
-      clinicalHistory: reqHistory || 'Referred for diagnostic imaging correlation.',
-      priority: reqPriority,
-      scheduledDate: new Date(reqDate).toISOString(),
-      branchId: activeBranchId
-    });
-    if (created) {
-      setReqHistory('');
-    }
-  };
-
   if (
     menu === 'ref_dashboard' ||
     menu === 'ref_new_referral' ||
@@ -121,310 +71,7 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
   }
 
   if (menu === 'ref_requests') {
-    const selectedExam = examCatalogue.find((e) => e.id === reqExamId);
-    const worklistOrders = filteredOrders.filter((order) => {
-      if (referralStatusFilter !== 'all' && order.status !== referralStatusFilter) return false;
-      if (referralPriorityFilter !== 'all' && order.priority !== referralPriorityFilter) return false;
-      const term = referralSearch.trim().toLowerCase();
-      if (!term) return true;
-      const patient = patients.find((item) => item.id === order.patientId);
-      return [
-        order.accessionNumber,
-        order.examName,
-        order.modality,
-        order.status,
-        order.priority,
-        order.referringDoctor,
-        patient?.firstName,
-        patient?.lastName,
-        patient?.mrn
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .includes(term);
-    });
-    return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Imaging Referral Requests</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Direct CPOE referral order — automatically generates patient schedule, billing invoice, and Modality Worklist entry.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-          {/* Request Submission Form */}
-          <form
-            onSubmit={handleSubmitRequest}
-            className="xl:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_2px_14px_-3px_rgba(15,23,42,0.05)] space-y-4"
-          >
-            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-              <FilePlus2 className="w-4 h-4 text-[#2589FF]" />
-              <h2 className="text-sm font-bold text-slate-900">Submit New Imaging Referral</h2>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Patient</label>
-                <select
-                  value={reqPatientId}
-                  onChange={(e) => setReqPatientId(e.target.value)}
-                  className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 font-semibold text-slate-900"
-                >
-                  {tenantPatients.length === 0 ? (
-                    <option value="">No registered patients in facility</option>
-                  ) : (
-                    tenantPatients.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.firstName} {p.lastName} · {p.mrn} ({p.age}y/{p.gender})
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Imaging Examination &amp; Modality</label>
-                <select
-                  value={reqExamId}
-                  onChange={(e) => setReqExamId(e.target.value)}
-                  className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 font-semibold text-slate-900"
-                >
-                  {examCatalogue.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      [{ex.modality}] {ex.code} — {ex.name} ({currentTenant.currency} {ex.price.toFixed(2)})
-                    </option>
-                  ))}
-                </select>
-                {selectedExam && (
-                  <p className="text-[11px] text-slate-500 mt-1.5">
-                    Prep: {selectedExam.preparationNotes} · Est. {selectedExam.durationMins} mins
-                  </p>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Clinical Priority</label>
-                  <select
-                    value={reqPriority}
-                    onChange={(e) => setReqPriority(e.target.value as 'routine' | 'urgent' | 'stat')}
-                    className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 font-semibold text-slate-900"
-                  >
-                    <option value="routine">Routine</option>
-                    <option value="urgent">Urgent</option>
-                    <option value="stat">STAT (Emergency)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Preferred Slot</label>
-                  <input
-                    type="datetime-local"
-                    value={reqDate}
-                    onChange={(e) => setReqDate(e.target.value)}
-                    className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 font-mono text-slate-900"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Referring Clinician</label>
-                <input
-                  value={reqDoctor}
-                  onChange={(e) => setReqDoctor(e.target.value)}
-                  className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 text-slate-900"
-                  placeholder="Dr. Full Name"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Clinical Indication &amp; Relevant History</label>
-                <textarea
-                  rows={3}
-                  value={reqHistory}
-                  onChange={(e) => setReqHistory(e.target.value)}
-                  placeholder="Specify clinical suspicion, symptoms, eGFR/creatinine for contrast studies, or LMP..."
-                  className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 text-slate-900"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={!reqPatientId || !reqExamId}
-              className="w-full py-2.5 bg-[#2589FF] hover:bg-blue-600 disabled:bg-slate-200 disabled:text-slate-500 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
-            >
-              Submit Referral &amp; Dispatch to Radiology
-            </button>
-          </form>
-
-          {/* Submitted Referrals Tracking Table */}
-          <div className="xl:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_14px_-3px_rgba(15,23,42,0.05)] overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">Referred Imaging Orders ({worklistOrders.length})</h2>
-              <span className="text-[11px] font-mono text-slate-400">Live RIS Sync</span>
-            </div>
-            <div className="p-3 space-y-3">
-              <TableSummaryCards
-                cards={[
-                  { label: 'Referred orders', value: worklistOrders.length, hint: 'Visible referrals', tone: 'brand' },
-                  {
-                    label: 'STAT priority',
-                    value: worklistOrders.filter((order) => order.priority === 'stat').length,
-                    hint: 'Urgent clinical review',
-                    tone: 'danger'
-                  },
-                  {
-                    label: 'Completed',
-                    value: worklistOrders.filter(
-                      (order) => order.status === 'acquired' || order.status === 'reported' || order.status === 'verified'
-                    ).length,
-                    hint: 'Imaging performed',
-                    tone: 'info'
-                  },
-                  {
-                    label: 'Verified reports',
-                    value: worklistOrders.filter((order) => order.status === 'verified').length,
-                    hint: 'Ready to print or share',
-                    tone: 'success'
-                  }
-                ]}
-              />
-              <TableToolbar
-                search={referralSearch}
-                onSearchChange={setReferralSearch}
-                placeholder="Search accession, patient, MRN, examination or status…"
-                resultCount={worklistOrders.length}
-                resultLabel="referral"
-                onClear={() => {
-                  setReferralSearch('');
-                  setReferralStatusFilter('all');
-                  setReferralPriorityFilter('all');
-                }}
-                filters={[
-                  {
-                    key: 'status',
-                    label: 'Filter by referral status',
-                    value: referralStatusFilter,
-                    onChange: setReferralStatusFilter,
-                    options: [
-                      { value: 'all', label: 'All statuses' },
-                      { value: 'scheduled', label: 'Scheduled' },
-                      { value: 'checked_in', label: 'Checked in' },
-                      { value: 'acquired', label: 'Acquired' },
-                      { value: 'reported', label: 'Reported' },
-                      { value: 'verified', label: 'Verified' }
-                    ]
-                  },
-                  {
-                    key: 'priority',
-                    label: 'Filter by priority',
-                    value: referralPriorityFilter,
-                    onChange: setReferralPriorityFilter,
-                    options: [
-                      { value: 'all', label: 'All priorities' },
-                      { value: 'stat', label: 'STAT' },
-                      { value: 'urgent', label: 'Urgent' },
-                      { value: 'routine', label: 'Routine' }
-                    ]
-                  }
-                ]}
-              />
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50/70 text-slate-500 border-b border-slate-100">
-                  <tr>
-                    <th className="py-2.5 px-4 font-semibold">Accession</th>
-                    <th className="py-2.5 px-4 font-semibold">Patient</th>
-                    <th className="py-2.5 px-4 font-semibold">Examination</th>
-                    <th className="py-2.5 px-4 font-semibold">Status</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {worklistOrders.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-10 text-center text-slate-400">
-                        {filteredOrders.length === 0
-                          ? 'No imaging referrals submitted yet for this facility.'
-                          : 'No referrals match the current search or filters.'}
-                      </td>
-                    </tr>
-                  ) : (
-                    worklistOrders.map((o) => {
-                      const pat = patients.find((p) => p.id === o.patientId);
-                      return (
-                        <tr key={o.id} className="hover:bg-slate-50/60">
-                          <td className="py-3 px-4 font-mono font-semibold text-slate-800">
-                            <div>{o.accessionNumber}</div>
-                            <div className="text-[10px] text-slate-400 uppercase">{o.priority}</div>
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="font-semibold text-slate-900">
-                              {pat ? `${pat.firstName} ${pat.lastName}` : 'Unknown'}
-                            </div>
-                            <div className="text-[11px] text-slate-400">{o.referringDoctor}</div>
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="font-medium text-slate-800">{o.examName}</div>
-                            <div className="text-[11px] text-slate-500">{o.modality} · {o.clinicalHistory.slice(0, 42)}</div>
-                          </td>
-                          <td className="py-3 px-4">
-                            <span
-                              className={`text-[11px] font-semibold capitalize ${
-                                o.status === 'verified'
-                                  ? 'text-emerald-700'
-                                  : o.status === 'acquired' || o.status === 'reported'
-                                  ? 'text-[#2589FF]'
-                                  : 'text-amber-700'
-                              }`}
-                            >
-                              {o.status.replace('_', ' ')}
-                            </span>
-                            {o.isCriticalFinding && (
-                              <div className="text-[10px] font-bold text-rose-600 flex items-center gap-1 mt-0.5">
-                                <AlertTriangle className="w-3 h-3" /> Critical Alert
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                            {o.status === 'verified' && (
-                              <RowAction variant="success" onClick={() => setPrintOrder(o)}>
-                                Report
-                              </RowAction>
-                            )}
-                            <RowAction
-                              onClick={() => {
-                                setSelectedViewerOrderId(o.id);
-                                setActiveMenu('ref_images');
-                              }}
-                            >
-                              View images
-                            </RowAction>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        {printOrder && (
-          <MedicalReportPrintModal
-            type="radiology"
-            tenant={currentTenant}
-            patient={patients.find((p) => p.id === printOrder.patientId)}
-            radiologyOrder={printOrder}
-            onClose={() => setPrintOrder(null)}
-          />
-        )}
-      </div>
-    );
+    return <ReferringClinicianPortalViews menu="ref_referrals" />;
   }
 
   if (menu === 'ref_reports') {
@@ -516,6 +163,21 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
                       Signed by {o.verifiedBy || o.reportedBy || 'Radiologist'}
                     </span>
                     <div className="flex items-center gap-2">
+                      {(settings.pacsViewer || 'horos') === 'horos' && (
+                        <button
+                          onClick={() =>
+                            openHorosStudy(settings.horosViewerUrl, {
+                              accession: o.accessionNumber,
+                              studyUid: o.studyInstanceUid,
+                              patientId: o.patientId,
+                              patientName: pat ? `${pat.firstName} ${pat.lastName}`.trim() : ''
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" /> Open in Horos
+                        </button>
+                      )}
                       <button
                         onClick={() => {
                           setSelectedViewerOrderId(o.id);

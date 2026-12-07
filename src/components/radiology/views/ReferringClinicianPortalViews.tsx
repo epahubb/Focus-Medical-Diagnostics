@@ -3,21 +3,15 @@ import {
   AlertCircle,
   BarChart3,
   CalendarClock,
-  CheckCircle2,
-  ClipboardList,
-  Clock,
   FilePlus2,
   Loader2,
-  Send,
-  TrendingUp,
-  Users
+  Send
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
-import { useLaboratory } from '../../../context/LaboratoryContext';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
+import { SearchableSelect } from '../../common/SearchableSelect';
 import { ReferringMyReferralsView } from './ReferringMyReferralsView';
-import { resolveReferralCommissionStatus } from '../../../utils/referralCommission';
 import type { RadiologyNavMenu } from '../../../types/radiology';
 
 export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }> = ({ menu }) => {
@@ -26,7 +20,6 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
     patients,
     radiologyOrders,
     labOrders,
-    invoices,
     physicianReferrals,
     physicianAffiliations,
     submitPhysicianReferral,
@@ -34,8 +27,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
     authenticatedUser,
     currentUser
   } = useApp();
-  const { examCatalogue, pushToast } = useRadiology();
-  const { testCatalogue } = useLaboratory();
+  const { pushToast } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
 
   const myReferrals = useMemo(
@@ -53,20 +45,6 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
       affiliation.status === 'approved'
   );
 
-  const commissionStatusFor = (referral: (typeof myReferrals)[number]) =>
-    resolveReferralCommissionStatus(referral, invoices);
-
-  const commissionEarnedUnpaid = myReferrals
-    .filter((referral) => commissionStatusFor(referral) === 'earned')
-    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const commissionProcessingCount = myReferrals.filter(
-    (referral) => commissionStatusFor(referral) === 'processing'
-  ).length;
-  const commissionPaid = myReferrals
-    .filter((referral) => commissionStatusFor(referral) === 'paid')
-    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const commissionEarned = commissionEarnedUnpaid + commissionPaid;
-
   const [existingPatientId, setExistingPatientId] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -76,21 +54,13 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
   const [age, setAge] = useState('32');
   const [indication, setIndication] = useState('');
   const [priority, setPriority] = useState<'routine' | 'urgent' | 'stat'>('routine');
-  const [examId, setExamId] = useState('');
-  const [labTestIds, setLabTestIds] = useState<string[]>([]);
-  const [labTestSearch, setLabTestSearch] = useState('');
+  const [investigations, setInvestigations] = useState('');
   const [appointmentDate, setAppointmentDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [rescheduleReferralId, setRescheduleReferralId] = useState<string | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState('');
-
-  useEffect(() => {
-    if (examId && !examCatalogue.some((exam) => exam.id === examId)) {
-      setExamId('');
-    }
-  }, [examCatalogue, examId]);
 
   const resetForm = () => {
     setExistingPatientId('');
@@ -103,9 +73,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
     setIndication('');
     setPriority('routine');
     setAppointmentDate('');
-    setLabTestIds([]);
-    setLabTestSearch('');
-    setExamId('');
+    setInvestigations('');
   };
 
   const submitReferral = async (event: React.FormEvent) => {
@@ -116,8 +84,8 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
       setError('Your facility affiliation is still pending. The facility must approve your account before referrals can be submitted.');
       return;
     }
-    if (!examId && labTestIds.length === 0) {
-      setError('Select an imaging examination, a laboratory test, or both.');
+    if (investigations.trim().length < 3) {
+      setError('Enter the investigations you are requesting.');
       return;
     }
     if (!existingPatientId && (!firstName.trim() || !lastName.trim() || phone.trim().length < 7)) {
@@ -141,8 +109,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
       patientAge: Number(age) || 32,
       clinicalIndication: indication.trim(),
       priority,
-      labTestIds,
-      radExamIds: examId ? [examId] : []
+      investigations: investigations.trim()
     });
     setBusy(false);
     if (!result.ok) {
@@ -227,9 +194,13 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
             { label: 'Total referrals', value: myReferrals.length, hint: 'Submitted to this facility' },
+            {
+              label: 'Awaiting pricing',
+              value: myReferrals.filter((referral) => !referral.invoiceId).length,
+              hint: 'Facility review'
+            },
             { label: 'Verified reports', value: reportsAvailable.length, hint: 'Ready to review' },
-            { label: 'Upcoming appointments', value: appointments.length, hint: 'Scheduled examinations' },
-            { label: 'Lifetime earned', value: `${currentTenant.currency} ${commissionEarned.toFixed(2)}`, hint: 'Earned and paid to date' }
+            { label: 'Upcoming appointments', value: appointments.length, hint: 'Scheduled examinations' }
           ].map((stat) => (
             <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{stat.label}</div>
@@ -238,54 +209,40 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
             </div>
           ))}
         </div>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">Recent referrals</h3>
-            <div className="mt-3 space-y-2">
-              {myReferrals.slice(0, 5).map((referral) => (
-                <div key={referral.id} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-800">{referral.patientName}</span>
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500">
-                      {referral.quotationStatus || 'pending'}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500">{referral.serviceSummary}</div>
-                  <div className="font-mono text-[10px] text-slate-400">{referral.referralNumber}</div>
-                </div>
-              ))}
-              {myReferrals.length === 0 && <div className="text-xs text-slate-500">No referrals yet.</div>}
-            </div>
+            <span className="rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600">
+              {myReferrals.length} total
+            </span>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-5">
-            <h3 className="text-sm font-bold text-slate-900">Commission position</h3>
-            <div className="mt-3 space-y-2 text-xs">
-              <div className="flex justify-between rounded-xl bg-emerald-50 px-3 py-2.5"><span className="text-emerald-800">Earned (unpaid)</span><span className="font-mono font-bold text-emerald-800">{currentTenant.currency} {commissionEarnedUnpaid.toFixed(2)}</span></div>
-              <div className="flex justify-between rounded-xl bg-amber-50 px-3 py-2.5"><span className="text-amber-800">Awaiting payment</span><span className="font-mono font-bold text-amber-800">{commissionProcessingCount} referral{commissionProcessingCount === 1 ? '' : 's'}</span></div>
-              <div className="flex justify-between rounded-xl bg-sky-50 px-3 py-2.5"><span className="text-sky-800">Paid</span><span className="font-mono font-bold text-sky-800">{currentTenant.currency} {commissionPaid.toFixed(2)}</span></div>
-              <div className="flex justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5"><span className="font-semibold text-slate-600">Lifetime earned</span><span className="font-mono font-bold text-slate-900">{currentTenant.currency} {commissionEarned.toFixed(2)}</span></div>
-            </div>
-            <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
-              Each commission is attached to the individual referral and performed procedure, not a flat count of referrals.
-            </p>
+          <div className="mt-3 space-y-2">
+            {myReferrals.slice(0, 5).map((referral) => (
+              <div key={referral.id} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800">{referral.patientName}</span>
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500">
+                    {referral.invoiceId ? referral.quotationStatus || 'quoted' : 'awaiting pricing'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-500">{referral.serviceSummary}</div>
+                <div className="font-mono text-[10px] text-slate-400">{referral.referralNumber}</div>
+              </div>
+            ))}
+            {myReferrals.length === 0 && <div className="text-xs text-slate-500">No referrals yet.</div>}
           </div>
         </div>
       </div>
     );
   }
 
-  if (menu === 'ref_new_referral' || menu === 'ref_requests') {
+  if (menu === 'ref_new_referral' || menu === 'ref_requests' || menu === 'ref_referrals') {
     return (
       <div className="space-y-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><FilePlus2 className="h-5 w-5 text-[#2589FF]" /> New Diagnostics Referral</h2>
-            <p className="text-xs text-slate-500">Refer laboratory tests and/or imaging examinations. The facility receives the request immediately.</p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs">
-            Earned: <strong className="font-mono text-emerald-700">{currentTenant.currency} {commissionEarned.toFixed(2)}</strong>
-            <span className="mx-2 text-slate-300">|</span>
-            Awaiting payment: <strong className="font-mono text-amber-700">{commissionProcessingCount} referral{commissionProcessingCount === 1 ? '' : 's'}</strong>
+            <p className="text-xs text-slate-500">Describe the investigations you need. The facility will price them, schedule the appointment and create the invoice.</p>
           </div>
         </div>
         {!approvedAffiliation && (
@@ -300,20 +257,22 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-semibold text-slate-700">Previously referred patient (optional)</label>
-              <select
+              <SearchableSelect
                 value={existingPatientId}
-                onChange={(e) => setExistingPatientId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"
-              >
-                <option value="">New patient</option>
-                {patients
+                onChange={setExistingPatientId}
+                allowClear
+                placeholder="New patient (or search an existing patient)"
+                searchPlaceholder="Search by name, MRN or phone…"
+                emptyMessage="No matching patient. Leave blank to register a new patient."
+                ariaLabel="Previously referred patient"
+                options={patients
                   .filter((patient) => patient.tenantId === currentTenant.id)
-                  .map((patient) => (
-                    <option key={patient.id} value={patient.id}>
-                      {patient.firstName} {patient.lastName} · {patient.mrn} · {patient.phone}
-                    </option>
-                  ))}
-              </select>
+                  .map((patient) => ({
+                    value: patient.id,
+                    label: `${patient.firstName} ${patient.lastName}`,
+                    meta: `${patient.mrn} · ${patient.phone}`
+                  }))}
+              />
               <p className="mt-1 text-[10px] text-slate-400">Only patients you registered or previously referred are available.</p>
             </div>
             {!existingPatientId && (
@@ -326,41 +285,26 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
                 <div><label className="mb-1 block text-xs font-semibold text-slate-700">Gender</label><select value={gender} onChange={(e) => setGender(e.target.value as typeof gender)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"><option value="Female">Female</option><option value="Male">Male</option><option value="Other">Other</option><option value="Not Recorded">Not recorded</option></select></div>
               </>
             )}
-            <div className="sm:col-span-2"><label className="mb-1 block text-xs font-semibold text-slate-700">Imaging examination (optional)</label><select value={examId} onChange={(e) => setExamId(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"><option value="">No imaging examination — laboratory referral</option>{examCatalogue.map((exam) => <option key={exam.id} value={exam.id}>{exam.code} — {exam.name}</option>)}</select></div>
-            <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-slate-700">Laboratory tests (optional)</label>
-                <input value={labTestSearch} onChange={(e) => setLabTestSearch(e.target.value)} placeholder="Filter laboratory tests…" className="w-44 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium focus:border-teal-600 focus:outline-none" />
-              </div>
-              <div className="mt-2 grid max-h-52 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">
-                {testCatalogue
-                  .filter((test) => test.enabled)
-                  .filter((test) => {
-                    const term = labTestSearch.trim().toLowerCase();
-                    if (!term) return true;
-                    return [test.name, test.code, test.department].join(' ').toLowerCase().includes(term);
-                  })
-                  .map((test) => {
-                    const selected = labTestIds.includes(test.id);
-                    return (
-                      <label key={test.id} className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] ${selected ? 'border-teal-300 bg-teal-50 text-teal-900' : 'border-slate-200 bg-white text-slate-700'}`}>
-                        <input type="checkbox" checked={selected} onChange={() => setLabTestIds((current) => current.includes(test.id) ? current.filter((id) => id !== test.id) : [...current, test.id])} className="mt-0.5" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-bold">{test.name}</span>
-                          <span className="block truncate text-[9px] text-slate-500">{test.department}</span>
-                        </span>
-                      </label>
-                    );
-                  })}
-              </div>
-              <div className="mt-1 text-[10px] text-slate-500">{labTestIds.length} laboratory test(s) selected</div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Investigations requested</label>
+              <textarea
+                required
+                rows={4}
+                value={investigations}
+                onChange={(e) => setInvestigations(e.target.value)}
+                placeholder="e.g. Chest X-ray PA view, Full Blood Count, Liver Function Test, Abdominal ultrasound"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"
+              />
+              <p className="mt-1 text-[10px] text-slate-400">
+                Describe the investigations in your own words. The facility will map them to priced procedures and create the invoice.
+              </p>
             </div>
             <div><label className="mb-1 block text-xs font-semibold text-slate-700">Priority</label><select value={priority} onChange={(e) => setPriority(e.target.value as typeof priority)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900"><option value="routine">Routine</option><option value="urgent">Urgent</option><option value="stat">STAT</option></select></div>
             <div><label className="mb-1 block text-xs font-semibold text-slate-700">Preferred appointment</label><input type="datetime-local" value={appointmentDate} onChange={(e) => setAppointmentDate(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900" /></div>
             <div className="sm:col-span-2"><label className="mb-1 block text-xs font-semibold text-slate-700">Clinical indication</label><textarea required rows={3} value={indication} onChange={(e) => setIndication(e.target.value)} placeholder="Provisional diagnosis, symptoms and clinical question…" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900" /></div>
           </div>
           <div className="rounded-xl bg-slate-50 p-3 text-[11px] text-slate-500">
-            Commission is calculated from the facility's configured laboratory and imaging procedure rules and linked to this referral.
+            This is a clinical request, not an invoice. The facility will confirm procedures, pricing and appointment details before any payment is requested.
           </div>
           <div className="flex justify-end">
             <button type="submit" disabled={busy || !approvedAffiliation} className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-50">
@@ -369,12 +313,10 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
             </button>
           </div>
         </form>
+
+        {menu === 'ref_referrals' && <ReferringMyReferralsView />}
       </div>
     );
-  }
-
-  if (menu === 'ref_referrals') {
-    return <ReferringMyReferralsView />;
   }
 
   if (menu === 'ref_appointments') {

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Eye, Printer, ScanLine, FlaskConical, UserCheck } from 'lucide-react';
 import { TableToolbar } from '../common/TableToolbar';
 import { RowAction } from '../common/RowAction';
+import { SuperAdminDeleteButton } from '../common/SuperAdminDeleteButton';
 import type { Invoice, LabOrder, Patient, RadiologyOrder } from '../../types';
 import type { LisSpecimenRecord } from '../../types/laboratory';
 
@@ -18,6 +19,8 @@ interface Props {
   onViewImaging: (order: RadiologyOrder) => void;
   onCheckInImaging: (orderId: string) => void;
   onPrintLab: (order: LabOrder) => void;
+  onDeleteImaging?: (order: RadiologyOrder) => void;
+  onDeleteLab?: (order: LabOrder) => void;
 }
 
 const PAGE_SIZE = 10;
@@ -78,7 +81,9 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
   specimens,
   onViewImaging,
   onCheckInImaging,
-  onPrintLab
+  onPrintLab,
+  onDeleteImaging,
+  onDeleteLab
 }) => {
   const [search, setSearch] = useState(initialSearch);
   const [typeFilter, setTypeFilter] = useState<'all' | ServiceType>('all');
@@ -292,6 +297,34 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
                       )}
                       {row.labOrder && !['verified', 'delivered', 'cancelled'].includes(row.labOrder.status) && (
                         <span className="text-[9px] text-slate-400">In laboratory workflow</span>
+                      )}
+                      {row.imagingOrder && onDeleteImaging && (
+                        <SuperAdminDeleteButton
+                          title="Delete this imaging request permanently"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `Delete imaging request ${row.imagingOrder!.accessionNumber}? This cannot be undone.`
+                              )
+                            ) {
+                              onDeleteImaging(row.imagingOrder!);
+                            }
+                          }}
+                        />
+                      )}
+                      {row.labOrder && onDeleteLab && (
+                        <SuperAdminDeleteButton
+                          title="Delete this laboratory request permanently"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `Delete laboratory request ${row.labOrder!.orderNumber}? This cannot be undone.`
+                              )
+                            ) {
+                              onDeleteLab(row.labOrder!);
+                            }
+                          }}
+                        />
                       )}
                     </div>
                   </td>

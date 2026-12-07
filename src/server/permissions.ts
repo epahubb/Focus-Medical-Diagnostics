@@ -176,7 +176,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
     'staff.earnings.view','staff.earnings.payout'
   ],
   physician: [
-    'patient.view','patient.view.clinical','lab.order.create','finance.invoice.create','referral.create',
+    'patient.view','patient.view.clinical','lab.order.create','referral.create',
     'referral.manage','message.send','own.payment.make'
   ],
   patient: [
@@ -435,6 +435,8 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'PUT', test: /^\/patients\/[^/]+$/, permission: 'patient.edit' },
   { method: 'DELETE', test: /^\/patients\/[^/]+$/, permission: 'facility.record.delete' },
   { method: 'DELETE', test: /^\/radiology-orders\/[^/]+$/, permission: 'facility.record.delete' },
+  { method: 'DELETE', test: /^\/lab-orders\/[^/]+$/, permission: 'facility.record.delete' },
+  { method: 'DELETE', test: /^\/appointments\/[^/]+$/, permission: 'facility.record.delete' },
   { method: 'DELETE', test: /^\/documents\/[^/]+$/, permission: 'facility.record.delete' },
   { method: 'PUT', test: /^\/subscription-plans$/, permission: 'platform.plan.manage' },
   { method: 'PUT', test: /^\/facility\/role-permissions$/, permission: 'facility.user.manage' },

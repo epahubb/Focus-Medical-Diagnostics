@@ -400,11 +400,11 @@ interface AppContextType {
     patientAge?: number;
     clinicalIndication: string;
     priority: 'routine' | 'urgent' | 'stat';
-    labTestIds: string[];
-    radExamIds: string[];
+    investigations: string;
   }) => Promise<{ ok: boolean; error?: string; referral?: PhysicianReferral }>;
 
   recordStaffReferral: (payload: {
+    referralId?: string;
     physicianUserId: string;
     patientId: string;
     invoiceId: string;
@@ -617,6 +617,8 @@ interface AppContextType {
   }) => RadiologyOrder;
   updateRadiologyOrder: (order: RadiologyOrder) => void;
   deleteRadiologyOrder: (orderId: string, reason?: string) => Promise<{ ok: boolean; error?: string }>;
+  deleteLabOrder: (orderId: string, reason?: string) => Promise<{ ok: boolean; error?: string }>;
+  deleteAppointment: (appointmentId: string, reason?: string) => Promise<{ ok: boolean; error?: string }>;
   verifyRadiologyOrder: (
     orderId: string,
     findings: string,
@@ -2190,15 +2192,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const recordStaffReferral: AppContextType['recordStaffReferral'] = async (payload) => {
-    const result = await apiRequestWithResult<{ ok: boolean; referral: PhysicianReferral }>(
+    let result = await apiRequestWithResult<{ ok: boolean; referral: PhysicianReferral }>(
       '/api/staff/referrals',
       'POST',
       payload
     );
+    // The invoice is created optimistically and synced in the background. Give
+    // the write a short window to land before linking the referral to it.
+    for (let attempt = 0; attempt < 3 && !result.ok; attempt += 1) {
+      const message = (result.error || '').toLowerCase();
+      if (!message.includes('invoice')) break;
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+      result = await apiRequestWithResult<{ ok: boolean; referral: PhysicianReferral }>(
+        '/api/staff/referrals',
+        'POST',
+        payload
+      );
+    }
     if (!result.ok || !result.data?.referral) {
       return { ok: false, error: result.error || 'Unable to record the referral commission.' };
     }
-    setPhysicianReferrals((prev) => [result.data!.referral, ...prev]);
+    setPhysicianReferrals((prev) => {
+      const updated = result.data!.referral;
+      const exists = prev.some((item) => item.id === updated.id);
+      return exists ? prev.map((item) => (item.id === updated.id ? updated : item)) : [updated, ...prev];
+    });
     logAudit(
       'Record Referral Commission',
       'Referral Commissions',
@@ -3279,6 +3297,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       order
         ? `Deleted imaging study ${order.accessionNumber} (${order.examName}) for patient ${order.patientId}.`
         : `Deleted imaging study ${orderId}.`
+    );
+    return { ok: true };
+  };
+
+  const deleteLabOrder: AppContextType['deleteLabOrder'] = async (orderId, reason) => {
+    const order = labOrders.find((o) => o.id === orderId);
+    const result = await apiRequestWithResult<{ ok: boolean }>(
+      `/api/lab-orders/${encodeURIComponent(orderId)}`,
+      'DELETE',
+      { reason: reason || 'Deleted from the laboratory worklist.' }
+    );
+    if (!result.ok) {
+      return { ok: false, error: result.error || 'The laboratory request could not be deleted.' };
+    }
+    setLabOrders((prev) => prev.filter((o) => o.id !== orderId));
+    logAudit(
+      'Delete Laboratory Request',
+      'Laboratory',
+      order
+        ? `Deleted laboratory request ${order.orderNumber} (${order.testNames.join(', ')}) for patient ${order.patientId}.`
+        : `Deleted laboratory request ${orderId}.`
+    );
+    return { ok: true };
+  };
+
+  const deleteAppointment: AppContextType['deleteAppointment'] = async (appointmentId, reason) => {
+    const appointment = patientAppointments.find((item) => item.id === appointmentId);
+    const result = await apiRequestWithResult<{ ok: boolean }>(
+      `/api/appointments/${encodeURIComponent(appointmentId)}`,
+      'DELETE',
+      { reason: reason || 'Deleted from the appointment schedule.' }
+    );
+    if (!result.ok) {
+      return { ok: false, error: result.error || 'The appointment could not be deleted.' };
+    }
+    setPatientAppointments((prev) => prev.filter((item) => item.id !== appointmentId));
+    logAudit(
+      'Delete Appointment',
+      'Appointments',
+      appointment
+        ? `Deleted appointment for ${appointment.patientName} (${appointment.serviceName}) on ${appointment.scheduledDate}.`
+        : `Deleted appointment ${appointmentId}.`
     );
     return { ok: true };
   };
@@ -4477,6 +4537,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addRadiologyOrder,
         updateRadiologyOrder,
         deleteRadiologyOrder,
+        deleteLabOrder,
+        deleteAppointment,
         verifyRadiologyOrder,
         medicines,
         addNewMedicine,

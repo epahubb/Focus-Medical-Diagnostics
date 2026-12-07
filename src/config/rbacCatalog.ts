@@ -311,7 +311,6 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'patient.view',
     'patient.view.clinical',
     'lab.order.create',
-    'finance.invoice.create',
     'referral.create',
     'referral.manage',
     'message.send',

@@ -1916,6 +1916,119 @@ test('28 referring physicians receive the imaging catalogue for referrals', asyn
   );
 });
 
+test('28b referring physicians submit investigation requests without invoices', async () => {
+  const physician = await login('physician@teapcare.test');
+  const physicianBootstrap = await physician.get('/api/bootstrap');
+  let affiliation = physicianBootstrap.body.physicianAffiliations.find(
+    (item: any) => item.tenantId === 'tenant-epahubb'
+  );
+  if (!affiliation) {
+    const created = await physician.post('/api/physician/affiliations', {
+      tenantId: 'tenant-epahubb'
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    affiliation = created.body.affiliation;
+  }
+  if (affiliation.status !== 'approved') {
+    const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+    const approved = await admin.request('PATCH', `/api/physician/affiliations/${affiliation.id}`, {
+      status: 'approved'
+    });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  }
+  const stamp = Date.now();
+  const request = await physician.post('/api/physician/referrals', {
+    tenantId: 'tenant-epahubb',
+    patientFirstName: 'Request',
+    patientLastName: `Only ${stamp}`,
+    patientPhone: `+23324${String(stamp).slice(-7)}`,
+    patientEmail: `request.only.${stamp}@example.test`,
+    patientGender: 'Female',
+    patientAge: 34,
+    clinicalIndication: 'Persistent cough and fatigue.',
+    priority: 'routine',
+    investigations: 'Chest X-ray PA view and Full Blood Count'
+  });
+  assert.equal(request.status, 201, JSON.stringify(request.body));
+  assert.equal(request.body.referral.serviceSummary, 'Chest X-ray PA view and Full Blood Count');
+  assert.equal(request.body.referral.quotationStatus, 'pending_quotation');
+  assert.equal(request.body.referral.invoiceId, undefined);
+  assert.equal(request.body.invoice, null);
+  assert.equal(request.body.labOrder, null);
+
+  const deniedInvoice = await physician.post('/api/invoices', {
+    id: `inv-physician-denied-${stamp}`,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    invoiceNumber: `INV-PHYS-${stamp}`,
+    patientId: request.body.patient.id,
+    patientName: request.body.patient.firstName + ' ' + request.body.patient.lastName,
+    items: [],
+    subtotal: 0,
+    discount: 0,
+    tax: 0,
+    total: 0,
+    amountPaid: 0,
+    balance: 0,
+    status: 'unpaid',
+    createdAt: new Date().toISOString(),
+    payments: []
+  });
+  assert.equal(deniedInvoice.status, 403, 'referring physicians must not create invoices');
+
+  const receptionist = await login('reception@teapcare.test');
+  const invoiceId = `inv-linked-${stamp}`;
+  const invoice = await receptionist.post('/api/invoices', {
+    id: invoiceId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    invoiceNumber: `INV-LINK-${stamp}`,
+    patientId: request.body.patient.id,
+    patientName: request.body.patient.firstName + ' ' + request.body.patient.lastName,
+    items: [
+      {
+        id: 'item-link-1',
+        module: 'lab',
+        serviceCode: 'HEM-FBC',
+        description: 'Full Blood Count',
+        quantity: 1,
+        unitPrice: 120,
+        total: 120,
+        referenceId: 'ref-link'
+      }
+    ],
+    subtotal: 120,
+    discount: 0,
+    tax: 0,
+    total: 120,
+    amountPaid: 0,
+    balance: 120,
+    status: 'unpaid',
+    createdAt: new Date().toISOString(),
+    payments: []
+  });
+  assert.equal(invoice.status, 201, JSON.stringify(invoice.body));
+
+  const linked = await receptionist.post('/api/staff/referrals', {
+    referralId: request.body.referral.id,
+    physicianUserId: request.body.referral.physicianUserId,
+    patientId: request.body.patient.id,
+    invoiceId,
+    serviceSummary: 'Full Blood Count',
+    clinicalIndication: request.body.referral.clinicalIndication,
+    priority: 'routine',
+    totalCost: 120,
+    items: [
+      { module: 'lab', serviceCode: 'HEM-FBC', description: 'Full Blood Count', total: 120 }
+    ]
+  });
+  assert.equal(linked.status, 201, JSON.stringify(linked.body));
+  assert.equal(linked.body.referral.id, request.body.referral.id);
+  assert.equal(linked.body.referral.invoiceId, invoiceId);
+  assert.equal(linked.body.referral.quotationStatus, 'quoted');
+  assert.equal(linked.body.referral.commissionStatus, 'pending');
+});
+
 test('14 only the superadmin may switch accounts; responses never expose bearer tokens', async () => {
   const { generateTotp } = await import('../src/server/mfa.ts');
   const facilityAdmin = await login('orgadmin@teapcare.test', ADMIN_PASS);

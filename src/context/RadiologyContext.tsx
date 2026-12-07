@@ -409,6 +409,8 @@ const INITIAL_WORKFLOWS: RadiologyWorkflowRule[] = [];
 const INITIAL_SETTINGS: RadiologySettingsConfig = {
   orthancEndpoint: '',
   ohifViewerUrl: '',
+  pacsViewer: 'horos',
+  horosViewerUrl: '',
   hl7FhirGateway: '',
   s3ArchiveBucket: '',
   defaultTransferSyntax: '1.2.840.10008.1.2.4.80',
@@ -1030,7 +1032,7 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const updateSettings = (next: RadiologySettingsConfig) => {
     setSettings(next);
-    logAudit('Update Radiology/PACS Settings', 'Radiology Admin', 'Updated Orthanc PACS, compression, and HL7/FHIR settings');
+    logAudit('Update Radiology/PACS Settings', 'Radiology Admin', 'Updated PACS storage, Horos viewer, compression, and HL7/FHIR settings');
     pushToast('success', 'Radiology & PACS configuration saved');
   };
 

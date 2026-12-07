@@ -219,6 +219,10 @@ export interface RadiologyWorkflowRule {
 export interface RadiologySettingsConfig {
   orthancEndpoint: string;
   ohifViewerUrl: string;
+  /** Preferred external diagnostic viewer. */
+  pacsViewer?: 'horos' | 'orthanc';
+  /** Optional launch template, e.g. horos://openStudy?accession={accession}. */
+  horosViewerUrl?: string;
   hl7FhirGateway: string;
   s3ArchiveBucket: string;
   defaultTransferSyntax: '1.2.840.10008.1.2.4.80' | '1.2.840.10008.1.2.4.90' | '1.2.840.10008.1.2.5';

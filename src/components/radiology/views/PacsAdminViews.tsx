@@ -228,7 +228,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
     return (
       <RadiologyOverviewDashboard
         title="PACS Administrator Console"
-        subtitle="Orthanc PACS storage pools, DICOM Query/Retrieve, lossless compression engine, automated S3 archiving, and modality routing."
+        subtitle="PACS storage pools, DICOM Query/Retrieve, Horos diagnostic viewing, lossless compression, automated S3 archiving, and modality routing."
       />
     );
   }

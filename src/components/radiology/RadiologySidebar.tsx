@@ -134,7 +134,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     (isCustomRole &&
       roleHasPermission(activeUser.role, 'radiology.order.create', currentTenant.rolePermissions));
   const primaryAction = isReferringClinician
-    ? () => setActiveMenu('ref_new_referral')
+    ? () => setActiveMenu('ref_referrals')
     : () => {
         try {
           sessionStorage.setItem('teapcare:open-service-request', '1');

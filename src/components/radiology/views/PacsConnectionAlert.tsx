@@ -54,12 +54,12 @@ export const PacsConnectionAlert: React.FC = () => {
   if (state.configured && state.connectivityOk) return null;
 
   const isConfigured = state.configured;
-  const title = isConfigured ? 'Orthanc is configured but unreachable' : 'Orthanc PACS is not connected';
+  const title = isConfigured ? 'PACS storage is configured but unreachable' : 'PACS storage is not connected';
   const message = isConfigured
-    ? `The application could not reach Orthanc${
+    ? `The application could not reach the PACS node${
         state.error ? ` (${state.error})` : ''
-      }. Check the ORTHANC_URL, credentials, VPN tunnel and firewall before accepting imaging studies.`
-    : 'No Orthanc PACS endpoint is configured. Images cannot be stored or retrieved until the connection is completed.';
+      }. Check the PACS URL, credentials, VPN tunnel and firewall before accepting imaging studies. Horos viewing requires the PACS node to be reachable.`
+    : 'No PACS storage endpoint is configured. Images cannot be stored or retrieved until the connection is completed. Horos will not be able to query studies until the PACS node is online.';
 
   return (
     <div

@@ -69,6 +69,11 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
     'finance.receipt.view',
     currentTenant.rolePermissions
   );
+  const canCreateInvoices = roleHasPermission(
+    activeUser.role,
+    'finance.invoice.create',
+    currentTenant.rolePermissions
+  );
   const {
     departments,
     addDepartment,
@@ -700,6 +705,18 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
     );
   }
 
+  if (menu === 'fin_invoices') {
+    if (!canCreateInvoices) {
+      return (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
+          You do not have permission to create invoices. Ask the Facility Administrator to grant
+          â€œCreate invoicesâ€.
+        </div>
+      );
+    }
+    return <RadFinanceViews menu="fin_invoices" />;
+  }
+
   if (menu === 'admin_facility') {
     return <FacilitySettingsView />;
   }
@@ -739,7 +756,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
         <div>
           <h2 className="text-lg font-bold text-slate-900">Radiology Settings, Interoperability &amp; Exam Catalogue</h2>
           <p className="text-xs text-slate-500">
-            Configure Orthanc PACS, OHIF Viewer, HL7/FHIR exchange, lossless transfer syntax, and imaging pricing catalogue.
+            Configure PACS storage, the Horos diagnostic viewer, HL7/FHIR exchange, lossless transfer syntax, and imaging pricing catalogue.
           </p>
         </div>
       </div>
@@ -759,15 +776,41 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Orthanc PACS Server Endpoint</label>
+            <label className="block font-semibold text-slate-700 mb-1">PACS Storage Endpoint</label>
             <input
               value={settingsDraft.orthancEndpoint}
               onChange={(e) => setSettingsDraft({ ...settingsDraft, orthancEndpoint: e.target.value })}
+              placeholder="https://pacs.example.com:8042"
               className="w-full border border-slate-200 rounded-xl px-3 py-2 font-mono"
             />
+            <p className="mt-1 text-[10px] text-slate-400">DICOM storage and retrieval node. Horos connects to this node as a workstation.</p>
           </div>
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">OHIF Zero-Footprint Viewer URL</label>
+            <label className="block font-semibold text-slate-700 mb-1">Preferred diagnostic viewer</label>
+            <select
+              value={settingsDraft.pacsViewer || 'horos'}
+              onChange={(e) => setSettingsDraft({ ...settingsDraft, pacsViewer: e.target.value as 'horos' | 'orthanc' })}
+              className="w-full border border-slate-200 rounded-xl px-3 py-2"
+            >
+              <option value="horos">Horos (macOS diagnostic workstation)</option>
+              <option value="orthanc">Orthanc web / OHIF viewer</option>
+            </select>
+            <p className="mt-1 text-[10px] text-slate-400">Staff see an “Open in Horos” action when Horos is selected.</p>
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Horos launch URL</label>
+            <input
+              value={settingsDraft.horosViewerUrl || ''}
+              onChange={(e) => setSettingsDraft({ ...settingsDraft, horosViewerUrl: e.target.value })}
+              placeholder="horos://openStudy?accession={accession}"
+              className="w-full border border-slate-200 rounded-xl px-3 py-2 font-mono"
+            />
+            <p className="mt-1 text-[10px] text-slate-400">
+              Tokens: <code>{'{accession}'}</code>, <code>{'{studyUid}'}</code>, <code>{'{patientId}'}</code>, <code>{'{patientName}'}</code>.
+            </p>
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Orthanc / OHIF web viewer URL (fallback)</label>
             <input
               value={settingsDraft.ohifViewerUrl}
               onChange={(e) => setSettingsDraft({ ...settingsDraft, ohifViewerUrl: e.target.value })}

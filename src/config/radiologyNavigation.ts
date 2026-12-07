@@ -77,7 +77,6 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette },
     { id: 'admin_facility', label: 'Facility Settings', icon: Building },
     { id: 'admin_users', label: 'Users & Impersonation', icon: Users },
-    { id: 'admin_invite_physician', label: 'Invite Physician', icon: UserPlus },
     { id: 'admin_security', label: 'Account Security', icon: ShieldCheck },
     { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog },
     { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText },
@@ -89,7 +88,6 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_modalities', label: 'Modalities & Equipment', icon: Cpu },
     { id: 'admin_study_assignment', label: 'Radiologist Assignment', icon: UserCheck, permission: 'radiology.study.assign' },
     { id: 'admin_users', label: 'Users & Access', icon: Users },
-    { id: 'admin_invite_physician', label: 'Invite Physician', icon: UserPlus },
     { id: 'admin_security', label: 'Account Security', icon: ShieldCheck },
     { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog },
     { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt },
@@ -184,12 +182,9 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
   ],
   referring_clinician: [
     { id: 'ref_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'ref_new_referral', label: 'New Referrals', icon: FilePlus2 },
-    { id: 'ref_referrals', label: 'My Referrals', icon: ClipboardList },
-    { id: 'ref_reports', label: 'Diagnostic Reports', icon: FileText },
-    { id: 'ref_images', label: 'Diagnostic Images', icon: MonitorPlay },
+    { id: 'ref_referrals', label: 'Referrals', icon: ClipboardList },
     { id: 'ref_appointments', label: 'Appointments', icon: CalendarClock },
-    { id: 'ref_analytics', label: 'Referral Analytics', icon: BarChart3 },
+    { id: 'ref_reports', label: 'Reports & Images', icon: FileText },
     { id: 'ref_notifications', label: 'Notifications', icon: Bell },
     { id: 'ref_profile', label: 'Physician Profile', icon: Users }
   ],
@@ -224,6 +219,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
   ],
   rad_marketing: [
     { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp, permission: 'referral.manage' },
+    { id: 'fin_invoices', label: 'Create Invoice', icon: Receipt, permission: 'finance.invoice.create' },
     {
       id: 'admin_invite_physician',
       label: 'Invite Physician',
@@ -303,7 +299,10 @@ const PERMISSION_MENU_GRANTS: Record<string, CustomMenuGrant[]> = {
     { role: 'pacs_admin', menu: 'pacs_devices' },
     { role: 'rad_admin', menu: 'admin_settings' }
   ],
-  'finance.invoice.create': [{ role: 'rad_finance', menu: 'fin_invoices' }],
+  'finance.invoice.create': [
+    { role: 'rad_finance', menu: 'fin_invoices' },
+    { role: 'rad_marketing', menu: 'fin_invoices' }
+  ],
   'finance.invoice.edit': [{ role: 'rad_finance', menu: 'fin_invoices' }],
   'finance.payment.record': [{ role: 'rad_cashier', menu: 'cash_received' }],
   'finance.payment.pending.view': [{ role: 'rad_cashier', menu: 'cash_pending' }],
@@ -420,6 +419,18 @@ export function getMenuOwningRole(
   return null;
 }
 
+const HIDDEN_MENU_LABELS: Partial<Record<RadiologyNavMenu, string>> = {
+  ref_new_referral: 'New Referral',
+  ref_requests: 'Referral Requests',
+  ref_images: 'Diagnostic Images',
+  ref_analytics: 'Referral Analytics',
+  admin_invite_physician: 'Invite Physician'
+};
+
 export function getRadiologyMenuLabel(role: RadiologyPortalRole, menu: RadiologyNavMenu): string {
-  return RADIOLOGY_NAVIGATION[role].find((item) => item.id === menu)?.label || 'Workspace';
+  return (
+    RADIOLOGY_NAVIGATION[role].find((item) => item.id === menu)?.label ||
+    HIDDEN_MENU_LABELS[menu] ||
+    'Workspace'
+  );
 }

@@ -15,6 +15,7 @@ import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
+import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
 
 interface AppointmentTableProps {
   menu: RadiologyNavMenu;
@@ -23,6 +24,7 @@ interface AppointmentTableProps {
   exams: RadiologyExamItem[];
   onCheckIn: (orderId: string) => void;
   onNewRequest: () => void;
+  onDeleteOrder: (orderId: string) => void;
 }
 
 const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
@@ -31,7 +33,8 @@ const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
   patients,
   exams,
   onCheckIn,
-  onNewRequest
+  onNewRequest,
+  onDeleteOrder
 }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -223,19 +226,33 @@ const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {order.status === 'scheduled' ? (
-                          <RowAction
-                            variant="primary"
-                            icon={<UserCheck className="h-3 w-3" />}
-                            onClick={() => onCheckIn(order.id)}
-                          >
-                            Check in
-                          </RowAction>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                            <CheckCircle2 className="h-3.5 w-3.5" /> On worklist
-                          </span>
-                        )}
+                        <div className="flex items-center justify-end gap-1.5">
+                          {order.status === 'scheduled' ? (
+                            <RowAction
+                              variant="primary"
+                              icon={<UserCheck className="h-3 w-3" />}
+                              onClick={() => onCheckIn(order.id)}
+                            >
+                              Check in
+                            </RowAction>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                              <CheckCircle2 className="h-3.5 w-3.5" /> On worklist
+                            </span>
+                          )}
+                          <SuperAdminDeleteButton
+                            title="Delete this appointment / imaging request permanently"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Delete appointment ${order.accessionNumber}? This cannot be undone.`
+                                )
+                              ) {
+                                onDeleteOrder(order.id);
+                              }
+                            }}
+                          />
+                        </div>
                       </td>
                     </tr>
                   );
@@ -255,7 +272,7 @@ interface Props {
 }
 
 export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
-  const { currentTenant, patients, radiologyOrders } = useApp();
+  const { currentTenant, patients, radiologyOrders, deleteRadiologyOrder } = useApp();
   const { examCatalogue, checkInRadiologyPatient, setActiveMenu } = useRadiology();
 
   const tenantOrders = radiologyOrders.filter((order) => order.tenantId === currentTenant.id);
@@ -321,6 +338,9 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
       exams={examCatalogue}
       onCheckIn={checkInRadiologyPatient}
       onNewRequest={() => setActiveMenu('rec_requests')}
+      onDeleteOrder={(orderId) => {
+        void deleteRadiologyOrder(orderId, 'Deleted from the appointment schedule.');
+      }}
     />
   );
 };

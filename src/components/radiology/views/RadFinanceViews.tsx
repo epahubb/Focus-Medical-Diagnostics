@@ -25,6 +25,7 @@ import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TablePagination } from '../../common/TablePagination';
 import { TableToolbar } from '../../common/TableToolbar';
+import { SearchableSelect } from '../../common/SearchableSelect';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 
 interface Props {
@@ -333,21 +334,19 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
         >
           <div className="flex-1 w-full">
             <label className="block font-semibold text-slate-700 mb-1">Patient</label>
-            <select
+            <SearchableSelect
               value={newInvPatientId}
-              onChange={(e) => setNewInvPatientId(e.target.value)}
-              className="w-full bg-[#F6F8FC] border border-slate-200 rounded-xl px-3 py-2 font-semibold"
-            >
-              {tenantPatients.length === 0 ? (
-                <option value="">No registered patients</option>
-              ) : (
-                tenantPatients.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.firstName} {p.lastName} ({p.mrn})
-                  </option>
-                ))
-              )}
-            </select>
+              onChange={setNewInvPatientId}
+              placeholder="Search and select a patient…"
+              searchPlaceholder="Search by name, MRN or phone…"
+              emptyMessage="No registered patient matches the search."
+              ariaLabel="Invoice patient"
+              options={tenantPatients.map((p) => ({
+                value: p.id,
+                label: `${p.firstName} ${p.lastName}`,
+                meta: `${p.mrn} · ${p.phone}`
+              }))}
+            />
           </div>
           <div className="flex-1 w-full">
             <label className="block font-semibold text-slate-700 mb-1">Examination Tariff</label>

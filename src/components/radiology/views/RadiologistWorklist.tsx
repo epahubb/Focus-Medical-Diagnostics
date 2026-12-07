@@ -3,6 +3,7 @@ import {
   ArrowDownUp,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   FileText,
   Lock,
   MonitorPlay,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { isStudyAssignedToClinician, useRadiology } from '../../../context/RadiologyContext';
+import { openHorosStudy } from '../../../utils/horos';
 import type { RadiologyOrder } from '../../../types';
 import { TablePagination } from '../../common/TablePagination';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
@@ -46,7 +48,7 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
     radiologyOrders,
     refreshBootstrap
   } = useApp();
-  const { setSelectedViewerOrderId, setActiveMenu, pushToast } = useRadiology();
+  const { setSelectedViewerOrderId, setActiveMenu, pushToast, settings } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
   const canReviewAll = ['super_admin', 'org_admin'].includes(activeUser.role);
 
@@ -472,6 +474,25 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {(settings.pacsViewer || 'horos') === 'horos' && canOpen && (
+                            <RowAction
+                              variant="secondary"
+                              title="Open this study in Horos on the reporting workstation"
+                              onClick={() =>
+                                openHorosStudy(settings.horosViewerUrl, {
+                                  accession: order.accessionNumber,
+                                  studyUid: order.studyInstanceUid,
+                                  patientId: order.patientId,
+                                  patientName: patient
+                                    ? `${patient.firstName} ${patient.lastName}`.trim()
+                                    : ''
+                                })
+                              }
+                              icon={<ExternalLink className="h-3 w-3" />}
+                            >
+                              Horos
+                            </RowAction>
+                          )}
                           <RowAction
                             disabled={!canOpen}
                             title={
