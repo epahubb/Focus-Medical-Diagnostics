@@ -1463,7 +1463,8 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
 
     const facilityInfo = (tenant: typeof tenants.$inferSelect | undefined) => ({
       name: tenant?.name || 'Issuing facility',
-      code: tenant?.code || 'UNKNOWN'
+      code: tenant?.code || 'UNKNOWN',
+      currency: tenant?.currency || 'GHS'
     });
 
     const respond = async (
@@ -1477,7 +1478,8 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
       finalStatuses: string[],
       signaturePayload: Record<string, unknown>,
       storedHash: string | null | undefined,
-      storedKeyId: string | null | undefined
+      storedKeyId: string | null | undefined,
+      extra: Record<string, unknown> = {}
     ) => {
       // Public verification has no authenticated tenant; scope the connection
       // to the issuing facility only after the document has been matched.
@@ -1519,7 +1521,15 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
         issuedAt,
         verifiedAt: verifiedAt || undefined,
         facility: facilityInfo(tenantRows[0]),
-        patient: pat ? { name: maskPatientName(pat.firstName, pat.lastName) } : undefined
+        patient: pat
+          ? {
+              name: maskPatientName(pat.firstName, pat.lastName),
+              maskedName: maskPatientName(pat.firstName, pat.lastName),
+              mrn: pat.mrn
+            }
+          : undefined,
+        verificationCode: rawCode,
+        ...extra
       });
     };
 
@@ -1653,7 +1663,13 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
             transactionRef: receipt.transactionRef || ''
           },
           receipt.securityHash,
-          receipt.signingKeyId
+          receipt.signingKeyId,
+          {
+            invoiceNumber: invoice.invoiceNumber,
+            amount: receipt.amount,
+            amountPaid: receipt.amount,
+            balance: invoice.balance
+          }
         );
         return;
       }
@@ -1708,8 +1724,18 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
               verifiedAt: derivedReceipt.paidAt,
               facility: facilityInfo(tenantRows[0]),
               patient: patientRows[0]
-                ? { name: maskPatientName(patientRows[0].firstName, patientRows[0].lastName) }
-                : undefined
+                ? {
+                    name: maskPatientName(patientRows[0].firstName, patientRows[0].lastName),
+                    maskedName: maskPatientName(patientRows[0].firstName, patientRows[0].lastName),
+                    mrn: patientRows[0].mrn
+                  }
+                : undefined,
+              verificationCode: rawCode,
+              invoiceNumber: derivedInvoice.invoiceNumber,
+              amount: derivedReceipt.amount,
+              amountPaid: derivedReceipt.amount,
+              balance: derivedInvoice.balance,
+              currency: tenantRows[0]?.currency || 'GHS'
             });
             return;
           }
@@ -1751,11 +1777,17 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
               issuedAt: invoice.createdAt,
               facility: facilityInfo(tenantRows[0]),
               patient: patientRows[0]
-                ? { name: maskPatientName(patientRows[0].firstName, patientRows[0].lastName) }
+                ? {
+                    name: maskPatientName(patientRows[0].firstName, patientRows[0].lastName),
+                    maskedName: maskPatientName(patientRows[0].firstName, patientRows[0].lastName),
+                    mrn: patientRows[0].mrn
+                  }
                 : undefined,
+              verificationCode: rawCode,
               amount: invoice.total,
               amountPaid: invoice.amountPaid,
-              balance: invoice.balance
+              balance: invoice.balance,
+              currency: tenantRows[0]?.currency || 'GHS'
             });
             return;
           }

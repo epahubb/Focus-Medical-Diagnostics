@@ -6,7 +6,6 @@ import { QrCodeSvg } from './QrCodeSvg';
 import {
   buildReportVerificationCode,
   buildReportVerificationUrl,
-  computeDeterministicHexDigest,
   getFacilityReportHeader
 } from '../../utils/reportSecurity';
 
@@ -60,69 +59,13 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
         buildReportVerificationCode('RCP', receipt?.receiptNumber || documentNumber, header.code)
       : buildReportVerificationCode('INV', invoice.invoiceNumber, header.code);
   const verificationUrl = buildReportVerificationUrl(verificationCode);
-  const fingerprint =
-    type === 'receipt'
-      ? receipt?.securityHash ||
-        computeDeterministicHexDigest(
-          `RCP|${tenant.id}|${documentNumber}|${receipt?.amount || 0}|${issuedAt}`
-        )
-      : computeDeterministicHexDigest(
-          `INV|${tenant.id}|${invoice.invoiceNumber}|${invoice.total}|${invoice.amountPaid}|${invoice.createdAt}`
-        );
   const status = statusLabel(invoice.status);
   const paidAmount = type === 'receipt' ? receipt?.amount || 0 : invoice.amountPaid;
   const patientName = fullName(patient) || invoice.patientName;
   const paymentMethod = (receipt?.method || 'payment').replace(/_/g, ' ');
-
-  // The QR carries the full document summary so the printed page can stay clean.
-  const qrPayload = useMemo(() => {
-    const itemLines = invoice.items.slice(0, 6).map((item) => {
-      const description = String(item.description || 'Service').slice(0, 28);
-      return `- ${description} | x${Number(item.quantity || 1)} | ${money(currency, item.total)}`;
-    });
-    const extraItems =
-      invoice.items.length > 6 ? `- +${invoice.items.length - 6} more item(s)` : '';
-    return [
-      `${header.name}`.toUpperCase(),
-      `${type === 'receipt' ? 'PAYMENT RECEIPT' : 'INVOICE / BILL'} ${documentNumber}`,
-      `Invoice: ${invoice.invoiceNumber}`,
-      `Date: ${new Date(issuedAt).toLocaleString()}`,
-      `Patient: ${patientName}`,
-      `MRN: ${patient?.mrn || '—'}`,
-      `Patient ID: ${patient?.publicId || '—'}`,
-      'Items:',
-      ...itemLines,
-      extraItems,
-      `Total: ${money(currency, invoice.total)}`,
-      `Paid: ${money(currency, paidAmount)}`,
-      `Balance: ${money(currency, invoice.balance)}`,
-      `Status: ${status}`,
-      type === 'receipt' ? `Method: ${paymentMethod}` : '',
-      `Reference: ${receipt?.transactionRef || invoice.invoiceNumber}`,
-      `Verify: ${verificationUrl}`,
-      `Code: ${verificationCode}`,
-      `Fingerprint: ${fingerprint.slice(0, 32)}`
-    ]
-      .filter(Boolean)
-      .join('\n');
-  }, [
-    header.name,
-    type,
-    documentNumber,
-    invoice,
-    issuedAt,
-    patientName,
-    patient?.mrn,
-    patient?.publicId,
-    currency,
-    paidAmount,
-    status,
-    paymentMethod,
-    receipt?.transactionRef,
-    verificationUrl,
-    verificationCode,
-    fingerprint
-  ]);
+  // One scan opens the secure verification page. The authoritative record stays
+  // on the server; the printed page only carries the essential summary.
+  const qrPayload = verificationUrl;
 
   return (
     <>
@@ -346,13 +289,13 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
             {/* QR stores the full document summary */}
             <footer className="mt-4 flex items-end justify-between gap-4 border-t border-slate-200 pt-3">
               <div className="flex items-center gap-2.5">
-                <QrCodeSvg value={qrPayload} size={108} errorCorrectionLevel="L" />
+                <QrCodeSvg value={qrPayload} size={88} errorCorrectionLevel="M" />
                 <div className="max-w-[52mm]">
                   <div className="text-[8px] font-black uppercase tracking-wide text-slate-700">
-                    Scan for full details
+                    Scan to verify this {type === 'receipt' ? 'receipt' : 'invoice'}
                   </div>
                   <p className="mt-0.5 text-[7px] font-semibold leading-snug text-slate-500">
-                    Patient, invoice, items, totals, status, verification code and fingerprint are stored in this QR code.
+                    Opens the secure facility verification page and confirms the document, status and amount held on record.
                   </p>
                 </div>
               </div>

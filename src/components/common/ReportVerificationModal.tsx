@@ -29,6 +29,10 @@ export interface VerifiedReportResponse {
   issuedAt?: string;
   verifiedAt?: string;
   summaryTitle?: string;
+  invoiceNumber?: string;
+  amount?: number;
+  amountPaid?: number;
+  balance?: number;
   patient?: {
     name?: string;
     maskedName?: string;
@@ -42,6 +46,7 @@ export interface VerifiedReportResponse {
     email?: string;
     logoUrl?: string;
     accreditationNumber?: string;
+    currency?: string;
   };
   performingClinician?: {
     name: string;
@@ -275,6 +280,29 @@ export const ReportVerificationModal: React.FC<ReportVerificationModalProps> = (
                       </span>
                     </div>
                   </div>
+
+                  {result.amount !== undefined && (
+                    <div className="grid grid-cols-3 gap-3 rounded-xl border border-slate-200 bg-white p-3">
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Document Amount</span>
+                        <span className="font-mono font-bold text-slate-900">
+                          {result.facility?.currency || 'GHS'} {Number(result.amount).toFixed(2)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Amount Paid</span>
+                        <span className="font-mono font-bold text-slate-900">
+                          {result.facility?.currency || 'GHS'} {Number(result.amountPaid ?? 0).toFixed(2)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Balance</span>
+                        <span className="font-mono font-bold text-slate-900">
+                          {result.facility?.currency || 'GHS'} {Number(result.balance ?? 0).toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
                   {result.summaryTitle && (
                     <div className="bg-white rounded-lg border border-slate-200 px-3 py-2 text-slate-800">
