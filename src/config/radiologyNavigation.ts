@@ -54,6 +54,8 @@ export interface RadiologyMenuItem {
   permission?: string;
   /** Configuration and platform controls reserved for the platform owner. */
   superAdminOnly?: boolean;
+  /** Sidebar section used to group related workspaces. */
+  group?: string;
 }
 
 /**
@@ -70,175 +72,178 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
    * facility-wide controls that must not be delegated to facility admins.
    */
   platform_admin: [
-    { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'admin_website', label: 'Website Content', icon: Globe, permission: 'platform.branding.manage' },
-    { id: 'admin_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
-    { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare },
-    { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp, permission: 'referral.manage' },
-    { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage' },
-    { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette },
-    { id: 'admin_facility', label: 'Facility Settings', icon: Building },
-    { id: 'admin_users', label: 'Users & Impersonation', icon: Users },
-    { id: 'admin_security', label: 'Account Security', icon: ShieldCheck },
-    { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog },
-    { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText },
-    { id: 'admin_uploaded_reports', label: 'Uploaded Reports', icon: FileText }
+    { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
+    { id: 'admin_website', label: 'Website Content', icon: Globe, permission: 'platform.branding.manage', group: 'Communications' },
+    { id: 'admin_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send', group: 'Communications' },
+    { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare, group: 'Communications' },
+    { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp, permission: 'referral.manage', group: 'Operations' },
+    { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText, group: 'Operations' },
+    { id: 'admin_uploaded_reports', label: 'Uploaded Reports', icon: FileText, group: 'Operations' },
+    { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage', group: 'Administration' },
+    { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette, group: 'Administration' },
+    { id: 'admin_facility', label: 'Facility Settings', icon: Building, group: 'Administration' },
+    { id: 'admin_users', label: 'Users & Impersonation', icon: Users, group: 'Administration' },
+    { id: 'admin_security', label: 'Account Security', icon: ShieldCheck, group: 'Administration' },
+    { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog, group: 'Administration' }
   ],
   rad_admin: [
-    { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'rec_register', label: 'Patients & Registration', icon: UserPlus, permission: 'patient.create' },
-    { id: 'admin_departments', label: 'Departments', icon: Building2 },
-    { id: 'admin_modalities', label: 'Modalities & Equipment', icon: Cpu, superAdminOnly: true },
-    { id: 'admin_study_assignment', label: 'Radiologist Assignment', icon: UserCheck, permission: 'radiology.study.assign' },
-    { id: 'admin_users', label: 'Users & Access', icon: Users },
-    { id: 'admin_security', label: 'Account Security', icon: ShieldCheck },
-    { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog, superAdminOnly: true },
-    { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt },
-    { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp },
-    { id: 'admin_staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view' },
-    { id: 'admin_website', label: 'Website Content', icon: Globe, permission: 'platform.branding.manage', superAdminOnly: true },
-    { id: 'admin_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
-    { id: 'admin_accounting', label: 'Accounting Ledger', icon: BookOpen, permission: 'finance.accounting.view' },
-    { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage', superAdminOnly: true },
+    { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
+    { id: 'rec_register', label: 'Patients & Registration', icon: UserPlus, permission: 'patient.create', group: 'Clinical' },
+    { id: 'admin_departments', label: 'Departments', icon: Building2, group: 'Clinical' },
+    { id: 'admin_modalities', label: 'Modalities & Equipment', icon: Cpu, superAdminOnly: true, group: 'Clinical' },
+    { id: 'admin_study_assignment', label: 'Radiologist Assignment', icon: UserCheck, permission: 'radiology.study.assign', group: 'Clinical' },
+    { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt, group: 'Clinical' },
+    { id: 'admin_users', label: 'Users & Access', icon: Users, group: 'Administration' },
+    { id: 'admin_security', label: 'Account Security', icon: ShieldCheck, group: 'Administration' },
+    { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog, superAdminOnly: true, group: 'Administration' },
+    { id: 'admin_website', label: 'Website Content', icon: Globe, permission: 'platform.branding.manage', superAdminOnly: true, group: 'Administration' },
+    { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage', superAdminOnly: true, group: 'Administration' },
+    { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare, superAdminOnly: true, group: 'Administration' },
+    { id: 'admin_facility', label: 'Facility Settings', icon: Building, superAdminOnly: true, group: 'Administration' },
+    { id: 'admin_compliance', label: 'Compliance & License', icon: ShieldCheck, superAdminOnly: true, group: 'Administration' },
+    { id: 'admin_workflows', label: 'Workflows', icon: GitBranch, superAdminOnly: true, group: 'Administration' },
+    { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette, superAdminOnly: true, group: 'Administration' },
+    { id: 'admin_settings', label: 'Integrations & PACS', icon: Settings, superAdminOnly: true, group: 'Administration' },
+    { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp, group: 'Finance' },
+    { id: 'admin_staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view', group: 'Finance' },
+    { id: 'admin_accounting', label: 'Accounting Ledger', icon: BookOpen, permission: 'finance.accounting.view', group: 'Finance' },
     {
       id: 'cash_pending',
       label: 'Pending Payments',
       icon: Clock,
-      permission: 'finance.payment.pending.view'
+      permission: 'finance.payment.pending.view',
+      group: 'Finance'
     },
     {
       id: 'fin_payments',
       label: 'Payments & Receipts',
       icon: CreditCard,
-      permission: 'finance.receipt.view'
+      permission: 'finance.receipt.view',
+      group: 'Finance'
     },
-    { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare, superAdminOnly: true },
-    { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText },
-    { id: 'admin_uploaded_reports', label: 'Uploaded Reports', icon: FileText },
-    { id: 'admin_facility', label: 'Facility Settings', icon: Building, superAdminOnly: true },
-    { id: 'admin_compliance', label: 'Compliance & License', icon: ShieldCheck, superAdminOnly: true },
-    { id: 'admin_workflows', label: 'Workflows', icon: GitBranch, superAdminOnly: true },
-    { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette, superAdminOnly: true },
-    { id: 'admin_settings', label: 'Integrations & PACS', icon: Settings, superAdminOnly: true }
+    { id: 'admin_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send', group: 'Records' },
+    { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText, group: 'Records' },
+    { id: 'admin_uploaded_reports', label: 'Uploaded Reports', icon: FileText, group: 'Records' }
   ],
   radiologist: [
-    { id: 'rad_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'rad_worklist', label: 'Reading Worklist', icon: ClipboardList },
-    { id: 'rad_viewer', label: 'DICOM Viewer', icon: MonitorPlay },
-    { id: 'rad_reporting', label: 'Reporting', icon: FileText },
-    { id: 'rad_history', label: 'Report History', icon: History },
-    { id: 'rad_notifications', label: 'Notifications', icon: Bell },
-    { id: 'rad_profile', label: 'Profile', icon: Users }
+    { id: 'rad_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Workspace' },
+    { id: 'rad_worklist', label: 'Reading Worklist', icon: ClipboardList, group: 'Workspace' },
+    { id: 'rad_viewer', label: 'DICOM Viewer', icon: MonitorPlay, group: 'Workspace' },
+    { id: 'rad_reporting', label: 'Reporting', icon: FileText, group: 'Workspace' },
+    { id: 'rad_history', label: 'Report History', icon: History, group: 'Records' },
+    { id: 'rad_notifications', label: 'Notifications', icon: Bell, group: 'Account' },
+    { id: 'rad_profile', label: 'Profile', icon: Users, group: 'Account' }
   ],
   radiographer: [
-    { id: 'tech_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'tech_worklist', label: 'Modality Worklist', icon: ClipboardList },
-    { id: 'tech_scheduled', label: 'Patient Queue', icon: CalendarClock },
-    { id: 'tech_acquisition', label: 'Acquisition & Upload', icon: ScanLine },
-    { id: 'tech_notifications', label: 'Notifications', icon: Bell },
-    { id: 'tech_profile', label: 'My Profile', icon: Users }
+    { id: 'tech_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Worklist' },
+    { id: 'tech_worklist', label: 'Modality Worklist', icon: ClipboardList, group: 'Worklist' },
+    { id: 'tech_scheduled', label: 'Patient Queue', icon: CalendarClock, group: 'Worklist' },
+    { id: 'tech_acquisition', label: 'Acquisition & Upload', icon: ScanLine, group: 'Acquisition' },
+    { id: 'tech_notifications', label: 'Notifications', icon: Bell, group: 'Account' },
+    { id: 'tech_profile', label: 'My Profile', icon: Users, group: 'Account' }
   ],
   sonographer: [
-    { id: 'rad_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'rad_worklist', label: 'Ultrasound Worklist', icon: ClipboardList },
-    { id: 'rad_viewer', label: 'DICOM Viewer', icon: MonitorPlay },
-    { id: 'rad_reporting', label: 'Ultrasound Reporting', icon: FileText },
-    { id: 'rad_history', label: 'Report History', icon: History },
-    { id: 'rad_notifications', label: 'Notifications', icon: Bell },
-    { id: 'rad_profile', label: 'My Profile', icon: Users }
+    { id: 'rad_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Workspace' },
+    { id: 'rad_worklist', label: 'Ultrasound Worklist', icon: ClipboardList, group: 'Workspace' },
+    { id: 'rad_viewer', label: 'DICOM Viewer', icon: MonitorPlay, group: 'Workspace' },
+    { id: 'rad_reporting', label: 'Ultrasound Reporting', icon: FileText, group: 'Workspace' },
+    { id: 'rad_history', label: 'Report History', icon: History, group: 'Records' },
+    { id: 'rad_notifications', label: 'Notifications', icon: Bell, group: 'Account' },
+    { id: 'rad_profile', label: 'My Profile', icon: Users, group: 'Account' }
   ],
   sono_technician: [
-    { id: 'sono_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'sono_worklist', label: 'Ultrasound Worklist', icon: ClipboardList },
-    { id: 'sono_appointments', label: 'Patient Queue', icon: Calendar },
-    { id: 'sono_capture', label: 'Capture & Measurements', icon: Camera },
-    { id: 'sono_assignment', label: 'Assign Ultrasound Studies', icon: UserCheck, permission: 'radiology.study.assign' },
-    { id: 'sono_images', label: 'Image Management', icon: MonitorPlay },
-    { id: 'sono_notifications', label: 'Notifications', icon: Bell },
-    { id: 'sono_profile', label: 'My Profile', icon: Users }
+    { id: 'sono_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Worklist' },
+    { id: 'sono_worklist', label: 'Ultrasound Worklist', icon: ClipboardList, group: 'Worklist' },
+    { id: 'sono_appointments', label: 'Patient Queue', icon: Calendar, group: 'Worklist' },
+    { id: 'sono_capture', label: 'Capture & Measurements', icon: Camera, group: 'Imaging' },
+    { id: 'sono_assignment', label: 'Assign Ultrasound Studies', icon: UserCheck, permission: 'radiology.study.assign', group: 'Imaging' },
+    { id: 'sono_images', label: 'Image Management', icon: MonitorPlay, group: 'Imaging' },
+    { id: 'sono_notifications', label: 'Notifications', icon: Bell, group: 'Account' },
+    { id: 'sono_profile', label: 'My Profile', icon: Users, group: 'Account' }
   ],
   rad_reception: [
-    { id: 'rec_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'rec_register', label: 'Patients & Registration', icon: UserPlus },
-    { id: 'rec_appointments', label: 'Appointments', icon: CalendarClock },
-    { id: 'rec_requests', label: 'Service Requested', icon: FilePlus2 },
-    { id: 'rec_assignment', label: 'Study Assignment', icon: UserCheck, permission: 'radiology.study.assign' },
-    { id: 'rec_checkins', label: 'Patient Check-in', icon: UserCheck },
-    { id: 'rec_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
-    { id: 'rec_uploaded_reports', label: 'Uploaded Reports', icon: FileText, permission: 'patient.view' },
-    { id: 'cash_pending', label: 'Pending Payments', icon: Clock, permission: 'finance.payment.pending.view' },
-    { id: 'cash_received', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view' },
-    { id: 'cash_drawer', label: 'Cash Drawer', icon: Banknote },
-    { id: 'rec_notifications', label: 'Notifications', icon: Bell },
-    { id: 'rec_profile', label: 'My Profile', icon: Users }
+    { id: 'rec_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Front Desk' },
+    { id: 'rec_register', label: 'Patients & Registration', icon: UserPlus, group: 'Front Desk' },
+    { id: 'rec_appointments', label: 'Appointments', icon: CalendarClock, group: 'Front Desk' },
+    { id: 'rec_requests', label: 'Service Requested', icon: FilePlus2, group: 'Front Desk' },
+    { id: 'rec_assignment', label: 'Study Assignment', icon: UserCheck, permission: 'radiology.study.assign', group: 'Front Desk' },
+    { id: 'rec_checkins', label: 'Patient Check-in', icon: UserCheck, group: 'Front Desk' },
+    { id: 'cash_pending', label: 'Pending Payments', icon: Clock, permission: 'finance.payment.pending.view', group: 'Billing' },
+    { id: 'cash_received', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view', group: 'Billing' },
+    { id: 'cash_drawer', label: 'Cash Drawer', icon: Banknote, group: 'Billing' },
+    { id: 'rec_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send', group: 'Records' },
+    { id: 'rec_uploaded_reports', label: 'Uploaded Reports', icon: FileText, permission: 'patient.view', group: 'Records' },
+    { id: 'rec_notifications', label: 'Notifications', icon: Bell, group: 'Account' },
+    { id: 'rec_profile', label: 'My Profile', icon: Users, group: 'Account' }
   ],
   pacs_admin: [
-    { id: 'pacs_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'pacs_studies', label: 'Studies', icon: Database },
-    { id: 'pacs_storage', label: 'Storage', icon: HardDrive },
-    { id: 'pacs_local_server', label: 'Local Server & Sync', icon: Server },
-    { id: 'pacs_archives', label: 'Archives', icon: Archive },
-    { id: 'pacs_compression', label: 'Compression', icon: Minimize },
-    { id: 'pacs_devices', label: 'DICOM Devices', icon: Network },
-    { id: 'pacs_connect_guide', label: 'Connect a Machine', icon: Radio },
-    { id: 'pacs_logs', label: 'System Logs', icon: ScrollText }
+    { id: 'pacs_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
+    { id: 'pacs_studies', label: 'Studies', icon: Database, group: 'Overview' },
+    { id: 'pacs_storage', label: 'Storage', icon: HardDrive, group: 'Storage' },
+    { id: 'pacs_local_server', label: 'Local Server & Sync', icon: Server, group: 'Storage' },
+    { id: 'pacs_archives', label: 'Archives', icon: Archive, group: 'Storage' },
+    { id: 'pacs_compression', label: 'Compression', icon: Minimize, group: 'Storage' },
+    { id: 'pacs_devices', label: 'DICOM Devices', icon: Network, group: 'Infrastructure' },
+    { id: 'pacs_connect_guide', label: 'Connect a Machine', icon: Radio, group: 'Infrastructure' },
+    { id: 'pacs_logs', label: 'System Logs', icon: ScrollText, group: 'System' }
   ],
   referring_clinician: [
-    { id: 'ref_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'ref_referrals', label: 'Referrals', icon: ClipboardList },
-    { id: 'ref_appointments', label: 'Appointments', icon: CalendarClock },
-    { id: 'ref_reports', label: 'Reports & Images', icon: FileText },
-    { id: 'ref_notifications', label: 'Notifications', icon: Bell },
-    { id: 'ref_profile', label: 'Physician Profile', icon: Users }
+    { id: 'ref_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Referrals' },
+    { id: 'ref_referrals', label: 'Referrals', icon: ClipboardList, group: 'Referrals' },
+    { id: 'ref_appointments', label: 'Appointments', icon: CalendarClock, group: 'Referrals' },
+    { id: 'ref_reports', label: 'Reports & Images', icon: FileText, group: 'Clinical Records' },
+    { id: 'ref_notifications', label: 'Notifications', icon: Bell, group: 'Account' },
+    { id: 'ref_profile', label: 'Physician Profile', icon: Users, group: 'Account' }
   ],
   rad_finance: [
-    { id: 'fin_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'fin_revenue', label: 'Revenue', icon: TrendingUp },
-    { id: 'fin_expenses', label: 'Expenses', icon: Wallet },
-    { id: 'fin_invoices', label: 'Invoices', icon: Receipt },
-    { id: 'fin_payments', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view' },
-    { id: 'fin_referral_commissions', label: 'Referral Commissions', icon: Users },
-    { id: 'fin_staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view' },
-    { id: 'fin_accounting', label: 'Accounting Ledger', icon: BookOpen, permission: 'finance.accounting.view' },
-    { id: 'fin_reconciliation', label: 'Reconciliation', icon: ShieldCheck },
-    { id: 'fin_reports', label: 'Financial Reports', icon: BarChart3 },
-    { id: 'fin_profile', label: 'My Profile', icon: Users }
+    { id: 'fin_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
+    { id: 'fin_revenue', label: 'Revenue', icon: TrendingUp, group: 'Overview' },
+    { id: 'fin_expenses', label: 'Expenses', icon: Wallet, group: 'Overview' },
+    { id: 'fin_invoices', label: 'Invoices', icon: Receipt, group: 'Billing' },
+    { id: 'fin_payments', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view', group: 'Billing' },
+    { id: 'fin_reconciliation', label: 'Reconciliation', icon: ShieldCheck, group: 'Billing' },
+    { id: 'fin_reports', label: 'Financial Reports', icon: BarChart3, group: 'Billing' },
+    { id: 'fin_referral_commissions', label: 'Referral Commissions', icon: Users, group: 'Commissions' },
+    { id: 'fin_staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view', group: 'Commissions' },
+    { id: 'fin_accounting', label: 'Accounting Ledger', icon: BookOpen, permission: 'finance.accounting.view', group: 'Accounting' },
+    { id: 'fin_profile', label: 'My Profile', icon: Users, group: 'Account' }
   ],
   rad_cashier: [
-    { id: 'cash_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'cash_pending', label: 'Pending Payments', icon: Clock, permission: 'finance.payment.pending.view' },
-    { id: 'cash_received', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view' },
-    { id: 'cash_drawer', label: 'Cash Drawer', icon: Banknote },
-    { id: 'cash_profile', label: 'My Profile', icon: Users }
+    { id: 'cash_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Cash Desk' },
+    { id: 'cash_pending', label: 'Pending Payments', icon: Clock, permission: 'finance.payment.pending.view', group: 'Cash Desk' },
+    { id: 'cash_received', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view', group: 'Cash Desk' },
+    { id: 'cash_drawer', label: 'Cash Drawer', icon: Banknote, group: 'Cash Desk' },
+    { id: 'cash_profile', label: 'My Profile', icon: Users, group: 'Account' }
   ],
   rad_patient: [
-    { id: 'pat_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'pat_appointments', label: 'Appointments', icon: CalendarClock },
-    { id: 'pat_tests', label: 'Imaging History', icon: ClipboardList },
-    { id: 'pat_reports', label: 'Diagnostic Reports', icon: FileText },
-    { id: 'pat_payments', label: 'Payment & Invoices', icon: CreditCard },
-    { id: 'pat_profile', label: 'My Profile', icon: Users },
-    { id: 'pat_notifications', label: 'Notifications', icon: Bell }
+    { id: 'pat_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'My Care' },
+    { id: 'pat_appointments', label: 'Appointments', icon: CalendarClock, group: 'My Care' },
+    { id: 'pat_tests', label: 'Imaging History', icon: ClipboardList, group: 'My Care' },
+    { id: 'pat_reports', label: 'Diagnostic Reports', icon: FileText, group: 'My Care' },
+    { id: 'pat_payments', label: 'Payment & Invoices', icon: CreditCard, group: 'My Care' },
+    { id: 'pat_profile', label: 'My Profile', icon: Users, group: 'Account' },
+    { id: 'pat_notifications', label: 'Notifications', icon: Bell, group: 'Account' }
   ],
   rad_marketing: [
-    { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp, permission: 'referral.manage' },
-    { id: 'fin_invoices', label: 'Create Invoice', icon: Receipt, permission: 'finance.invoice.create' },
+    { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp, permission: 'referral.manage', group: 'Growth' },
+    { id: 'fin_invoices', label: 'Create Invoice', icon: Receipt, permission: 'finance.invoice.create', group: 'Growth' },
     {
       id: 'admin_invite_physician',
       label: 'Invite Physician',
       icon: UserPlus,
-      permission: 'facility.invitation.create'
+      permission: 'facility.invitation.create',
+      group: 'Growth'
     },
-    { id: 'admin_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
-    { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare, permission: 'message.send', superAdminOnly: true },
-    { id: 'admin_security', label: 'Account Security', icon: ShieldCheck }
+    { id: 'admin_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send', group: 'Growth' },
+    { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare, permission: 'message.send', superAdminOnly: true, group: 'Growth' },
+    { id: 'admin_security', label: 'Account Security', icon: ShieldCheck, group: 'Account' }
   ],
   rad_management: [
-    { id: 'mgmt_dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'mgmt_exam_analytics', label: 'Examination Analytics', icon: BarChart3 },
-    { id: 'mgmt_revenue', label: 'Revenue', icon: TrendingUp },
-    { id: 'mgmt_tat', label: 'Turnaround Time', icon: Clock },
-    { id: 'mgmt_equipment', label: 'Equipment Performance', icon: Activity }
+    { id: 'mgmt_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Analytics' },
+    { id: 'mgmt_exam_analytics', label: 'Examination Analytics', icon: BarChart3, group: 'Analytics' },
+    { id: 'mgmt_revenue', label: 'Revenue', icon: TrendingUp, group: 'Analytics' },
+    { id: 'mgmt_tat', label: 'Turnaround Time', icon: Clock, group: 'Analytics' },
+    { id: 'mgmt_equipment', label: 'Equipment Performance', icon: Activity, group: 'Analytics' }
   ]
 };
 

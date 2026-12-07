@@ -1,5 +1,5 @@
-import React from 'react';
-import { Bell, Plus, Scan, ScanLine, Search, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Bell, ChevronDown, Plus, Scan, ScanLine, Search, X } from 'lucide-react';
 import type { RadiologyNavMenu } from '../../types/radiology';
 import { LABORATORY_NAVIGATION } from '../../config/laboratoryNavigation';
 import { roleHasPermission } from '../../config/rbacCatalog';
@@ -99,6 +99,76 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
           roleHasPermission(activeUser.role, 'referral.manage', currentTenant.rolePermissions))
     )
     .map((item) => ({ ...item, ...badgeFor(item.id) }));
+
+  const groupedItems = useMemo(() => {
+    const groups: Array<{ label: string; items: typeof items }> = [];
+    for (const item of items) {
+      const label = item.group || 'General';
+      const existing = groups.find((group) => group.label === label);
+      if (existing) existing.items.push(item);
+      else groups.push({ label, items: [item] });
+    }
+    return groups;
+  }, [items]);
+
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [labNavOpen, setLabNavOpen] = useState(false);
+
+  useEffect(() => {
+    const activeGroup = items.find((item) => item.id === activeMenu)?.group;
+    if (!activeGroup) return;
+    setOpenGroups((prev) => (prev[activeGroup] ? prev : { ...prev, [activeGroup]: true }));
+    // Only react to navigation changes; item arrays are rebuilt on each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeMenu, activeRole]);
+
+  const toggleGroup = (label: string) => {
+    setOpenGroups((prev) => ({ ...prev, [label]: !prev[label] }));
+  };
+
+  const renderNavItem = (item: (typeof items)[number]) => {
+    const Icon = item.icon;
+    const isActive = activeMenu === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        aria-current={isActive ? 'page' : undefined}
+        onClick={() => {
+          setActiveMenu(item.id);
+          onCloseMobile?.();
+        }}
+        className={`group flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-semibold transition-all duration-150 cursor-pointer ${
+          isActive
+            ? 'bg-[#2589FF] text-white shadow-[0_6px_16px_-4px_rgba(37,137,255,0.45)]'
+            : 'text-slate-600 hover:bg-slate-50/90 hover:text-slate-900'
+        }`}
+      >
+        <span className="flex items-center gap-2.5 truncate">
+          <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+          <span className="truncate">{item.label}</span>
+        </span>
+        {item.badge !== undefined && (
+          <span
+            className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+              isActive
+                ? 'bg-white/20 text-white'
+                : item.badgeTone === 'rose'
+                ? 'bg-rose-50 text-rose-600'
+                : item.badgeTone === 'emerald'
+                ? 'bg-emerald-50 text-emerald-700'
+                : item.badgeTone === 'amber'
+                ? 'bg-amber-50 text-amber-700'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {item.badge}
+          </span>
+        )}
+      </button>
+    );
+  };
+
   const labItems =
     labAllowedRoles.length > 0
       ? LABORATORY_NAVIGATION[labRole].filter(
@@ -213,78 +283,81 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
         </div>
 
         {/* Navigation Items */}
-        <nav aria-label="Radiology Navigation" className="space-y-1 pt-2 border-t border-slate-100">
-          {items.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeMenu === item.id;
+        <nav aria-label="Radiology Navigation" className="space-y-1.5 pt-2 border-t border-slate-100">
+          {groupedItems.map((group) => {
+            const isCollapsible = group.items.length > 1;
+            const isOpen = isCollapsible ? Boolean(openGroups[group.label]) : true;
+            const groupHasActive = group.items.some((item) => item.id === activeMenu);
             return (
-              <button
-                key={item.id}
-                type="button"
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => {
-                  setActiveMenu(item.id);
-                  onCloseMobile?.();
-                }}
-                className={`group w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-150 cursor-pointer ${
-                  isActive
-                    ? 'bg-[#2589FF] text-white shadow-[0_6px_16px_-4px_rgba(37,137,255,0.45)]'
-                    : 'text-slate-600 hover:bg-slate-50/90 hover:text-slate-900'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 truncate">
-                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {item.badge !== undefined && (
-                  <span
-                    className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md shrink-0 tabular-nums ${
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : item.badgeTone === 'rose'
-                        ? 'bg-rose-50 text-rose-600'
-                        : item.badgeTone === 'emerald'
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : item.badgeTone === 'amber'
-                        ? 'bg-amber-50 text-amber-700'
-                        : 'bg-slate-100 text-slate-600'
+              <div key={group.label} className="space-y-0.5">
+                {isCollapsible ? (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.label)}
+                    aria-expanded={isOpen}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[9px] font-bold uppercase tracking-[0.14em] transition-colors ${
+                      groupHasActive
+                        ? 'text-slate-700'
+                        : 'text-slate-400 hover:text-slate-600'
                     }`}
                   >
-                    {item.badge}
-                  </span>
+                    <span>{group.label}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                ) : (
+                  <div className="px-3 pb-0.5 pt-1 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                    {group.label}
+                  </div>
                 )}
-              </button>
+                {isOpen && (
+                  <div className={`space-y-1 ${isCollapsible ? 'border-l border-slate-100 pl-1.5' : ''}`}>
+                    {group.items.map(renderNavItem)}
+                  </div>
+                )}
+              </div>
             );
           })}
         </nav>
 
         {labItems.length > 0 && (
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-            <div className="px-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Laboratory
-            </div>
-            <nav aria-label="Laboratory Navigation" className="space-y-1">
-              {labItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={`lab-${item.id}`}
-                    type="button"
-                    onClick={() => {
-                      setLabMenu(item.id as LabNavMenu);
-                      onSwitchWorkspace?.('laboratory');
-                      onCloseMobile?.();
-                    }}
-                    className="group w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-150 cursor-pointer text-slate-600 hover:bg-teal-50/70 hover:text-teal-900"
-                  >
-                    <span className="flex items-center gap-2.5 truncate">
-                      <Icon className="w-4 h-4 shrink-0 text-teal-600/70" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </nav>
+            <button
+              type="button"
+              onClick={() => setLabNavOpen((prev) => !prev)}
+              aria-expanded={labNavOpen}
+              className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400 transition-colors hover:text-slate-600"
+            >
+              <span>Laboratory</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${labNavOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+            {labNavOpen && (
+              <nav aria-label="Laboratory Navigation" className="space-y-1 border-l border-slate-100 pl-1.5">
+                {labItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={`lab-${item.id}`}
+                      type="button"
+                      onClick={() => {
+                        setLabMenu(item.id as LabNavMenu);
+                        onSwitchWorkspace?.('laboratory');
+                        onCloseMobile?.();
+                      }}
+                      className="group w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-150 cursor-pointer text-slate-600 hover:bg-teal-50/70 hover:text-teal-900"
+                    >
+                      <span className="flex items-center gap-2.5 truncate">
+                        <Icon className="w-4 h-4 shrink-0 text-teal-600/70" />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
           </div>
         )}
 

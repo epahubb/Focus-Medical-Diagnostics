@@ -1097,6 +1097,7 @@ test('radiology navigation has one clear destination per menu', async () => {
     for (const item of items) {
       assert.ok(!deprecatedDuplicates.has(item.id), `${role} still exposes duplicate menu ${item.id}`);
       assert.equal(getRadiologyMenuLabel(role as RadiologyPortalRole, item.id), item.label);
+      assert.ok(item.group, `${role}/${item.id} must have a sidebar group`);
     }
   }
 
