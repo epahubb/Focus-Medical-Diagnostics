@@ -289,7 +289,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
             {/* QR stores the full document summary */}
             <footer className="mt-4 flex items-end justify-between gap-4 border-t border-slate-200 pt-3">
               <div className="flex items-center gap-2.5">
-                <QrCodeSvg value={qrPayload} size={88} errorCorrectionLevel="M" />
+                <QrCodeSvg value={qrPayload} size={64} errorCorrectionLevel="M" />
                 <div className="max-w-[52mm]">
                   <div className="text-[8px] font-black uppercase tracking-wide text-slate-700">
                     Scan to verify this {type === 'receipt' ? 'receipt' : 'invoice'}
@@ -300,11 +300,6 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                 </div>
               </div>
               <div className="min-w-[42mm] text-right">
-                <div className="flex h-8 items-end justify-end">
-                  <span className="font-serif text-base italic text-[#1B6FD1]">
-                    {type === 'receipt' ? receipt?.cashierName || 'Authorized Officer' : 'Authorized Officer'}
-                  </span>
-                </div>
                 <div className="border-t border-slate-400 pt-1">
                   <div className="text-[8px] font-black text-slate-800">
                     {type === 'receipt' ? receipt?.cashierName || 'Authorized Officer' : 'Authorized Officer'}
