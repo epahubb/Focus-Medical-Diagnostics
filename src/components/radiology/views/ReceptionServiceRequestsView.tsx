@@ -26,9 +26,11 @@ import { roleHasPermission } from '../../../config/rbacCatalog';
 import { assessRadiologyEligibility } from '../../../utils/radiologyEligibility';
 import { RowAction } from '../../common/RowAction';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { FinancialDocumentPrintModal } from '../../common/FinancialDocumentPrintModal';
 import { CombinedServiceRequestList } from '../../diagnostics/CombinedServiceRequestList';
 import { SearchableSelect } from '../../common/SearchableSelect';
 import type {
+  Invoice,
   LabOrder,
   Patient,
   RadiologyContrastReadiness,
@@ -315,6 +317,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [labSearch, setLabSearch] = useState('');
   const [labStatusFilter, setLabStatusFilter] = useState<'all' | LabOrder['status']>('all');
   const [printLabOrder, setPrintLabOrder] = useState<LabOrder | null>(null);
+  const [printInvoice, setPrintInvoice] = useState<Invoice | null>(null);
   const [referringPhysicianValue, setReferringPhysicianValue] = useState('');
   const [linkedReferralId, setLinkedReferralId] = useState<string | null>(null);
   const [linkedReferralNumber, setLinkedReferralNumber] = useState('');
@@ -1873,6 +1876,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         onViewImaging={setViewing}
         onCheckInImaging={checkInRadiologyPatient}
         onPrintLab={setPrintLabOrder}
+        onPrintInvoice={setPrintInvoice}
         onDeleteImaging={(order) => {
           void deleteRadiologyOrder(order.id, 'Deleted from the service request table.').then((result) => {
             pushToast(
@@ -2040,6 +2044,15 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
           patient={patients.find((item) => item.id === printLabOrder.patientId)}
           labOrder={printLabOrder}
           onClose={() => setPrintLabOrder(null)}
+        />
+      )}
+      {printInvoice && (
+        <FinancialDocumentPrintModal
+          type="invoice"
+          tenant={currentTenant}
+          invoice={printInvoice}
+          patient={patients.find((item) => item.id === printInvoice.patientId)}
+          onClose={() => setPrintInvoice(null)}
         />
       )}
     </div>

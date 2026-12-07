@@ -22,7 +22,7 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
-import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { FinancialDocumentPrintModal } from '../../common/FinancialDocumentPrintModal';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
 import { FinanceCorrectionModal } from '../../common/FinanceCorrectionModal';
@@ -149,6 +149,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [receiptModal, setReceiptModal] = useState<{ invoice: Invoice; receipt: PaymentReceipt } | null>(null);
+  const [printInvoice, setPrintInvoice] = useState<Invoice | null>(null);
   const [correction, setCorrection] = useState<{
     mode: 'invoice-edit' | 'invoice-delete' | 'receipt-edit' | 'receipt-delete';
     invoice: Invoice;
@@ -973,6 +974,13 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                     <td className="px-4 py-3 text-right font-mono font-bold text-amber-700">{currency} {invoice.balance.toFixed(2)}</td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        <RowAction
+                          variant="ghost"
+                          icon={<Printer className="h-3 w-3" />}
+                          onClick={() => setPrintInvoice(invoice)}
+                          aria-label={`Print invoice ${invoice.invoiceNumber}`}
+                          title="Print invoice / bill"
+                        />
                         {canRecordPayment ? (
                           <RowAction variant="primary" icon={<CreditCard className="h-3 w-3" />} onClick={() => openPayment(invoice)}>Collect</RowAction>
                         ) : null}
@@ -1029,7 +1037,8 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
             </form>
           </div>
         )}
-        {receiptModal && <MedicalReportPrintModal type="receipt" tenant={currentTenant} patient={patients.find((p) => p.id === receiptModal.invoice.patientId)} receiptData={{ ...receiptModal.receipt, invoice: receiptModal.invoice }} onClose={() => setReceiptModal(null)} />}
+        {receiptModal && <FinancialDocumentPrintModal type="receipt" tenant={currentTenant} invoice={receiptModal.invoice} receipt={receiptModal.receipt} patient={patients.find((p) => p.id === receiptModal.invoice.patientId)} onClose={() => setReceiptModal(null)} />}
+        {printInvoice && <FinancialDocumentPrintModal type="invoice" tenant={currentTenant} invoice={printInvoice} patient={patients.find((p) => p.id === printInvoice.patientId)} onClose={() => setPrintInvoice(null)} />}
         {correction && (
           <FinanceCorrectionModal
             mode={correction.mode}
@@ -1163,7 +1172,8 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
             onPageSizeChange={receiptPagination.setPageSize}
           />
         </div>
-        {receiptModal && <MedicalReportPrintModal type="receipt" tenant={currentTenant} patient={patients.find((p) => p.id === receiptModal.invoice.patientId)} receiptData={{ ...receiptModal.receipt, invoice: receiptModal.invoice }} onClose={() => setReceiptModal(null)} />}
+        {receiptModal && <FinancialDocumentPrintModal type="receipt" tenant={currentTenant} invoice={receiptModal.invoice} receipt={receiptModal.receipt} patient={patients.find((p) => p.id === receiptModal.invoice.patientId)} onClose={() => setReceiptModal(null)} />}
+        {printInvoice && <FinancialDocumentPrintModal type="invoice" tenant={currentTenant} invoice={printInvoice} patient={patients.find((p) => p.id === printInvoice.patientId)} onClose={() => setPrintInvoice(null)} />}
         {correction && (
           <FinanceCorrectionModal
             mode={correction.mode}

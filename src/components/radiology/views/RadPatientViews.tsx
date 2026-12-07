@@ -17,6 +17,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RowAction } from '../../common/RowAction';
+import { FinancialDocumentPrintModal } from '../../common/FinancialDocumentPrintModal';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
@@ -75,6 +76,7 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
 
   const [printOrder, setPrintOrder] = useState<RadiologyOrder | null>(null);
   const [paystackInvoice, setPaystackInvoice] = useState<Invoice | null>(null);
+  const [printInvoice, setPrintInvoice] = useState<Invoice | null>(null);
   const [historySearch, setHistorySearch] = useState('');
   const [historyStatus, setHistoryStatus] = useState('all');
   const [paymentSearch, setPaymentSearch] = useState('');
@@ -612,19 +614,24 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700">{currentTenant.currency} {inv.amountPaid.toFixed(2)}</td>
                     <td className="py-3 px-4 text-right font-mono font-bold tabular-nums">{currentTenant.currency} {inv.balance.toFixed(2)}</td>
                     <td className="py-3 px-4 text-right">
-                      {inv.balance > 0 ? (
-                        <div className="flex flex-col items-end gap-1">
-                          <RowAction
-                            variant="primary"
-                            onClick={() => setPaystackInvoice(inv)}
-                          >
-                            Pay online
-                          </RowAction>
-                          <span className="text-[9px] text-slate-400">Card, MoMo, bank or USSD via Paystack</span>
-                        </div>
-                      ) : (
-                        <span className="text-emerald-700 font-semibold">Paid in Full</span>
-                      )}
+                      <div className="flex flex-col items-end gap-1">
+                        <RowAction variant="ghost" onClick={() => setPrintInvoice(inv)}>
+                          Print bill
+                        </RowAction>
+                        {inv.balance > 0 ? (
+                          <>
+                            <RowAction
+                              variant="primary"
+                              onClick={() => setPaystackInvoice(inv)}
+                            >
+                              Pay online
+                            </RowAction>
+                            <span className="text-[9px] text-slate-400">Card, MoMo, bank or USSD via Paystack</span>
+                          </>
+                        ) : (
+                          <span className="text-emerald-700 font-semibold">Paid in Full</span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -647,6 +654,15 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
               `Payment verified for ${updatedInvoice.invoiceNumber}. Balance ${currentTenant.currency} ${updatedInvoice.balance.toFixed(2)}.`
             );
           }}
+        />
+      )}
+      {printInvoice && (
+        <FinancialDocumentPrintModal
+          type="invoice"
+          tenant={currentTenant}
+          invoice={printInvoice}
+          patient={activePatient}
+          onClose={() => setPrintInvoice(null)}
         />
       )}
     </div>

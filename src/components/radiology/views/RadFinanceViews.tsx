@@ -15,7 +15,7 @@ import { RadiologyNavMenu } from '../../../types/radiology';
 import { Invoice, PaymentMethod, PaymentReceipt } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
-import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { FinancialDocumentPrintModal } from '../../common/FinancialDocumentPrintModal';
 import { FinanceCorrectionModal } from '../../common/FinanceCorrectionModal';
 import { StaffCompensationView } from '../../compensation/StaffCompensationView';
 import { AccountingView } from '../../finance/AccountingView';
@@ -77,6 +77,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   const [payMethod, setPayMethod] = useState<PaymentMethod>('momo_mtn');
   const [momoPhone, setMomoPhone] = useState('');
   const [receiptModal, setReceiptModal] = useState<{ invoice: Invoice; receipt: PaymentReceipt } | null>(null);
+  const [printInvoice, setPrintInvoice] = useState<Invoice | null>(null);
   const [correction, setCorrection] = useState<{
     mode: 'invoice-edit' | 'invoice-delete' | 'receipt-edit' | 'receipt-delete';
     invoice: Invoice;
@@ -468,6 +469,13 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                           ) : (
                             <span className="text-[10px] font-semibold text-emerald-700">Settled</span>
                           )}
+                          <RowAction
+                            variant="ghost"
+                            icon={<Printer className="h-3 w-3" />}
+                            onClick={() => setPrintInvoice(inv)}
+                          >
+                            Print
+                          </RowAction>
                           {canAdministerFinance && (
                             <>
                               <RowAction
@@ -826,12 +834,22 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
         </div>
 
         {receiptModal && (
-          <MedicalReportPrintModal
+          <FinancialDocumentPrintModal
             type="receipt"
             tenant={currentTenant}
+            invoice={receiptModal.invoice}
+            receipt={receiptModal.receipt}
             patient={patients.find((p) => p.id === receiptModal.invoice.patientId)}
-            receiptData={{ ...receiptModal.receipt, invoice: receiptModal.invoice }}
             onClose={() => setReceiptModal(null)}
+          />
+        )}
+        {printInvoice && (
+          <FinancialDocumentPrintModal
+            type="invoice"
+            tenant={currentTenant}
+            invoice={printInvoice}
+            patient={patients.find((p) => p.id === printInvoice.patientId)}
+            onClose={() => setPrintInvoice(null)}
           />
         )}
         {correction && (

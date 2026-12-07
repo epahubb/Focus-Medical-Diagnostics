@@ -1119,6 +1119,14 @@ test('Horos launch links encode the study identifiers', async () => {
   assert.equal(custom, 'horos://openStudy?uid=1.2.3.4&patient=Ama%20Mensah');
 });
 
+test('invoice verification codes follow the public verification format', async () => {
+  const { buildReportVerificationCode } = await import('../src/utils/reportSecurity.ts');
+  const code = buildReportVerificationCode('INV', 'INV-2026-5501', 'EPH');
+  assert.match(code, /^TCV-INV-INV-2026-5501-[0-9A-F]{6}$/);
+  assert.equal(code, buildReportVerificationCode('INV', 'INV-2026-5501', 'EPH'));
+  assert.notEqual(code, buildReportVerificationCode('INV', 'INV-2026-5502', 'EPH'));
+});
+
 const eligibilityPatient = (overrides: Partial<Patient> = {}): Patient => ({
   id: 'pat-eligibility',
   tenantId: 'tenant-eligibility',

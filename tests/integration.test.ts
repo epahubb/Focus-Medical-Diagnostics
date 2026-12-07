@@ -1831,11 +1831,12 @@ test('27 receipt verification QR resolves to a verified payment receipt', async 
   const { buildReportVerificationCode } = await import('../src/utils/reportSecurity.ts');
   const admin = await login('orgadmin@teapcare.test');
   const invoiceId = `inv-qr-${Date.now()}`;
+  const invoiceNumber = `INV-QR-${Date.now()}`;
   const created = await admin.post('/api/invoices', {
     id: invoiceId,
     tenantId: 'tenant-epahubb',
     branchId: 'br-epahubb-main',
-    invoiceNumber: `INV-QR-${Date.now()}`,
+    invoiceNumber,
     patientId: 'pat-test-link',
     patientName: 'Yaa Asantewaa',
     items: [
@@ -1881,6 +1882,18 @@ test('27 receipt verification QR resolves to a verified payment receipt', async 
   assert.equal(body.verified, true);
   assert.equal(body.documentType, 'Payment receipt');
   assert.equal(body.referenceNumber, receipt.receiptNumber);
+
+  const invoiceCode = buildReportVerificationCode('INV', invoiceNumber, tenant.code);
+  const invoiceVerified = await fetch(
+    `${base}/api/public/verify-report?code=${encodeURIComponent(invoiceCode)}`
+  );
+  const invoiceText = await invoiceVerified.text();
+  assert.equal(invoiceVerified.status, 200, invoiceText);
+  const invoiceBody = JSON.parse(invoiceText);
+  assert.equal(invoiceBody.verified, true);
+  assert.equal(invoiceBody.documentType, 'Invoice / bill');
+  assert.equal(invoiceBody.referenceNumber, invoiceNumber);
+  assert.equal(invoiceBody.balance, 0);
 });
 
 test('28 referring physicians receive the imaging catalogue for referrals', async () => {

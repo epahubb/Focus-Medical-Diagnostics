@@ -25,7 +25,7 @@ export function computeDeterministicHexDigest(input: string): string {
   return parts.map((n) => n.toString(16).padStart(8, '0')).join('').toUpperCase();
 }
 
-export function buildReportVerificationCode(prefix: 'LAB' | 'RAD' | 'RX' | 'RCP', referenceNumber: string, tenantCode?: string): string {
+export function buildReportVerificationCode(prefix: 'LAB' | 'RAD' | 'RX' | 'RCP' | 'INV', referenceNumber: string, tenantCode?: string): string {
   const cleanRef = (referenceNumber || 'REF').replace(/[^A-Z0-9-]/gi, '').toUpperCase();
   const cleanTenant = (tenantCode || 'TC').replace(/[^A-Z0-9]/gi, '').slice(0, 6).toUpperCase();
   const check = computeDeterministicHexDigest(`${prefix}|${cleanTenant}|${cleanRef}`).slice(0, 6);

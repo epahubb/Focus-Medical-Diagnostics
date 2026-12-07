@@ -21,6 +21,7 @@ interface Props {
   onPrintLab: (order: LabOrder) => void;
   onDeleteImaging?: (order: RadiologyOrder) => void;
   onDeleteLab?: (order: LabOrder) => void;
+  onPrintInvoice?: (invoice: Invoice) => void;
 }
 
 const PAGE_SIZE = 10;
@@ -83,7 +84,8 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
   onCheckInImaging,
   onPrintLab,
   onDeleteImaging,
-  onDeleteLab
+  onDeleteLab,
+  onPrintInvoice
 }) => {
   const [search, setSearch] = useState(initialSearch);
   const [typeFilter, setTypeFilter] = useState<'all' | ServiceType>('all');
@@ -297,6 +299,15 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
                       )}
                       {row.labOrder && !['verified', 'delivered', 'cancelled'].includes(row.labOrder.status) && (
                         <span className="text-[9px] text-slate-400">In laboratory workflow</span>
+                      )}
+                      {row.invoice && onPrintInvoice && (
+                        <RowAction
+                          variant="ghost"
+                          icon={<Printer className="h-3 w-3" />}
+                          onClick={() => onPrintInvoice(row.invoice!)}
+                        >
+                          Bill
+                        </RowAction>
                       )}
                       {row.imagingOrder && onDeleteImaging && (
                         <SuperAdminDeleteButton

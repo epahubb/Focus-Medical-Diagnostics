@@ -1451,7 +1451,7 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
     // New codes are 20 Crockford characters. The looser tail accepts legacy
     // stored codes so previously issued documents remain verifiable, but no
     // reference-number derivation is performed here.
-    if (!/^TCV-(LAB|RAD|RX|RCP)-[0-9A-Z-]{8,80}$/.test(rawCode)) {
+    if (!/^TCV-(LAB|RAD|RX|RCP|INV)-[0-9A-Z-]{8,80}$/.test(rawCode)) {
       sendError(
         res,
         400,
@@ -1710,6 +1710,52 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
               patient: patientRows[0]
                 ? { name: maskPatientName(patientRows[0].firstName, patientRows[0].lastName) }
                 : undefined
+            });
+            return;
+          }
+        }
+      }
+    }
+
+    // Invoices and bills carry a deterministic invoice verification code so a
+    // patient or auditor can confirm the amount and status held by the facility.
+    if (rawCode.startsWith('TCV-INV-')) {
+      const reference = rawCode.slice(8, rawCode.lastIndexOf('-'));
+      if (reference) {
+        const invoiceRows = await db
+          .select()
+          .from(invoices)
+          .where(eq(invoices.invoiceNumber, reference))
+          .limit(1);
+        const invoice = invoiceRows[0];
+        if (invoice) {
+          const [tenantRows, patientRows] = await Promise.all([
+            db.select().from(tenants).where(eq(tenants.id, invoice.tenantId)).limit(1),
+            invoice.patientId
+              ? db.select().from(patients).where(eq(patients.id, invoice.patientId)).limit(1)
+              : Promise.resolve([])
+          ]);
+          const expectedCode = buildReportVerificationCode(
+            'INV',
+            invoice.invoiceNumber,
+            tenantRows[0]?.code || ''
+          );
+          if (expectedCode === rawCode) {
+            res.json({
+              verified: true,
+              integrityStatus: 'AUTHENTIC',
+              message: 'The invoice code matches the billing record held by the issuing facility.',
+              documentType: 'Invoice / bill',
+              referenceNumber: invoice.invoiceNumber,
+              status: invoice.status,
+              issuedAt: invoice.createdAt,
+              facility: facilityInfo(tenantRows[0]),
+              patient: patientRows[0]
+                ? { name: maskPatientName(patientRows[0].firstName, patientRows[0].lastName) }
+                : undefined,
+              amount: invoice.total,
+              amountPaid: invoice.amountPaid,
+              balance: invoice.balance
             });
             return;
           }
