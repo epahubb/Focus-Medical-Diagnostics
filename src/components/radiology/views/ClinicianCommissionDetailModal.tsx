@@ -30,7 +30,7 @@ const money = (currency: string, value: number) => `${currency} ${value.toFixed(
 const statusLabel = (status: string | undefined) => {
   if (status === 'paid') return 'Paid';
   if (status === 'earned') return 'Earned';
-  return 'Pending';
+  return 'Awaiting payment';
 };
 
 const statusStyle = (status: string | undefined) => {

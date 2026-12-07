@@ -232,7 +232,7 @@ export const ReferralsCommissionsView: React.FC = () => {
     0
   );
   const outstanding = tenantReferrals.reduce((sum, referral) => {
-    if ((referral.commissionStatus || 'pending') === 'paid') return sum;
+    if (referral.commissionStatus !== 'earned') return sum;
     return sum + (referral.commissionAmount || 0);
   }, 0);
   const paid = tenantReferrals
@@ -458,7 +458,7 @@ export const ReferralsCommissionsView: React.FC = () => {
     {
       label: 'Commission earned',
       value: `${currentTenant.currency} ${commissionEarned.toFixed(2)}`,
-      hint: `Outstanding ${currentTenant.currency} ${outstanding.toFixed(2)} · all facility referrals`,
+      hint: `Outstanding ${currentTenant.currency} ${outstanding.toFixed(2)} · earned after full payment`,
       showDetail: true
     },
     {
@@ -570,7 +570,7 @@ export const ReferralsCommissionsView: React.FC = () => {
       <div className="order-3 grid grid-cols-1 gap-4 xl:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <h3 className="text-sm font-bold text-slate-900">Commission by status</h3>
-          <p className="text-[11px] text-slate-500">Value currently pending, earned and paid.</p>
+          <p className="text-[11px] text-slate-500">Value awaiting payment, earned and paid.</p>
           <div className="mt-4 space-y-3">
             {commissionStatusTotals.map((item) => (
               <div key={item.status}>
@@ -622,6 +622,9 @@ export const ReferralsCommissionsView: React.FC = () => {
       <div className="order-4 flex flex-col gap-4">
         <div className="order-2 space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
           <h3 className="border-b border-slate-100 pb-3 text-sm font-bold text-slate-900">Commission policy</h3>
+          <p className="text-[11px] text-slate-500">
+            Commission is earned only after the patient has fully paid the invoice and a receipt exists. Pending commissions revert automatically if a receipt is later removed.
+          </p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Calculation mode</label>
@@ -807,7 +810,7 @@ export const ReferralsCommissionsView: React.FC = () => {
               onChange: (value) => setStatusFilter(value as typeof statusFilter),
               options: [
                 { value: 'all', label: 'All commission states' },
-                { value: 'pending', label: 'Pending' },
+                { value: 'pending', label: 'Awaiting payment' },
                 { value: 'earned', label: 'Earned' },
                 { value: 'paid', label: 'Paid' }
               ]
@@ -995,7 +998,7 @@ export const ReferralsCommissionsView: React.FC = () => {
                               : 'bg-slate-100 text-slate-500'
                           }`}
                         >
-                          {status}
+                          {status === 'pending' ? 'Awaiting payment' : status}
                         </span>
                         {status === 'paid' && latestPayout && (
                           <div className="mt-1 text-[9px] font-medium text-slate-500">

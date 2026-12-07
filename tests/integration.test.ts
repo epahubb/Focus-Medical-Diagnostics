@@ -1684,8 +1684,18 @@ test('25 walk-in service requests record a referral commission', async () => {
     ]
   });
   assert.equal(referral.status, 201, JSON.stringify(referral.body));
-  assert.equal(referral.body.referral.commissionStatus, 'earned');
+  assert.equal(
+    referral.body.referral.commissionStatus,
+    'pending',
+    'a commission stays unearned until the patient settles the invoice'
+  );
   assert.ok(referral.body.referral.commissionAmount >= 0);
+
+  const payment = await receptionist.post(`/api/invoices/${invoiceId}/payments`, {
+    amount: 120,
+    method: 'cash'
+  });
+  assert.equal(payment.status, 201, JSON.stringify(payment.body));
 
   const duplicate = await receptionist.post('/api/staff/referrals', {
     physicianUserId: 'usr-test-physician',
@@ -1721,6 +1731,44 @@ test('25 walk-in service requests record a referral commission', async () => {
   );
   assert.ok(stored, 'commission must be visible in the referral commission table');
   assert.equal(stored.invoiceId, invoiceId);
+  assert.equal(
+    stored.commissionStatus,
+    'earned',
+    'the commission is earned once the invoice is fully paid and a receipt exists'
+  );
+
+  const facilityAdmin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const reversedReceipt = await facilityAdmin.request(
+    'DELETE',
+    `/api/invoices/${invoiceId}/payments/${payment.body.receipt.id}`,
+    { reason: 'Testing commission reversal after receipt removal' }
+  );
+  assert.equal(reversedReceipt.status, 200, JSON.stringify(reversedReceipt.body));
+
+  const afterReversal = await receptionist.get('/api/bootstrap');
+  const reverted = afterReversal.body.physicianReferrals.find(
+    (item: any) => item.id === referral.body.referral.id
+  );
+  assert.equal(
+    reverted.commissionStatus,
+    'pending',
+    'removing the receipt must revert an unpaid commission to pending'
+  );
+
+  const replay = await receptionist.post(`/api/invoices/${invoiceId}/payments`, {
+    amount: 120,
+    method: 'cash'
+  });
+  assert.equal(replay.status, 201, JSON.stringify(replay.body));
+  const afterReplay = await receptionist.get('/api/bootstrap');
+  const reEarned = afterReplay.body.physicianReferrals.find(
+    (item: any) => item.id === referral.body.referral.id
+  );
+  assert.equal(
+    reEarned.commissionStatus,
+    'earned',
+    'paying the invoice again must re-earn the commission'
+  );
 
   const deniedDelete = await receptionist.request(
     'DELETE',
@@ -1732,7 +1780,6 @@ test('25 walk-in service requests record a referral commission', async () => {
     'referral deletion is exclusive to the platform super administrator'
   );
 
-  const facilityAdmin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const deleted = await facilityAdmin.request(
     'DELETE',
     `/api/physician/referrals/${encodeURIComponent(referral.body.referral.id)}`

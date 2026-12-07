@@ -44,7 +44,7 @@ function progressStyle(status: ReferralProgress): string {
 function commissionLabel(status: string | undefined): string {
   if (status === 'paid') return 'Paid';
   if (status === 'earned') return 'Earned';
-  return 'Processing';
+  return 'Awaiting payment';
 }
 
 function commissionStyle(status: string | undefined): string {
@@ -415,7 +415,7 @@ export const ReferringMyReferralsView: React.FC = () => {
                           </td>
                           <td className="px-4 py-3 text-right">
                             {commissionStatus === 'processing' ? (
-                              <div className="text-[11px] font-bold uppercase text-sky-700">Processing</div>
+                              <div className="text-[11px] font-bold uppercase text-sky-700">Awaiting payment</div>
                             ) : (
                               <div className="font-mono font-bold text-emerald-700">
                                 {currentTenant.currency} {(referral.commissionAmount || 0).toFixed(2)}
@@ -448,14 +448,14 @@ export const ReferringMyReferralsView: React.FC = () => {
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Earned (unpaid)</div>
               <div className="mt-1 text-2xl font-extrabold tabular-nums text-emerald-700">{money(earnedUnpaidTotal)}</div>
-              <div className="mt-1 text-[11px] text-slate-500">Invoice created, awaiting payout</div>
+              <div className="mt-1 text-[11px] text-slate-500">Invoice fully paid, awaiting payout</div>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Processing</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Awaiting payment</div>
               <div className="mt-1 text-2xl font-extrabold tabular-nums text-amber-700">
                 {processingCount} referral{processingCount === 1 ? '' : 's'}
               </div>
-              <div className="mt-1 text-[11px] text-slate-500">Commission hidden until the invoice exists</div>
+              <div className="mt-1 text-[11px] text-slate-500">Commission hidden until the invoice is fully paid</div>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Paid</div>
@@ -593,7 +593,7 @@ export const ReferringMyReferralsView: React.FC = () => {
                     onChange: setCommissionStatus,
                     options: [
                       { value: 'all', label: 'All statuses' },
-                      { value: 'processing', label: 'Processing' },
+                      { value: 'processing', label: 'Awaiting payment' },
                       { value: 'earned', label: 'Earned' },
                       { value: 'paid', label: 'Paid' }
                     ]
@@ -665,7 +665,7 @@ export const ReferringMyReferralsView: React.FC = () => {
                           {line.hasAmount ? (
                             <span className="text-emerald-700">{money(line.commission)}</span>
                           ) : (
-                            <span className="text-[10px] uppercase text-sky-700">Processing</span>
+                            <span className="text-[10px] uppercase text-sky-700">Awaiting payment</span>
                           )}
                         </td>
                         <td className="px-4 py-3 text-center">
@@ -725,7 +725,7 @@ export const ReferringMyReferralsView: React.FC = () => {
                 <div className="rounded-xl bg-slate-50 p-3">
                   <div className="text-[10px] font-bold uppercase text-slate-400">Commission</div>
                   {selectedCommissionStatus === 'processing' ? (
-                    <div className="mt-1 text-[11px] font-bold uppercase text-sky-700">Processing</div>
+                    <div className="mt-1 text-[11px] font-bold uppercase text-sky-700">Awaiting payment</div>
                   ) : (
                     <div className="mt-1 font-mono text-sm font-bold text-emerald-700">
                       {money(selected.commissionAmount || 0)}
@@ -739,7 +739,7 @@ export const ReferringMyReferralsView: React.FC = () => {
                       ? 'settled'
                       : selectedCommissionStatus === 'earned'
                       ? 'ready for finance payout'
-                      : 'awaiting invoice creation'}
+                      : 'awaiting full payment'}
                   </div>
                 </div>
               </div>
@@ -784,8 +784,8 @@ export const ReferringMyReferralsView: React.FC = () => {
                       {selectedCommissionStatus === 'paid'
                         ? 'Commission paid'
                         : selectedCommissionStatus === 'earned'
-                        ? 'Earned when the invoice was created; awaiting finance payout'
-                        : 'Processing — waiting for the referral invoice to be created'}
+                        ? 'Earned after full payment; awaiting finance payout'
+                        : 'Awaiting payment — commission is earned when the invoice is fully paid'}
                     </div>
                   </div>
                 </div>
@@ -794,8 +794,8 @@ export const ReferringMyReferralsView: React.FC = () => {
                   <div className="text-[10px] font-bold uppercase text-slate-400">Commission calculation</div>
                   {selectedCommissionStatus === 'processing' ? (
                     <div className="mt-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-[11px] text-sky-800">
-                      Commission amount and composition stay hidden until the facility creates the invoice for this
-                      referral.
+                      Commission amount and composition stay hidden until the invoice for this referral is
+                      fully paid.
                     </div>
                   ) : selected.commissionBreakdown && selected.commissionBreakdown.length > 0 ? (
                     <div className="mt-2 space-y-1">

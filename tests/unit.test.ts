@@ -718,28 +718,45 @@ test('facility geolocation validates coordinates and orders facilities by distan
   assert.equal(geo.formatDistanceKm(12.34), '12.3 km');
 });
 
-test('referral commission stays processing until the patient invoice exists', async () => {
+test('referral commission stays processing until the invoice is fully paid', async () => {
   const { resolveReferralCommissionStatus } = await import('../src/utils/referralCommission.ts');
-  const earnedWithoutInvoice = { invoiceId: 'inv-missing', commissionStatus: 'earned' as const };
-  assert.equal(resolveReferralCommissionStatus(earnedWithoutInvoice, []), 'processing');
+  const earnedReferral = { invoiceId: 'inv-1', commissionStatus: 'earned' as const };
+  const settledInvoice = {
+    id: 'inv-1',
+    amountPaid: 120,
+    balance: 0,
+    payments: [{ id: 'rcp-1' }]
+  };
+
   assert.equal(
-    resolveReferralCommissionStatus(earnedWithoutInvoice, [{ id: 'inv-other' }]),
+    resolveReferralCommissionStatus(earnedReferral, [{ id: 'inv-1', amountPaid: 0, balance: 120, payments: [] }]),
     'processing',
-    'another patient invoice must not mark the commission earned'
+    'an invoice without a receipt has not earned commission'
   );
   assert.equal(
-    resolveReferralCommissionStatus(earnedWithoutInvoice, [{ id: 'inv-missing' }]),
-    'earned'
+    resolveReferralCommissionStatus(earnedReferral, [{ id: 'inv-1', amountPaid: 60, balance: 60, payments: [{ id: 'rcp-1' }] }]),
+    'processing',
+    'a partial payment is not enough to earn commission'
   );
   assert.equal(
-    resolveReferralCommissionStatus({ ...earnedWithoutInvoice, commissionStatus: 'paid' }, []),
+    resolveReferralCommissionStatus(earnedReferral, [{ id: 'inv-other', amountPaid: 120, balance: 0, payments: [{ id: 'rcp-2' }] }]),
+    'processing',
+    'another invoice must not settle the referral'
+  );
+  assert.equal(
+    resolveReferralCommissionStatus(earnedReferral, [settledInvoice]),
+    'earned',
+    'a fully paid invoice with a receipt earns the commission'
+  );
+  assert.equal(
+    resolveReferralCommissionStatus({ ...earnedReferral, commissionStatus: 'paid' }, []),
     'paid',
     'an already settled commission remains paid'
   );
   assert.equal(
-    resolveReferralCommissionStatus({ ...earnedWithoutInvoice, commissionStatus: 'pending' }, [{ id: 'inv-missing' }]),
+    resolveReferralCommissionStatus({ ...earnedReferral, commissionStatus: 'pending' }, [settledInvoice]),
     'processing',
-    'an invoice that is created before finance earns the commission is still processing'
+    'the status only becomes earned once the commission engine records it'
   );
 });
 

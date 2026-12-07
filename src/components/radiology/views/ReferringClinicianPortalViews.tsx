@@ -261,7 +261,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
             <h3 className="text-sm font-bold text-slate-900">Commission position</h3>
             <div className="mt-3 space-y-2 text-xs">
               <div className="flex justify-between rounded-xl bg-emerald-50 px-3 py-2.5"><span className="text-emerald-800">Earned (unpaid)</span><span className="font-mono font-bold text-emerald-800">{currentTenant.currency} {commissionEarnedUnpaid.toFixed(2)}</span></div>
-              <div className="flex justify-between rounded-xl bg-amber-50 px-3 py-2.5"><span className="text-amber-800">Processing</span><span className="font-mono font-bold text-amber-800">{commissionProcessingCount} referral{commissionProcessingCount === 1 ? '' : 's'}</span></div>
+              <div className="flex justify-between rounded-xl bg-amber-50 px-3 py-2.5"><span className="text-amber-800">Awaiting payment</span><span className="font-mono font-bold text-amber-800">{commissionProcessingCount} referral{commissionProcessingCount === 1 ? '' : 's'}</span></div>
               <div className="flex justify-between rounded-xl bg-sky-50 px-3 py-2.5"><span className="text-sky-800">Paid</span><span className="font-mono font-bold text-sky-800">{currentTenant.currency} {commissionPaid.toFixed(2)}</span></div>
               <div className="flex justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5"><span className="font-semibold text-slate-600">Lifetime earned</span><span className="font-mono font-bold text-slate-900">{currentTenant.currency} {commissionEarned.toFixed(2)}</span></div>
             </div>
@@ -285,7 +285,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs">
             Earned: <strong className="font-mono text-emerald-700">{currentTenant.currency} {commissionEarned.toFixed(2)}</strong>
             <span className="mx-2 text-slate-300">|</span>
-            Processing: <strong className="font-mono text-amber-700">{commissionProcessingCount} referral{commissionProcessingCount === 1 ? '' : 's'}</strong>
+            Awaiting payment: <strong className="font-mono text-amber-700">{commissionProcessingCount} referral{commissionProcessingCount === 1 ? '' : 's'}</strong>
           </div>
         </div>
         {!approvedAffiliation && (

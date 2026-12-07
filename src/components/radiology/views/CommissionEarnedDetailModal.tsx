@@ -229,8 +229,9 @@ export const CommissionEarnedDetailModal: React.FC<CommissionEarnedDetailModalPr
           </div>
 
           <p className="text-[10px] text-slate-500">
-            This detail lists only procedures with earned or paid commission. Pending referrals are
-            excluded until their commission is earned.
+            This detail lists only procedures with earned or paid commission. A commission is earned
+            only when the patient has fully paid the invoice and a receipt exists; pending referrals
+            remain excluded until then.
           </p>
         </div>
       </div>

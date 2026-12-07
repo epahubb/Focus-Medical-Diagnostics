@@ -227,8 +227,11 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   }, [tenantPayments]);
 
   const referralCommissions = physicianReferrals.filter((referral) => referral.tenantId === currentTenant.id);
-  const commissionPending = referralCommissions
-    .filter((referral) => (referral.commissionStatus || 'pending') !== 'paid')
+  const commissionAwaiting = referralCommissions
+    .filter((referral) => (referral.commissionStatus || 'pending') === 'pending')
+    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+  const commissionEarned = referralCommissions
+    .filter((referral) => referral.commissionStatus === 'earned')
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
   const commissionPaid = referralCommissions
     .filter((referral) => referral.commissionStatus === 'paid')
@@ -647,8 +650,8 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
         <TableSummaryCards
           cards={[
             { label: 'Commission lines', value: referralCommissions.length, hint: `${filteredReferrals.length} in view`, tone: 'neutral' },
-            { label: 'Pending', value: pendingCommissionCount, hint: `${currency} ${commissionPending.toFixed(2)} awaiting`, tone: 'warning' },
-            { label: 'Earned', value: earnedCommissionCount, hint: 'Ready to settle', tone: 'info' },
+            { label: 'Awaiting payment', value: pendingCommissionCount, hint: `${currency} ${commissionAwaiting.toFixed(2)} awaiting`, tone: 'warning' },
+            { label: 'Earned', value: earnedCommissionCount, hint: `${currency} ${commissionEarned.toFixed(2)} ready to settle`, tone: 'info' },
             { label: 'Paid', value: `${currency} ${commissionPaid.toFixed(2)}`, hint: 'Settled to date', tone: 'success' }
           ]}
         />
@@ -663,7 +666,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
               value: referralStatusFilter,
               options: [
                 { value: 'all', label: 'All statuses' },
-                { value: 'pending', label: 'Pending' },
+                { value: 'pending', label: 'Awaiting payment' },
                 { value: 'earned', label: 'Earned' },
                 { value: 'paid', label: 'Paid' }
               ],
@@ -766,7 +769,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                         <td className="px-4 py-3 text-right font-mono text-slate-700">{currency} {(referral.totalCost || 0).toFixed(2)}</td>
                         <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">{currency} {(referral.commissionAmount || 0).toFixed(2)}</td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase ${status === 'paid' ? 'bg-emerald-50 text-emerald-700' : status === 'earned' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>{status}</span>
+                          <span className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase ${status === 'paid' ? 'bg-emerald-50 text-emerald-700' : status === 'earned' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>{status === 'pending' ? 'Awaiting payment' : status}</span>
                         </td>
                         <td className="px-4 py-3 text-right">
                           {status === 'earned' ? (

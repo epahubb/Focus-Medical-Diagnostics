@@ -1,7 +1,7 @@
 ﻿import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import dicomParser from 'dicom-parser';
-import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, like, ne, sql } from 'drizzle-orm';
 import { adminDb, db, databaseHealthCheck } from '../db/index.ts';
 import { ensureDbReady, resetDatabaseToClean, resetDatabaseToSeed } from '../db/init.ts';
 import {
@@ -10,6 +10,7 @@ import {
   facilityInvitations,
   facilityMessages,
   invoices,
+  journalEntries,
   labOrders,
   lisState,
   localPacsNodes,
@@ -201,6 +202,7 @@ import {
   getAccountingOverview,
   postCommissionEarned,
   postCommissionPaid,
+  postCommissionReversed,
   postInvoiceAdjusted,
   postInvoiceCreated,
   postInvoiceReversed,
@@ -6000,14 +6002,14 @@ apiRouter.patch('/physician/affiliations/:id', async (req: Request, res: Respons
 });
 
 /**
- * Referral commission is earned as soon as the referral invoice exists.
- * Payment collection and procedure completion no longer gate the commission;
- * they remain visible for reconciliation, while finance approval still gates
- * the actual payout. Once paid, the status is never downgraded automatically.
+ * A referral commission is only earned once the referred patient has fully
+ * settled the invoice and at least one receipt exists. Partial payments and
+ * invoices without receipts remain pending. If a receipt is later removed or
+ * reduced so the invoice is no longer fully paid, an unpaid commission reverts
+ * to pending and its journal entry is reversed. A paid commission is never
+ * downgraded automatically.
  */
 async function syncReferralCommission(referral: typeof physicianReferrals.$inferSelect): Promise<void> {
-  if (referral.commissionStatus === 'paid') return;
-
   const [orderRows, labRows, invoiceRows] = await Promise.all([
     referral.radiologyOrderId
       ? db.select().from(radiologyOrders).where(eq(radiologyOrders.id, referral.radiologyOrderId)).limit(1)
@@ -6023,8 +6025,31 @@ async function syncReferralCommission(referral: typeof physicianReferrals.$infer
   const radiologyOrder = orderRows[0];
   const labOrder = labRows[0];
   const invoice = invoiceRows[0];
-  const invoiceCreated = Boolean(invoice);
-  const nextStatus: 'pending' | 'earned' = invoiceCreated ? 'earned' : 'pending';
+  const invoiceFullyPaid =
+    Boolean(invoice) &&
+    (invoice?.payments?.length || 0) > 0 &&
+    Number(invoice?.amountPaid || 0) > 0 &&
+    Number(invoice?.balance || 0) <= 0.01;
+
+  if (referral.commissionStatus === 'paid') {
+    if (!invoiceFullyPaid) {
+      await db.insert(auditLogs).values({
+        id: `log-comm-review-${crypto.randomUUID()}`,
+        tenantId: referral.tenantId,
+        userName: 'Commission engine',
+        role: 'System',
+        module: 'Referral Commissions',
+        action: 'Paid Commission Needs Review',
+        details: `${referral.referralNumber}: commission of ${referral.commissionAmount || 0} was already paid, but invoice ${
+          invoice?.invoiceNumber || 'not linked'
+        } now has a balance of ${invoice?.balance ?? 'n/a'}. The paid commission was left unchanged for manual review.`,
+        timestamp: new Date().toISOString()
+      });
+    }
+    return;
+  }
+
+  const nextStatus: 'pending' | 'earned' = invoiceFullyPaid ? 'earned' : 'pending';
   if (nextStatus === referral.commissionStatus) return;
 
   await db
@@ -6033,7 +6058,34 @@ async function syncReferralCommission(referral: typeof physicianReferrals.$infer
     .where(eq(physicianReferrals.id, referral.id));
 
   if (nextStatus === 'earned') {
+    const reversals = await db
+      .select({ id: journalEntries.id })
+      .from(journalEntries)
+      .where(
+        and(
+          eq(journalEntries.tenantId, referral.tenantId),
+          eq(journalEntries.sourceType, 'commission_reversed'),
+          like(journalEntries.sourceId, `${referral.id}:reverse:%`)
+        )
+      );
     await postCommissionEarned({
+      tenantId: referral.tenantId,
+      referralId: referral.id,
+      referralNumber: referral.referralNumber,
+      physicianName: referral.physicianName,
+      amount: referral.commissionAmount || 0,
+      createdBy: 'Commission engine',
+      cycle: reversals.length + 1
+    });
+    await autoPayoutReferralCommission(
+      { ...referral, commissionStatus: 'earned' } as unknown as PhysicianReferral,
+      'Commission engine'
+    );
+  } else if (referral.commissionStatus === 'earned') {
+    // The invoice was fully paid when the commission was earned, but a receipt
+    // has since been deleted or reduced. Reverse the unpaid commission so the
+    // ledger matches the money actually collected.
+    await postCommissionReversed({
       tenantId: referral.tenantId,
       referralId: referral.id,
       referralNumber: referral.referralNumber,
@@ -6041,10 +6093,6 @@ async function syncReferralCommission(referral: typeof physicianReferrals.$infer
       amount: referral.commissionAmount || 0,
       createdBy: 'Commission engine'
     });
-    await autoPayoutReferralCommission(
-      { ...referral, commissionStatus: 'earned' } as unknown as PhysicianReferral,
-      'Commission engine'
-    );
   }
 
   await db.insert(auditLogs).values({
@@ -6056,9 +6104,9 @@ async function syncReferralCommission(referral: typeof physicianReferrals.$infer
     action: 'Referral Commission Eligibility Updated',
     details: `${referral.referralNumber}: ${referral.commissionStatus} → ${nextStatus}; invoice ${
       invoice?.invoiceNumber || 'not linked'
-    }; amount ${referral.commissionAmount || 0}; procedure ${
-      radiologyOrder?.status || labOrder?.status || 'not started'
-    }. Commission earned on invoice creation; payout remains subject to finance approval.`,
+    }; balance ${invoice?.balance ?? 'n/a'}; receipts ${invoice?.payments?.length || 0}; amount ${
+      referral.commissionAmount || 0
+    }; procedure ${radiologyOrder?.status || labOrder?.status || 'not started'}. Commission earned only after full payment; payout remains subject to finance approval.`,
     timestamp: new Date().toISOString()
   });
 }
@@ -6548,7 +6596,7 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
         commissionRate: commission.commissionRate,
         commissionAmount: commission.commissionAmount,
         commissionBreakdown: commission.commissionBreakdown,
-        commissionStatus: 'earned',
+        commissionStatus: 'pending',
         appointmentDate: appointmentDate || undefined,
         createdAt: nowIso
       };
@@ -6635,15 +6683,8 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
       createdBy: authUser.name,
       entryDate: result.invoice.createdAt
     });
-    await postCommissionEarned({
-      tenantId: result.referral.tenantId,
-      referralId: result.referral.id,
-      referralNumber: result.referral.referralNumber,
-      physicianName: result.referral.physicianName,
-      amount: result.referral.commissionAmount || 0,
-      createdBy: authUser.name
-    });
-    await autoPayoutReferralCommission(result.referral, authUser.name);
+    // Commission stays pending until the patient settles the invoice. The
+    // payment/receipt endpoint triggers the commission engine.
 
     res.status(201).json({ ok: true, ...result });
   } catch (err) {
@@ -6802,7 +6843,7 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
       commissionRate: commission.commissionRate,
       commissionAmount: commission.commissionAmount,
       commissionBreakdown: commission.commissionBreakdown,
-      commissionStatus: 'earned',
+      commissionStatus: 'pending',
       appointmentDate: asTrimmedString(req.body?.appointmentDate, 60) || undefined,
       createdAt: nowIso
     };
@@ -6828,16 +6869,8 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
         entryDate: invoiceRecord.createdAt
       });
     }
-    await postCommissionEarned({
-      tenantId: referral.tenantId,
-      referralId: referral.id,
-      referralNumber: referral.referralNumber,
-      physicianName: referral.physicianName,
-      amount: referral.commissionAmount || 0,
-      createdBy: authUser.name,
-      entryDate: referral.createdAt
-    });
-    await autoPayoutReferralCommission(referral, authUser.name);
+    // Commission stays pending until the patient settles the invoice. The
+    // payment/receipt endpoint triggers the commission engine.
 
     res.status(201).json({ ok: true, referral });
   } catch (err) {
@@ -9580,6 +9613,8 @@ apiRouter.put('/invoices/:id', async (req: Request, res: Response) => {
       timestamp: new Date().toISOString()
     });
 
+    await syncReferralCommissionForInvoice(id);
+
     res.json({
       ok: true,
       invoice: {
@@ -9897,6 +9932,8 @@ apiRouter.patch('/invoices/:id/payments/:receiptId', async (req: Request, res: R
       timestamp: new Date().toISOString()
     });
 
+    await syncReferralCommissionForInvoice(invoiceId);
+
     res.json({
       ok: true,
       receipt: nextReceipt,
@@ -10026,6 +10063,8 @@ apiRouter.delete('/invoices/:id/payments/:receiptId', async (req: Request, res: 
       details: `Receipt ${receipt.receiptNumber} on invoice ${invoice.invoiceNumber} deleted (${receipt.method}, ${receipt.amount.toFixed(2)}). Reason: ${reason}`,
       timestamp: new Date().toISOString()
     });
+
+    await syncReferralCommissionForInvoice(invoiceId);
 
     res.json({
       ok: true,
@@ -12185,11 +12224,16 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
       const invRows = await db.select().from(invoices).where(eq(invoices.id, existing.invoiceId)).limit(1);
       return (invRows[0] as Invoice | undefined) || undefined;
     })();
-    if (req.body?.commissionStatus === 'earned' && !linkedInvoice) {
+    if (
+      req.body?.commissionStatus === 'earned' &&
+      (!linkedInvoice ||
+        (linkedInvoice.payments?.length || 0) === 0 ||
+        Number(linkedInvoice.balance || 0) > 0.01)
+    ) {
       sendError(
         res,
         409,
-        'A referral commission can only be marked earned after the patient invoice is created.',
+        'A referral commission can only be marked earned after the patient has fully paid the invoice and a receipt exists.',
         'invoice_required'
       );
       return;

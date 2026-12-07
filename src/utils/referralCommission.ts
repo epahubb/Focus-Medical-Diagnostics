@@ -33,12 +33,37 @@ export function hasReferralInvoice(
   return invoices.some((invoice) => invoice.id === referral.invoiceId);
 }
 
+export type ReferralInvoiceSettlementView = {
+  id: string;
+  amountPaid?: number;
+  balance?: number;
+  payments?: unknown[];
+};
+
+/**
+ * A referral invoice only counts as settled when it has at least one receipt,
+ * a positive amount paid and no outstanding balance.
+ */
+export function isReferralInvoiceSettled(
+  referral: Pick<PhysicianReferral, 'invoiceId'>,
+  invoices: ReferralInvoiceSettlementView[]
+): boolean {
+  if (!referral.invoiceId) return false;
+  const invoice = invoices.find((item) => item.id === referral.invoiceId);
+  if (!invoice) return false;
+  return (
+    (invoice.payments?.length || 0) > 0 &&
+    Number(invoice.amountPaid || 0) > 0 &&
+    Number(invoice.balance || 0) <= 0.01
+  );
+}
+
 export function resolveReferralCommissionStatus(
   referral: Pick<PhysicianReferral, 'invoiceId' | 'commissionStatus'>,
-  invoices: Array<Pick<Invoice, 'id'>>
+  invoices: ReferralInvoiceSettlementView[]
 ): ReferralCommissionDisplayStatus {
   if (referral.commissionStatus === 'paid') return 'paid';
-  if (!hasReferralInvoice(referral, invoices)) return 'processing';
+  if (!isReferralInvoiceSettled(referral, invoices)) return 'processing';
   if (referral.commissionStatus === 'earned') return 'earned';
   return 'processing';
 }

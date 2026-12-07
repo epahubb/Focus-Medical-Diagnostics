@@ -396,18 +396,50 @@ export async function postCommissionEarned(params: {
   amount: number;
   createdBy: string;
   entryDate?: string;
+  /** 1 for the first earning cycle; higher values after a reversal. */
+  cycle?: number;
 }) {
   if (params.amount <= 0) return null;
+  const cycle = params.cycle && params.cycle > 1 ? params.cycle : 1;
   return postJournalEntry({
     tenantId: params.tenantId,
     description: `Referral commission ${params.referralNumber} earned by ${params.physicianName}`,
     sourceType: 'commission_earned',
-    sourceId: params.referralId,
+    sourceId: cycle > 1 ? `${params.referralId}:earned:${cycle}` : params.referralId,
     createdBy: params.createdBy,
     entryDate: params.entryDate,
     lines: [
       { accountCode: '5000', debit: params.amount, memo: 'Physician commission expense' },
       { accountCode: '2100', credit: params.amount, memo: 'Commission payable' }
+    ]
+  });
+}
+
+/**
+ * Reverse a previously earned commission when the invoice is no longer fully
+ * paid (for example after a receipt is deleted or reduced). The amount is moved
+ * back out of commission payable and expense until the invoice settles again.
+ */
+export async function postCommissionReversed(params: {
+  tenantId: string;
+  referralId: string;
+  referralNumber: string;
+  physicianName: string;
+  amount: number;
+  createdBy: string;
+  entryDate?: string;
+}) {
+  if (params.amount <= 0) return null;
+  return postJournalEntry({
+    tenantId: params.tenantId,
+    description: `Referral commission ${params.referralNumber} reversed for ${params.physicianName} because the invoice is no longer fully paid`,
+    sourceType: 'commission_reversed',
+    sourceId: `${params.referralId}:reverse:${crypto.randomUUID()}`,
+    createdBy: params.createdBy,
+    entryDate: params.entryDate,
+    lines: [
+      { accountCode: '2100', debit: params.amount, memo: 'Commission payable reversed' },
+      { accountCode: '5000', credit: params.amount, memo: 'Physician commission expense reversed' }
     ]
   });
 }
