@@ -87,10 +87,20 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
             box-shadow: none !important;
             border: 0 !important;
           }
+          #printable-area.print-a5 table thead th {
+            color: #ffffff !important;
+            background-color: #1B6FD1 !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
           #printed-watermark {
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
+        }
+        #printable-area.print-a5 table thead th {
+          color: #ffffff !important;
+          background-color: #1B6FD1 !important;
         }
       `}</style>
 
@@ -237,16 +247,16 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
               <table className="w-full border-collapse text-left">
                 <thead>
                   <tr className="bg-[#1B6FD1] text-white">
-                    <th className="px-2 py-1.5 text-[8px] font-black uppercase tracking-wide">
+                    <th className="px-2 py-1.5 text-[8px] font-black uppercase tracking-wide text-white">
                       Description
                     </th>
-                    <th className="px-2 py-1.5 text-right text-[8px] font-black uppercase tracking-wide">
+                    <th className="px-2 py-1.5 text-right text-[8px] font-black uppercase tracking-wide text-white">
                       Rate
                     </th>
-                    <th className="px-2 py-1.5 text-center text-[8px] font-black uppercase tracking-wide">
+                    <th className="px-2 py-1.5 text-center text-[8px] font-black uppercase tracking-wide text-white">
                       Qty
                     </th>
-                    <th className="px-2 py-1.5 text-right text-[8px] font-black uppercase tracking-wide">
+                    <th className="px-2 py-1.5 text-right text-[8px] font-black uppercase tracking-wide text-white">
                       Amount
                     </th>
                   </tr>
