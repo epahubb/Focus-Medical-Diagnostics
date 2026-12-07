@@ -99,7 +99,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
           {/* Preview toolbar — not printed */}
           <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-5">
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="shrink-0 rounded-lg bg-blue-50 p-2 text-[#2589FF]">
+              <span className="shrink-0 rounded-lg bg-blue-50 p-2 text-[#1B6FD1]">
                 <FileCheck2 className="h-4 w-4" />
               </span>
               <div className="min-w-0">
@@ -115,7 +115,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#2589FF] px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-600"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#1B6FD1] px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-600"
               >
                 <Printer className="h-4 w-4" /> Print A5
               </button>
@@ -146,7 +146,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
             </div>
 
             {/* Letterhead */}
-            <header className="relative flex items-start justify-between gap-4 border-b-2 border-[#2589FF] pb-3">
+            <header className="relative flex items-start justify-between gap-4 border-b-2 border-[#1B6FD1] pb-3">
               <div className="flex min-w-0 items-start gap-2.5">
                 {header.logoUrl ? (
                   <img
@@ -156,7 +156,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                     className="h-16 w-16 shrink-0 object-contain"
                   />
                 ) : (
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[#2589FF] text-xl font-black text-white">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[#1B6FD1] text-xl font-black text-white">
                     {header.logoText}
                   </div>
                 )}
@@ -178,7 +178,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
               </div>
 
               <div className="shrink-0 text-right">
-                <h2 className="text-[19px] font-black uppercase leading-none tracking-tight text-[#2589FF]">
+                <h2 className="text-[19px] font-black uppercase leading-none tracking-tight text-[#1B6FD1]">
                   {type === 'receipt' ? 'Receipt' : 'Invoice'}
                 </h2>
                 <div className="mt-2 grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-[8px]">
@@ -191,7 +191,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                     {new Date(issuedAt).toLocaleDateString()}
                   </span>
                   <span className="text-right font-semibold text-slate-400">Status</span>
-                  <span className="text-right font-black uppercase text-[#2589FF]">{status}</span>
+                  <span className="text-right font-black uppercase text-[#1B6FD1]">{status}</span>
                 </div>
               </div>
             </header>
@@ -236,7 +236,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
             <section className="relative mt-4">
               <table className="w-full border-collapse text-left">
                 <thead>
-                  <tr className="bg-[#2589FF] text-white">
+                  <tr className="bg-[#1B6FD1] text-white">
                     <th className="px-2 py-1.5 text-[8px] font-black uppercase tracking-wide">
                       Description
                     </th>
@@ -326,7 +326,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                     <span className="font-mono">{money(currency, invoice.tax)}</span>
                   </div>
                 )}
-                <div className="flex items-center justify-between border-t-2 border-[#2589FF] px-2 py-1.5 text-[10px] font-black text-slate-900">
+                <div className="flex items-center justify-between border-t-2 border-[#1B6FD1] px-2 py-1.5 text-[10px] font-black text-slate-900">
                   <span>Total</span>
                   <span className="font-mono">{money(currency, invoice.total)}</span>
                 </div>
@@ -348,7 +348,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                   <QrCodeSvg value={verificationUrl} size={58} />
                   <div className="max-w-[58mm]">
                     <div className="flex items-center gap-1 text-[7px] font-black uppercase tracking-wide text-slate-500">
-                      <ShieldCheck className="h-3 w-3 text-[#2589FF]" /> Scan to verify
+                      <ShieldCheck className="h-3 w-3 text-[#1B6FD1]" /> Scan to verify
                     </div>
                     <div className="mt-0.5 break-all font-mono text-[6.5px] font-bold text-slate-700">
                       {verificationCode}
@@ -365,7 +365,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
 
                 <div className="min-w-[42mm] text-right">
                   <div className="flex h-9 items-end justify-end">
-                    <span className="font-serif text-lg italic text-[#2589FF]">
+                    <span className="font-serif text-lg italic text-[#1B6FD1]">
                       {type === 'receipt' ? receipt?.cashierName || 'Authorized Officer' : 'Authorized Officer'}
                     </span>
                   </div>

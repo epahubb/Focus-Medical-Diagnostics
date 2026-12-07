@@ -592,7 +592,7 @@ html.dark .tc-portal aside .text-slate-700 {
 .tc-portal button.bg-\[\#0F766E\],
 .tc-portal button.bg-teal-700,
 .tc-portal button.bg-teal-600,
-.tc-portal button.bg-\[\#2589FF\],
+.tc-portal button.bg-\[\#2589FF\]:not(#printable-area *),
 .tc-portal button.bg-\[\#f97316\],
 .tc-portal a.bg-\[\#0F766E\],
 button.bg-\[\#0F766E\],
@@ -602,7 +602,7 @@ a.bg-\[\#0F766E\] {
 }
 
 .tc-portal .text-\[\#0F766E\],
-.tc-portal .text-\[\#2589FF\],
+.tc-portal .text-\[\#2589FF\]:not(#printable-area *),
 .tc-portal .text-teal-700,
 .tc-portal .text-teal-800,
 .text-\[\#0F766E\],
@@ -809,23 +809,23 @@ html.dark {
 }
 /* Brand-cohesion pass: every primary surface, focus ring and hover state
    follows the configured facility accent instead of a hard-coded blue. */
-.tc-portal .bg-\[\#2589FF\]:not(.dicom-workstation *),
-.tc-portal .bg-\[\#2589ff\]:not(.dicom-workstation *) {
+.tc-portal .bg-\[\#2589FF\]:not(.dicom-workstation *):not(#printable-area *),
+.tc-portal .bg-\[\#2589ff\]:not(.dicom-workstation *):not(#printable-area *) {
   background-color: var(--tc-brand) !important;
 }
 
 .tc-portal .hover\:bg-blue-600:hover:not(.dicom-workstation *),
-.tc-portal button.bg-\[\#2589FF\]:hover:not(.dicom-workstation *) {
+.tc-portal button.bg-\[\#2589FF\]:hover:not(.dicom-workstation *):not(#printable-area *) {
   background-color: color-mix(in srgb, var(--tc-brand) 88%, #000000) !important;
 }
 
-.tc-portal .border-\[\#2589FF\]:not(.dicom-workstation *),
-.tc-portal .focus\:border-\[\#2589FF\]:focus:not(.dicom-workstation *) {
+.tc-portal .border-\[\#2589FF\]:not(.dicom-workstation *):not(#printable-area *),
+.tc-portal .focus\:border-\[\#2589FF\]:focus:not(.dicom-workstation *):not(#printable-area *) {
   border-color: var(--tc-brand) !important;
 }
 
-.tc-portal .ring-\[\#2589FF\]:not(.dicom-workstation *),
-.tc-portal .focus\:ring-\[\#2589FF\]:focus:not(.dicom-workstation *) {
+.tc-portal .ring-\[\#2589FF\]:not(.dicom-workstation *):not(#printable-area *),
+.tc-portal .focus\:ring-\[\#2589FF\]:focus:not(.dicom-workstation *):not(#printable-area *) {
   --tw-ring-color: var(--tc-brand) !important;
 }
 button:not(:disabled),
