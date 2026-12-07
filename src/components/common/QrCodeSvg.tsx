@@ -5,13 +5,19 @@ interface QrCodeSvgProps {
   value: string;
   size?: number;
   className?: string;
+  errorCorrectionLevel?: 'L' | 'M' | 'Q' | 'H';
 }
 
-export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({ value, size = 72, className = '' }) => {
+export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
+  value,
+  size = 72,
+  className = '',
+  errorCorrectionLevel = 'M'
+}) => {
   const qrPathData = useMemo(() => {
     const safeVal = (value || 'FOCUS MEDICAL').trim() || 'FOCUS MEDICAL';
     try {
-      const qr = QRCode.create(safeVal, { errorCorrectionLevel: 'M' });
+      const qr = QRCode.create(safeVal, { errorCorrectionLevel });
       const count = qr.modules.size;
       const data = qr.modules.data;
       const quiet = 4;
@@ -39,7 +45,7 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({ value, size = 72, classNam
     } catch {
       return null;
     }
-  }, [value]);
+  }, [value, errorCorrectionLevel]);
 
   if (!qrPathData) {
     return null;
