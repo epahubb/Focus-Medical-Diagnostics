@@ -194,7 +194,12 @@ import {
   sanitizeProcedureCommissions,
   type ReferralCommissionItem
 } from './commissions.ts';
-import { checkContractWindow, completedSalaryPeriodFor, isPayoutDue, resolveProcedureFee } from './staffCompensation.ts';
+import { checkContractWindow, completedSalaryPeriodFor, isPayoutDue } from './staffCompensation.ts';
+import {
+  cancelOpenAssignmentsForOrder,
+  createProcedureAssignment,
+  syncRadiologistCompensationAssignment
+} from './staffAssignments.ts';
 import type { StaffSalaryPayment } from '../types/staffCompensation.ts';
 import { parseAgeEvidence } from './age.ts';
 import { buildReportVerificationCode } from '../utils/reportSecurity.ts';
@@ -6354,6 +6359,8 @@ async function syncProcedureAssignmentsForOrder(params: {
   actorName: string;
   /** When set, only assignments with one of these roles complete at this stage. */
   completeRoles?: string[];
+  /** When set, only assignments for these staff members complete at this stage. */
+  completeUserIds?: string[];
 }): Promise<void> {
   const openAssignments = await db
     .select()
@@ -6370,11 +6377,13 @@ async function syncProcedureAssignmentsForOrder(params: {
   const roleFilter = params.completeRoles
     ? new Set(params.completeRoles.map((role) => role.trim().toLowerCase()))
     : null;
-  const assignments = roleFilter
-    ? openAssignments.filter((assignment) =>
-        roleFilter.has((assignment.assignmentRole || '').trim().toLowerCase())
-      )
-    : openAssignments;
+  const userFilter = params.completeUserIds ? new Set(params.completeUserIds) : null;
+  const assignments = openAssignments.filter(
+    (assignment) =>
+      (!roleFilter ||
+        roleFilter.has((assignment.assignmentRole || '').trim().toLowerCase())) &&
+      (!userFilter || userFilter.has(assignment.assignedUserId))
+  );
   if (assignments.length === 0) return;
 
   const now = new Date().toISOString();
@@ -6442,6 +6451,52 @@ async function syncProcedureAssignmentsForOrder(params: {
     action: 'Procedure Earnings Accrued',
     details: `${params.module} order ${params.orderId} completed; ${assignments.length} procedure assignment(s) marked completed and earned.`,
     timestamp: now
+  });
+}
+
+async function syncRadiologistAssignmentFromOrder(params: {
+  tenantId: string;
+  branchId: string;
+  orderId: string;
+  patientId: string;
+  examId: string;
+  examName: string;
+  previousAssignedUserId?: string | null;
+  previousAssignedName?: string | null;
+  nextAssignedUserId?: string | null;
+  nextAssignedName?: string | null;
+  orderStatus: string;
+  actorUserId: string;
+  actorName: string;
+  actorRole?: string;
+}): Promise<void> {
+  const previous = params.previousAssignedUserId?.trim() || null;
+  const next = params.nextAssignedUserId?.trim() || null;
+  const assignmentChanged = previous !== next;
+  const clinicalMilestone = ['acquired', 'reported', 'verified'].includes(params.orderStatus);
+  if (!assignmentChanged && !clinicalMilestone) return;
+  const catalogue = await getActiveRadCatalog(params.tenantId);
+  const exam =
+    catalogue.find((entry) => entry.id === params.examId) ||
+    catalogue.find(
+      (entry) => entry.name.trim().toLowerCase() === params.examName.trim().toLowerCase()
+    );
+  await syncRadiologistCompensationAssignment({
+    tenantId: params.tenantId,
+    branchId: params.branchId,
+    orderId: params.orderId,
+    patientId: params.patientId,
+    examId: params.examId,
+    examName: params.examName,
+    serviceCode: exam?.code || params.examId,
+    serviceName: exam?.name || params.examName,
+    previousAssignedUserId: previous,
+    previousAssignedName: params.previousAssignedName,
+    assignedRadiologistId: next,
+    assignedRadiologistName: params.nextAssignedName,
+    actorUserId: params.actorUserId,
+    actorName: params.actorName,
+    actorRole: params.actorRole
   });
 }
 
@@ -8620,6 +8675,23 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
         }
       });
 
+    await syncRadiologistAssignmentFromOrder({
+      tenantId: existing[0]?.tenantId || targetTenantId,
+      branchId: o.branchId,
+      orderId: o.id,
+      patientId: o.patientId,
+      examId: o.examId,
+      examName: o.examName,
+      previousAssignedUserId: existing[0]?.assignedRadiologistId || null,
+      previousAssignedName: existing[0]?.assignedRadiologist || null,
+      nextAssignedUserId: nextAssignedId,
+      nextAssignedName: nextAssignedName,
+      orderStatus: o.status,
+      actorUserId: authUser.id,
+      actorName: authUser.name,
+      actorRole: authUser.designation || authUser.role
+    });
+
     res.status(201).json({ ok: true });
   } catch (err) {
     handleRouteError(res, 'save radiology order', err);
@@ -8897,10 +8969,31 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       })
       .where(and(eq(radiologyOrders.id, id), eq(radiologyOrders.tenantId, existing[0].tenantId)));
 
+    await syncRadiologistAssignmentFromOrder({
+      tenantId: existing[0].tenantId,
+      branchId: o.branchId,
+      orderId: id,
+      patientId: o.patientId,
+      examId: o.examId,
+      examName: o.examName,
+      previousAssignedUserId: existing[0].assignedRadiologistId || null,
+      previousAssignedName: existing[0].assignedRadiologist || null,
+      nextAssignedUserId: nextAssignedId,
+      nextAssignedName: nextAssignedName,
+      orderStatus: o.status,
+      actorUserId: authUser.id,
+      actorName: authUser.name,
+      actorRole: authUser.designation || authUser.role
+    });
+
     await syncReferralCommissionForOrder(id);
-    if (o.status === 'acquired' || o.status === 'reported' || o.status === 'verified') {
-      // Acquisition completes the performing radiographer/sonographer's work;
-      // the reporting radiologist is only paid once the report is issued.
+    const reportFinalised =
+      o.status === 'verified' ||
+      (o.status === 'reported' && (!o.reportStatus || o.reportStatus !== 'draft'));
+    if (o.status === 'acquired' || reportFinalised) {
+      // Acquisition completes the performing radiographer/sonographer's work.
+      // Report submission completes only the clinician who authored it, so a
+      // different on-call radiologist cannot claim someone else's fee.
       const completeRoles =
         o.status === 'acquired'
           ? ['Radiographer', 'Sonographer', 'Sonography Technician']
@@ -8910,7 +9003,8 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
         module: 'radiology',
         orderId: id,
         actorName: authUser.name,
-        completeRoles
+        completeRoles,
+        completeUserIds: o.status === 'acquired' ? undefined : [authUser.id]
       });
     }
     res.json({ ok: true });
@@ -9070,6 +9164,15 @@ apiRouter.delete('/radiology-orders/:id', async (req: Request, res: Response) =>
         return;
       }
     }
+
+    await cancelOpenAssignmentsForOrder({
+      tenantId: order.tenantId,
+      module: 'radiology',
+      orderId: order.id,
+      reason: 'Imaging study deleted from the RIS-PACS pipeline',
+      actorName: authz.user.name,
+      includeEarned: true
+    });
 
     await db.transaction(async (tx) => {
       // Keep referral history but remove the pointer to the study that no
@@ -16332,160 +16435,27 @@ apiRouter.post('/staff-compensation/assignments', async (req: Request, res: Resp
       sendError(res, 403, 'Your role cannot assign staff to procedures.', 'permission_denied');
       return;
     }
-    const module = req.body?.module === 'radiology' ? 'radiology' : 'lab';
-    const orderId = asTrimmedString(req.body?.orderId, 120);
-    const serviceCode = asTrimmedString(req.body?.serviceCode, 60).toUpperCase();
-    const serviceName = asTrimmedString(req.body?.serviceName, 160) || serviceCode;
-    const assignedUserId = asTrimmedString(req.body?.assignedUserId, 120);
-    const assignmentRole = asTrimmedString(req.body?.assignmentRole, 120) || 'Performer';
-    const patientId = asTrimmedString(req.body?.patientId, 120) || null;
-    const invoiceId = asTrimmedString(req.body?.invoiceId, 120) || null;
-    const notes = asTrimmedString(req.body?.notes, 1000) || null;
-    if (!orderId || !serviceCode || !assignedUserId) {
-      sendError(res, 400, 'Order, procedure code and assigned staff member are required.', 'invalid_request');
-      return;
-    }
-    const staffRows = await db
-      .select()
-      .from(users)
-      .where(and(eq(users.id, assignedUserId), eq(users.tenantId, authUser.tenantId)))
-      .limit(1);
-    const staff = staffRows[0];
-    if (!staff) {
-      sendError(res, 404, 'Assigned staff member not found in this facility.', 'not_found');
-      return;
-    }
-    const profileRows = await db
-      .select()
-      .from(staffCompensationProfiles)
-      .where(
-        and(
-          eq(staffCompensationProfiles.tenantId, authUser.tenantId),
-          eq(staffCompensationProfiles.userId, assignedUserId),
-          eq(staffCompensationProfiles.active, true)
-        )
-      )
-      .limit(1);
-    const profile = profileRows[0];
-    if (!profile) {
-      sendError(res, 400, 'Configure an active compensation profile for this staff member first.', 'profile_required');
-      return;
-    }
-    const contractCheck = checkContractWindow(profile);
-    if (!contractCheck.ok) {
-      sendError(
-        res,
-        400,
-        contractCheck.message,
-        contractCheck.reason === 'not_started' ? 'contract_not_started' : 'contract_ended'
-      );
-      return;
-    }
-    if (profile.payBasis === 'salary') {
-      sendError(
-        res,
-        400,
-        'This staff member is on salary only. Change their pay basis to per-procedure or salary plus procedure fees before assigning contract work.',
-        'not_eligible_for_procedure_pay'
-      );
-      return;
-    }
-    const rateRows = await db
-      .select()
-      .from(staffProcedureRates)
-      .where(
-        and(
-          eq(staffProcedureRates.tenantId, authUser.tenantId),
-          eq(staffProcedureRates.module, module),
-          eq(staffProcedureRates.serviceCode, serviceCode),
-          eq(staffProcedureRates.active, true)
-        )
-      );
-    const resolved = resolveProcedureFee({
-      module,
-      serviceCode,
-      userId: assignedUserId,
-      userRole: staff.role,
-      defaultProcedureFee: profile.defaultProcedureFee,
-      rates: rateRows
-    });
-    const feeAmount = resolved.feeAmount;
-    if (!Number.isFinite(feeAmount) || feeAmount <= 0) {
-      sendError(
-        res,
-        400,
-        'No procedure fee is configured for this staff member and procedure. Add a rate before assigning.',
-        'rate_required'
-      );
-      return;
-    }
-    const duplicate = await db
-      .select({ id: procedureAssignments.id })
-      .from(procedureAssignments)
-      .where(
-        and(
-          eq(procedureAssignments.tenantId, authUser.tenantId),
-          eq(procedureAssignments.orderId, orderId),
-          eq(procedureAssignments.serviceCode, serviceCode),
-          eq(procedureAssignments.assignedUserId, assignedUserId),
-          ne(procedureAssignments.status, 'cancelled')
-        )
-      )
-      .limit(1);
-    if (duplicate[0]) {
-      sendError(res, 409, 'This procedure is already assigned to that staff member.', 'assignment_exists');
-      return;
-    }
-    const now = new Date().toISOString();
-    const assignment = {
-      id: `asg-${crypto.randomUUID()}`,
+    const result = await createProcedureAssignment({
       tenantId: authUser.tenantId,
       branchId: asTrimmedString(req.body?.branchId, 120) || authUser.branchId || 'br-main',
-      module,
-      orderId,
-      serviceCode,
-      serviceName,
-      patientId,
-      assignedUserId,
-      assignmentRole,
+      module: req.body?.module === 'radiology' ? 'radiology' : 'lab',
+      orderId: asTrimmedString(req.body?.orderId, 120),
+      serviceCode: asTrimmedString(req.body?.serviceCode, 60).toUpperCase(),
+      serviceName: asTrimmedString(req.body?.serviceName, 160),
+      patientId: asTrimmedString(req.body?.patientId, 120) || null,
+      assignedUserId: asTrimmedString(req.body?.assignedUserId, 120),
+      assignmentRole: asTrimmedString(req.body?.assignmentRole, 120) || 'Performer',
       assignedByUserId: authUser.id,
-      assignedAt: now,
-      status: 'assigned',
-      completedAt: null,
-      feeAmount: Number(feeAmount.toFixed(2)),
-      rateId: resolved.rateId,
-      invoiceId,
-      notes,
-      createdAt: now,
-      updatedAt: now
-    };
-    await db.insert(procedureAssignments).values(assignment);
-    await db.insert(staffEarnings).values({
-      id: `earn-${crypto.randomUUID()}`,
-      tenantId: authUser.tenantId,
-      assignmentId: assignment.id,
-      userId: assignedUserId,
-      amount: assignment.feeAmount,
-      earningType: 'procedure',
-      status: 'accrued',
-      earnedAt: null,
-      paidAt: null,
-      payoutReference: null,
-      reversalOf: null,
-      notes: null,
-      createdAt: now
+      assignedByName: authUser.name,
+      assignedByRole: authUser.designation || authUser.role,
+      invoiceId: asTrimmedString(req.body?.invoiceId, 120) || null,
+      notes: asTrimmedString(req.body?.notes, 1000) || null
     });
-    await db.insert(auditLogs).values({
-      id: `log-assign-${crypto.randomUUID()}`,
-      tenantId: authUser.tenantId,
-      userName: authUser.name,
-      role: authUser.designation || authUser.role,
-      module: 'Staff Compensation',
-      action: 'Procedure Assigned',
-      details: `${serviceName} (${serviceCode}) assigned to ${staff.name} as ${assignmentRole}; fee ${assignment.feeAmount}.`,
-      timestamp: now
-    });
-    res.status(201).json({ ok: true, assignment });
+    if (!result.ok) {
+      sendError(res, result.status, result.message, result.code);
+      return;
+    }
+    res.status(201).json({ ok: true, assignment: result.assignment });
   } catch (err) {
     handleRouteError(res, 'assign staff to procedure', err);
   }

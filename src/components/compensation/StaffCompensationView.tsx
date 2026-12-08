@@ -314,6 +314,28 @@ export const StaffCompensationView: React.FC = () => {
   const openAssignmentsCount = assignments.filter(
     (assignment) => assignment.status !== 'completed' && assignment.status !== 'cancelled'
   ).length;
+  const missingCompensation = useMemo(() => {
+    const covered = new Set(
+      assignments
+        .filter((assignment) => assignment.status !== 'cancelled')
+        .map((assignment) => `${assignment.orderId}::${assignment.assignedUserId}`)
+    );
+    return radiologyOrders
+      .filter((order) => order.tenantId === currentTenant.id)
+      .filter(
+        (order) =>
+          (order.status === 'reported' || order.status === 'verified') &&
+          Boolean(order.assignedRadiologistId)
+      )
+      .filter((order) => !covered.has(`${order.id}::${order.assignedRadiologistId}`))
+      .sort((a, b) =>
+        (b.reportedAt || b.scheduledDate || '').localeCompare(
+          a.reportedAt || a.scheduledDate || ''
+        )
+      )
+      .slice(0, 25);
+  }, [assignments, radiologyOrders, currentTenant.id]);
+
   const selectedWorker = selectedWorkerId
     ? profiles.find((profile) => profile.userId === selectedWorkerId) || null
     : null;
@@ -621,6 +643,45 @@ export const StaffCompensationView: React.FC = () => {
       return;
     }
     setMessage(`Assignment ${status}.`);
+  };
+
+  const createMissingCompensation = async (order: (typeof radiologyOrders)[number]) => {
+    if (!order.assignedRadiologistId) return;
+    setBusy(true);
+    setFormError('');
+    setMessage('');
+    const exam =
+      examCatalogue.find((item) => item.id === order.examId) ||
+      examCatalogue.find(
+        (item) => item.name.trim().toLowerCase() === order.examName.trim().toLowerCase()
+      );
+    const created = await createAssignment({
+      tenantId: currentTenant.id,
+      branchId: order.branchId,
+      module: 'radiology',
+      orderId: order.id,
+      serviceCode: exam?.code || order.examId,
+      serviceName: exam?.name || order.examName,
+      patientId: order.patientId,
+      assignedUserId: order.assignedRadiologistId,
+      assignmentRole: 'Radiologist',
+      notes: 'Backfilled from a reported study without a compensation assignment.'
+    });
+    if (!created.ok || !created.data) {
+      setBusy(false);
+      setFormError(created.error || 'Compensation assignment could not be created.');
+      return;
+    }
+    const completed = await updateAssignmentStatus(created.data.id, 'completed');
+    setBusy(false);
+    if (!completed.ok) {
+      setFormError(completed.error || 'The assignment was created but could not be completed.');
+      return;
+    }
+    setMessage(
+      `Compensation created and marked earned for ${order.accessionNumber} (${currentTenant.currency} ${created.data.feeAmount.toFixed(2)}).`
+    );
+    await refresh();
   };
 
   const confirmPayout = async () => {
@@ -1181,6 +1242,69 @@ export const StaffCompensationView: React.FC = () => {
           onPageSizeChange={ratePagination.setPageSize}
         />
       </section>
+
+      {canAssign && (
+        <section className={`${tab === 'work' ? '' : 'hidden'} overflow-hidden rounded-2xl border border-amber-200 bg-white`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-100 p-4">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <AlertTriangle className="h-4 w-4 text-amber-600" /> Reported studies without compensation
+            </h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              These studies are reported or verified but have no procedure assignment. Create and complete the earning here.
+            </p>
+          </div>
+          <span className="text-[10px] font-bold uppercase tracking-wide text-amber-700">
+            {missingCompensation.length} exception(s)
+          </span>
+        </div>
+        {missingCompensation.length === 0 ? (
+          <div className="p-4 text-xs text-slate-400">
+            No reported study is missing a compensation assignment.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[780px] text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Study</th>
+                  <th className="px-4 py-3">Radiologist</th>
+                  <th className="px-4 py-3">Reported</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {missingCompensation.map((order) => (
+                  <tr key={order.id} className="hover:bg-amber-50/40">
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-slate-800">{order.examName}</div>
+                      <div className="font-mono text-[10px] text-slate-400">
+                        {order.accessionNumber} · {order.status}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">
+                      {order.assignedRadiologist || userName(order.assignedRadiologistId)}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[10px] text-slate-500">
+                      {order.reportedAt ? new Date(order.reportedAt).toLocaleString() : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <RowAction
+                        variant="primary"
+                        disabled={busy}
+                        onClick={() => void createMissingCompensation(order)}
+                      >
+                        Create &amp; complete
+                      </RowAction>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        </section>
+      )}
 
       <section className={`${tab === 'work' ? '' : 'hidden'} overflow-hidden rounded-2xl border border-slate-200 bg-white`}>
         <div className="flex items-center justify-between border-b border-slate-100 p-4">

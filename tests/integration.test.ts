@@ -1548,6 +1548,197 @@ test('21 staff compensation profiles gate assignment and procedure earnings', as
   assert.equal(autoEarning.status, 'earned', 'verification earns the contract fee');
 });
 
+test('21b radiology assignment auto-creates, completes and cancels reading fees', async () => {
+  const admin = await login('orgadmin@teapcare.test');
+  const radiologist = await login('radiology@teapcare.test');
+
+  const profile = await admin.put('/api/staff-compensation/profiles/usr-test-radiology', {
+    employmentType: 'contract',
+    payBasis: 'per_procedure',
+    baseSalary: 0,
+    salaryFrequency: 'monthly',
+    payoutFrequency: 'monthly',
+    payoutProvider: 'manual',
+    defaultProcedureFee: 0,
+    active: true
+  });
+  assert.equal(profile.status, 200, JSON.stringify(profile.body));
+
+  const radRate = await admin.post('/api/staff-compensation/rates', {
+    userId: 'usr-test-radiology',
+    module: 'radiology',
+    serviceCode: 'DX-CHEST-PA',
+    serviceName: 'Chest Radiograph PA & Lateral View',
+    feeAmount: 25,
+    effectiveFrom: '2026-01-01'
+  });
+  assert.equal(radRate.status, 201, JSON.stringify(radRate.body));
+
+  const stamp = Date.now();
+  const orderId = `rad-comp-auto-${stamp}`;
+  const order = {
+    id: orderId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    accessionNumber: `ACC-COMP-${stamp}`,
+    studyInstanceUid: `1.2.826.0.1.3680043.10.991.${stamp}`,
+    patientId: epahubbPatientId,
+    examId: 'rad-cxr',
+    examName: 'Chest Radiograph PA & Lateral View',
+    modality: 'DX',
+    referringDoctor: 'Integration Clinician',
+    clinicalHistory: 'Compensation auto-assignment test.',
+    priority: 'routine',
+    status: 'scheduled',
+    scheduledDate: new Date().toISOString().slice(0, 10),
+    dicomSeries: []
+  };
+  const created = await admin.post('/api/radiology-orders', order);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const assigned = await admin.put(`/api/radiology-orders/${orderId}`, {
+    ...order,
+    status: 'acquired',
+    assignedRadiologistId: 'usr-test-radiology',
+    assignedRadiologist: 'Dr Test Radiologist'
+  });
+  assert.equal(assigned.status, 200, JSON.stringify(assigned.body));
+
+  let overview = await admin.get('/api/staff-compensation');
+  const autoAssignment = overview.body.assignments.find(
+    (item: any) => item.orderId === orderId && item.assignedUserId === 'usr-test-radiology'
+  );
+  assert.ok(autoAssignment, 'assigning a radiologist must create the compensation assignment');
+  assert.equal(autoAssignment.module, 'radiology');
+  assert.equal(autoAssignment.feeAmount, 25);
+  assert.equal(autoAssignment.status, 'assigned');
+  let earning = overview.body.earnings.find((item: any) => item.assignmentId === autoAssignment.id);
+  assert.equal(earning.status, 'accrued', 'the fee starts accrued');
+
+  // Re-saving the same clinical assignment must not duplicate the fee.
+  const reassignedSame = await admin.put(`/api/radiology-orders/${orderId}`, {
+    ...order,
+    status: 'acquired',
+    assignedRadiologistId: 'usr-test-radiology',
+    assignedRadiologist: 'Dr Test Radiologist'
+  });
+  assert.equal(reassignedSame.status, 200, JSON.stringify(reassignedSame.body));
+  overview = await admin.get('/api/staff-compensation');
+  assert.equal(
+    overview.body.assignments.filter(
+      (item: any) => item.orderId === orderId && item.assignedUserId === 'usr-test-radiology'
+    ).length,
+    1,
+    'the same radiologist and study cannot accrue duplicate fees'
+  );
+
+  // A saved draft is not final: it must not earn the fee.
+  const draft = await radiologist.put(`/api/radiology-orders/${orderId}`, {
+    ...order,
+    status: 'reported',
+    reportStatus: 'draft',
+    assignedRadiologistId: 'usr-test-radiology',
+    assignedRadiologist: 'Dr Test Radiologist',
+    findings: 'Draft findings',
+    impression: 'Draft impression'
+  });
+  assert.equal(draft.status, 200, JSON.stringify(draft.body));
+  overview = await admin.get('/api/staff-compensation');
+  earning = overview.body.earnings.find((item: any) => item.assignmentId === autoAssignment.id);
+  assert.equal(earning.status, 'accrued', 'saving a draft must not earn the reading fee');
+
+  // Submitting the report earns only the author's assignment.
+  const submitted = await radiologist.put(`/api/radiology-orders/${orderId}`, {
+    ...order,
+    status: 'reported',
+    reportStatus: 'pending_verification',
+    assignedRadiologistId: 'usr-test-radiology',
+    assignedRadiologist: 'Dr Test Radiologist',
+    findings: 'Submitted findings',
+    impression: 'Submitted impression'
+  });
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  overview = await admin.get('/api/staff-compensation');
+  earning = overview.body.earnings.find((item: any) => item.assignmentId === autoAssignment.id);
+  assert.equal(earning.status, 'earned', 'submitting the report earns the fee');
+  assert.equal(
+    overview.body.assignments.find((item: any) => item.id === autoAssignment.id).status,
+    'completed'
+  );
+
+  // Reassigning before reporting cancels the previous unpaid fee and creates the new one.
+  await admin.post('/api/staff-compensation/rates', {
+    userId: 'usr-test-lab-scientist',
+    module: 'radiology',
+    serviceCode: 'DX-CHEST-PA',
+    serviceName: 'Chest Radiograph PA & Lateral View',
+    feeAmount: 10,
+    effectiveFrom: '2026-01-01'
+  });
+  const secondOrderId = `rad-comp-reassign-${stamp}`;
+  const secondOrder = {
+    ...order,
+    id: secondOrderId,
+    accessionNumber: `ACC-REASSIGN-${stamp}`,
+    studyInstanceUid: `1.2.826.0.1.3680043.10.992.${stamp}`
+  };
+  await admin.post('/api/radiology-orders', secondOrder);
+  await admin.put(`/api/radiology-orders/${secondOrderId}`, {
+    ...secondOrder,
+    status: 'acquired',
+    assignedRadiologistId: 'usr-test-radiology',
+    assignedRadiologist: 'Dr Test Radiologist'
+  });
+  overview = await admin.get('/api/staff-compensation');
+  const firstFee = overview.body.assignments.find(
+    (item: any) => item.orderId === secondOrderId && item.assignedUserId === 'usr-test-radiology'
+  );
+  assert.ok(firstFee, 'initial radiologist fee exists before reassignment');
+
+  const reassigned = await admin.put(`/api/radiology-orders/${secondOrderId}`, {
+    ...secondOrder,
+    status: 'acquired',
+    assignedRadiologistId: 'usr-test-lab-scientist',
+    assignedRadiologist: 'Dr Test Lab Scientist'
+  });
+  assert.equal(reassigned.status, 200, JSON.stringify(reassigned.body));
+  overview = await admin.get('/api/staff-compensation');
+  const cancelledFee = overview.body.assignments.find((item: any) => item.id === firstFee.id);
+  assert.equal(cancelledFee.status, 'cancelled', 'the previous unpaid assignment is cancelled');
+  const cancelledEarning = overview.body.earnings.find(
+    (item: any) => item.assignmentId === firstFee.id
+  );
+  assert.equal(cancelledEarning.status, 'void');
+  const replacementFee = overview.body.assignments.find(
+    (item: any) => item.orderId === secondOrderId && item.assignedUserId === 'usr-test-lab-scientist'
+  );
+  assert.ok(replacementFee, 'the newly assigned radiologist receives a fee');
+  assert.equal(replacementFee.feeAmount, 10);
+
+  // A salary-only clinician can still be assigned clinically, but no fee is invented.
+  const thirdOrderId = `rad-comp-salary-${stamp}`;
+  const thirdOrder = {
+    ...order,
+    id: thirdOrderId,
+    accessionNumber: `ACC-SALARY-${stamp}`,
+    studyInstanceUid: `1.2.826.0.1.3680043.10.993.${stamp}`
+  };
+  await admin.post('/api/radiology-orders', thirdOrder);
+  const salaryAssigned = await admin.put(`/api/radiology-orders/${thirdOrderId}`, {
+    ...thirdOrder,
+    status: 'acquired',
+    assignedRadiologistId: 'usr-test-reception',
+    assignedRadiologist: 'Salary Only Receptionist'
+  });
+  assert.equal(salaryAssigned.status, 200, 'clinical assignment must not fail on compensation setup');
+  overview = await admin.get('/api/staff-compensation');
+  assert.equal(
+    overview.body.assignments.some((item: any) => item.orderId === thirdOrderId),
+    false,
+    'salary-only staff must not receive procedure fees'
+  );
+});
+
 test('22 facility administrators can define shared service categories', async () => {
   const admin = await login('orgadmin@teapcare.test');
   const bootstrap = await admin.get('/api/bootstrap');

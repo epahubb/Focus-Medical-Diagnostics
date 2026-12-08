@@ -572,6 +572,7 @@ async function createTablesIfMissing(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_proc_assign_tenant ON procedure_assignments(tenant_id);`,
     `CREATE INDEX IF NOT EXISTS idx_proc_assign_user ON procedure_assignments(assigned_user_id);`,
     `CREATE INDEX IF NOT EXISTS idx_proc_assign_order ON procedure_assignments(order_id);`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_proc_assign_unique_active ON procedure_assignments(tenant_id, module, order_id, service_code, assigned_user_id) WHERE status <> 'cancelled';`,
     `CREATE TABLE IF NOT EXISTS staff_earnings (
       id TEXT PRIMARY KEY,
       tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
