@@ -1109,7 +1109,6 @@ test('radiology navigation has one clear destination per menu', async () => {
 
   const adminOnlyMenus = [
     'admin_modalities',
-    'admin_rbac',
     'admin_website',
     'admin_maintenance',
     'admin_messages',
@@ -1123,6 +1122,9 @@ test('radiology navigation has one clear destination per menu', async () => {
     const item = RADIOLOGY_NAVIGATION.rad_admin.find((entry) => entry.id === menuId);
     assert.ok(item?.superAdminOnly, `${menuId} must be restricted to the super admin`);
   }
+  const facilityRbac = RADIOLOGY_NAVIGATION.rad_admin.find((entry) => entry.id === 'admin_rbac');
+  assert.ok(facilityRbac, 'facility admins must receive the RBAC workspace');
+  assert.ok(!facilityRbac.superAdminOnly, 'RBAC must be available to the facility admin');
 });
 
 test('Horos launch links encode the study identifiers', async () => {

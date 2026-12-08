@@ -97,7 +97,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt, group: 'Clinical' },
     { id: 'admin_users', label: 'Users & Access', icon: Users, group: 'Administration' },
     { id: 'admin_security', label: 'Account Security', icon: ShieldCheck, group: 'Administration' },
-    { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog, superAdminOnly: true, group: 'Administration' },
+    { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog, group: 'Administration' },
     { id: 'admin_website', label: 'Website Content', icon: Globe, permission: 'platform.branding.manage', superAdminOnly: true, group: 'Administration' },
     { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage', superAdminOnly: true, group: 'Administration' },
     { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare, superAdminOnly: true, group: 'Administration' },
