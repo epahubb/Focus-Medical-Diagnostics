@@ -996,6 +996,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       body: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
       display: "'Inter', system-ui, sans-serif"
     },
+    manrope: {
+      body: "'Manrope', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      display: "'Sora', 'Manrope', system-ui, sans-serif"
+    },
     system: {
       body: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif",
       display: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
@@ -1020,14 +1024,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [fontFamily, setFontFamilyState] = useState<FontFamily>(() => {
     try {
-      const saved = localStorage.getItem('focus_font_family_v2');
-      if (saved === 'dm' || saved === 'jakarta' || saved === 'inter' || saved === 'system' || saved === 'serif') {
+      const saved = localStorage.getItem('focus_font_family_v3');
+      if (
+        saved === 'dm' ||
+        saved === 'jakarta' ||
+        saved === 'inter' ||
+        saved === 'manrope' ||
+        saved === 'system' ||
+        saved === 'serif'
+      ) {
         return saved;
       }
     } catch {
       // ignore
     }
-    return 'inter';
+    return 'manrope';
   });
 
   const setFontScale = (next: FontScale) => {
@@ -1042,7 +1053,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setFontFamily = (next: FontFamily) => {
     setFontFamilyState(next);
     try {
-      localStorage.setItem('focus_font_family_v2', next);
+      localStorage.setItem('focus_font_family_v3', next);
     } catch {
       // ignore
     }

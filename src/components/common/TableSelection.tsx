@@ -85,7 +85,9 @@ export const BulkDeleteBar: React.FC<{
   onClear: () => void;
   busy?: boolean;
   noun?: string;
-}> = ({ count, onDelete, onClear, busy, noun = 'record' }) => {
+  /** Let the caller show its own confirmation instead of the global guard. */
+  confirmLocally?: boolean;
+}> = ({ count, onDelete, onClear, busy, noun = 'record', confirmLocally = false }) => {
   if (count === 0) return null;
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[11px] text-rose-900 sm:flex-row sm:items-center sm:justify-between">
@@ -104,6 +106,7 @@ export const BulkDeleteBar: React.FC<{
         </button>
         <button
           type="button"
+          data-no-confirm={confirmLocally ? 'true' : undefined}
           onClick={onDelete}
           disabled={busy}
           className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-3 py-1.5 font-bold text-white hover:bg-rose-800 disabled:opacity-60"

@@ -151,6 +151,7 @@ export const patients = pgTable(
       .$type<{ name: string; relationship: string; phone: string }>()
       .notNull(),
     registeredByUserId: text('registered_by_user_id'),
+    deskUserId: text('desk_user_id'),
     identityVerificationStatus: text('identity_verification_status').notNull().default('unverified'),
     accountLinkedAt: text('account_linked_at'),
     createdAt: text('created_at').notNull()
@@ -1047,8 +1048,13 @@ export const ledgerAccounts = pgTable(
     name: text('name').notNull(),
     type: text('type').notNull(),
     normalBalance: text('normal_balance').notNull(),
+    category: text('category').notNull().default('general'),
+    parentCode: text('parent_code'),
+    description: text('description'),
+    isSystem: boolean('is_system').notNull().default(false),
     active: boolean('active').notNull().default(true),
-    createdAt: text('created_at').notNull()
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at')
   },
   (table) => [
     index('idx_ledger_acct_tenant').on(table.tenantId),
@@ -1068,9 +1074,17 @@ export const journalEntries = pgTable(
     description: text('description').notNull(),
     sourceType: text('source_type').notNull(),
     sourceId: text('source_id'),
+    sourceModule: text('source_module'),
+    status: text('status').notNull().default('posted'),
+    currency: text('currency').notNull().default('GHS'),
     createdBy: text('created_by').notNull(),
     createdAt: text('created_at').notNull(),
-    reversalOf: text('reversal_of')
+    postedBy: text('posted_by'),
+    postedAt: text('posted_at'),
+    reversalOf: text('reversal_of'),
+    reversalReason: text('reversal_reason'),
+    reversedBy: text('reversed_by'),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>()
   },
   (table) => [
     index('idx_journal_tenant_date').on(table.tenantId, table.entryDate),
@@ -1098,6 +1112,76 @@ export const journalLines = pgTable(
   (table) => [
     index('idx_journal_line_journal').on(table.journalId),
     index('idx_journal_line_account').on(table.accountId)
+  ]
+);
+
+export const accountingSequences = pgTable(
+  'accounting_sequences',
+  {
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    year: integer('year').notNull(),
+    nextNumber: integer('next_number').notNull().default(1)
+  },
+  (table) => [uniqueIndex('uq_accounting_sequence_tenant_year').on(table.tenantId, table.year)]
+);
+
+export const accountingPeriods = pgTable(
+  'accounting_periods',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    startDate: text('start_date').notNull(),
+    endDate: text('end_date').notNull(),
+    status: text('status').notNull().default('open'),
+    closedBy: text('closed_by'),
+    closedAt: text('closed_at'),
+    reopenedBy: text('reopened_by'),
+    reopenedAt: text('reopened_at'),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('idx_accounting_period_tenant').on(table.tenantId, table.startDate, table.endDate),
+    uniqueIndex('uq_accounting_period_tenant_range').on(
+      table.tenantId,
+      table.startDate,
+      table.endDate
+    )
+  ]
+);
+
+export const expenseRecords = pgTable(
+  'expense_records',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    branchId: text('branch_id').notNull(),
+    expenseNumber: text('expense_number').notNull().unique(),
+    expenseDate: text('expense_date').notNull(),
+    category: text('category').notNull(),
+    accountCode: text('account_code').notNull(),
+    payee: text('payee'),
+    description: text('description').notNull(),
+    amount: doublePrecision('amount').notNull(),
+    taxAmount: doublePrecision('tax_amount').notNull().default(0),
+    paymentMethod: text('payment_method').notNull(),
+    reference: text('reference'),
+    status: text('status').notNull().default('posted'),
+    journalEntryId: text('journal_entry_id'),
+    reversalJournalEntryId: text('reversal_journal_entry_id'),
+    createdBy: text('created_by').notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at')
+  },
+  (table) => [
+    index('idx_expense_tenant_date').on(table.tenantId, table.expenseDate),
+    index('idx_expense_tenant_account').on(table.tenantId, table.accountCode)
   ]
 );
 

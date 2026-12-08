@@ -29,7 +29,14 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   onCloseMobile,
   onSwitchWorkspace
 }) => {
-  const { currentTenant, systemBranding, authenticatedUser, currentUser, radiologyOrders, invoices } = useApp();
+  const {
+    currentTenant,
+    systemBranding,
+    authenticatedUser,
+    currentUser,
+    radiologyOrders,
+    invoices
+  } = useApp();
   const brandName = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
   const {
     activeRole,
@@ -272,16 +279,6 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
           </div>
         )}
 
-        {/* Single-facility operation: no branch selector. */}
-        <div>
-          <span className="text-[11px] font-semibold text-slate-500 px-1 block mb-1">
-            Facility
-          </span>
-          <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
-            {currentTenant.name}
-          </div>
-        </div>
-
         {/* Navigation Items */}
         <nav aria-label="Radiology Navigation" className="space-y-1.5 pt-2 border-t border-slate-100">
           {groupedItems.map((group) => {
@@ -406,7 +403,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
           </div>
         )}
 
-        <SidebarSessionControls accentColor="blue" />
+        <SidebarSessionControls accentColor="blue" showAccountControls={false} />
       </div>
     </aside>
   );

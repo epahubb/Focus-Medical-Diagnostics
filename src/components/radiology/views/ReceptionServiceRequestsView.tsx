@@ -25,6 +25,7 @@ import { useLaboratory } from '../../../context/LaboratoryContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { assessRadiologyEligibility } from '../../../utils/radiologyEligibility';
 import { RowAction } from '../../common/RowAction';
+import { LeftDrawer } from '../../common/LeftDrawer';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { FinancialDocumentPrintModal } from '../../common/FinancialDocumentPrintModal';
 import { CombinedServiceRequestList } from '../../diagnostics/CombinedServiceRequestList';
@@ -302,12 +303,13 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   );
 
   const [showForm, setShowForm] = useState(false);
+  const [referralQueueOpen, setReferralQueueOpen] = useState(false);
   const [success, setSuccess] = useState('');
   const [formError, setFormError] = useState('');
 
-  const [patientQuery, setPatientQuery] = useState('');
   const [patientId, setPatientId] = useState('');
   const [selectedExamIds, setSelectedExamIds] = useState<string[]>([]);
+  const [examQuantities, setExamQuantities] = useState<Record<string, number>>({});
   const [examSearch, setExamSearch] = useState('');
   const [examDropdownOpen, setExamDropdownOpen] = useState(false);
   const examDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -449,30 +451,14 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       sum +
       (insuranceProvider.trim() && exam.insurancePrice && exam.insurancePrice > 0
         ? exam.insurancePrice
-        : exam.price),
+        : exam.price) *
+        (examQuantities[exam.id] || 1),
     0
   );
   const selectedReferrer =
     referringPhysicianOptions.find((option) => option.value === referringPhysicianValue) || null;
 
-  const visiblePatients = useMemo(() => {
-    const term = patientQuery.trim().toLowerCase();
-    if (!term) return tenantPatients;
-    return tenantPatients.filter((patient) => {
-      const name = fullName(patient).toLowerCase();
-      return (
-        name.includes(term) ||
-        patient.mrn.toLowerCase().includes(term) ||
-        patient.phone.toLowerCase().includes(term) ||
-        (patient.nationalId || '').toLowerCase().includes(term)
-      );
-    });
-  }, [tenantPatients, patientQuery]);
-
-  const patientOptions =
-    selectedPatient && !visiblePatients.some((patient) => patient.id === selectedPatient.id)
-      ? [selectedPatient, ...visiblePatients]
-      : visiblePatients;
+  const patientOptions = tenantPatients;
 
   const eligibilityResults = useMemo(() => {
     if (!selectedPatient || selectedExamIds.length === 0) return [];
@@ -550,8 +536,8 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
 
   const resetForm = () => {
     setPatientId('');
-    setPatientQuery('');
     setSelectedExamIds([]);
+    setExamQuantities({});
     setExamDropdownOpen(false);
     setExamSearch('');
     setSelectedLabTestIds([]);
@@ -612,7 +598,6 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         (item) => item.name.trim().toLowerCase() === referral.physicianName.trim().toLowerCase()
       );
     setPatientId(referral.patientId);
-    setPatientQuery(referral.patientName);
     setReferringPhysicianValue(option?.value || '');
     setClinicalHistory(referral.clinicalIndication || referral.serviceSummary);
     setPriority(referral.priority || 'routine');
@@ -628,9 +613,6 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     setSuccess('');
     setFormError('');
     setShowForm(true);
-    window.setTimeout(() => {
-      document.getElementById('service-request-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 40);
   };
 
   const registerReferringPhysician = async () => {
@@ -701,6 +683,12 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       ? selectedExamIds.filter((examIdValue) => examIdValue !== id)
       : [...selectedExamIds, id];
     setSelectedExamIds(nextIds);
+    setExamQuantities((previous) => {
+      if (nextIds.includes(id)) return { ...previous, [id]: previous[id] || 1 };
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
     const chosen = examCatalogue.filter((exam) => nextIds.includes(exam.id));
     const lateral = chosen.find(
       (exam) =>
@@ -793,7 +781,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         module: 'radiology',
         serviceCode: exam.code,
         description: `${exam.name} (${exam.modality})`,
-        quantity: 1,
+        quantity: examQuantities[exam.id] || 1,
         unitPrice: chargeablePrice,
         referenceId
       });
@@ -1081,13 +1069,21 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">Service Requested</h2>
-          <p className="text-xs text-slate-500">
-            Raise imaging and laboratory service requests on one invoice and track every request through its
-            diagnostic workflow.
-          </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-[#2589FF] dark:bg-blue-950/50 dark:text-blue-300">
+            <ClipboardList className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">
+              Service Requests
+            </h2>
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              {activeUser.role === 'receptionist'
+                ? `Personal reception desk for ${activeUser.name}. Only your patients and requests appear here.`
+                : 'Create, price and track imaging and laboratory requests.'}
+            </p>
+          </div>
         </div>
         {canCreate && (
           <button
@@ -1100,69 +1096,87 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {eligibilitySummaryBits.map((item) => (
-          <div key={item.label} className={`rounded-2xl border p-4 ${item.tone}`}>
-            <div className="text-2xl font-bold">{item.value}</div>
-            <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide opacity-80">{item.label}</div>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-[#131924]">
+        {eligibilitySummaryBits.map((item, index) => (
+          <div key={item.label} className="flex items-baseline gap-1.5">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                index === 0
+                  ? 'bg-slate-400'
+                  : index === 1
+                  ? 'bg-amber-500'
+                  : index === 2
+                  ? 'bg-teal-500'
+                  : 'bg-sky-500'
+              }`}
+            />
+            <span className="font-mono text-base font-black text-slate-900 dark:text-white">
+              {item.value}
+            </span>
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+              {item.label}
+            </span>
           </div>
         ))}
       </div>
 
       {pendingReferralRequests.length > 0 && (
-        <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-100 pb-3">
-            <div>
-              <h3 className="flex items-center gap-2 text-sm font-bold text-blue-950">
-                <ClipboardList className="h-4 w-4" /> Physician referral requests
-              </h3>
-              <p className="mt-0.5 text-[11px] text-blue-800">
-                Clinical requests waiting for procedure selection, pricing and an invoice.
-              </p>
-            </div>
-            <span className="rounded-lg bg-white px-2.5 py-1 text-[10px] font-bold text-blue-700">
-              {pendingReferralRequests.length} awaiting pricing
+        <div className="overflow-hidden rounded-2xl border border-blue-200 bg-blue-50/60 dark:border-blue-900 dark:bg-blue-950/30">
+          <button
+            type="button"
+            onClick={() => setReferralQueueOpen((open) => !open)}
+            aria-expanded={referralQueueOpen}
+            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+          >
+            <span className="flex min-w-0 items-center gap-2 text-xs font-bold text-blue-950 dark:text-blue-100">
+              <ClipboardList className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {pendingReferralRequests.length} physician referral
+                {pendingReferralRequests.length === 1 ? '' : 's'} awaiting pricing
+              </span>
             </span>
-          </div>
-          <div className="mt-3 space-y-2">
-            {pendingReferralRequests.slice(0, 6).map((referral) => (
-              <div
-                key={referral.id}
-                className="flex flex-col gap-2 rounded-xl border border-blue-100 bg-white p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-slate-900">{referral.patientName}</span>
-                    <span className="font-mono text-[10px] text-slate-400">{referral.referralNumber}</span>
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500">
-                      {referral.priority}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-slate-600">
-                    {referral.physicianName} · {referral.serviceSummary}
-                  </div>
-                  <div className="text-[10px] text-slate-400">
-                    Requested {new Date(referral.createdAt).toLocaleString()}
-                    {referral.appointmentDate
-                      ? ` · Preferred ${new Date(referral.appointmentDate).toLocaleString()}`
-                      : ''}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => startReferralRequest(referral)}
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white hover:bg-blue-600"
+            <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold text-blue-700 dark:text-blue-300">
+              {referralQueueOpen ? 'Hide' : 'Review'}
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${referralQueueOpen ? 'rotate-180' : ''}`}
+              />
+            </span>
+          </button>
+          {referralQueueOpen && (
+            <div className="space-y-2 border-t border-blue-100 p-3 dark:border-blue-900">
+              {pendingReferralRequests.slice(0, 6).map((referral) => (
+                <div
+                  key={referral.id}
+                  className="flex flex-col gap-2 rounded-xl border border-blue-100 bg-white p-3 text-xs dark:border-blue-900 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <FilePlus2 className="h-3.5 w-3.5" /> Price &amp; invoice
-                </button>
-              </div>
-            ))}
-            {pendingReferralRequests.length > 6 && (
-              <div className="text-[10px] font-semibold text-blue-800">
-                Showing the 6 most recent. Search the table below for older requests.
-              </div>
-            )}
-          </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-slate-900 dark:text-white">{referral.patientName}</span>
+                      <span className="font-mono text-[10px] text-slate-400">{referral.referralNumber}</span>
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+                        {referral.priority}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                      {referral.physicianName} · {referral.serviceSummary}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => startReferralRequest(referral)}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white hover:bg-blue-600"
+                  >
+                    <FilePlus2 className="h-3.5 w-3.5" /> Price &amp; invoice
+                  </button>
+                </div>
+              ))}
+              {pendingReferralRequests.length > 6 && (
+                <div className="text-[10px] font-semibold text-blue-800 dark:text-blue-300">
+                  Showing the 6 most recent. Search the table below for older requests.
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1173,28 +1187,19 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         </div>
       )}
 
-      {showForm && (
+      <LeftDrawer
+        open={showForm}
+        side="left"
+        title="New service request"
+        subtitle="Create the invoice, worklist entry and appointment in one step."
+        widthClassName="max-w-3xl"
+        onClose={closeForm}
+      >
         <form
           id="service-request-form"
           onSubmit={submitRequest}
-          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"
+          className="space-y-4"
         >
-          <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">New diagnostic service request</h3>
-              <p className="text-[11px] text-slate-500">
-                One request creates the appointment or specimen, the shared invoice and the correct worklist entry.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={closeForm}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              aria-label="Close service request form"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
 
           {linkedReferralId && (
             <div className="flex items-start justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs font-semibold text-blue-900">
@@ -1227,24 +1232,34 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Patient *</label>
-                <input
-                  value={patientQuery}
-                  onChange={(event) => setPatientQuery(event.target.value)}
-                  placeholder="Search name, MRN, phone or Ghana Card…"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
-                />
-                <select
+                <SearchableSelect
                   value={patientId}
-                  onChange={(event) => selectPatient(event.target.value)}
-                  className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
-                >
-                  <option value="">Select patient…</option>
-                  {patientOptions.map((patient) => (
-                    <option key={patient.id} value={patient.id}>
-                      {fullName(patient)} · {patient.mrn} · {patient.phone}
-                    </option>
-                  ))}
-                </select>
+                  onChange={selectPatient}
+                  required
+                  placeholder={tenantPatients.length === 0 ? 'No patients registered yet…' : 'Select a patient…'}
+                  searchPlaceholder="Search patient by name, MRN, phone or Ghana Card…"
+                  emptyMessage={
+                    tenantPatients.length === 0
+                      ? 'No patients registered yet. Register the patient first.'
+                      : 'No matching patient. Try another name, MRN, phone or Ghana Card.'
+                  }
+                  ariaLabel="Patient"
+                  allowClear
+                  options={patientOptions.map((patient) => ({
+                    value: patient.id,
+                    label: fullName(patient),
+                    meta: `${patient.mrn} · ${patient.phone}`,
+                    keywords: [
+                      patient.firstName,
+                      patient.middleName || '',
+                      patient.lastName,
+                      patient.mrn,
+                      patient.phone,
+                      patient.nationalId || '',
+                      patient.email || ''
+                    ].join(' ')
+                  }))}
+                />
                 {selectedPatient ? (
                   <div className="mt-1 text-[11px] font-medium text-slate-500">
                     {selectedPatient.age} yrs · {selectedPatient.gender} · {selectedPatient.mrn} ·{' '}
@@ -1254,7 +1269,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                   <div className="mt-1 text-[11px] text-slate-400">
                     {tenantPatients.length === 0
                       ? 'No patients registered yet. Register the patient first.'
-                      : `${visiblePatients.length} matching patient(s).`}
+                      : 'Type to search the patient registry.'}
                   </div>
                 )}
               </div>
@@ -1322,29 +1337,54 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                               <div className="space-y-1">
                                 {exams.map((exam) => {
                                   const selected = selectedExamIds.includes(exam.id);
+                                  const quantity = examQuantities[exam.id] || 1;
                                   return (
-                                    <label
+                                    <div
                                       key={exam.id}
-                                      className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[10px] ${
+                                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-[10px] ${
                                         selected
                                           ? 'border-[#2589FF] bg-blue-50 text-blue-900'
                                           : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200'
                                       }`}
                                     >
-                                      <input
-                                        type="checkbox"
-                                        checked={selected}
-                                        onChange={() => selectExam(exam.id)}
-                                        className="mt-0.5"
-                                      />
-                                      <span className="min-w-0 flex-1">
-                                        <span className="block truncate font-bold">{exam.name}</span>
-                                        <span className="block truncate text-[9px] text-slate-500">
-                                          {exam.code} · {exam.bodyPart} · {currentTenant.currency}{' '}
-                                          {exam.price.toFixed(2)}
+                                      <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2">
+                                        <input
+                                          type="checkbox"
+                                          checked={selected}
+                                          onChange={() => selectExam(exam.id)}
+                                          className="mt-0.5"
+                                        />
+                                        <span className="min-w-0 flex-1">
+                                          <span className="block truncate font-bold">{exam.name}</span>
+                                          <span className="block truncate text-[9px] text-slate-500">
+                                            {exam.code} · {exam.bodyPart} · {currentTenant.currency}{' '}
+                                            {exam.price.toFixed(2)}
+                                          </span>
                                         </span>
-                                      </span>
-                                    </label>
+                                      </label>
+                                      {selected && (
+                                        <div className="flex shrink-0 items-center gap-1">
+                                          <span className="text-[8px] font-bold uppercase text-slate-400">
+                                            Qty
+                                          </span>
+                                          <input
+                                            type="number"
+                                            min={1}
+                                            step={1}
+                                            value={quantity}
+                                            onClick={(event) => event.stopPropagation()}
+                                            onChange={(event) =>
+                                              setExamQuantities((previous) => ({
+                                                ...previous,
+                                                [exam.id]: Math.max(1, Number(event.target.value) || 1)
+                                              }))
+                                            }
+                                            className="w-12 rounded border border-blue-200 bg-white px-1 py-0.5 text-center font-mono text-[10px] font-bold text-slate-800"
+                                            aria-label={`Quantity for ${exam.name}`}
+                                          />
+                                        </div>
+                                      )}
+                                    </div>
                                   );
                                 })}
                               </div>
@@ -1357,6 +1397,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                           type="button"
                           onClick={() => {
                             setSelectedExamIds([]);
+                            setExamQuantities({});
                             setLaterality('');
                             setContrastReadiness('not_required');
                           }}
@@ -1376,23 +1417,50 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                   )}
                 </div>
                 {selectedExams.length > 0 && (
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {selectedExams.map((exam) => (
-                      <span
-                        key={exam.id}
-                        className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-800"
-                      >
-                        {exam.name}
-                        <button
-                          type="button"
-                          onClick={() => selectExam(exam.id)}
-                          className="text-blue-500 hover:text-rose-600"
-                          aria-label={`Remove ${exam.name}`}
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {selectedExams.map((exam) => {
+                      const quantity = examQuantities[exam.id] || 1;
+                      const unitPrice =
+                        insuranceProvider.trim() && exam.insurancePrice && exam.insurancePrice > 0
+                          ? exam.insurancePrice
+                          : exam.price;
+                      return (
+                        <div
+                          key={exam.id}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 py-0.5 pl-2 pr-1 text-[10px] font-semibold text-blue-800"
                         >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </span>
-                    ))}
+                          <span className="max-w-[150px] truncate">{exam.name}</span>
+                          <span className="font-mono text-[9px] text-blue-600">
+                            {currentTenant.currency} {(unitPrice * quantity).toFixed(2)}
+                          </span>
+                          <label className="inline-flex items-center gap-0.5">
+                            <span className="text-[8px] font-bold uppercase text-blue-500">Qty</span>
+                            <input
+                              type="number"
+                              min={1}
+                              step={1}
+                              value={quantity}
+                              onChange={(event) =>
+                                setExamQuantities((previous) => ({
+                                  ...previous,
+                                  [exam.id]: Math.max(1, Number(event.target.value) || 1)
+                                }))
+                              }
+                              className="w-11 rounded border border-blue-200 bg-white px-1 py-0.5 text-center font-mono text-[10px] font-bold text-slate-800"
+                              aria-label={`Quantity for ${exam.name}`}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => selectExam(exam.id)}
+                            className="rounded-full p-0.5 text-blue-500 hover:bg-rose-100 hover:text-rose-600"
+                            aria-label={`Remove ${exam.name}`}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1865,7 +1933,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
             </button>
           </div>
         </form>
-      )}
+      </LeftDrawer>
 
       <CombinedServiceRequestList
         initialSearch={initialSearch}

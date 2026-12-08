@@ -31,7 +31,10 @@ import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
 import { ACCESS_DENIED_MESSAGE } from '../../../config/accessControl';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
+import { LeftDrawer } from '../../common/LeftDrawer';
 import { PortalProfileView } from './PortalAccountViews';
+import { ReceiptsLedgerView } from './ReceiptsLedgerView';
+import { ReferralCommissionDesk } from './ReferralCommissionDesk';
 import type { Invoice, PaymentMethod, PaymentReceipt } from '../../../types';
 import type { RadiologyNavMenu } from '../../../types/radiology';
 
@@ -623,227 +626,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   }
 
   if (menu === 'fin_referral_commissions') {
-    const pendingCommissionCount = referralCommissions.filter(
-      (referral) => (referral.commissionStatus || 'pending') === 'pending'
-    ).length;
-    const earnedCommissionCount = referralCommissions.filter(
-      (referral) => referral.commissionStatus === 'earned'
-    ).length;
-    return (
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-              <Users className="h-5 w-5 text-[#2589FF]" /> Referral Commissions
-            </h2>
-            <p className="text-xs text-slate-500">Commission earned by referring clinicians, linked to each procedure.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void refreshCommissions()}
-            disabled={refreshing}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF] disabled:opacity-60"
-          >
-            {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <History className="h-3.5 w-3.5" />}
-            Refresh
-          </button>
-        </div>
-        <TableSummaryCards
-          cards={[
-            { label: 'Commission lines', value: referralCommissions.length, hint: `${filteredReferrals.length} in view`, tone: 'neutral' },
-            { label: 'Awaiting payment', value: pendingCommissionCount, hint: `${currency} ${commissionAwaiting.toFixed(2)} awaiting`, tone: 'warning' },
-            { label: 'Earned', value: earnedCommissionCount, hint: `${currency} ${commissionEarned.toFixed(2)} ready to settle`, tone: 'info' },
-            { label: 'Paid', value: `${currency} ${commissionPaid.toFixed(2)}`, hint: 'Settled to date', tone: 'success' }
-          ]}
-        />
-        <TableToolbar
-          search={referralSearch}
-          onSearchChange={setReferralSearch}
-          placeholder="Search referral, patient, clinician, procedure, amount…"
-          filters={[
-            {
-              key: 'status',
-              label: 'Commission status',
-              value: referralStatusFilter,
-              options: [
-                { value: 'all', label: 'All statuses' },
-                { value: 'pending', label: 'Awaiting payment' },
-                { value: 'earned', label: 'Earned' },
-                { value: 'paid', label: 'Paid' }
-              ],
-              onChange: setReferralStatusFilter
-            }
-          ]}
-          resultCount={filteredReferrals.length}
-          resultLabel="referral commission"
-          onClear={() => {
-            setReferralSearch('');
-            setReferralStatusFilter('all');
-            setReferralDateFrom('');
-            setReferralDateTo('');
-          }}
-        />
-        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
-          <span>Referral date range</span>
-          <label className="flex items-center gap-1.5">
-            <span className="text-slate-400">From</span>
-            <input
-              type="date"
-              value={referralDateFrom}
-              max={referralDateTo || undefined}
-              onChange={(event) => setReferralDateFrom(event.target.value)}
-              className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
-            />
-          </label>
-          <label className="flex items-center gap-1.5">
-            <span className="text-slate-400">To</span>
-            <input
-              type="date"
-              value={referralDateTo}
-              min={referralDateFrom || undefined}
-              onChange={(event) => setReferralDateTo(event.target.value)}
-              className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={() => {
-              const today = new Date().toISOString().slice(0, 10);
-              setReferralDateFrom(today);
-              setReferralDateTo(today);
-            }}
-            className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
-          >
-            Today
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const now = new Date();
-              const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
-              const end = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
-              setReferralDateFrom(start);
-              setReferralDateTo(end);
-            }}
-            className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
-          >
-            This month
-          </button>
-          {(referralDateFrom || referralDateTo) && (
-            <button
-              type="button"
-              onClick={() => {
-                setReferralDateFrom('');
-                setReferralDateTo('');
-              }}
-              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
-            >
-              Clear range
-            </button>
-          )}
-        </div>
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">Referral</th>
-                  <th className="px-4 py-3 font-semibold">Clinician</th>
-                  <th className="px-4 py-3 font-semibold">Procedure</th>
-                  <th className="px-4 py-3 text-right font-semibold">Service value</th>
-                  <th className="px-4 py-3 text-right font-semibold">Commission</th>
-                  <th className="px-4 py-3 text-center font-semibold">Status</th>
-                  <th className="px-4 py-3 text-right font-semibold">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredReferrals.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-400">{referralCommissions.length === 0 ? 'No referral commissions.' : 'No referral commissions match the current search or filters.'}</td></tr>
-                ) : (
-                  referralPagination.paged.map((referral) => {
-                    const status = referral.commissionStatus || 'pending';
-                    return (
-                      <tr key={referral.id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-3"><div className="font-mono font-bold text-slate-900">{referral.referralNumber}</div><div className="text-[10px] text-slate-400">{referral.patientName}</div></td>
-                        <td className="px-4 py-3 font-semibold text-slate-700">{referral.physicianName}</td>
-                        <td className="px-4 py-3 text-slate-600">{referral.serviceSummary}</td>
-                        <td className="px-4 py-3 text-right font-mono text-slate-700">{currency} {(referral.totalCost || 0).toFixed(2)}</td>
-                        <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">{currency} {(referral.commissionAmount || 0).toFixed(2)}</td>
-                        <td className="px-4 py-3 text-center">
-                          <span className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase ${status === 'paid' ? 'bg-emerald-50 text-emerald-700' : status === 'earned' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>{status === 'pending' ? 'Awaiting payment' : status}</span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          {status === 'earned' ? (
-                            <RowAction
-                              variant="success"
-                              icon={<CheckCircle2 className="h-3 w-3" />}
-                              onClick={() => { setSettleReferralId(referral.id); setSettleMethod('paystack'); setSettleReference(''); setError(''); }}
-                            >
-                              Settle
-                            </RowAction>
-                          ) : status === 'paid' ? (
-                            <span className="text-[10px] text-slate-400">Settled</span>
-                          ) : (
-                            <span className="text-[10px] font-semibold text-amber-700">Awaiting invoice</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-          <TablePagination
-            page={referralPagination.page}
-            pageSize={referralPagination.pageSize}
-            total={filteredReferrals.length}
-            onPageChange={referralPagination.setPage}
-            onPageSizeChange={referralPagination.setPageSize}
-          />
-        </div>
-
-        {settleReferral && (
-          <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
-            <form onSubmit={submitCommissionSettlement} className="my-8 w-full max-w-md space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
-              <div className="flex items-start justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Settle commission</h3>
-                  <p className="text-[11px] text-slate-500">{settleReferral.referralNumber} · {settleReferral.physicianName}</p>
-                </div>
-                <button type="button" onClick={() => setSettleReferralId(null)} className="text-slate-400 hover:text-slate-700"><X className="h-4 w-4" /></button>
-              </div>
-              <div className="rounded-xl bg-emerald-50 p-3 text-xs">
-                <div className="flex justify-between"><span>Commission amount</span><strong className="font-mono text-emerald-800">{currency} {(settleReferral.commissionAmount || 0).toFixed(2)}</strong></div>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Settlement method</label>
-                <select value={settleMethod} onChange={(e) => setSettleMethod(e.target.value as typeof settleMethod)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
-                  <option value="paystack">Paystack transfer</option>
-                  <option value="bank_transfer">Bank transfer</option>
-                  <option value="momo_mtn">MTN Mobile Money</option>
-                  <option value="momo_telecel">Telecel Cash</option>
-                  <option value="cash">Cash</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  {settleMethod === 'cash' ? 'Reference (optional)' : 'Paystack / bank / mobile-money reference'}
-                </label>
-                <input value={settleReference} onChange={(e) => setSettleReference(e.target.value)} placeholder="e.g. PSK-TRF-..." className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold" />
-                {settleMethod === 'paystack' && (
-                  <p className="mt-1 text-[10px] text-slate-500">Initiate the transfer in Paystack, then record the transfer reference here for audit.</p>
-                )}
-              </div>
-              {error && <div className="text-[11px] font-semibold text-rose-700">{error}</div>}
-              <button type="submit" disabled={settling} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60">
-                {settling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Record settlement
-              </button>
-            </form>
-          </div>
-        )}
-      </div>
-    );
+    return <ReferralCommissionDesk />;
   }
 
   if (menu === 'fin_reconciliation') {
@@ -1020,23 +803,134 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
             onPageSizeChange={pendingPagination.setPageSize}
           />
         </div>
-        {selectedInvoice && (
-          <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
-            <form onSubmit={submitPayment} className="my-8 w-full max-w-md space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
-              <div className="flex items-start justify-between"><div><h3 className="text-base font-bold text-slate-900">Collect payment</h3><p className="text-[11px] text-slate-500">{selectedInvoice.invoiceNumber} · {selectedInvoice.patientName}</p></div><button type="button" onClick={() => setSelectedInvoice(null)} className="text-slate-400 hover:text-slate-700"><X className="h-4 w-4" /></button></div>
-              <div className="rounded-xl bg-slate-50 p-3 text-xs"><div className="flex justify-between"><span>Balance</span><strong className="font-mono">{currency} {selectedInvoice.balance.toFixed(2)}</strong></div></div>
-              <input required type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900" placeholder={`Amount (${currency})`} />
-              <select value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900">{PAYMENT_METHODS.map((paymentMethod) => <option key={paymentMethod} value={paymentMethod}>{PAYMENT_LABELS[paymentMethod]}</option>)}</select>
-              {method.startsWith('momo') && <input value={momoPhone} onChange={(e) => setMomoPhone(e.target.value)} placeholder="Mobile money phone number" className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900" />}
-              {error && <div className="text-[11px] font-semibold text-rose-700">{error}</div>}
-              <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-60">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Receipt className="h-3.5 w-3.5" />} Confirm cash / counter payment</button>
-              <button type="button" onClick={() => { setPaystackInvoice(selectedInvoice); setSelectedInvoice(null); }} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-bold text-sky-800 hover:bg-sky-100">
-                <CreditCard className="h-3.5 w-3.5" /> Pay with Paystack
-              </button>
-              <p className="text-center text-[10px] text-slate-400">Card, mobile money, bank transfer or USSD via Paystack.</p>
+        <LeftDrawer
+          open={Boolean(selectedInvoice)}
+          title="Collect payment"
+          subtitle={selectedInvoice ? `${selectedInvoice.invoiceNumber} � ${selectedInvoice.patientName}` : 'Record a patient payment.'}
+          onClose={() => setSelectedInvoice(null)}
+        >
+          {selectedInvoice && (
+            <form onSubmit={submitPayment} className="space-y-4">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Outstanding balance</div>
+                    <div className="mt-1 font-mono text-2xl font-black text-slate-900 dark:text-white">
+                      {currency} {selectedInvoice.balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${selectedInvoice.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : selectedInvoice.status === 'partial' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'}`}>
+                    {selectedInvoice.status.replace('_', ' ')}
+                  </span>
+                </div>
+                <div className="mt-3 grid grid-cols-3 gap-2 text-[10px]">
+                  <div className="rounded-xl bg-white p-2 dark:bg-slate-800">
+                    <div className="text-slate-400">Total</div>
+                    <div className="font-mono font-bold text-slate-800 dark:text-slate-100">{currency} {selectedInvoice.total.toFixed(2)}</div>
+                  </div>
+                  <div className="rounded-xl bg-white p-2 dark:bg-slate-800">
+                    <div className="text-slate-400">Paid</div>
+                    <div className="font-mono font-bold text-emerald-700 dark:text-emerald-300">{currency} {selectedInvoice.amountPaid.toFixed(2)}</div>
+                  </div>
+                  <div className="rounded-xl bg-white p-2 dark:bg-slate-800">
+                    <div className="text-slate-400">Balance</div>
+                    <div className="font-mono font-bold text-amber-700 dark:text-amber-300">{currency} {selectedInvoice.balance.toFixed(2)}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold text-slate-700 dark:text-slate-200">Amount to collect</label>
+                <div className="relative">
+                  <span className="absolute left-3 top-2.5 text-[11px] font-bold text-slate-400">{currency}</span>
+                  <input
+                    required
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 py-2.5 pl-12 pr-3 font-mono text-base font-black text-slate-900 outline-none focus:border-[#2589FF] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    placeholder="0.00"
+                  />
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button type="button" onClick={() => setAmount(selectedInvoice.balance.toFixed(2))} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                    Full balance
+                  </button>
+                  <button type="button" onClick={() => setAmount((selectedInvoice.balance / 2).toFixed(2))} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold text-slate-600 hover:border-[#2589FF] hover:text-[#2589FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                    Half balance
+                  </button>
+                  <button type="button" onClick={() => setAmount('')} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold text-slate-600 hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold text-slate-700 dark:text-slate-200">Payment channel</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PAYMENT_METHODS.map((paymentMethod) => (
+                    <button
+                      key={paymentMethod}
+                      type="button"
+                      onClick={() => setMethod(paymentMethod)}
+                      className={`rounded-xl border px-2.5 py-2 text-left text-[10px] font-bold transition-colors ${
+                        method === paymentMethod
+                          ? 'border-[#2589FF] bg-blue-50 text-[#2589FF] dark:bg-blue-950/40 dark:text-blue-300'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                      }`}
+                    >
+                      {PAYMENT_LABELS[paymentMethod]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {method.startsWith('momo') && (
+                <div>
+                  <label className="mb-1.5 block text-[11px] font-bold text-slate-700 dark:text-slate-200">Mobile money number</label>
+                  <input
+                    value={momoPhone}
+                    onChange={(e) => setMomoPhone(e.target.value)}
+                    placeholder="e.g. 024 000 0000"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                </div>
+              )}
+
+              {error && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+                  {error}
+                </div>
+              )}
+
+              <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-60"
+                >
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Receipt className="h-3.5 w-3.5" />}
+                  Confirm payment
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaystackInvoice(selectedInvoice);
+                    setSelectedInvoice(null);
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs font-bold text-sky-800 hover:bg-sky-100"
+                >
+                  <CreditCard className="h-3.5 w-3.5" /> Pay with Paystack
+                </button>
+                <p className="text-center text-[10px] font-medium text-slate-400">
+                  Card, mobile money, bank transfer or USSD via Paystack. A verified receipt is issued automatically.
+                </p>
+              </div>
             </form>
-          </div>
-        )}
+          )}
+        </LeftDrawer>
         {receiptModal && <FinancialDocumentPrintModal type="receipt" tenant={currentTenant} invoice={receiptModal.invoice} receipt={receiptModal.receipt} patient={patients.find((p) => p.id === receiptModal.invoice.patientId)} onClose={() => setReceiptModal(null)} />}
         {printInvoice && <FinancialDocumentPrintModal type="invoice" tenant={currentTenant} invoice={printInvoice} patient={patients.find((p) => p.id === printInvoice.patientId)} onClose={() => setPrintInvoice(null)} />}
         {correction && (
@@ -1067,125 +961,12 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   }
 
   if (menu === 'cash_received' || menu === 'cash_history' || menu === 'cash_receipts') {
-    if (!canViewReceipts) {
-      return (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
-          You do not have permission to view payments and receipts.
-        </div>
-      );
-    }
-    const showTitle = menu === 'cash_received' ? 'Received Payments' : menu === 'cash_history' ? 'Payment History' : 'Receipts';
     return (
-      <div className="space-y-5">
-        <div><h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Receipt className="h-5 w-5 text-[#2589FF]" /> {showTitle}</h2><p className="text-xs text-slate-500">Receipts issued against radiology invoices.</p></div>
-        <TableSummaryCards
-          cards={[
-            { label: 'Receipts', value: tenantPayments.length, hint: `${filteredTenantPayments.length} in view`, tone: 'neutral' },
-            { label: 'Total collected', value: `${currency} ${totalCollected.toFixed(2)}`, hint: 'All receipted payments', tone: 'success' },
-            { label: 'Channels', value: receiptChannelOptions.length - 1, hint: 'Distinct payment channels', tone: 'info' },
-            {
-              label: 'Today',
-              value: `${currency} ${todaysPayments.reduce((sum, item) => sum + item.payment.amount, 0).toFixed(2)}`,
-              hint: `${todaysPayments.length} receipt(s) today`,
-              tone: 'brand'
-            }
-          ]}
-        />
-        <TableToolbar
-          search={receiptSearch}
-          onSearchChange={setReceiptSearch}
-          placeholder="Search receipt, patient, invoice, channel, amount…"
-          filters={[
-            {
-              key: 'channel',
-              label: 'Payment channel',
-              value: receiptChannelFilter,
-              options: receiptChannelOptions,
-              onChange: setReceiptChannelFilter
-            },
-            {
-              key: 'date',
-              label: 'Payment date',
-              value: receiptDateFilter,
-              options: DATE_FILTER_OPTIONS,
-              onChange: setReceiptDateFilter
-            }
-          ]}
-          resultCount={filteredTenantPayments.length}
-          resultLabel="receipt"
-          onClear={() => {
-            setReceiptSearch('');
-            setReceiptChannelFilter('all');
-            setReceiptDateFilter('all');
-          }}
-        />
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3 font-semibold">Receipt</th><th className="px-4 py-3 font-semibold">Patient</th><th className="px-4 py-3 font-semibold">Channel</th><th className="px-4 py-3 text-right font-semibold">Amount</th><th className="px-4 py-3 text-right font-semibold">Paid</th><th className="px-4 py-3 text-right font-semibold">Actions</th></tr></thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredTenantPayments.length === 0 ? <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">{tenantPayments.length === 0 ? 'No receipts recorded.' : 'No receipts match the current search or filters.'}</td></tr> : receiptPagination.paged.map(({ payment, invoice }) => (
-                  <tr key={payment.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 font-mono font-bold text-slate-900">{payment.receiptNumber}</td>
-                    <td className="px-4 py-3"><div className="font-semibold text-slate-800">{invoice.patientName}</div><div className="font-mono text-[10px] text-slate-400">{invoice.invoiceNumber}</div></td>
-                    <td className="px-4 py-3 text-slate-600">{PAYMENT_LABELS[payment.method]}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">{currency} {payment.amount.toFixed(2)}</td>
-                    <td className="px-4 py-3 text-right font-mono text-[11px] text-slate-500">{new Date(payment.paidAt).toLocaleString()}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center justify-end gap-1.5">
-                        {canPrintReceipt && (
-                          <RowAction variant="ghost" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => setReceiptModal({ invoice, receipt: payment })} aria-label={`Print receipt ${payment.receiptNumber}`} title="Print receipt" />
-                        )}
-                        {canAdministerFinance && (
-                          <>
-                            <RowAction
-                              variant="secondary"
-                              icon={<Pencil className="h-3 w-3" />}
-                              onClick={() => setCorrection({ mode: 'receipt-edit', invoice, receipt: payment })}
-                            >
-                              Edit
-                            </RowAction>
-                            <RowAction
-                              variant="danger"
-                              icon={<Trash2 className="h-3 w-3" />}
-                              onClick={() => setCorrection({ mode: 'receipt-delete', invoice, receipt: payment })}
-                            >
-                              Delete
-                            </RowAction>
-                          </>
-                        )}
-                        {!canPrintReceipt && !canAdministerFinance && (
-                          <span className="text-[10px] text-slate-400">View only</span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <TablePagination
-            page={receiptPagination.page}
-            pageSize={receiptPagination.pageSize}
-            total={filteredTenantPayments.length}
-            onPageChange={receiptPagination.setPage}
-            onPageSizeChange={receiptPagination.setPageSize}
-          />
-        </div>
-        {receiptModal && <FinancialDocumentPrintModal type="receipt" tenant={currentTenant} invoice={receiptModal.invoice} receipt={receiptModal.receipt} patient={patients.find((p) => p.id === receiptModal.invoice.patientId)} onClose={() => setReceiptModal(null)} />}
-        {printInvoice && <FinancialDocumentPrintModal type="invoice" tenant={currentTenant} invoice={printInvoice} patient={patients.find((p) => p.id === printInvoice.patientId)} onClose={() => setPrintInvoice(null)} />}
-        {correction && (
-          <FinanceCorrectionModal
-            mode={correction.mode}
-            invoice={correction.invoice}
-            receipt={correction.receipt}
-            onClose={() => setCorrection(null)}
-          />
-        )}
-      </div>
+      <ReceiptsLedgerView
+        variant={menu === 'cash_received' ? 'received' : menu === 'cash_history' ? 'history' : 'receipts'}
+      />
     );
   }
-
   if (menu === 'cash_drawer') {
     const expected = Number(openingFloat || 0) + cashToday;
     const counted = Number(closingCash || 0);

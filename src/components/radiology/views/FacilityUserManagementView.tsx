@@ -32,6 +32,7 @@ import {
   SelectionCheckbox,
   useTableSelection
 } from '../../common/TableSelection';
+import { LeftDrawer } from '../../common/LeftDrawer';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 
@@ -1104,39 +1105,20 @@ export const FacilityUserManagementView: React.FC = () => {
         </div>
       )}
 
-      {form && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
-          <div className="my-8 w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
-              <div>
-                <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
-                  {form.mode === 'create' ? (
-                    <>
-                      <UserCog className="h-4 w-4 text-[#2589FF]" /> Create Facility Admin
-                    </>
-                  ) : (
-                    <>
-                      <Pencil className="h-4 w-4 text-[#2589FF]" /> Edit Account
-                    </>
-                  )}
-                </h3>
-                <p className="mt-0.5 text-[11px] text-slate-500">
-                  {form.mode === 'create'
-                    ? 'Set the administrator email and a strong temporary password.'
-                    : 'Change the email address, role, status, password or multi-factor authentication for this account.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setForm(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                aria-label="Close"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={submit} className="space-y-4 p-5">
+      <LeftDrawer
+        open={Boolean(form)}
+        title={form ? (form.mode === 'create' ? 'Create Facility Admin' : 'Edit Account') : 'Account'}
+        subtitle={
+          form
+            ? form.mode === 'create'
+              ? 'Set the administrator email and a strong temporary password.'
+              : 'Change the email address, role, status, password or multi-factor authentication for this account.'
+            : undefined
+        }
+        onClose={() => setForm(null)}
+      >
+        {form && (
+          <form onSubmit={submit} className="space-y-4">
               {error && (
                 <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-800">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -1454,9 +1436,8 @@ export const FacilityUserManagementView: React.FC = () => {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+        )}
+      </LeftDrawer>
 
       {mfaProvisioning && (
         <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">

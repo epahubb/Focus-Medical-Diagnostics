@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Building2,
   Cpu,
@@ -20,10 +20,12 @@ import { RadiologyModality } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { buildModalityOptions } from '../../../config/radiologyModalities';
-import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { FacilityAdminDashboard } from './FacilityAdminDashboard';
 import { BrandingSettingsView } from './BrandingSettingsView';
 import { FacilityUserManagementView } from './FacilityUserManagementView';
 import { ReceptionPatientRegistryView } from './ReceptionPatientRegistryView';
+import { ReceptionServiceRequestsView } from './ReceptionServiceRequestsView';
+import { RadReceptionViews } from './RadReceptionViews';
 import { PhysicianInvitationsView } from './PhysicianInvitationsView';
 import { StudyAssignmentView } from './StudyAssignmentView';
 import { PortalProfileView } from './PortalAccountViews';
@@ -35,7 +37,9 @@ import { SystemMaintenanceView } from './SystemMaintenanceView';
 import { WebsiteCallbackRequestsView } from './WebsiteCallbackRequestsView';
 import { WebsiteContentAdminView } from '../../marketing/WebsiteContentAdminView';
 import { AccountingView } from '../../finance/AccountingView';
-import { ReferralsCommissionsView } from './ReferralsCommissionsView';
+import { ExpenseRecordsView } from '../../finance/ExpenseRecordsView';
+import { ReferralCommissionDesk } from './ReferralCommissionDesk';
+import { ReceiptsLedgerView } from './ReceiptsLedgerView';
 import { GatewayMessagesView } from './GatewayMessagesView';
 import { FacilitySettingsView } from './FacilitySettingsView';
 import { ReportLogsView } from './ReportLogsView';
@@ -44,6 +48,7 @@ import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
+import { LeftDrawer } from '../../common/LeftDrawer';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { RadFinanceViews } from './RadFinanceViews';
 import { roleHasPermission } from '../../../config/rbacCatalog';
@@ -146,16 +151,19 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   }
 
   if (menu === 'admin_dashboard') {
-    return (
-      <RadiologyOverviewDashboard
-        title="Radiology Admin Portal"
-        subtitle="Manage radiology departments, imaging modalities, clinical staff permissions, and automated RISâ€“PACS workflows."
-      />
-    );
+    return <FacilityAdminDashboard />;
   }
 
   if (menu === 'rec_register') {
     return <ReceptionPatientRegistryView />;
+  }
+
+  if (menu === 'rec_requests') {
+    return <ReceptionServiceRequestsView />;
+  }
+
+  if (menu === 'rec_appointments') {
+    return <RadReceptionViews menu="rec_appointments" />;
   }
 
   if (menu === 'admin_departments') {
@@ -174,7 +182,12 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
           </button>
         </div>
 
-        {showDeptForm && (
+        <LeftDrawer
+          open={showDeptForm}
+          title="Add Department"
+          subtitle="Create a radiology department, its operating schedule and reporting SLA."
+          onClose={() => setShowDeptForm(false)}
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -194,39 +207,39 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
               setDeptHead('');
               setShowDeptForm(false);
             }}
-            className="bg-white rounded-2xl border border-slate-200/80 p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 text-xs"
+            className="space-y-3 text-xs"
           >
             <input
               required
               placeholder="Department Name"
               value={deptName}
               onChange={(e) => setDeptName(e.target.value)}
-              className="border border-slate-200 rounded-xl px-3 py-2"
+              className="w-full border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
             <input
               placeholder="Dept Code (e.g. RAD-MSK)"
               value={deptCode}
               onChange={(e) => setDeptCode(e.target.value)}
-              className="border border-slate-200 rounded-xl px-3 py-2"
+              className="w-full border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
             <input
               placeholder="Head of Department"
               value={deptHead}
               onChange={(e) => setDeptHead(e.target.value)}
-              className="border border-slate-200 rounded-xl px-3 py-2"
+              className="w-full border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
             <input
               placeholder="Hours (e.g. 08:00 - 18:00)"
               value={deptHours}
               onChange={(e) => setDeptHours(e.target.value)}
-              className="border border-slate-200 rounded-xl px-3 py-2"
+              className="w-full border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
-            <div className="sm:col-span-5 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-3 border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/60">
               <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
                 Modalities supported
               </span>
               {modalityOptions.map((option) => (
-                <label key={option.code} className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                <label key={option.code} className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                   <input
                     type="checkbox"
                     checked={deptModalities.includes(option.code as RadiologyModality)}
@@ -249,15 +262,15 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                 min={1}
                 value={deptTat}
                 onChange={(e) => setDeptTat(Number(e.target.value))}
-                className="w-20 border border-slate-200 rounded-xl px-2.5 py-2"
+                className="w-24 border border-slate-200 px-2.5 py-2 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 title="TAT SLA Hours"
               />
-              <button type="submit" className="flex-1 bg-[#2589FF] text-white rounded-xl font-bold px-3 py-2">
-                Save
+              <button type="submit" className="flex-1 bg-[#2589FF] px-3 py-2 font-bold text-white hover:bg-blue-600">
+                Save Department
               </button>
             </div>
           </form>
-        )}
+        </LeftDrawer>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {departments.length === 0 ? (
@@ -355,7 +368,12 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
           </button>
         </div>
 
-        {showDeviceForm && (
+        <LeftDrawer
+          open={showDeviceForm}
+          title="Register modality"
+          subtitle="Add a DICOM device to the facility worklist."
+          onClose={() => setShowDeviceForm(false)}
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -382,33 +400,19 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
               setDevName('');
               setShowDeviceForm(false);
             }}
-            className="fixed left-1/2 top-8 z-50 max-h-[88vh] w-[min(94vw,780px)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs"
+            className="space-y-3 text-xs"
           >
-            <div className="sm:col-span-3 lg:col-span-6 flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Register modality</h3>
-                <p className="text-[11px] text-slate-500">Add a DICOM device to the facility worklist.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowDeviceForm(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                aria-label="Close modality form"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
             <input
               required
               placeholder="Equipment Name"
               value={devName}
               onChange={(e) => setDevName(e.target.value)}
-              className="border border-slate-200 rounded-xl px-3 py-2 sm:col-span-2"
+              className="w-full border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
             <select
               value={devModality}
               onChange={(e) => setDevModality(e.target.value as RadiologyModality)}
-              className="border border-slate-200 rounded-xl px-3 py-2"
+              className="w-full border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             >
               {modalityOptions.map((option) => (
                 <option key={option.code} value={option.code}>
@@ -420,13 +424,13 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
               placeholder="AE Title (e.g. TEAP_CT_02)"
               value={devAeTitle}
               onChange={(e) => setDevAeTitle(e.target.value)}
-              className="border border-slate-200 rounded-xl px-3 py-2 font-mono"
+              className="w-full border border-slate-200 px-3 py-2 font-mono dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
             <input
               placeholder="IP Address"
               value={devIp}
               onChange={(e) => setDevIp(e.target.value)}
-              className="border border-slate-200 rounded-xl px-3 py-2 font-mono"
+              className="w-full border border-slate-200 px-3 py-2 font-mono dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
             <input
               type="number"
@@ -435,19 +439,19 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
               placeholder="DICOM Port"
               value={devPort}
               onChange={(e) => setDevPort(Number(e.target.value))}
-              className="border border-slate-200 rounded-xl px-3 py-2 font-mono"
+              className="w-full border border-slate-200 px-3 py-2 font-mono dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
             <input
               placeholder="Room / location"
               value={devRoom}
               onChange={(e) => setDevRoom(e.target.value)}
-              className="border border-slate-200 rounded-xl px-3 py-2"
+              className="w-full border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
-            <button type="submit" className="bg-[#2589FF] text-white rounded-xl font-bold px-3 py-2">
+            <button type="submit" className="w-full bg-[#2589FF] px-3 py-2 font-bold text-white hover:bg-blue-600">
               Save Node
             </button>
           </form>
-        )}
+        </LeftDrawer>
 
         <TableSummaryCards
           cards={[
@@ -711,7 +715,11 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   }
 
   if (menu === 'admin_referrals') {
-    return <ReferralsCommissionsView />;
+    return <ReferralCommissionDesk />;
+  }
+
+  if (menu === 'admin_expenses') {
+    return <ExpenseRecordsView />;
   }
 
   if (menu === 'admin_messages') {
@@ -760,17 +768,8 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   }
 
   if (menu === 'fin_payments') {
-    if (!canViewReceipts) {
-      return (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
-          You do not have permission to view payments and receipts. Ask the Facility Administrator to grant
-          â€œView payments and receiptsâ€.
-        </div>
-      );
-    }
-    return <RadFinanceViews menu="fin_payments" />;
+    return <ReceiptsLedgerView variant="receipts" />;
   }
-
   if (menu === 'admin_compliance') {
     return <ComplianceLicenseView />;
   }

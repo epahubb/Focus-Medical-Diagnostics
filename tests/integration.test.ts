@@ -1637,6 +1637,90 @@ test('24 patients can be registered with age only', async () => {
   assert.equal(stored.dateOfBirth, 'Not Recorded');
 });
 
+test('24b receptionist desks are isolated and the facility admin sees the pool', async () => {
+  const receptionOne = await login('reception@teapcare.test');
+  const receptionTwo = await login('reception2@teapcare.test');
+  const facilityAdmin = await login('orgadmin@teapcare.test');
+  const stamp = Date.now();
+  const makePatient = (suffix: string) => ({
+    id: `pat-desk-${suffix}-${stamp}`,
+    tenantId: 'tenant-epahubb',
+    mrn: `TPC-DESK-${suffix}-${stamp}`,
+    firstName: `Desk${suffix}`,
+    lastName: 'Patient',
+    dateOfBirth: '1990-01-01',
+    age: 36,
+    gender: 'Female',
+    phone: `+23324000${suffix === 'one' ? '33' : '44'}`,
+    email: `desk.${suffix}.${stamp}@patient.invalid`,
+    nationalId: '',
+    address: 'Accra',
+    city: 'Accra',
+    region: 'Greater Accra',
+    bloodGroup: 'Unknown',
+    genotype: 'Not Recorded',
+    allergies: [],
+    emergencyContact: { name: `Desk ${suffix}`, relationship: 'Self', phone: '+233240000000' },
+    identityVerificationStatus: 'unverified'
+  });
+  const patientOne = makePatient('one');
+  const patientTwo = makePatient('two');
+  const createdOne = await receptionOne.post('/api/patients', patientOne);
+  const createdTwo = await receptionTwo.post('/api/patients', patientTwo);
+  assert.equal(createdOne.status, 201, JSON.stringify(createdOne.body));
+  assert.equal(createdTwo.status, 201, JSON.stringify(createdTwo.body));
+
+  const oneBootstrap = await receptionOne.get('/api/bootstrap');
+  assert.ok(
+    oneBootstrap.body.patients.some((patient: any) => patient.id === patientOne.id),
+    'receptionist one must see their own patient'
+  );
+  assert.ok(
+    !oneBootstrap.body.patients.some((patient: any) => patient.id === patientTwo.id),
+    'receptionist one must not see receptionist two patient'
+  );
+
+  const twoBootstrap = await receptionTwo.get('/api/bootstrap');
+  assert.ok(
+    twoBootstrap.body.patients.some((patient: any) => patient.id === patientTwo.id),
+    'receptionist two must see their own patient'
+  );
+  assert.ok(
+    !twoBootstrap.body.patients.some((patient: any) => patient.id === patientOne.id),
+    'receptionist two must not see receptionist one patient'
+  );
+
+  const adminBootstrap = await facilityAdmin.get('/api/bootstrap');
+  assert.ok(
+    adminBootstrap.body.patients.some((patient: any) => patient.id === patientOne.id) &&
+      adminBootstrap.body.patients.some((patient: any) => patient.id === patientTwo.id),
+    'facility admin must see the combined receptionist patient pool'
+  );
+
+  const deniedOrder = await receptionOne.post('/api/lab-orders', {
+    id: `lo-desk-denied-${stamp}`,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    orderNumber: `LIS-DESK-DENIED-${stamp}`,
+    patientId: patientTwo.id,
+    testIds: ['lab-fbc'],
+    testNames: ['Full Blood Count'],
+    doctorName: 'Isolation Check',
+    clinicalIndication: 'Cross-desk access check',
+    priority: 'routine',
+    status: 'ordered',
+    sampleBarcode: `SMP-DESK-DENIED-${stamp}`,
+    specimenType: 'Whole Blood (EDTA)',
+    results: {},
+    createdAt: new Date().toISOString()
+  });
+  assert.equal(
+    deniedOrder.status,
+    403,
+    'a receptionist must not create activity for another receptionist patient'
+  );
+});
+
 test('25 walk-in service requests record a referral commission', async () => {
   const receptionist = await login('reception@teapcare.test');
   const invoiceId = `inv-ref-staff-${Date.now()}`;
@@ -1825,6 +1909,141 @@ test('26 accounting ledger records invoices, payments and commissions', async ()
   }
   assert.ok(response.body.profitAndLoss, 'profit and loss should be returned');
   assert.ok(response.body.balanceSheet, 'balance sheet should be returned');
+});
+
+test('26b manual journals, reversals and period controls are auditable', async () => {
+  const admin = await login('orgadmin@teapcare.test');
+  const today = new Date().toISOString().slice(0, 10);
+  const year = new Date().getFullYear();
+  const created = await admin.post('/api/accounting/journal-entries', {
+    entryDate: today,
+    description: 'Integration manual journal entry',
+    reference: `it-manual-${Date.now()}`,
+    lines: [
+      { accountCode: '1000', debit: 125, memo: 'Cash received for other income' },
+      { accountCode: '4900', credit: 125, memo: 'Other income' }
+    ]
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const entry = created.body.entry;
+  assert.ok(entry.id);
+  assert.match(entry.entryNumber, new RegExp(`^JE-${year}-\\d{6}$`));
+  assert.equal(entry.status, 'posted');
+  assert.equal(entry.sourceType, 'manual_journal');
+
+  const overview = await admin.get(`/api/accounting/overview?from=${today}&to=${today}`);
+  assert.equal(overview.status, 200, JSON.stringify(overview.body));
+  assert.ok(
+    overview.body.journal.some((item: any) => item.id === entry.id),
+    'manual journal must appear in the journal'
+  );
+  assert.ok(
+    overview.body.trialBalance.some((row: any) => row.accountCode === '1000' && row.periodDebit >= 125),
+    'manual journal must post to the ledger'
+  );
+  assert.ok(
+    Math.abs(Number(overview.body.balanceSheet.difference || 0)) < 0.01,
+    `balance sheet must balance: ${JSON.stringify(overview.body.balanceSheet)}`
+  );
+  assert.ok(
+    Math.abs(Number(overview.body.cashFlow.difference || 0)) < 0.01,
+    `cash flow must reconcile: ${JSON.stringify(overview.body.cashFlow)}`
+  );
+  assert.ok(
+    overview.body.cashAccounts.some((account: any) => account.code === '1000' && account.balance >= 125),
+    'cash account must reflect the manual journal'
+  );
+
+  const reversed = await admin.post(`/api/accounting/journal-entries/${entry.id}/reverse`, {
+    reason: 'Integration reversal check'
+  });
+  assert.equal(reversed.status, 201, JSON.stringify(reversed.body));
+  assert.equal(reversed.body.entry.reversalOf, entry.id);
+
+  const after = await admin.get(`/api/accounting/overview?from=${today}&to=${today}`);
+  const original = after.body.journal.find((item: any) => item.id === entry.id);
+  assert.ok(original?.reversedBy, 'original journal must be marked as reversed');
+  assert.ok(
+    after.body.journal.some((item: any) => item.reversalOf === entry.id),
+    'reversal entry must be present'
+  );
+
+  const periods = await admin.get(`/api/accounting/periods?year=${year}`);
+  assert.equal(periods.status, 200, JSON.stringify(periods.body));
+  const currentPeriod = periods.body.periods.find((period: any) =>
+    period.startDate <= today && period.endDate >= today
+  );
+  assert.ok(currentPeriod, 'current accounting period must exist');
+
+  const closed = await admin.post(`/api/accounting/periods/${currentPeriod.id}/close`, {});
+  assert.equal(closed.status, 200, JSON.stringify(closed.body));
+  assert.equal(closed.body.period.status, 'closed');
+
+  const reopened = await admin.post(`/api/accounting/periods/${currentPeriod.id}/reopen`, {});
+  assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
+  assert.equal(reopened.body.period.status, 'open');
+});
+
+test('26c expenses post to the ledger and can be reversed', async () => {
+  const admin = await login('orgadmin@teapcare.test');
+  const today = new Date().toISOString().slice(0, 10);
+  const created = await admin.post('/api/expenses', {
+    branchId: 'br-epahubb-main',
+    expenseDate: today,
+    category: 'Rent and Utilities',
+    accountCode: '5220',
+    payee: 'Integration Utilities Ltd',
+    description: 'Integration expense posting check',
+    amount: 250,
+    taxAmount: 25,
+    paymentMethod: 'bank_transfer',
+    reference: `EXP-IT-${Date.now()}`
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const record = created.body.record;
+  assert.ok(record.id);
+  assert.match(record.expenseNumber, /^EXP-\d{4}-\d{6}$/);
+  assert.equal(record.status, 'posted');
+  assert.equal(record.accountCode, '5220');
+
+  const listed = await admin.get(`/api/expenses?from=${today}&to=${today}`);
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
+  assert.ok(listed.body.records.some((item: any) => item.id === record.id));
+
+  const overview = await admin.get(`/api/accounting/overview?from=${today}&to=${today}`);
+  assert.equal(overview.status, 200, JSON.stringify(overview.body));
+  assert.ok(
+    overview.body.journal.some(
+      (entry: any) => entry.sourceType === 'expense_record' && entry.sourceId === record.id
+    ),
+    'expense journal must be posted'
+  );
+  assert.ok(
+    overview.body.profitAndLoss.totalExpenses >= 225,
+    'expense net amount must reach profit and loss'
+  );
+  assert.ok(
+    Math.abs(Number(overview.body.balanceSheet.difference || 0)) < 0.01,
+    'balance sheet must remain balanced after an expense'
+  );
+  assert.ok(
+    Math.abs(Number(overview.body.cashFlow.difference || 0)) < 0.01,
+    'cash flow must reconcile after an expense'
+  );
+
+  const reversed = await admin.post(`/api/expenses/${record.id}/reverse`, {
+    reason: 'Integration expense reversal check'
+  });
+  assert.equal(reversed.status, 201, JSON.stringify(reversed.body));
+  assert.equal(reversed.body.record.status, 'reversed');
+
+  const after = await admin.get(`/api/accounting/overview?from=${today}&to=${today}`);
+  assert.ok(
+    after.body.journal.some(
+      (entry: any) => entry.sourceType === 'journal_reversal' && entry.reversalOf
+    ),
+    'expense reversal must be posted'
+  );
 });
 
 test('27 receipt verification QR resolves to a verified payment receipt', async () => {

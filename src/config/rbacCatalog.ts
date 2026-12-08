@@ -83,6 +83,8 @@ export const PERMISSION_GROUPS: Array<{
       { key: 'finance.payment.refund', label: 'Process refunds' },
       { key: 'finance.report.view', label: 'View financial reports' },
       { key: 'finance.accounting.view', label: 'View accounting ledger, trial balance and financial statements' },
+      { key: 'finance.accounting.manage', label: 'Manage chart of accounts, journals and accounting periods' },
+      { key: 'finance.expense.record', label: 'Record facility expenses and payables' },
       { key: 'finance.receipt.view', label: 'View payments and receipts' },
       { key: 'finance.receipt.print', label: 'Print receipts' }
     ]
@@ -289,6 +291,7 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'finance.payment.refund',
     'finance.report.view',
     'finance.accounting.view',
+    'finance.expense.record',
     'finance.receipt.view',
     'finance.receipt.print',
     'facility.audit.view',

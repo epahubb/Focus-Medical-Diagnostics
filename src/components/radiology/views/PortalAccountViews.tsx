@@ -7,11 +7,15 @@ import {
   KeyRound,
   Loader2,
   Mail,
+  Moon,
+  PenTool,
   Save,
   ShieldCheck,
+  Sun,
   UserCircle
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
+import { DigitalSignaturePadModal } from '../../common/DigitalSignaturePadModal';
 import { MfaSettingsModal } from '../../common/MfaSettingsModal';
 import { TypographySettingsCard } from '../../common/TypographySettingsCard';
 import type { FacilityMessage, NotificationLog } from '../../../types';
@@ -200,7 +204,10 @@ export const PortalProfileView: React.FC<{ title?: string }> = ({ title = 'My Pr
     updatePhysicianProfile,
     updatePatientSelfProfile,
     changeAccountPassword,
-    refreshSession
+    refreshSession,
+    saveUserSignature,
+    theme,
+    toggleTheme
   } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const isPhysician = activeUser.role === 'physician';
@@ -232,6 +239,7 @@ export const PortalProfileView: React.FC<{ title?: string }> = ({ title = 'My Pr
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [showMfa, setShowMfa] = useState(false);
+  const [showSignature, setShowSignature] = useState(false);
 
   const saveProfile = async () => {
     setBusy(true);
@@ -458,19 +466,69 @@ export const PortalProfileView: React.FC<{ title?: string }> = ({ title = 'My Pr
                 <span>Email</span>
                 <span className="truncate font-mono text-slate-900">{activeUser.email}</span>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <span>Two-factor auth</span>
-                <button
-                  type="button"
-                  onClick={() => setShowMfa(true)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold ${
-                    activeUser.mfaEnabled ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+              <ShieldCheck className="h-4 w-4 text-[#2589FF]" /> Security &amp; access
+            </h3>
+            <div className="mt-3 space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowMfa(true)}
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-left transition-colors hover:border-blue-400"
+              >
+                <span className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#2589FF]" />
+                  Two-factor authentication
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    activeUser.mfaEnabled
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-amber-50 text-amber-700'
                   }`}
                 >
-                  <ShieldCheck className="h-3 w-3" />
                   {activeUser.mfaEnabled ? 'Enabled' : 'Set up'}
-                </button>
-              </div>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSignature(true)}
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-left transition-colors hover:border-blue-400"
+              >
+                <span className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                  <PenTool className="h-3.5 w-3.5 text-[#2589FF]" />
+                  Digital signature
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    activeUser.signatureDataUrl
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-amber-50 text-amber-700'
+                  }`}
+                >
+                  {activeUser.signatureDataUrl ? 'On file' : 'Setup'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-left transition-colors hover:border-blue-400"
+              >
+                <span className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                  {theme === 'dark' ? (
+                    <Sun className="h-3.5 w-3.5 text-[#2589FF]" />
+                  ) : (
+                    <Moon className="h-3.5 w-3.5 text-[#2589FF]" />
+                  )}
+                  Appearance
+                </span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                  {theme === 'dark' ? 'Dark' : 'Light'}
+                </span>
+              </button>
             </div>
           </div>
 
@@ -521,6 +579,18 @@ export const PortalProfileView: React.FC<{ title?: string }> = ({ title = 'My Pr
           alreadyEnabled={Boolean(activeUser.mfaEnabled)}
           onClose={() => setShowMfa(false)}
           onChanged={refreshSession}
+        />
+      )}
+      {showSignature && (
+        <DigitalSignaturePadModal
+          signerName={activeUser.name}
+          signerDesignation={activeUser.designation}
+          licenseNumber={activeUser.licenseNumber}
+          existingSignatureUrl={activeUser.signatureDataUrl}
+          onSave={async (dataUrl) => {
+            await saveUserSignature(dataUrl);
+          }}
+          onClose={() => setShowSignature(false)}
         />
       )}
     </div>

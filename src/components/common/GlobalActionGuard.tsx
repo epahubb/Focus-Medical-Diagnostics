@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { confirmMessage } from '../../utils/confirmDialog';
 
 export type GuardedActionKind = 'delete' | 'edit' | 'add' | null;
 
@@ -64,12 +65,11 @@ function iconActionHint(control: HTMLElement): GuardedActionKind {
 }
 
 /**
- * App-wide confirmation guard for destructive and mutating controls.
+ * App-wide confirmation guard for destructive controls.
  *
- * A capture-phase click listener runs before React's delegated handler, so a
- * cancelled confirmation stops the action without needing to re-dispatch the
- * event. Handlers that already call window.confirm immediately afterwards are
- * de-duplicated by briefly suppressing the second prompt after a confirmation.
+ * Add and edit controls open forms and are reviewed there, so they do not
+ * interrupt navigation. Delete controls show the app's message box instead of
+ * a native browser alert and are allowed to run only after confirmation.
  */
 export const GlobalActionGuard: React.FC = () => {
   const suppressUntilRef = useRef(0);
@@ -90,6 +90,7 @@ export const GlobalActionGuard: React.FC = () => {
 
     const handleClick = (event: MouseEvent) => {
       if (event.defaultPrevented || event.button !== 0) return;
+      if (Date.now() < suppressUntilRef.current) return;
       const target = event.target as HTMLElement | null;
       const control = target?.closest<HTMLElement>(
         'button, a, [role="button"], input[type="submit"], input[type="button"]'
@@ -109,15 +110,21 @@ export const GlobalActionGuard: React.FC = () => {
 
       const label = controlLabel(control);
       const kind = classifyGuardedAction(label) || iconActionHint(control);
-      if (!kind) return;
+      if (kind !== 'delete') return;
 
-      const confirmed = nativeConfirm(confirmationMessage(kind, label));
-      if (!confirmed) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        return;
-      }
-      suppressUntilRef.current = Date.now() + 1000;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      void confirmMessage({
+        title: 'Confirm deletion',
+        message: confirmationMessage('delete', label),
+        confirmLabel: 'Delete',
+        cancelLabel: 'Cancel',
+        tone: 'danger'
+      }).then((confirmed) => {
+        if (!confirmed) return;
+        suppressUntilRef.current = Date.now() + 1500;
+        control.click();
+      });
     };
 
     document.addEventListener('click', handleClick, true);

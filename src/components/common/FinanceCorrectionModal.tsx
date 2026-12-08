@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Loader2, Pencil, Receipt, Save, Trash2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { LeftDrawer } from './LeftDrawer';
 import type { Invoice, InvoiceItem, PaymentMethod, PaymentReceipt } from '../../types';
 
 type Mode = 'invoice-edit' | 'invoice-delete' | 'receipt-edit' | 'receipt-delete';
@@ -207,36 +208,17 @@ export const FinanceCorrectionModal: React.FC<Props> = ({ mode, invoice, receipt
   const receiptCount = (invoice.payments || []).length;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
-      <form
-        onSubmit={submit}
-        className="my-8 w-full max-w-2xl space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
-              {isInvoiceMode ? (
-                <Pencil className="h-4 w-4 text-[#2589FF]" />
-              ) : (
-                <Receipt className="h-4 w-4 text-[#2589FF]" />
-              )}
-              {TITLES[mode]}
-            </h3>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              {isInvoiceMode
-                ? `${invoice.invoiceNumber} · ${invoice.patientName}`
-                : `${receipt?.receiptNumber || 'Receipt'} · ${invoice.invoiceNumber} · ${invoice.patientName}`}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <LeftDrawer
+      open
+      title={TITLES[mode]}
+      subtitle={
+        isInvoiceMode
+          ? `${invoice.invoiceNumber} � ${invoice.patientName}`
+          : `${receipt?.receiptNumber || 'Receipt'} � ${invoice.invoiceNumber} � ${invoice.patientName}`
+      }
+      onClose={onClose}
+    >
+      <form onSubmit={submit} className="space-y-4">
 
         {error && (
           <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-800">
@@ -515,6 +497,6 @@ export const FinanceCorrectionModal: React.FC<Props> = ({ mode, invoice, receipt
           </button>
         </div>
       </form>
-    </div>
+    </LeftDrawer>
   );
 };

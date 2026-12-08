@@ -1,7 +1,7 @@
 ﻿import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import dicomParser from 'dicom-parser';
-import { and, desc, eq, inArray, like, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, like, ne, sql } from 'drizzle-orm';
 import { adminDb, db, databaseHealthCheck } from '../db/index.ts';
 import { ensureDbReady, resetDatabaseToClean, resetDatabaseToSeed } from '../db/init.ts';
 import {
@@ -199,7 +199,14 @@ import type { StaffSalaryPayment } from '../types/staffCompensation.ts';
 import { parseAgeEvidence } from './age.ts';
 import { buildReportVerificationCode } from '../utils/reportSecurity.ts';
 import {
+  closeAccountingPeriod,
+  createLedgerAccount,
+  createManualJournal,
+  ensureMonthlyPeriods,
   getAccountingOverview,
+  getGeneralLedger,
+  listAccountingPeriods,
+  listLedgerAccounts,
   postCommissionEarned,
   postCommissionPaid,
   postCommissionReversed,
@@ -214,8 +221,16 @@ import {
   postSalaryPaymentReversed,
   postStaffEarningEarned,
   postStaffEarningPaid,
-  postStaffEarningReversed
+  postStaffEarningReversed,
+  reopenAccountingPeriod,
+  reverseJournalEntry,
+  updateLedgerAccount
 } from './accounting.ts';
+import {
+  listExpenseRecords,
+  postExpenseRecord,
+  reverseExpenseRecord
+} from './expenses.ts';
 
 export const apiRouter = express.Router();
 
@@ -634,6 +649,66 @@ function isTenantAllowed(authUser: User | null, targetTenantId?: string | null):
   if (!authUser) return false;
   if (authUser.role === 'super_admin') return true;
   return Boolean(targetTenantId && authUser.tenantId === targetTenantId);
+}
+
+/**
+ * Personal receptionist desks are isolated by the receptionist who registered
+ * the patient. Administrators and other clinical roles keep facility-wide
+ * access; receptionists are limited to their own patient pool.
+ */
+async function receptionistCanAccessPatient(
+  authUser: User,
+  patientId: string | null | undefined
+): Promise<boolean> {
+  if (authUser.role !== 'receptionist') return true;
+  if (!patientId) return false;
+  const rows = await db
+    .select({ id: patients.id })
+    .from(patients)
+    .where(
+      and(
+        eq(patients.id, patientId),
+        eq(patients.tenantId, authUser.tenantId),
+        eq(patients.deskUserId, authUser.id)
+      )
+    )
+    .limit(1);
+  if (rows[0]) return true;
+  // Legacy records registered before desk isolation are claimed by the first
+  // receptionist who records activity against them. After that they belong to
+  // that desk and disappear from the other receptionist's portal.
+  const legacy = await db
+    .select({ id: patients.id })
+    .from(patients)
+    .where(
+      and(
+        eq(patients.id, patientId),
+        eq(patients.tenantId, authUser.tenantId),
+        isNull(patients.deskUserId),
+        isNull(patients.registeredByUserId)
+      )
+    )
+    .limit(1);
+  if (legacy[0]) {
+    await db
+      .update(patients)
+      .set({ deskUserId: authUser.id })
+      .where(and(eq(patients.id, patientId), eq(patients.tenantId, authUser.tenantId)));
+    return true;
+  }
+  // Physician-referred patients are shared intake work. A receptionist may
+  // price and bill them even though another clinician created the patient.
+  const referral = await db
+    .select({ id: physicianReferrals.id })
+    .from(physicianReferrals)
+    .where(
+      and(
+        eq(physicianReferrals.patientId, patientId),
+        eq(physicianReferrals.tenantId, authUser.tenantId)
+      )
+    )
+    .limit(1);
+  return Boolean(referral[0]);
 }
 
 /**
@@ -3020,10 +3095,66 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
       .filter((m) => !m.isPartnerStock)
       .map(({ isPartnerStock: _ignored, updatedAt: _u, ...rest }) => rest);
 
+    // Receptionists work in personal desks. They only see patients they
+    // registered and the activity attached to those patients. Facility
+    // administrators continue to see the whole facility pool.
+    const receptionistReferralPatientIds = new Set(
+      authUser.role === 'receptionist' ? referralRows.map((row) => row.patientId) : []
+    );
+    const receptionistPatientIds = new Set(
+      authUser.role === 'receptionist'
+        ? patientRows
+            .filter(
+              (patient) =>
+                patient.registeredByUserId === authUser.id ||
+                patient.deskUserId === authUser.id ||
+                (!patient.deskUserId && !patient.registeredByUserId) ||
+                receptionistReferralPatientIds.has(patient.id)
+            )
+            .map((patient) => patient.id)
+        : []
+    );
+    const scopedPatientRows =
+      authUser.role === 'receptionist'
+        ? patientRows.filter((patient) => receptionistPatientIds.has(patient.id))
+        : patientRows;
+    const scopedLabOrderRows =
+      authUser.role === 'receptionist'
+        ? labOrderRows.filter((order) => receptionistPatientIds.has(order.patientId))
+        : labOrderRows;
+    const scopedRadOrderRows =
+      authUser.role === 'receptionist'
+        ? radOrderRows.filter((order) => receptionistPatientIds.has(order.patientId))
+        : radOrderRows;
+    const scopedPrescriptionRows =
+      authUser.role === 'receptionist'
+        ? prescriptionRows.filter((row) => receptionistPatientIds.has(row.patientId))
+        : prescriptionRows;
+    const scopedInvoiceRows =
+      authUser.role === 'receptionist'
+        ? invoiceRows.filter((row) => receptionistPatientIds.has(row.patientId))
+        : invoiceRows;
+    const scopedReferralRows =
+      authUser.role === 'receptionist'
+        ? referralRows.filter((row) => receptionistPatientIds.has(row.patientId))
+        : referralRows;
+    const scopedAppointmentRows =
+      authUser.role === 'receptionist'
+        ? appointmentRows.filter((row) => receptionistPatientIds.has(row.patientId))
+        : appointmentRows;
+    const scopedMessageRows =
+      authUser.role === 'receptionist'
+        ? messageRows.filter((row) => row.patientId && receptionistPatientIds.has(row.patientId))
+        : messageRows;
+    const scopedAuditLogRows =
+      authUser.role === 'receptionist'
+        ? auditLogRows.filter((row) => row.userName === authUser.name)
+        : auditLogRows;
+
     const sanitizedRadOrders =
-      authUser.role === 'org_admin'
-        ? radOrderRows
-        : radOrderRows.map((ro) =>
+      authUser.role === 'org_admin' || authUser.role === 'receptionist'
+        ? scopedRadOrderRows
+        : scopedRadOrderRows.map((ro) =>
             isRadiologyStudyAssignedToUser(ro, authUser)
               ? ro
               : {
@@ -3043,15 +3174,15 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
 
     res.json({
       tenants: tenantRows.map((row) => sanitizeStaffTenant(row, authUser.role)),
-      patients: patientRows.map((p) => minimizePatientForRole(p, authUser.role)),
+      patients: scopedPatientRows.map((p) => minimizePatientForRole(p, authUser.role)),
       medicines: primaryMedicines,
       partnerMedicines: [],
-      labOrders: labOrderRows,
+      labOrders: scopedLabOrderRows,
       radiologyOrders: sanitizedRadOrders,
-      prescriptions: prescriptionRows,
-      invoices: invoiceRows,
+      prescriptions: scopedPrescriptionRows,
+      invoices: scopedInvoiceRows,
       deliveryOrders: deliveryOrderRows,
-      auditLogs: auditLogRows,
+      auditLogs: scopedAuditLogRows,
       notifications: notificationRows,
       lisState: mapScopedStateRows(lisStateRows, tid),
       moduleState: mapScopedStateRows(moduleStateRows, tid),
@@ -3059,9 +3190,9 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         .filter((user) => user.role !== 'super_admin' && user.status !== 'deleted')
         .map(sanitizeUserRow),
       physicianAffiliations: affilRows,
-      physicianReferrals: referralRows,
-      patientAppointments: appointmentRows,
-      facilityMessages: messageRows,
+      physicianReferrals: scopedReferralRows,
+      patientAppointments: scopedAppointmentRows,
+      facilityMessages: scopedMessageRows,
       facilityInvitations: invitationRows,
       impersonatedBy,
       systemBranding,
@@ -3603,6 +3734,7 @@ apiRouter.post('/auth/register', async (req: Request, res: Response) => {
             ? { name: guardianName, relationship: 'Parent / Guardian', phone: guardianPhone }
             : { name: fullName, relationship: 'Self', phone },
         registeredByUserId: null,
+        deskUserId: null,
         identityVerificationStatus: 'unverified',
         accountLinkedAt: nowIso,
         createdAt: nowIso
@@ -6481,6 +6613,7 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
               phone: patientPhone
             },
             registeredByUserId: authUser.id,
+            deskUserId: null,
             identityVerificationStatus: 'unverified',
             accountLinkedAt: null,
             createdAt: nowIso
@@ -6830,6 +6963,9 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
         invoiceId: invoiceRecord.id,
         invoiceNumber: invoiceRecord.invoiceNumber,
         total: invoiceRecord.total,
+        subtotal: invoiceRecord.subtotal,
+        discount: invoiceRecord.discount,
+        tax: invoiceRecord.tax,
         createdBy: authUser.name,
         entryDate: invoiceRecord.createdAt
       });
@@ -7613,6 +7749,7 @@ apiRouter.post('/patients', async (req: Request, res: Response) => {
         id: p.id,
         publicId,
         tenantId: targetTenantId,
+        deskUserId: authUser.role === 'receptionist' ? authUser.id : null,
         mrn: p.mrn,
         firstName: asTrimmedString(p.firstName, 120),
         middleName: asTrimmedString(p.middleName || '', 120) || null,
@@ -7734,6 +7871,12 @@ apiRouter.put('/patients/:id', async (req: Request, res: Response) => {
       res.status(403).json({ error: 'Access denied: patient belongs to another facility.' });
       return;
     }
+    if (!(await receptionistCanAccessPatient(authUser, id))) {
+      res.status(403).json({
+        error: 'This patient belongs to another receptionist desk. Ask the facility administrator for access.'
+      });
+      return;
+    }
 
     await db
       .update(patients)
@@ -7768,6 +7911,15 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
     await ensureDbReady();
     const authz = await requirePermission(req, res, 'facility.record.delete');
     if (!authz) return;
+    if (!['super_admin', 'org_admin'].includes(authz.user.role)) {
+      sendError(
+        res,
+        403,
+        'Only the platform super administrator or the facility administrator can delete patient records.',
+        'delete_forbidden'
+      );
+      return;
+    }
     const id = req.params.id;
     if (!assertValidId(id)) {
       sendError(res, 400, 'Invalid patient ID.', 'invalid_request');
@@ -7784,6 +7936,8 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
       return;
     }
 
+    const deleteAll = req.query.deleteAll === '1' || req.body?.deleteAll === true;
+    const dryRun = req.query.dryRun === '1';
     const activityChecks = [
       { label: 'laboratory orders', table: labOrders },
       { label: 'imaging orders', table: radiologyOrders },
@@ -7792,28 +7946,64 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
       { label: 'appointments', table: patientAppointments },
       { label: 'referrals', table: physicianReferrals },
       { label: 'consent records', table: dataConsents },
-      { label: 'facility messages', table: facilityMessages }
+      { label: 'facility messages', table: facilityMessages },
+      { label: 'procedure assignments', table: procedureAssignments }
     ] as const;
+    const linkedRecords: Array<{ label: string; count: number }> = [];
     for (const check of activityChecks) {
-      const hit = await db
+      const hits = await db
         .select({ id: check.table.id })
         .from(check.table)
-        .where(eq(check.table.patientId, id))
-        .limit(1);
-      if (hit[0]) {
-        sendError(
-          res,
-          409,
-          `This patient has ${check.label} on record and cannot be deleted. Use the clinical record instead; super admins can only delete patients with no activity.`,
-          'patient_has_history'
-        );
-        return;
-      }
+        .where(eq(check.table.patientId, id));
+      if (hits.length > 0) linkedRecords.push({ label: check.label, count: hits.length });
+    }
+    const linkedTotal = linkedRecords.reduce((sum, record) => sum + record.count, 0);
+
+    if (dryRun) {
+      res.json({
+        ok: true,
+        hasHistory: linkedTotal > 0,
+        records: linkedRecords,
+        total: linkedTotal
+      });
+      return;
+    }
+
+    if (linkedTotal > 0 && !deleteAll) {
+      sendError(
+        res,
+        409,
+        `This patient is linked to ${linkedTotal} record${linkedTotal === 1 ? '' : 's'} across ${linkedRecords
+          .map((record) => `${record.count} ${record.label}`)
+          .join(', ')}. Deleting the patient requires removing the entire patient record and all linked data.`,
+        'patient_has_history',
+        { details: { records: linkedRecords, total: linkedTotal } }
+      );
+      return;
+    }
+
+    if (linkedTotal > 0 && deleteAll && !['super_admin', 'org_admin'].includes(authz.user.role)) {
+      sendError(
+        res,
+        403,
+        'Only the platform super administrator or the facility administrator can delete an entire patient record.',
+        'delete_forbidden'
+      );
+      return;
     }
 
     await db.transaction(async (tx) => {
-      // A patient portal account is part of the registration record, not
-      // clinical history. Remove it with the patient.
+      // Remove dependent records before the patient. The patient portal account
+      // is part of the registration record, not clinical history.
+      await tx.delete(facilityMessages).where(eq(facilityMessages.patientId, id));
+      await tx.delete(dataConsents).where(eq(dataConsents.patientId, id));
+      await tx.delete(physicianReferrals).where(eq(physicianReferrals.patientId, id));
+      await tx.delete(patientAppointments).where(eq(patientAppointments.patientId, id));
+      await tx.delete(procedureAssignments).where(eq(procedureAssignments.patientId, id));
+      await tx.delete(prescriptions).where(eq(prescriptions.patientId, id));
+      await tx.delete(labOrders).where(eq(labOrders.patientId, id));
+      await tx.delete(radiologyOrders).where(eq(radiologyOrders.patientId, id));
+      await tx.delete(invoices).where(eq(invoices.patientId, id));
       await tx.delete(users).where(eq(users.patientId, id));
       await tx.delete(patients).where(eq(patients.id, id));
     });
@@ -7824,7 +8014,13 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Patient Registry',
       action: 'Deleted Patient Record',
-      details: `Deleted patient ${patient.firstName} ${patient.lastName} (${patient.mrn}, ID ${patient.publicId || '—'}) and their portal account with no clinical or billing activity.`,
+      details: `Deleted patient ${patient.firstName} ${patient.lastName} (${patient.mrn}, ID ${patient.publicId || '—'}) and their portal account${
+        linkedTotal > 0
+          ? ` together with ${linkedTotal} linked record${linkedTotal === 1 ? '' : 's'} (${linkedRecords
+              .map((record) => `${record.count} ${record.label}`)
+              .join(', ')})`
+          : ' with no clinical or billing activity'
+      }.`,
       timestamp: new Date().toISOString()
     });
     res.json({ ok: true });
@@ -7853,6 +8049,12 @@ apiRouter.post('/lab-orders', async (req: Request, res: Response) => {
       'physician'
     ]);
     if (!authUser) return;
+    if (!(await receptionistCanAccessPatient(authUser, o.patientId))) {
+      res.status(403).json({
+        error: 'This patient belongs to another receptionist desk. Ask the facility administrator for access.'
+      });
+      return;
+    }
 
     const existing = await db.select().from(labOrders).where(eq(labOrders.id, o.id)).limit(1);
     if (existing[0] && !isTenantAllowed(authUser, existing[0].tenantId)) {
@@ -8152,6 +8354,12 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
       'receptionist'
     ]);
     if (!authUser) return;
+    if (!(await receptionistCanAccessPatient(authUser, o.patientId))) {
+      res.status(403).json({
+        error: 'This patient belongs to another receptionist desk. Ask the facility administrator for access.'
+      });
+      return;
+    }
 
     const existing = await db.select().from(radiologyOrders).where(eq(radiologyOrders.id, o.id)).limit(1);
     if (existing[0] && !isTenantAllowed(authUser, existing[0].tenantId)) {
@@ -8716,6 +8924,15 @@ apiRouter.delete('/lab-orders/:id', async (req: Request, res: Response) => {
     await ensureDbReady();
     const authz = await requirePermission(req, res, 'facility.record.delete');
     if (!authz) return;
+    if (!['super_admin', 'org_admin'].includes(authz.user.role)) {
+      sendError(
+        res,
+        403,
+        'Only the platform super administrator or the facility administrator can delete laboratory requests.',
+        'delete_forbidden'
+      );
+      return;
+    }
     const id = req.params.id;
     if (!assertValidId(id)) {
       sendError(res, 400, 'Invalid laboratory order ID.', 'invalid_request');
@@ -8813,6 +9030,15 @@ apiRouter.delete('/radiology-orders/:id', async (req: Request, res: Response) =>
     await ensureDbReady();
     const authz = await requirePermission(req, res, 'facility.record.delete');
     if (!authz) return;
+    if (!['super_admin', 'org_admin'].includes(authz.user.role)) {
+      sendError(
+        res,
+        403,
+        'Only the platform super administrator or the facility administrator can delete imaging requests.',
+        'delete_forbidden'
+      );
+      return;
+    }
     const id = req.params.id;
     if (!assertValidId(id)) {
       sendError(res, 400, 'Invalid radiology order ID.', 'invalid_request');
@@ -9444,6 +9670,15 @@ apiRouter.post('/invoices', async (req: Request, res: Response) => {
       );
       return;
     }
+    if (!(await receptionistCanAccessPatient(authUser, inv.patientId))) {
+      sendError(
+        res,
+        403,
+        'This patient belongs to another receptionist desk. Ask the facility administrator for access.',
+        'receptionist_patient_forbidden'
+      );
+      return;
+    }
     const targetTenantId =
       authUser.role === 'super_admin' ? asTrimmedString(inv.tenantId, 120) || authUser.tenantId : authUser.tenantId;
     if (!isTenantAllowed(authUser, targetTenantId)) {
@@ -9536,6 +9771,9 @@ apiRouter.post('/invoices', async (req: Request, res: Response) => {
       invoiceId: inv.id,
       invoiceNumber: asTrimmedString(inv.invoiceNumber, 60) || inv.id,
       total,
+      subtotal,
+      discount,
+      tax,
       createdBy: authUser.name
     });
 
@@ -9669,6 +9907,8 @@ apiRouter.put('/invoices/:id', async (req: Request, res: Response) => {
       invoiceId: invoice.id,
       invoiceNumber: invoice.invoiceNumber,
       amountDelta: Number((total - invoice.total).toFixed(2)),
+      previousTax: invoice.tax,
+      nextTax: tax,
       reason,
       createdBy: authUser.name
     });
@@ -9805,6 +10045,7 @@ apiRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
       invoiceId: invoice.id,
       invoiceNumber: invoice.invoiceNumber,
       total: invoice.total,
+      tax: invoice.tax,
       reason,
       createdBy: authz.user.name
     });
@@ -17202,6 +17443,346 @@ apiRouter.get('/accounting/overview', async (req: Request, res: Response) => {
     res.json({ ok: true, ...overview });
   } catch (err) {
     handleRouteError(res, 'load accounting overview', err);
+  }
+});
+
+apiRouter.get('/accounting/accounts', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.view');
+    if (!authz) return;
+    const accounts = await listLedgerAccounts(authz.user.tenantId);
+    res.json({ ok: true, accounts });
+  } catch (err) {
+    handleRouteError(res, 'list ledger accounts', err);
+  }
+});
+
+apiRouter.post('/accounting/accounts', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.manage');
+    if (!authz) return;
+    const body = req.body || {};
+    const account = await createLedgerAccount({
+      tenantId: authz.user.tenantId,
+      code: String(body.code || ''),
+      name: String(body.name || ''),
+      type: body.type,
+      normalBalance: body.normalBalance,
+      category: body.category,
+      parentCode: body.parentCode || null,
+      description: body.description || null
+    });
+    await db.insert(auditLogs).values({
+      id: `log-acct-create-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Accounting',
+      action: 'Created Ledger Account',
+      details: `Created account ${account.code} — ${account.name} (${account.type}, ${account.category}).`,
+      timestamp: new Date().toISOString()
+    });
+    res.status(201).json({ ok: true, account });
+  } catch (err) {
+    handleRouteError(res, 'create ledger account', err);
+  }
+});
+
+apiRouter.patch('/accounting/accounts/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.manage');
+    if (!authz) return;
+    const body = req.body || {};
+    const account = await updateLedgerAccount({
+      tenantId: authz.user.tenantId,
+      id: req.params.id,
+      name: body.name,
+      category: body.category,
+      parentCode: body.parentCode,
+      description: body.description,
+      active: typeof body.active === 'boolean' ? body.active : undefined
+    });
+    await db.insert(auditLogs).values({
+      id: `log-acct-update-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Accounting',
+      action: 'Updated Ledger Account',
+      details: `Updated account ${account.code} — ${account.name}. Active: ${account.active}.`,
+      timestamp: new Date().toISOString()
+    });
+    res.json({ ok: true, account });
+  } catch (err) {
+    handleRouteError(res, 'update ledger account', err);
+  }
+});
+
+apiRouter.get('/accounting/ledger', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.view');
+    if (!authz) return;
+    const accountCode = String(req.query.accountCode || '').trim();
+    if (!/^\d{3,6}$/.test(accountCode)) {
+      sendError(res, 400, 'A valid account code is required.', 'invalid_request');
+      return;
+    }
+    const now = new Date();
+    const defaultFrom = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+    const defaultTo = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from || ''))
+      ? String(req.query.from)
+      : defaultFrom;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to || ''))
+      ? String(req.query.to)
+      : defaultTo;
+    const ledger = await getGeneralLedger(authz.user.tenantId, accountCode, from, to);
+    res.json({ ok: true, ...ledger });
+  } catch (err) {
+    handleRouteError(res, 'load general ledger', err);
+  }
+});
+
+apiRouter.get('/accounting/periods', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.view');
+    if (!authz) return;
+    const year = Number(req.query.year);
+    const validYear = Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : new Date().getFullYear();
+    const periods = await ensureMonthlyPeriods(authz.user.tenantId, validYear);
+    res.json({ ok: true, periods });
+  } catch (err) {
+    handleRouteError(res, 'list accounting periods', err);
+  }
+});
+
+apiRouter.post('/accounting/periods/:id/close', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.manage');
+    if (!authz) return;
+    const period = await closeAccountingPeriod({
+      tenantId: authz.user.tenantId,
+      periodId: req.params.id,
+      closedBy: authz.user.name
+    });
+    await db.insert(auditLogs).values({
+      id: `log-period-close-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Accounting',
+      action: 'Closed Accounting Period',
+      details: `Closed ${period.name} (${period.startDate} to ${period.endDate}).`,
+      timestamp: new Date().toISOString()
+    });
+    res.json({ ok: true, period });
+  } catch (err) {
+    handleRouteError(res, 'close accounting period', err);
+  }
+});
+
+apiRouter.post('/accounting/periods/:id/reopen', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.manage');
+    if (!authz) return;
+    const period = await reopenAccountingPeriod({
+      tenantId: authz.user.tenantId,
+      periodId: req.params.id,
+      reopenedBy: authz.user.name
+    });
+    await db.insert(auditLogs).values({
+      id: `log-period-reopen-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Accounting',
+      action: 'Reopened Accounting Period',
+      details: `Reopened ${period.name} (${period.startDate} to ${period.endDate}).`,
+      timestamp: new Date().toISOString()
+    });
+    res.json({ ok: true, period });
+  } catch (err) {
+    handleRouteError(res, 'reopen accounting period', err);
+  }
+});
+
+apiRouter.post('/accounting/journal-entries', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.manage');
+    if (!authz) return;
+    const body = req.body || {};
+    const entryDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.entryDate || ''))
+      ? String(body.entryDate)
+      : new Date().toISOString().slice(0, 10);
+    const description = asTrimmedString(body.description, 240);
+    if (!description) {
+      sendError(res, 400, 'Enter a description for the journal entry.', 'invalid_request');
+      return;
+    }
+    const lines = Array.isArray(body.lines) ? body.lines : [];
+    if (lines.length < 2) {
+      sendError(res, 400, 'A journal entry needs at least two lines.', 'invalid_request');
+      return;
+    }
+    const entry = await createManualJournal({
+      tenantId: authz.user.tenantId,
+      entryDate,
+      description,
+      reference: asTrimmedString(body.reference, 80),
+      createdBy: authz.user.name,
+      metadata: body.metadata && typeof body.metadata === 'object' ? body.metadata : null,
+      lines: lines.map((line: Record<string, unknown>) => ({
+        accountCode: String(line.accountCode || ''),
+        debit: Number(line.debit || 0),
+        credit: Number(line.credit || 0),
+        memo: typeof line.memo === 'string' ? line.memo : undefined
+      }))
+    });
+    await db.insert(auditLogs).values({
+      id: `log-journal-create-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Accounting',
+      action: 'Posted Manual Journal',
+      details: `${entry.entryNumber} — ${entry.description} (${entry.lines.length} lines).`,
+      timestamp: new Date().toISOString()
+    });
+    res.status(201).json({ ok: true, entry });
+  } catch (err) {
+    handleRouteError(res, 'post manual journal', err);
+  }
+});
+
+apiRouter.post('/accounting/journal-entries/:id/reverse', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.manage');
+    if (!authz) return;
+    const reason = asTrimmedString(req.body?.reason, 240);
+    if (!reason) {
+      sendError(res, 400, 'Enter a reason for reversing this journal entry.', 'invalid_request');
+      return;
+    }
+    const entry = await reverseJournalEntry({
+      tenantId: authz.user.tenantId,
+      entryId: req.params.id,
+      reason,
+      createdBy: authz.user.name
+    });
+    await db.insert(auditLogs).values({
+      id: `log-journal-reverse-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Accounting',
+      action: 'Reversed Journal Entry',
+      details: `Reversed ${entry.reversalOf} with ${entry.entryNumber}. Reason: ${reason}.`,
+      timestamp: new Date().toISOString()
+    });
+    res.status(201).json({ ok: true, entry });
+  } catch (err) {
+    handleRouteError(res, 'reverse journal entry', err);
+  }
+});
+
+apiRouter.get('/expenses', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.view');
+    if (!authz) return;
+    const now = new Date();
+    const defaultFrom = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+    const defaultTo = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from || ''))
+      ? String(req.query.from)
+      : defaultFrom;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to || ''))
+      ? String(req.query.to)
+      : defaultTo;
+    const records = await listExpenseRecords(authz.user.tenantId, from, to);
+    res.json({ ok: true, records, from, to });
+  } catch (err) {
+    handleRouteError(res, 'list expense records', err);
+  }
+});
+
+apiRouter.post('/expenses', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.expense.record');
+    if (!authz) return;
+    const body = req.body || {};
+    const expenseDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.expenseDate || ''))
+      ? String(body.expenseDate)
+      : new Date().toISOString().slice(0, 10);
+    const record = await postExpenseRecord({
+      tenantId: authz.user.tenantId,
+      branchId: String(body.branchId || authz.user.branchId || 'main-branch'),
+      expenseDate,
+      category: String(body.category || 'Other Operating Expenses'),
+      accountCode: body.accountCode ? String(body.accountCode) : undefined,
+      payee: body.payee ? String(body.payee) : undefined,
+      description: String(body.description || ''),
+      amount: Number(body.amount || 0),
+      taxAmount: Number(body.taxAmount || 0),
+      paymentMethod: String(body.paymentMethod || 'cash'),
+      reference: body.reference ? String(body.reference) : undefined,
+      createdBy: authz.user.name
+    });
+    await db.insert(auditLogs).values({
+      id: `log-expense-create-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Expenses',
+      action: 'Recorded Expense',
+      details: `${record.expenseNumber} — ${record.description} for ${record.amount.toFixed(2)} ${record.category} (${record.paymentMethod}).`,
+      timestamp: new Date().toISOString()
+    });
+    res.status(201).json({ ok: true, record });
+  } catch (err) {
+    handleRouteError(res, 'record expense', err);
+  }
+});
+
+apiRouter.post('/expenses/:id/reverse', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.manage');
+    if (!authz) return;
+    const reason = asTrimmedString(req.body?.reason, 240);
+    if (!reason) {
+      sendError(res, 400, 'Enter a reason for reversing this expense.', 'invalid_request');
+      return;
+    }
+    const record = await reverseExpenseRecord({
+      tenantId: authz.user.tenantId,
+      expenseId: req.params.id,
+      reason,
+      createdBy: authz.user.name
+    });
+    await db.insert(auditLogs).values({
+      id: `log-expense-reverse-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Expenses',
+      action: 'Reversed Expense',
+      details: `Reversed ${record.expenseNumber} — ${record.description}. Reason: ${reason}.`,
+      timestamp: new Date().toISOString()
+    });
+    res.status(201).json({ ok: true, record });
+  } catch (err) {
+    handleRouteError(res, 'reverse expense', err);
   }
 });
 

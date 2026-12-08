@@ -72,6 +72,8 @@ export type Permission =
   | 'finance.payment.refund'
   | 'finance.report.view'
   | 'finance.accounting.view'
+  | 'finance.accounting.manage'
+  | 'finance.expense.record'
   | 'finance.receipt.view'
   | 'finance.receipt.print'
   | 'appointment.manage'
@@ -95,7 +97,7 @@ const ALL: Permission[] = [
   'radiology.pacs.manage','radiology.export','pharmacy.dispense','pharmacy.prescription.verify',
   'pharmacy.stock.view','pharmacy.stock.adjust','pharmacy.procurement.manage','pharmacy.price.manage',
   'finance.invoice.create','finance.invoice.edit','finance.invoice.void','finance.payment.record',
-  'finance.payment.pending.view','finance.payment.refund','finance.report.view','finance.accounting.view','finance.receipt.view',
+  'finance.payment.pending.view','finance.payment.refund','finance.report.view','finance.accounting.view','finance.accounting.manage','finance.expense.record','finance.receipt.view',
   'finance.receipt.print','appointment.manage',
   'message.send','referral.create','referral.manage','report.verify','own.records.view',
   'own.payment.make','own.consent.manage'
@@ -167,7 +169,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
   finance_officer: [
     'patient.view','finance.invoice.create','finance.invoice.edit',
     'finance.payment.record','finance.payment.pending.view','finance.payment.refund',
-    'finance.report.view','finance.accounting.view','finance.receipt.view','finance.receipt.print',
+    'finance.report.view','finance.accounting.view','finance.expense.record','finance.receipt.view','finance.receipt.print',
     'facility.audit.view','staff.earnings.view','staff.earnings.payout'
   ],
   cashier: [
@@ -194,6 +196,7 @@ const STEP_UP_PERMISSIONS = new Set<Permission>([
   'platform.maintenance.manage',
   'platform.record.delete',
   'facility.record.delete',
+  'finance.accounting.manage',
   'facility.user.manage',
   'facility.branding.manage',
   'facility.payments.manage',
@@ -443,6 +446,13 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'PUT', test: /^\/facility\/notification-templates$/, permission: 'facility.settings.manage' },
   { method: 'PUT', test: /^\/facility\/messaging-settings$/, permission: 'facility.settings.manage' },
   { method: 'PUT', test: /^\/facility\/payment-settings$/, permission: 'facility.payments.manage' },
+  { method: 'POST', test: /^\/accounting\/accounts$/, permission: 'finance.accounting.manage' },
+  { method: 'PATCH', test: /^\/accounting\/accounts\/[^/]+$/, permission: 'finance.accounting.manage' },
+  { method: 'POST', test: /^\/accounting\/journal-entries$/, permission: 'finance.accounting.manage' },
+  { method: 'POST', test: /^\/accounting\/journal-entries\/[^/]+\/reverse$/, permission: 'finance.accounting.manage' },
+  { method: 'POST', test: /^\/accounting\/periods\/[^/]+\/(close|reopen)$/, permission: 'finance.accounting.manage' },
+  { method: 'POST', test: /^\/expenses$/, permission: 'finance.expense.record' },
+  { method: 'POST', test: /^\/expenses\/[^/]+\/reverse$/, permission: 'finance.accounting.manage' },
   { method: 'PUT', test: /^\/system-branding$/, permission: 'facility.branding.manage' },
   { method: 'PUT', test: /^\/website-content$/, permission: 'platform.branding.manage' },
   { method: 'PUT', test: /^\/pacs\//, permission: 'radiology.pacs.manage' },

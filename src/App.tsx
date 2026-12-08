@@ -3,6 +3,7 @@ import { AlertTriangle, Loader2, RefreshCw, ScanLine, WifiOff } from 'lucide-rea
 import { AppProvider, useApp } from './context/AppContext';
 import { LoginPage } from './components/auth/LoginPage';
 import { ReportVerificationModal } from './components/common/ReportVerificationModal';
+import { MessageBoxHost } from './components/common/MessageBoxHost';
 import { CookieConsent } from './components/common/CookieConsent';
 import { StepUpModal } from './components/common/StepUpModal';
 import { GlobalActionGuard } from './components/common/GlobalActionGuard';
@@ -241,6 +242,7 @@ const AppContent: React.FC = () => {
       )}
       {inviteModal}
       <GlobalActionGuard />
+      <MessageBoxHost />
     </div>
   );
 };

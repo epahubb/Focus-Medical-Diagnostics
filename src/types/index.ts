@@ -1,7 +1,7 @@
 export type SubscribedModule = 'lab' | 'radiology' | 'pharmacy';
 
 export type FontScale = 'compact' | 'standard' | 'large' | 'xlarge';
-export type FontFamily = 'dm' | 'jakarta' | 'inter' | 'system' | 'serif';
+export type FontFamily = 'dm' | 'jakarta' | 'inter' | 'manrope' | 'system' | 'serif';
 
 export type SubscriptionPlan = 'Starter' | 'Professional' | 'Enterprise' | 'Business';
 
@@ -314,6 +314,8 @@ export interface Patient {
     phone: string;
   };
   registeredByUserId?: string;
+  /** Receptionist desk that registered this patient. Used for desk isolation. */
+  deskUserId?: string | null;
   createdAt: string;
 }
 

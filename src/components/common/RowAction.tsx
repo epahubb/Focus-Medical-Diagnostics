@@ -33,6 +33,7 @@ type RowActionVariant = 'primary' | 'secondary' | 'success' | 'warning' | 'dange
 interface RowActionProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: RowActionVariant;
   icon?: React.ReactNode;
+  'data-no-confirm'?: string;
 }
 
 const variantStyles: Record<RowActionVariant, string> = {

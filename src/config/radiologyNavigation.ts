@@ -89,6 +89,8 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
   rad_admin: [
     { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
     { id: 'rec_register', label: 'Patients & Registration', icon: UserPlus, permission: 'patient.create', group: 'Clinical' },
+    { id: 'rec_requests', label: 'Service Requests', icon: FilePlus2, permission: 'radiology.order.create', group: 'Clinical' },
+    { id: 'rec_appointments', label: 'Appointments', icon: CalendarClock, permission: 'appointment.manage', group: 'Clinical' },
     { id: 'admin_departments', label: 'Departments', icon: Building2, group: 'Clinical' },
     { id: 'admin_modalities', label: 'Modalities & Equipment', icon: Cpu, superAdminOnly: true, group: 'Clinical' },
     { id: 'admin_study_assignment', label: 'Radiologist Assignment', icon: UserCheck, permission: 'radiology.study.assign', group: 'Clinical' },
@@ -105,6 +107,8 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette, superAdminOnly: true, group: 'Administration' },
     { id: 'admin_settings', label: 'Integrations & PACS', icon: Settings, superAdminOnly: true, group: 'Administration' },
     { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp, group: 'Finance' },
+    { id: 'admin_expenses', label: 'Expenses & Payables', icon: Wallet, permission: 'finance.expense.record', group: 'Finance' },
+    { id: 'fin_invoices', label: 'Invoices', icon: Receipt, permission: 'finance.invoice.create', group: 'Finance' },
     { id: 'admin_staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view', group: 'Finance' },
     { id: 'admin_accounting', label: 'Accounting Ledger', icon: BookOpen, permission: 'finance.accounting.view', group: 'Finance' },
     {
@@ -198,7 +202,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
   rad_finance: [
     { id: 'fin_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
     { id: 'fin_revenue', label: 'Revenue', icon: TrendingUp, group: 'Overview' },
-    { id: 'fin_expenses', label: 'Expenses', icon: Wallet, group: 'Overview' },
+    { id: 'fin_expenses', label: 'Expenses & Payables', icon: Wallet, group: 'Overview' },
     { id: 'fin_invoices', label: 'Invoices', icon: Receipt, group: 'Billing' },
     { id: 'fin_payments', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view', group: 'Billing' },
     { id: 'fin_reconciliation', label: 'Reconciliation', icon: ShieldCheck, group: 'Billing' },

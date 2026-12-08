@@ -9,6 +9,8 @@ interface SuperAdminDeleteButtonProps {
   label?: string;
   title?: string;
   className?: string;
+  /** Let the caller show its own confirmation instead of the global guard. */
+  confirmLocally?: boolean;
 }
 
 /**
@@ -22,7 +24,8 @@ export const SuperAdminDeleteButton: React.FC<SuperAdminDeleteButtonProps> = ({
   disabled,
   label = 'Delete',
   title = 'Permanently delete this record',
-  className
+  className,
+  confirmLocally = false
 }) => {
   const { authenticatedUser, currentUser } = useApp();
   const role = (authenticatedUser || currentUser)?.role;
@@ -35,6 +38,7 @@ export const SuperAdminDeleteButton: React.FC<SuperAdminDeleteButtonProps> = ({
       disabled={disabled}
       onClick={onClick}
       title={title}
+      data-no-confirm={confirmLocally ? 'true' : undefined}
       icon={<Trash2 className="h-3 w-3" />}
     >
       {label}
