@@ -1017,6 +1017,12 @@ test('16 RBAC role permissions can be updated and reverted', async () => {
   const reset = await superClient.put('/api/facility/role-permissions', { overrides: {} });
   assert.equal(reset.status, 200, JSON.stringify(reset.body));
   assert.deepEqual(reset.body.overrides, {});
+
+  const facilityAdmin = await login('orgadmin@teapcare.test');
+  const adminView = await facilityAdmin.get('/api/facility/role-permissions');
+  assert.equal(adminView.status, 200, JSON.stringify(adminView.body));
+  const adminReset = await facilityAdmin.put('/api/facility/role-permissions', { overrides: {} });
+  assert.equal(adminReset.status, 200, JSON.stringify(adminReset.body));
 });
 
 test('17 self-service profile and secure registration invitations', async () => {
@@ -2009,6 +2015,40 @@ test('26c expenses post to the ledger and can be reversed', async () => {
   const listed = await admin.get(`/api/expenses?from=${today}&to=${today}`);
   assert.equal(listed.status, 200, JSON.stringify(listed.body));
   assert.ok(listed.body.records.some((item: any) => item.id === record.id));
+
+  const breakdown = await admin.get(`/api/expenses/breakdown?from=${today}&to=${today}`);
+  assert.equal(breakdown.status, 200, JSON.stringify(breakdown.body));
+  assert.ok(
+    breakdown.body.categories.some(
+      (row: any) => row.category === 'Rent and Utilities' && row.amount >= 250
+    ),
+    'expense breakdown must group categories dynamically'
+  );
+
+  const edited = await admin.request('PATCH', `/api/expenses/${record.id}`, {
+    branchId: 'br-epahubb-main',
+    expenseDate: today,
+    category: 'Repairs and Maintenance',
+    accountCode: '5230',
+    payee: 'Integration Maintenance Ltd',
+    description: 'Integration expense edit check',
+    amount: 300,
+    taxAmount: 30,
+    paymentMethod: 'bank_transfer',
+    reference: `EXP-EDIT-${Date.now()}`,
+    reason: 'Integration edit reason'
+  });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(edited.body.record.amount, 300);
+  assert.equal(edited.body.record.category, 'Repairs and Maintenance');
+
+  const editedBreakdown = await admin.get(`/api/expenses/breakdown?from=${today}&to=${today}`);
+  assert.ok(
+    editedBreakdown.body.categories.some(
+      (row: any) => row.category === 'Repairs and Maintenance' && row.amount >= 300
+    ),
+    'edited expense must appear in the updated breakdown'
+  );
 
   const overview = await admin.get(`/api/accounting/overview?from=${today}&to=${today}`);
   assert.equal(overview.status, 200, JSON.stringify(overview.body));

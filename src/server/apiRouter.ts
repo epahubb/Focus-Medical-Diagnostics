@@ -227,9 +227,11 @@ import {
   updateLedgerAccount
 } from './accounting.ts';
 import {
+  getExpenseBreakdown,
   listExpenseRecords,
   postExpenseRecord,
-  reverseExpenseRecord
+  reverseExpenseRecord,
+  updateExpenseRecord
 } from './expenses.ts';
 
 export const apiRouter = express.Router();
@@ -7350,9 +7352,7 @@ apiRouter.get('/facility/role-permissions', async (req: Request, res: Response) 
 apiRouter.put('/facility/role-permissions', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
-    const authz = await requirePermission(req, res, 'facility.user.manage', {
-      allowRoles: ['super_admin', 'org_admin']
-    });
+    const authz = await requirePermission(req, res, 'facility.user.manage');
     if (!authz) return;
 
     const overrides = sanitizeRolePermissions(
@@ -15377,7 +15377,9 @@ apiRouter.post('/documents', async (req: Request, res: Response) => {
     const allowedPermissions = await Promise.all([
       hasTenantPermission(authUser.role, authUser.tenantId, 'patient.edit'),
       hasTenantPermission(authUser.role, authUser.tenantId, 'report.verify'),
-      hasTenantPermission(authUser.role, authUser.tenantId, 'facility.settings.manage')
+      hasTenantPermission(authUser.role, authUser.tenantId, 'facility.settings.manage'),
+      hasTenantPermission(authUser.role, authUser.tenantId, 'finance.expense.record'),
+      hasTenantPermission(authUser.role, authUser.tenantId, 'finance.accounting.manage')
     ]);
     if (!allowedPermissions.some(Boolean)) {
       sendError(res, 403, 'You do not have permission to upload documents.', 'permission_denied');
@@ -17715,6 +17717,27 @@ apiRouter.get('/expenses', async (req: Request, res: Response) => {
   }
 });
 
+apiRouter.get('/expenses/breakdown', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.accounting.view');
+    if (!authz) return;
+    const now = new Date();
+    const defaultFrom = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+    const defaultTo = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from || ''))
+      ? String(req.query.from)
+      : defaultFrom;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to || ''))
+      ? String(req.query.to)
+      : defaultTo;
+    const breakdown = await getExpenseBreakdown(authz.user.tenantId, from, to);
+    res.json({ ok: true, ...breakdown });
+  } catch (err) {
+    handleRouteError(res, 'load expense breakdown', err);
+  }
+});
+
 apiRouter.post('/expenses', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -17736,6 +17759,8 @@ apiRouter.post('/expenses', async (req: Request, res: Response) => {
       taxAmount: Number(body.taxAmount || 0),
       paymentMethod: String(body.paymentMethod || 'cash'),
       reference: body.reference ? String(body.reference) : undefined,
+      attachmentId: body.attachmentId ? String(body.attachmentId) : undefined,
+      attachmentName: body.attachmentName ? String(body.attachmentName) : undefined,
       createdBy: authz.user.name
     });
     await db.insert(auditLogs).values({
@@ -17751,6 +17776,53 @@ apiRouter.post('/expenses', async (req: Request, res: Response) => {
     res.status(201).json({ ok: true, record });
   } catch (err) {
     handleRouteError(res, 'record expense', err);
+  }
+});
+
+apiRouter.patch('/expenses/:id', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'finance.expense.record');
+    if (!authz) return;
+    const body = req.body || {};
+    const reason = asTrimmedString(body.reason, 240);
+    if (!reason) {
+      sendError(res, 400, 'Enter a reason for editing this expense.', 'invalid_request');
+      return;
+    }
+    const expenseDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.expenseDate || ''))
+      ? String(body.expenseDate)
+      : new Date().toISOString().slice(0, 10);
+    const record = await updateExpenseRecord({
+      tenantId: authz.user.tenantId,
+      expenseId: req.params.id,
+      expenseDate,
+      category: String(body.category || 'Other Operating Expenses'),
+      accountCode: body.accountCode ? String(body.accountCode) : undefined,
+      payee: body.payee ? String(body.payee) : undefined,
+      description: String(body.description || ''),
+      amount: Number(body.amount || 0),
+      taxAmount: Number(body.taxAmount || 0),
+      paymentMethod: String(body.paymentMethod || 'cash'),
+      reference: body.reference ? String(body.reference) : undefined,
+      attachmentId: body.attachmentId ? String(body.attachmentId) : undefined,
+      attachmentName: body.attachmentName ? String(body.attachmentName) : undefined,
+      reason,
+      updatedBy: authz.user.name
+    });
+    await db.insert(auditLogs).values({
+      id: `log-expense-update-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Expenses',
+      action: 'Edited Expense',
+      details: `${record.expenseNumber} — ${record.description}. Amount: ${record.amount.toFixed(2)} ${record.category}. Reason: ${reason}.`,
+      timestamp: new Date().toISOString()
+    });
+    res.json({ ok: true, record });
+  } catch (err) {
+    handleRouteError(res, 'edit expense', err);
   }
 });
 

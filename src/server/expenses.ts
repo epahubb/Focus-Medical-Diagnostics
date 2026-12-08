@@ -8,7 +8,13 @@ import {
   postJournalEntry,
   reverseJournalEntry
 } from './accounting.ts';
-import type { ExpenseRecord, JournalLineInput } from '../types/accounting.ts';
+import { createSignedDownloadToken } from './storage.ts';
+import type {
+  ExpenseBreakdown,
+  ExpenseBreakdownRow,
+  ExpenseRecord,
+  JournalLineInput
+} from '../types/accounting.ts';
 
 export const EXPENSE_CATEGORY_ACCOUNTS: Record<string, string> = {
   'Rent and Utilities': '5220',
@@ -36,6 +42,51 @@ function expenseNumberFor(year: number, count: number) {
   return `EXP-${year}-${String(count + 1).padStart(6, '0')}`;
 }
 
+function attachmentUrlFor(record: ExpenseRecord): string | null {
+  if (!record.attachmentId) return null;
+  const token = createSignedDownloadToken(record.attachmentId, record.tenantId);
+  return `/api/documents/${encodeURIComponent(record.attachmentId)}?token=${encodeURIComponent(token)}`;
+}
+
+function withAttachment(record: ExpenseRecord): ExpenseRecord {
+  return { ...record, attachmentUrl: attachmentUrlFor(record) };
+}
+
+async function resolveExpenseAccount(tenantId: string, category: string, accountCode?: string) {
+  const resolvedCode = accountCode?.trim() || EXPENSE_CATEGORY_ACCOUNTS[category] || '5900';
+  const accounts = await ensureLedgerAccounts(tenantId);
+  const account = accounts.get(resolvedCode);
+  if (!account) throw new Error(`Expense account ${resolvedCode} does not exist.`);
+  if (account.type !== 'expense') {
+    throw new Error(`Account ${resolvedCode} is not an expense account.`);
+  }
+  if (!account.active) throw new Error(`Expense account ${resolvedCode} is inactive.`);
+  return resolvedCode;
+}
+
+function buildExpenseLines(params: {
+  category: string;
+  accountCode: string;
+  amount: number;
+  taxAmount: number;
+  paymentMethod: string;
+}): JournalLineInput[] {
+  const netAmount = round(params.amount - params.taxAmount);
+  const creditAccount =
+    params.paymentMethod === 'non_cash' ? '1510' : paymentAccount(params.paymentMethod);
+  return [
+    { accountCode: params.accountCode, debit: netAmount, memo: `${params.category} expense` },
+    ...(params.taxAmount > 0
+      ? [{ accountCode: '1310', debit: params.taxAmount, memo: 'Input tax recoverable' }]
+      : []),
+    {
+      accountCode: creditAccount,
+      credit: params.amount,
+      memo: `Expense paid via ${params.paymentMethod.replace(/_/g, ' ')}`
+    }
+  ].filter((line) => (line.debit || 0) !== 0 || (line.credit || 0) !== 0);
+}
+
 export async function postExpenseRecord(params: {
   tenantId: string;
   branchId: string;
@@ -48,6 +99,8 @@ export async function postExpenseRecord(params: {
   taxAmount?: number;
   paymentMethod: string;
   reference?: string;
+  attachmentId?: string;
+  attachmentName?: string;
   createdBy: string;
 }): Promise<ExpenseRecord> {
   const amount = round(params.amount);
@@ -59,19 +112,8 @@ export async function postExpenseRecord(params: {
   const description = params.description.trim();
   if (!description) throw new Error('Expense description is required.');
   const category = params.category.trim() || 'Other Operating Expenses';
-  const accountCode =
-    params.accountCode?.trim() || EXPENSE_CATEGORY_ACCOUNTS[category] || '5900';
-
-  const accounts = await ensureLedgerAccounts(params.tenantId);
-  const account = accounts.get(accountCode);
-  if (!account) throw new Error(`Expense account ${accountCode} does not exist.`);
-  if (account.type !== 'expense') {
-    throw new Error(`Account ${accountCode} is not an expense account.`);
-  }
-  if (!account.active) throw new Error(`Expense account ${accountCode} is inactive.`);
-
+  const accountCode = await resolveExpenseAccount(params.tenantId, category, params.accountCode);
   const method = params.paymentMethod.trim() || 'cash';
-  const creditAccount = method === 'non_cash' ? '1510' : paymentAccount(method);
   const expenseId = `expense-${crypto.randomUUID()}`;
   const year = Number(params.expenseDate.slice(0, 4));
   const yearRows = await db
@@ -85,22 +127,6 @@ export async function postExpenseRecord(params: {
       )
     );
   const expenseNumber = expenseNumberFor(year, yearRows.length);
-  const netAmount = round(amount - taxAmount);
-  const lines: JournalLineInput[] = [
-    {
-      accountCode,
-      debit: netAmount,
-      memo: `${category} expense`
-    },
-    ...(taxAmount > 0
-      ? [{ accountCode: '1310', debit: taxAmount, memo: 'Input tax recoverable' }]
-      : []),
-    {
-      accountCode: creditAccount,
-      credit: amount,
-      memo: `Expense paid via ${method.replace(/_/g, ' ')}`
-    }
-  ].filter((line) => (line.debit || 0) !== 0 || (line.credit || 0) !== 0);
 
   const journal = await postJournalEntry({
     tenantId: params.tenantId,
@@ -114,9 +140,10 @@ export async function postExpenseRecord(params: {
       expenseNumber,
       category,
       payee: params.payee || null,
-      paymentMethod: method
+      paymentMethod: method,
+      attachmentId: params.attachmentId || null
     },
-    lines
+    lines: buildExpenseLines({ category, accountCode, amount, taxAmount, paymentMethod: method })
   });
   if (!journal) throw new Error('The expense journal could not be posted.');
 
@@ -135,6 +162,8 @@ export async function postExpenseRecord(params: {
     taxAmount,
     paymentMethod: method,
     reference: params.reference?.trim() || null,
+    attachmentId: params.attachmentId?.trim() || null,
+    attachmentName: params.attachmentName?.trim() || null,
     status: 'posted',
     journalEntryId: journal.id,
     reversalJournalEntryId: null,
@@ -142,8 +171,122 @@ export async function postExpenseRecord(params: {
     createdAt: now,
     updatedAt: now
   };
-  await db.insert(expenseRecords).values(record);
-  return record;
+  const { attachmentUrl: _attachmentUrl, ...storedRecord } = record;
+  await db.insert(expenseRecords).values(storedRecord);
+  return withAttachment(record);
+}
+
+export async function updateExpenseRecord(params: {
+  tenantId: string;
+  expenseId: string;
+  expenseDate: string;
+  category: string;
+  accountCode?: string;
+  payee?: string;
+  description: string;
+  amount: number;
+  taxAmount?: number;
+  paymentMethod: string;
+  reference?: string;
+  attachmentId?: string;
+  attachmentName?: string;
+  reason: string;
+  updatedBy: string;
+}): Promise<ExpenseRecord> {
+  const rows = await db
+    .select()
+    .from(expenseRecords)
+    .where(
+      and(eq(expenseRecords.tenantId, params.tenantId), eq(expenseRecords.id, params.expenseId))
+    )
+    .limit(1);
+  const existing = rows[0] as ExpenseRecord | undefined;
+  if (!existing) throw new Error('Expense record not found.');
+  if (existing.status === 'reversed') throw new Error('A reversed expense cannot be edited.');
+  if (!existing.journalEntryId) throw new Error('The expense has no posted journal to amend.');
+  const reason = params.reason.trim();
+  if (!reason) throw new Error('Enter a reason for editing this expense.');
+
+  const amount = round(params.amount);
+  const taxAmount = round(Math.max(0, params.taxAmount || 0));
+  if (amount <= 0) throw new Error('Expense amount must be greater than zero.');
+  if (taxAmount < 0 || taxAmount > amount) {
+    throw new Error('Tax included cannot be negative or greater than the total amount.');
+  }
+  const description = params.description.trim();
+  if (!description) throw new Error('Expense description is required.');
+  const category = params.category.trim() || existing.category;
+  const accountCode = await resolveExpenseAccount(params.tenantId, category, params.accountCode);
+  const method = params.paymentMethod.trim() || existing.paymentMethod;
+
+  const reversal = await reverseJournalEntry({
+    tenantId: params.tenantId,
+    entryId: existing.journalEntryId,
+    reason: `Expense edited: ${reason}`,
+    createdBy: params.updatedBy
+  });
+  const nextJournal = await postJournalEntry({
+    tenantId: params.tenantId,
+    description: `${existing.expenseNumber} — ${description} (amended)`,
+    sourceType: 'expense_record',
+    sourceId: `${existing.id}:edit:${crypto.randomUUID()}`,
+    sourceModule: 'expenses',
+    createdBy: params.updatedBy,
+    entryDate: params.expenseDate,
+    metadata: {
+      expenseNumber: existing.expenseNumber,
+      category,
+      amendmentReason: reason,
+      originalJournalId: existing.journalEntryId,
+      paymentMethod: method
+    },
+    lines: buildExpenseLines({ category, accountCode, amount, taxAmount, paymentMethod: method })
+  });
+  if (!nextJournal) throw new Error('The amended expense could not be posted.');
+
+  const now = new Date().toISOString();
+  const attachmentId =
+    params.attachmentId?.trim() || existing.attachmentId || null;
+  const attachmentName =
+    params.attachmentName?.trim() || (attachmentId ? existing.attachmentName : null);
+  await db
+    .update(expenseRecords)
+    .set({
+      expenseDate: params.expenseDate,
+      category,
+      accountCode,
+      payee: params.payee?.trim() || null,
+      description,
+      amount,
+      taxAmount,
+      paymentMethod: method,
+      reference: params.reference?.trim() || null,
+      attachmentId,
+      attachmentName,
+      journalEntryId: nextJournal.id,
+      reversalJournalEntryId: reversal.id,
+      updatedAt: now
+    })
+    .where(
+      and(eq(expenseRecords.tenantId, params.tenantId), eq(expenseRecords.id, params.expenseId))
+    );
+  return withAttachment({
+    ...existing,
+    expenseDate: params.expenseDate,
+    category,
+    accountCode,
+    payee: params.payee?.trim() || null,
+    description,
+    amount,
+    taxAmount,
+    paymentMethod: method,
+    reference: params.reference?.trim() || null,
+    attachmentId,
+    attachmentName,
+    journalEntryId: nextJournal.id,
+    reversalJournalEntryId: reversal.id,
+    updatedAt: now
+  });
 }
 
 export async function reverseExpenseRecord(params: {
@@ -179,12 +322,12 @@ export async function reverseExpenseRecord(params: {
     .where(
       and(eq(expenseRecords.tenantId, params.tenantId), eq(expenseRecords.id, params.expenseId))
     );
-  return {
+  return withAttachment({
     ...record,
     status: 'reversed',
     reversalJournalEntryId: reversal.id,
     updatedAt: now
-  };
+  });
 }
 
 export async function listExpenseRecords(
@@ -192,7 +335,7 @@ export async function listExpenseRecords(
   from: string,
   to: string
 ): Promise<ExpenseRecord[]> {
-  return (await db
+  const rows = (await db
     .select()
     .from(expenseRecords)
     .where(
@@ -203,4 +346,48 @@ export async function listExpenseRecords(
       )
     )
     .orderBy(desc(expenseRecords.expenseDate), desc(expenseRecords.createdAt))) as ExpenseRecord[];
+  return rows.map(withAttachment);
+}
+
+export async function getExpenseBreakdown(
+  tenantId: string,
+  from: string,
+  to: string
+): Promise<ExpenseBreakdown> {
+  const periodRecords = (await listExpenseRecords(tenantId, from, to)).filter(
+    (record) => record.status === 'posted'
+  );
+  const cumulativeRecords = (
+    await listExpenseRecords(tenantId, '2000-01-01', to)
+  ).filter((record) => record.status === 'posted');
+  const periodByCategory = new Map<string, { accountCode: string; amount: number; count: number }>();
+  for (const record of periodRecords) {
+    const current = periodByCategory.get(record.category) || {
+      accountCode: record.accountCode,
+      amount: 0,
+      count: 0
+    };
+    current.amount = round(current.amount + record.amount);
+    current.count += 1;
+    periodByCategory.set(record.category, current);
+  }
+  const cumulativeByCategory = new Map<string, number>();
+  for (const record of cumulativeRecords) {
+    cumulativeByCategory.set(
+      record.category,
+      round((cumulativeByCategory.get(record.category) || 0) + record.amount)
+    );
+  }
+  const total = round(periodRecords.reduce((sum, record) => sum + record.amount, 0));
+  const categories: ExpenseBreakdownRow[] = Array.from(periodByCategory.entries())
+    .map(([category, value]) => ({
+      category,
+      accountCode: value.accountCode,
+      amount: value.amount,
+      count: value.count,
+      share: total > 0 ? round((value.amount / total) * 100) : 0,
+      cumulative: cumulativeByCategory.get(category) || value.amount
+    }))
+    .sort((a, b) => b.amount - a.amount);
+  return { from, to, total, count: periodRecords.length, categories };
 }

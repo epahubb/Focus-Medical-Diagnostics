@@ -1172,6 +1172,8 @@ export const expenseRecords = pgTable(
     taxAmount: doublePrecision('tax_amount').notNull().default(0),
     paymentMethod: text('payment_method').notNull(),
     reference: text('reference'),
+    attachmentId: text('attachment_id'),
+    attachmentName: text('attachment_name'),
     status: text('status').notNull().default('posted'),
     journalEntryId: text('journal_entry_id'),
     reversalJournalEntryId: text('reversal_journal_entry_id'),

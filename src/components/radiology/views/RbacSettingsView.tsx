@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { ACCESS_DENIED_MESSAGE } from '../../../config/accessControl';
+import { roleHasPermission } from '../../../config/rbacCatalog';
 import { useRadiology } from '../../../context/RadiologyContext';
 import {
   FACILITY_ROLE_LABELS,
@@ -38,7 +39,9 @@ export const RbacSettingsView: React.FC = () => {
   } = useApp();
   const { pushToast } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
-  const canManage = ['super_admin', 'org_admin'].includes(activeUser.role);
+  const canManage =
+    ['super_admin', 'org_admin', 'branch_admin'].includes(activeUser.role) ||
+    roleHasPermission(activeUser.role, 'facility.user.manage', currentTenant.rolePermissions);
 
   const [roles, setRoles] = useState<RolePermissionSet[]>([]);
   const [defaults, setDefaults] = useState<Record<string, string[]>>({});

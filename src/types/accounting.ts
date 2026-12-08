@@ -270,10 +270,30 @@ export interface ExpenseRecord {
   taxAmount: number;
   paymentMethod: string;
   reference?: string | null;
+  attachmentId?: string | null;
+  attachmentName?: string | null;
+  attachmentUrl?: string | null;
   status: ExpenseStatus;
   journalEntryId?: string | null;
   reversalJournalEntryId?: string | null;
   createdBy: string;
   createdAt: string;
   updatedAt?: string | null;
+}
+
+export interface ExpenseBreakdownRow {
+  category: string;
+  accountCode: string;
+  amount: number;
+  count: number;
+  share: number;
+  cumulative: number;
+}
+
+export interface ExpenseBreakdown {
+  from: string;
+  to: string;
+  total: number;
+  count: number;
+  categories: ExpenseBreakdownRow[];
 }

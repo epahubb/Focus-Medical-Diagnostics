@@ -452,6 +452,7 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'POST', test: /^\/accounting\/journal-entries\/[^/]+\/reverse$/, permission: 'finance.accounting.manage' },
   { method: 'POST', test: /^\/accounting\/periods\/[^/]+\/(close|reopen)$/, permission: 'finance.accounting.manage' },
   { method: 'POST', test: /^\/expenses$/, permission: 'finance.expense.record' },
+  { method: 'PATCH', test: /^\/expenses\/[^/]+$/, permission: 'finance.expense.record' },
   { method: 'POST', test: /^\/expenses\/[^/]+\/reverse$/, permission: 'finance.accounting.manage' },
   { method: 'PUT', test: /^\/system-branding$/, permission: 'facility.branding.manage' },
   { method: 'PUT', test: /^\/website-content$/, permission: 'platform.branding.manage' },

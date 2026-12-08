@@ -107,7 +107,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette, superAdminOnly: true, group: 'Administration' },
     { id: 'admin_settings', label: 'Integrations & PACS', icon: Settings, superAdminOnly: true, group: 'Administration' },
     { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp, group: 'Finance' },
-    { id: 'admin_expenses', label: 'Expenses & Payables', icon: Wallet, permission: 'finance.expense.record', group: 'Finance' },
+    { id: 'admin_expenses', label: 'Expense Management', icon: Wallet, permission: 'finance.expense.record', group: 'Accounting' },
     { id: 'fin_invoices', label: 'Invoices', icon: Receipt, permission: 'finance.invoice.create', group: 'Finance' },
     { id: 'admin_staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view', group: 'Finance' },
     { id: 'admin_accounting', label: 'Accounting Ledger', icon: BookOpen, permission: 'finance.accounting.view', group: 'Finance' },
@@ -202,7 +202,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
   rad_finance: [
     { id: 'fin_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
     { id: 'fin_revenue', label: 'Revenue', icon: TrendingUp, group: 'Overview' },
-    { id: 'fin_expenses', label: 'Expenses & Payables', icon: Wallet, group: 'Overview' },
+    { id: 'fin_expenses', label: 'Expense Management', icon: Wallet, group: 'Accounting' },
     { id: 'fin_invoices', label: 'Invoices', icon: Receipt, group: 'Billing' },
     { id: 'fin_payments', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view', group: 'Billing' },
     { id: 'fin_reconciliation', label: 'Reconciliation', icon: ShieldCheck, group: 'Billing' },

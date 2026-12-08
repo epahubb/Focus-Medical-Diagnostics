@@ -702,6 +702,8 @@ async function createTablesIfMissing(): Promise<void> {
       tax_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
       payment_method TEXT NOT NULL,
       reference TEXT,
+      attachment_id TEXT,
+      attachment_name TEXT,
       status TEXT NOT NULL DEFAULT 'posted',
       journal_entry_id TEXT,
       reversal_journal_entry_id TEXT,
@@ -709,6 +711,8 @@ async function createTablesIfMissing(): Promise<void> {
       created_at TEXT NOT NULL,
       updated_at TEXT
     );`,
+    `ALTER TABLE expense_records ADD COLUMN IF NOT EXISTS attachment_id TEXT;`,
+    `ALTER TABLE expense_records ADD COLUMN IF NOT EXISTS attachment_name TEXT;`,
     `CREATE INDEX IF NOT EXISTS idx_expense_tenant_date ON expense_records(tenant_id, expense_date);`,
     `CREATE INDEX IF NOT EXISTS idx_expense_tenant_account ON expense_records(tenant_id, account_code);`,
     `CREATE TABLE IF NOT EXISTS physician_affiliations (
