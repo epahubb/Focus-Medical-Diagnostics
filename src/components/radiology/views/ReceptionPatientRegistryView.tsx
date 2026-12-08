@@ -83,7 +83,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
   const [email, setEmail] = useState('');
   const [nationalId, setNationalId] = useState('');
   const [city, setCity] = useState('');
-  const [region, setRegion] = useState('Greater Accra');
+  const [region, setRegion] = useState('');
   const [emergencyName, setEmergencyName] = useState('');
   const [emergencyRelationship, setEmergencyRelationship] = useState('');
   const [emergencyPhone, setEmergencyPhone] = useState('');
@@ -173,7 +173,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     setEmail('');
     setNationalId('');
     setCity('');
-    setRegion('Greater Accra');
+    setRegion('');
     setEmergencyName('');
     setEmergencyRelationship('');
     setEmergencyPhone('');
@@ -203,7 +203,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     setEmail(patient.email?.endsWith('@patient.invalid') ? '' : patient.email || '');
     setNationalId(patient.nationalId || '');
     setCity(patient.city || '');
-    setRegion(patient.region || 'Greater Accra');
+    setRegion(patient.region || '');
     setEmergencyName(patient.emergencyContact?.name || '');
     setEmergencyRelationship(patient.emergencyContact?.relationship || '');
     setEmergencyPhone(patient.emergencyContact?.phone || '');
@@ -590,8 +590,9 @@ export const ReceptionPatientRegistryView: React.FC = () => {
                 <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Accra" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none" />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Region</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Region (optional)</label>
                 <select value={region} onChange={(e) => setRegion(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none">
+                  <option value="">Not specified</option>
                   {GHANA_REGIONS.map((item) => <option key={item}>{item}</option>)}
                 </select>
               </div>

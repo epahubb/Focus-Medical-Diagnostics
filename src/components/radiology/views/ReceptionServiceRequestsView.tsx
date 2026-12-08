@@ -733,11 +733,8 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       setFormError('Your role cannot create laboratory requests. Remove the laboratory tests or contact an administrator.');
       return;
     }
-    if (!selectedReferrer && !linkedReferralId) {
-      setFormError('Select a registered referring physician, or register the physician first.');
-      return;
-    }
-    const referrerName = selectedReferrer?.name || linkedReferralPhysicianName;
+    const referrerName = (selectedReferrer?.name || linkedReferralPhysicianName).trim();
+    const referrerLabel = referrerName || 'Not specified';
     const affiliatedPhysician =
       selectedReferrer?.value.startsWith('aff:')
         ? physicianAffiliations.find((affiliation) => `aff:${affiliation.id}` === selectedReferrer.value)
@@ -805,7 +802,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         createIntegratedImagingRequest({
           patientId: selectedPatient.id,
           examId: exam.id,
-          referringDoctor: referrerName,
+          referringDoctor: referrerLabel,
           clinicalHistory: clinicalHistory.trim(),
           priority,
           scheduledDate: new Date(scheduledDate).toISOString(),
@@ -830,7 +827,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         ? createLabRequisition({
             patientId: selectedPatient.id,
             testIds: selectedLabTests.map((test) => test.id),
-            doctorName: referrerName,
+            doctorName: referrerLabel,
             clinicalIndication: clinicalHistory.trim() || 'Diagnostic laboratory investigation.',
             priority,
             fastingStatus: labFastingStatus,
@@ -1553,7 +1550,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
               <div className="md:col-span-2">
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor="referring-physician" className="block text-xs font-semibold text-slate-700">
-                    Referring physician *
+                    Referring physician (optional)
                   </label>
                   {canRegisterPhysician && (
                     <button
@@ -1572,7 +1569,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                 <SearchableSelect
                   value={referringPhysicianValue}
                   onChange={setReferringPhysicianValue}
-                  required
+                  allowClear
                   placeholder={
                     referringPhysicianOptions.length === 0
                       ? 'No registered physicians yet…'
@@ -1600,9 +1597,9 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                   <div className="mt-1 text-[11px] text-slate-400">
                     {referringPhysicianOptions.length === 0
                       ? canRegisterPhysician
-                        ? 'Register the referring physician, then select them here.'
-                        : 'Ask a facility administrator or front desk officer to register this physician.'
-                      : 'Select the treating physician, or register them if they are not listed.'}
+                        ? 'Optional. Register the referring physician, then select them here.'
+                        : 'Optional. Ask a facility administrator or front desk officer to register this physician.'
+                      : 'Optional. Select the treating physician, or register them if they are not listed.'}
                   </div>
                 )}
 
