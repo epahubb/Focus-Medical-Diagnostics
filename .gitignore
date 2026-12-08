@@ -13,6 +13,7 @@ coverage/
 *.dump
 *.sha256
 tmp/
+incident-reports/
 
 # Python test tooling
 __pycache__/

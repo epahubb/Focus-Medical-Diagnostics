@@ -78,12 +78,22 @@ export async function runDatabaseBackup(): Promise<BackupResult> {
     child.on('close', (code) => {
       clearTimeout(timer);
       if (code !== 0) {
+        try {
+          if (fs.existsSync(file)) fs.unlinkSync(file);
+        } catch {
+          // ignore cleanup failure
+        }
         resolve({ ok: false, error: `pg_dump failed with exit code ${code}. ${stderr.slice(0, 500)}` });
         return;
       }
       try {
         const stat = fs.statSync(file);
         if (stat.size < 1024) {
+          try {
+            fs.unlinkSync(file);
+          } catch {
+            // ignore cleanup failure
+          }
           resolve({ ok: false, error: 'Backup output is implausibly small; treated as failed.' });
           return;
         }

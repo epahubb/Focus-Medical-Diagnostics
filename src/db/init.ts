@@ -1255,6 +1255,7 @@ export async function resetDatabaseToClean(params: {
     'staff_salary_payments',
     'staff_earnings',
     'procedure_assignments',
+    'deleted_records',
     'staff_procedure_rates',
     'staff_compensation_profiles',
     'report_versions',

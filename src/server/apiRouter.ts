@@ -16365,18 +16365,24 @@ export async function runScheduledDatabaseBackup(): Promise<{
 }> {
   const result = await runDatabaseBackup();
   const pruned = result.ok ? pruneBackupFiles(30) : 0;
-  await db.insert(auditLogs).values({
-    id: `log-backup-auto-${crypto.randomUUID()}`,
-    tenantId: 'platform',
-    userName: 'Backup scheduler',
-    role: 'System',
-    module: 'Operations',
-    action: result.ok ? 'Scheduled Database Backup Completed' : 'Scheduled Database Backup Failed',
-    details: result.ok
-      ? `pg_dump completed (${result.bytes} bytes, sha256 ${result.sha256}); ${pruned} old backup(s) pruned.`
-      : `Scheduled backup failed: ${result.error}`,
-    timestamp: new Date().toISOString()
-  });
+  const tenantRows = await db.select({ id: tenants.id }).from(tenants).limit(1);
+  const auditTenantId = tenantRows[0]?.id || 'tenant-epahubb';
+  try {
+    await db.insert(auditLogs).values({
+      id: `log-backup-auto-${crypto.randomUUID()}`,
+      tenantId: auditTenantId,
+      userName: 'Backup scheduler',
+      role: 'System',
+      module: 'Operations',
+      action: result.ok ? 'Scheduled Database Backup Completed' : 'Scheduled Database Backup Failed',
+      details: result.ok
+        ? `pg_dump completed (${result.bytes} bytes, sha256 ${result.sha256}); ${pruned} old backup(s) pruned.`
+        : `Scheduled backup failed: ${result.error}`,
+      timestamp: new Date().toISOString()
+    });
+  } catch {
+    // A failed audit write must not turn a successful backup into a failure.
+  }
   return { ...result, pruned };
 }
 
