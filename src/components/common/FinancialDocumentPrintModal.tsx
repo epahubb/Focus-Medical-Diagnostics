@@ -134,14 +134,24 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
             box-shadow: none !important;
             border: 0 !important;
           }
-          #printable-area table thead th {
+          #printable-area.receipt-half-a4 table thead th {
+            color: #0f172a !important;
+            background-color: #e8f1fd !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          #printable-area.print-a5 table thead th {
             color: #ffffff !important;
             background-color: #1B6FD1 !important;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
         }
-        #printable-area table thead th {
+        #printable-area.receipt-half-a4 table thead th {
+          color: #0f172a !important;
+          background-color: #e8f1fd !important;
+        }
+        #printable-area.print-a5 table thead th {
           color: #ffffff !important;
           background-color: #1B6FD1 !important;
         }
@@ -205,29 +215,29 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                 className="receipt-half-a4 relative mx-auto flex h-[148mm] w-full min-w-[210mm] max-w-[210mm] flex-col overflow-hidden bg-white text-[9px] font-semibold leading-snug text-slate-900 shadow-xl print:shadow-none"
               >
                 {/* Full-bleed header */}
-                <header className="flex items-start justify-between gap-4 bg-[#1B6FD1] px-[6mm] py-[4mm] text-white">
+                <header className="flex items-start justify-between gap-4 border-b-2 border-[#1B6FD1] bg-white px-[6mm] py-[4mm] text-slate-900">
                   <div className="flex min-w-0 items-start gap-2.5">
                     {logo('small')}
                     <div className="min-w-0">
-                      <h1 className="text-[13px] font-black leading-tight text-white">
+                      <h1 className="text-[13px] font-black leading-tight text-slate-900">
                         {header.name}
                       </h1>
-                      <p className="mt-0.5 text-[7px] font-semibold text-blue-100">
+                      <p className="mt-0.5 text-[7px] font-semibold text-slate-600">
                         {header.address} · {header.phone}
                       </p>
-                      <p className="mt-0.5 text-[6.5px] font-medium text-blue-100/80">
+                      <p className="mt-0.5 text-[6.5px] font-medium text-slate-400">
                         Integrated Diagnostic Services · LIMS &amp; RIS/PACS
                       </p>
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
-                    <h2 className="text-[24px] font-black uppercase leading-none tracking-tight text-white">
+                    <h2 className="text-[22px] font-black uppercase leading-none tracking-tight text-[#1B6FD1]">
                       Receipt
                     </h2>
-                    <div className="mt-1 font-mono text-[10px] font-black text-white">
+                    <div className="mt-1 font-mono text-[10px] font-black text-slate-900">
                       {documentNumber}
                     </div>
-                    <div className="mt-0.5 text-[7.5px] font-bold text-blue-100">
+                    <div className="mt-0.5 text-[7.5px] font-bold text-slate-500">
                       {new Date(issuedAt).toLocaleDateString()} ·{' '}
                       {new Date(issuedAt).toLocaleTimeString([], {
                         hour: '2-digit',
@@ -237,10 +247,10 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                     <span
                       className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[7px] font-black uppercase tracking-wide ${
                         isPaid
-                          ? 'bg-emerald-300 text-emerald-950'
+                          ? 'bg-emerald-100 text-emerald-800'
                           : status === 'PART PAID'
-                          ? 'bg-amber-300 text-amber-950'
-                          : 'bg-rose-300 text-rose-950'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-rose-100 text-rose-800'
                       }`}
                     >
                       {status}
@@ -284,17 +294,17 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                     <section className="mt-2 min-h-0 flex-1 overflow-hidden">
                       <table className="w-full table-fixed border-collapse text-left">
                         <thead>
-                          <tr className="bg-[#1B6FD1] text-white">
-                            <th className="px-2 py-1.5 text-[7px] font-black uppercase tracking-wide text-white">
+                          <tr className="bg-blue-50 text-slate-900">
+                            <th className="px-2 py-1.5 text-[7px] font-black uppercase tracking-wide text-slate-900">
                               Description
                             </th>
-                            <th className="w-[20mm] px-2 py-1.5 text-right text-[7px] font-black uppercase tracking-wide text-white">
+                            <th className="w-[23mm] whitespace-nowrap px-2 py-1.5 text-right text-[7px] font-black uppercase tracking-wide text-slate-900">
                               Rate
                             </th>
-                            <th className="w-[10mm] px-2 py-1.5 text-center text-[7px] font-black uppercase tracking-wide text-white">
+                            <th className="w-[9mm] whitespace-nowrap px-2 py-1.5 text-center text-[7px] font-black uppercase tracking-wide text-slate-900">
                               Qty
                             </th>
-                            <th className="w-[24mm] px-2 py-1.5 text-right text-[7px] font-black uppercase tracking-wide text-white">
+                            <th className="w-[27mm] whitespace-nowrap px-2 py-1.5 text-right text-[7px] font-black uppercase tracking-wide text-slate-900">
                               Amount
                             </th>
                           </tr>
@@ -305,13 +315,13 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                               <td className="break-words border-b border-slate-100 px-2 py-1.5 text-[8px] font-bold text-slate-800">
                                 {item.description}
                               </td>
-                              <td className="border-b border-slate-100 px-2 py-1.5 text-right font-mono text-[8px] font-semibold text-slate-700">
+                              <td className="whitespace-nowrap border-b border-slate-100 px-2 py-1.5 text-right font-mono text-[7.5px] font-semibold text-slate-700">
                                 {money(currency, item.unitPrice)}
                               </td>
-                              <td className="border-b border-slate-100 px-2 py-1.5 text-center font-mono text-[8px] font-semibold text-slate-700">
+                              <td className="whitespace-nowrap border-b border-slate-100 px-2 py-1.5 text-center font-mono text-[7.5px] font-semibold text-slate-700">
                                 {Number(item.quantity || 1)}
                               </td>
-                              <td className="border-b border-slate-100 px-2 py-1.5 text-right font-mono text-[8px] font-black text-slate-900">
+                              <td className="whitespace-nowrap border-b border-slate-100 px-2 py-1.5 text-right font-mono text-[7.5px] font-black text-slate-900">
                                 {money(currency, item.total)}
                               </td>
                             </tr>
