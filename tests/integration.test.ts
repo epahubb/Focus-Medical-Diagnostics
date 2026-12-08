@@ -2898,6 +2898,57 @@ test('33 a marketing role with referral access can invite referring physicians',
   }
 });
 
+test('35 platform audit trail is super-admin only and filterable', async () => {
+  const admin = await login('orgadmin@teapcare.test');
+  const denied = await admin.get('/api/platform/audit');
+  assert.equal(denied.status, 403, 'facility administrators must not see the platform audit trail');
+
+  const all = await superClient.get('/api/platform/audit?limit=5');
+  assert.equal(all.status, 200, JSON.stringify(all.body));
+  assert.ok(Array.isArray(all.body.logs));
+  assert.ok(all.body.total > 0, 'platform audit must contain events');
+  assert.ok(Array.isArray(all.body.tenants));
+  assert.ok(all.body.tenants.some((tenant: any) => tenant.id === 'tenant-epahubb'));
+  assert.ok(Array.isArray(all.body.modules));
+  assert.ok(all.body.summary.total > 0);
+  assert.ok(
+    all.body.logs.every(
+      (log: any) => log.timestamp && log.userName && log.action && log.details
+    ),
+    'audit rows must expose the full immutable event'
+  );
+
+  const marker = `audit-filter-${Date.now()}`;
+  const created = await superClient.post('/api/audit-logs', {
+    id: `log-test-${Date.now()}`,
+    tenantId: 'tenant-epahubb',
+    module: 'Platform Audit Test',
+    action: 'Platform Audit Verification',
+    details: marker
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const filtered = await superClient.get(
+    `/api/platform/audit?search=${encodeURIComponent(marker)}&limit=10`
+  );
+  assert.equal(filtered.status, 200, JSON.stringify(filtered.body));
+  assert.ok(
+    filtered.body.logs.some((log: any) => log.details.includes(marker)),
+    'search must find the recorded audit event'
+  );
+  assert.equal(filtered.body.summary.total, 1);
+  assert.equal(filtered.body.total, 1);
+
+  const deletions = await superClient.get('/api/platform/audit?category=deletions&limit=50');
+  assert.equal(deletions.status, 200, JSON.stringify(deletions.body));
+  assert.ok(
+    deletions.body.logs.every((log: any) =>
+      /delet|remove|purge|void|reverse/i.test(log.action)
+    ),
+    'destructive filter must only return destructive actions'
+  );
+});
+
 test('34 superadmin can test SMS, WhatsApp and email delivery channels', async () => {
   const disabled = await superClient.put('/api/facility/messaging-settings', {
     mnotifyEnabled: false,

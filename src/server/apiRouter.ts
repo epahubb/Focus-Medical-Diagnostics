@@ -1,7 +1,7 @@
 ﻿import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import dicomParser from 'dicom-parser';
-import { and, desc, eq, inArray, isNull, like, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNull, like, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { adminDb, db, databaseHealthCheck } from '../db/index.ts';
 import { ensureDbReady, resetDatabaseToClean, resetDatabaseToSeed } from '../db/init.ts';
 import {
@@ -11414,6 +11414,163 @@ apiRouter.post('/delivery-orders/:id/advance', async (req: Request, res: Respons
     });
   } catch (err) {
     handleRouteError(res, 'advance delivery status', err);
+  }
+});
+
+apiRouter.get('/platform/audit', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (authUser.role !== 'super_admin') {
+      sendError(
+        res,
+        403,
+        'Only the platform super administrator may view the platform audit trail.',
+        'permission_denied'
+      );
+      return;
+    }
+
+    const conditions: SQL[] = [];
+    const tenantId = asTrimmedString(req.query.tenantId, 120);
+    const module = asTrimmedString(req.query.module, 120);
+    const user = asTrimmedString(req.query.user, 160);
+    const search = asTrimmedString(req.query.search, 200);
+    const from = asTrimmedString(req.query.from, 10);
+    const to = asTrimmedString(req.query.to, 10);
+    const category = asTrimmedString(req.query.category, 40).toLowerCase();
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+    const offset = Math.max(0, Number(req.query.offset) || 0);
+
+    if (tenantId) conditions.push(eq(auditLogs.tenantId, tenantId));
+    if (module) conditions.push(eq(auditLogs.module, module));
+    if (user) conditions.push(ilike(auditLogs.userName, `%${user}%`));
+    if (/^\d{4}-\d{2}-\d{2}$/.test(from)) conditions.push(gte(auditLogs.timestamp, from));
+    if (/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      conditions.push(lte(auditLogs.timestamp, `${to}T23:59:59.999Z`));
+    }
+    if (search) {
+      const term = `%${search}%`;
+      const clause = or(
+        ilike(auditLogs.userName, term),
+        ilike(auditLogs.role, term),
+        ilike(auditLogs.module, term),
+        ilike(auditLogs.action, term),
+        ilike(auditLogs.details, term)
+      );
+      if (clause) conditions.push(clause);
+    }
+
+    const pushCategory = (parts: SQL[]) => {
+      const clause = or(...parts);
+      if (clause) conditions.push(clause);
+    };
+    if (category === 'deletions') {
+      pushCategory([
+        ilike(auditLogs.action, '%delet%'),
+        ilike(auditLogs.action, '%remove%'),
+        ilike(auditLogs.action, '%purge%'),
+        ilike(auditLogs.action, '%void%'),
+        ilike(auditLogs.action, '%reverse%')
+      ]);
+    } else if (category === 'security') {
+      pushCategory([
+        ilike(auditLogs.module, '%auth%'),
+        ilike(auditLogs.module, '%security%'),
+        ilike(auditLogs.action, '%sign-in%'),
+        ilike(auditLogs.action, '%sign in%'),
+        ilike(auditLogs.action, '%login%'),
+        ilike(auditLogs.action, '%mfa%'),
+        ilike(auditLogs.action, '%impersonat%'),
+        ilike(auditLogs.action, '%password%'),
+        ilike(auditLogs.action, '%lock%'),
+        ilike(auditLogs.action, '%suspend%')
+      ]);
+    } else if (category === 'finance') {
+      pushCategory([
+        ilike(auditLogs.module, '%finance%'),
+        ilike(auditLogs.module, '%billing%'),
+        ilike(auditLogs.module, '%compensation%'),
+        ilike(auditLogs.module, '%account%'),
+        ilike(auditLogs.module, '%referral%')
+      ]);
+    } else if (category === 'clinical') {
+      pushCategory([
+        ilike(auditLogs.module, '%radiology%'),
+        ilike(auditLogs.module, '%laboratory%'),
+        ilike(auditLogs.module, '%patient%'),
+        ilike(auditLogs.module, '%pharmacy%'),
+        ilike(auditLogs.module, '%appointment%')
+      ]);
+    } else if (category === 'administration') {
+      pushCategory([
+        ilike(auditLogs.module, '%facility%'),
+        ilike(auditLogs.module, '%user%'),
+        ilike(auditLogs.module, '%governance%'),
+        ilike(auditLogs.module, '%settings%'),
+        ilike(auditLogs.module, '%tenant%'),
+        ilike(auditLogs.module, '%platform%'),
+        ilike(auditLogs.module, '%super admin%')
+      ]);
+    }
+
+    const where = conditions.length ? and(...conditions) : sql`true`;
+    const [logs, countRows, summaryRows, tenantRows, moduleRows] = await Promise.all([
+      adminDb
+        .select()
+        .from(auditLogs)
+        .where(where)
+        .orderBy(desc(auditLogs.timestamp))
+        .limit(limit)
+        .offset(offset),
+      adminDb.select({ count: sql<number>`count(*)::int` }).from(auditLogs).where(where),
+      adminDb
+        .select({
+          total: sql<number>`count(*)::int`,
+          facilities: sql<number>`count(distinct ${auditLogs.tenantId})::int`,
+          actors: sql<number>`count(distinct ${auditLogs.userName})::int`,
+          deletions: sql<number>`(count(*) filter (where ${auditLogs.action} ilike '%delet%' or ${auditLogs.action} ilike '%remove%' or ${auditLogs.action} ilike '%purge%' or ${auditLogs.action} ilike '%void%' or ${auditLogs.action} ilike '%reverse%'))::int`,
+          security: sql<number>`(count(*) filter (where ${auditLogs.module} ilike '%auth%' or ${auditLogs.module} ilike '%security%' or ${auditLogs.action} ilike '%sign-in%' or ${auditLogs.action} ilike '%sign in%' or ${auditLogs.action} ilike '%login%' or ${auditLogs.action} ilike '%mfa%' or ${auditLogs.action} ilike '%impersonat%' or ${auditLogs.action} ilike '%password%' or ${auditLogs.action} ilike '%lock%' or ${auditLogs.action} ilike '%suspend%'))::int`,
+          finance: sql<number>`(count(*) filter (where ${auditLogs.module} ilike '%finance%' or ${auditLogs.module} ilike '%billing%' or ${auditLogs.module} ilike '%compensation%' or ${auditLogs.module} ilike '%account%' or ${auditLogs.module} ilike '%referral%'))::int`,
+          latest: sql<string>`coalesce(max(${auditLogs.timestamp}), '')`
+        })
+        .from(auditLogs)
+        .where(where),
+      adminDb
+        .select({ id: tenants.id, name: tenants.name, code: tenants.code })
+        .from(tenants)
+        .orderBy(tenants.name),
+      adminDb
+        .selectDistinct({ module: auditLogs.module })
+        .from(auditLogs)
+        .orderBy(auditLogs.module)
+    ]);
+
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({
+      ok: true,
+      logs,
+      total: Number(countRows[0]?.count || 0),
+      summary: summaryRows[0] || {
+        total: 0,
+        facilities: 0,
+        actors: 0,
+        deletions: 0,
+        security: 0,
+        finance: 0,
+        latest: ''
+      },
+      tenants: tenantRows,
+      modules: moduleRows.map((row) => row.module),
+      limit,
+      offset
+    });
+  } catch (err) {
+    handleRouteError(res, 'load platform audit trail', err);
   }
 });
 

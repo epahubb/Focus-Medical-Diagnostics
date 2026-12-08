@@ -37,6 +37,7 @@ export type RadiologyNavMenu =
   | 'admin_accounting'
   | 'admin_messages'
   | 'admin_report_logs'
+  | 'admin_audit'
   | 'admin_uploaded_reports'
   | 'admin_security'
   | 'admin_facility'

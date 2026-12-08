@@ -43,6 +43,7 @@ import { ReceiptsLedgerView } from './ReceiptsLedgerView';
 import { GatewayMessagesView } from './GatewayMessagesView';
 import { FacilitySettingsView } from './FacilitySettingsView';
 import { ReportLogsView } from './ReportLogsView';
+import { PlatformAuditTrailView } from './PlatformAuditTrailView';
 import { ComplianceLicenseView } from './ComplianceLicenseView';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
@@ -67,7 +68,8 @@ const SUPER_ADMIN_ONLY_MENUS = new Set<RadiologyNavMenu>([
   'admin_compliance',
   'admin_workflows',
   'admin_branding',
-  'admin_settings'
+  'admin_settings',
+  'admin_audit'
 ]);
 
 export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
@@ -152,6 +154,10 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
 
   if (menu === 'admin_dashboard') {
     return <FacilityAdminDashboard />;
+  }
+
+  if (menu === 'admin_audit') {
+    return <PlatformAuditTrailView />;
   }
 
   if (menu === 'rec_register') {
