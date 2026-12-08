@@ -16365,10 +16365,10 @@ export async function runScheduledDatabaseBackup(): Promise<{
 }> {
   const result = await runDatabaseBackup();
   const pruned = result.ok ? pruneBackupFiles(30) : 0;
-  const tenantRows = await db.select({ id: tenants.id }).from(tenants).limit(1);
+  const tenantRows = await adminDb.select({ id: tenants.id }).from(tenants).limit(1);
   const auditTenantId = tenantRows[0]?.id || 'tenant-epahubb';
   try {
-    await db.insert(auditLogs).values({
+    await adminDb.insert(auditLogs).values({
       id: `log-backup-auto-${crypto.randomUUID()}`,
       tenantId: auditTenantId,
       userName: 'Backup scheduler',
