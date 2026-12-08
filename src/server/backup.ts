@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { config } from './config.ts';
+import { stripSslQueryParams } from '../db/connectionString.ts';
 
 export interface BackupResult {
   ok: boolean;
@@ -41,7 +42,7 @@ export async function runDatabaseBackup(): Promise<BackupResult> {
       '--no-owner',
       '--no-password',
       '--dbname',
-      config.database.adminUrl || config.database.url,
+      stripSslQueryParams(config.database.adminUrl || config.database.url),
       '--file',
       file
     ];
