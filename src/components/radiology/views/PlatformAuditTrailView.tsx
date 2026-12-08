@@ -56,9 +56,9 @@ const escapeHtml = (value: unknown) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-const downloadCsv = (filename: string, headers: string[], rows: (string | number)[][]) => {
+const downloadCsv = (filename: string, rows: (string | number)[][]) => {
   const escape = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
-  const csv = [headers, ...rows].map((row) => row.map(escape).join(',')).join('\r\n');
+  const csv = rows.map((row) => row.map(escape).join(',')).join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
@@ -188,16 +188,18 @@ export const PlatformAuditTrailView: React.FC = () => {
       const exportData = await fetchPage(500, 0);
       downloadCsv(
         `platform-audit-trail-${new Date().toISOString().slice(0, 10)}.csv`,
-        ['Timestamp', 'Facility', 'User', 'Role', 'Module', 'Action', 'Details'],
-        exportData.logs.map((log) => [
-          log.timestamp,
-          tenantName(log.tenantId),
-          log.userName,
-          log.role,
-          log.module,
-          log.action,
-          log.details
-        ])
+        [
+          ['Timestamp', 'Facility', 'User', 'Role', 'Module', 'Action', 'Details'],
+          ...exportData.logs.map((log) => [
+            log.timestamp,
+            tenantName(log.tenantId),
+            log.userName,
+            log.role,
+            log.module,
+            log.action,
+            log.details
+          ])
+        ]
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The audit trail could not be exported.');
@@ -242,8 +244,7 @@ export const PlatformAuditTrailView: React.FC = () => {
       }
       downloadCsv(
         `deletion-incident-report-${new Date().toISOString().slice(0, 10)}.csv`,
-        rows[0] as string[],
-        rows.slice(1)
+        rows
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The incident report could not be generated.');

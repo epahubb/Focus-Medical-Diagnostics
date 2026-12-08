@@ -209,8 +209,10 @@ export const RecycleBinView: React.FC = () => {
       <div className="flex items-start gap-2 rounded-2xl border border-sky-200 bg-sky-50 p-3 text-[11px] font-medium leading-relaxed text-sky-900">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
         <span>
-          Deletions are archived before removal. Restoring an invoice re-posts its receivable and any attached
-          receipts; restoring a referral may still require finance to review the commission ledger.
+          Deletions are archived before removal. Restoring an invoice re-posts its receivable and attached
+          receipts. Restoring a referral may require finance to review the commission ledger, and restoring a
+          patient after a full-record deletion does not recreate linked clinical or billing records. Every
+          restore is audited.
         </span>
       </div>
 
