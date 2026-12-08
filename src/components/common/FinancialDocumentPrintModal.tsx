@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { BadgeCheck, FileCheck2, Printer, ShieldCheck, X } from 'lucide-react';
 import type { Invoice, Patient, PaymentReceipt, Tenant } from '../../types';
 import { useApp } from '../../context/AppContext';
@@ -88,7 +89,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
       </div>
     );
 
-  return (
+  return createPortal(
     <>
       <style>{`
         @page {
@@ -100,6 +101,12 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
             margin: 0 !important;
             padding: 0 !important;
             background: #ffffff !important;
+          }
+          body > #root {
+            display: none !important;
+          }
+          .financial-print-portal {
+            display: block !important;
           }
           #printable-area {
             -webkit-print-color-adjust: exact;
@@ -140,7 +147,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
         }
       `}</style>
 
-      <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/65 p-2 backdrop-blur-sm sm:p-4 print:static print:block print:overflow-visible print:bg-white print:p-0">
+      <div className="financial-print-portal fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/65 p-2 backdrop-blur-sm sm:p-4 print:static print:block print:overflow-visible print:bg-white print:p-0">
         <div
           className={`my-3 w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 print:my-0 print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:shadow-none ${
             isReceipt ? 'max-w-[224mm]' : 'max-w-[190mm]'
@@ -592,7 +599,8 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
           </div>
         </div>
       </div>
-    </>
+    </>,
+    document.body
   );
 };
 
