@@ -316,7 +316,7 @@ interface AppContextType {
 
   // Role-Scoped Impersonation & Facility Invitations
   impersonatedBy: ImpersonatedByInfo | null;
-  impersonateUser: (targetUserId: string) => Promise<{ ok: boolean; error?: string }>;
+  impersonateUser: (targetUserId: string, reason: string) => Promise<{ ok: boolean; error?: string }>;
   stopImpersonation: () => Promise<{ ok: boolean; error?: string }>;
   requestStepUp: () => Promise<boolean>;
   stepUpOpen: boolean;
@@ -1705,13 +1705,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void refreshBootstrap();
   };
 
-  const impersonateUser: AppContextType['impersonateUser'] = async (targetUserId) => {
+  const impersonateUser: AppContextType['impersonateUser'] = async (targetUserId, reason) => {
     let res = await apiRequestWithResult<{
       ok: boolean;
       user: User;
       impersonatedBy: ImpersonatedByInfo;
       token?: string;
-    }>('/api/auth/impersonate', 'POST', { targetUserId });
+    }>('/api/auth/impersonate', 'POST', { targetUserId, reason });
 
     if (!res.ok && res.code === 'mfa_step_up_required') {
       const verified = await requestStepUp();
@@ -1723,7 +1723,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         user: User;
         impersonatedBy: ImpersonatedByInfo;
         token?: string;
-      }>('/api/auth/impersonate', 'POST', { targetUserId });
+      }>('/api/auth/impersonate', 'POST', { targetUserId, reason });
     }
 
     if (!res.ok || !res.data?.user) {

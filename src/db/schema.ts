@@ -448,6 +448,29 @@ export const auditLogs = pgTable(
   (table) => [index('idx_audit_logs_tenant').on(table.tenantId)]
 );
 
+export const deletedRecords = pgTable(
+  'deleted_records',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    recordType: text('record_type').notNull(),
+    recordId: text('record_id').notNull(),
+    label: text('label').notNull(),
+    reason: text('reason'),
+    deletedBy: text('deleted_by').notNull(),
+    deletedAt: text('deleted_at').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+    related: jsonb('related').$type<Record<string, unknown> | null>(),
+    restoredAt: text('restored_at'),
+    restoredBy: text('restored_by'),
+    restoreStatus: text('restore_status').notNull().default('available')
+  },
+  (table) => [
+    index('idx_deleted_records_tenant').on(table.tenantId, table.deletedAt),
+    index('idx_deleted_records_type').on(table.recordType)
+  ]
+);
+
 export const notifications = pgTable(
   'notifications',
   {

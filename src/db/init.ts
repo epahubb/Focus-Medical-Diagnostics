@@ -334,6 +334,23 @@ async function createTablesIfMissing(): Promise<void> {
       timestamp TEXT NOT NULL
     );`,
     `CREATE INDEX IF NOT EXISTS idx_audit_logs_tenant ON audit_logs(tenant_id);`,
+    `CREATE TABLE IF NOT EXISTS deleted_records (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      record_type TEXT NOT NULL,
+      record_id TEXT NOT NULL,
+      label TEXT NOT NULL,
+      reason TEXT,
+      deleted_by TEXT NOT NULL,
+      deleted_at TEXT NOT NULL,
+      payload JSONB NOT NULL,
+      related JSONB,
+      restored_at TEXT,
+      restored_by TEXT,
+      restore_status TEXT NOT NULL DEFAULT 'available'
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_deleted_records_tenant ON deleted_records(tenant_id, deleted_at);`,
+    `CREATE INDEX IF NOT EXISTS idx_deleted_records_type ON deleted_records(record_type);`,
     `CREATE TABLE IF NOT EXISTS notifications (
       id TEXT PRIMARY KEY,
       tenant_id TEXT NOT NULL,

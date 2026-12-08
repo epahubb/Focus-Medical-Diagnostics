@@ -672,6 +672,67 @@ export async function postPaymentReceived(params: {
   });
 }
 
+export async function postPaymentRestored(params: {
+  tenantId: string;
+  receiptId: string;
+  receiptNumber: string;
+  invoiceNumber: string;
+  amount: number;
+  method: string;
+  restoredBy: string;
+  entryDate?: string;
+}) {
+  if (params.amount <= 0) return null;
+  return postJournalEntry({
+    tenantId: params.tenantId,
+    description: `Restored payment ${params.receiptNumber} for ${params.invoiceNumber}`,
+    sourceType: 'payment_restored',
+    sourceId: `${params.receiptId}:restore:${Date.now()}`,
+    createdBy: params.restoredBy,
+    entryDate: params.entryDate,
+    lines: [
+      {
+        accountCode: paymentAccount(params.method),
+        debit: params.amount,
+        memo: `Restored payment received (${params.method})`
+      },
+      { accountCode: AR_CODE, credit: params.amount, memo: 'Accounts receivable restored' }
+    ]
+  });
+}
+
+export async function postInvoiceRestored(params: {
+  tenantId: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  total: number;
+  subtotal?: number;
+  discount?: number;
+  tax?: number;
+  restoredBy: string;
+  entryDate?: string;
+}) {
+  const tax = round(Math.max(0, params.tax || 0));
+  const revenue = round(Math.max(0, params.total - tax));
+  if (params.total <= 0) return null;
+  return postJournalEntry({
+    tenantId: params.tenantId,
+    description: `Invoice ${params.invoiceNumber} restored from recycle bin`,
+    sourceType: 'invoice_restored',
+    sourceId: `${params.invoiceId}:restore:${Date.now()}`,
+    createdBy: params.restoredBy,
+    entryDate: params.entryDate,
+    metadata: { invoiceNumber: params.invoiceNumber, restored: true },
+    lines: [
+      { accountCode: AR_CODE, debit: params.total, memo: 'Accounts receivable restored' },
+      { accountCode: REVENUE_CODE, credit: revenue, memo: 'Diagnostic service revenue restored' },
+      ...(tax > 0
+        ? [{ accountCode: TAX_CODE, credit: tax, memo: 'Output tax restored' }]
+        : [])
+    ]
+  });
+}
+
 export async function postCommissionEarned(params: {
   tenantId: string;
   referralId: string;

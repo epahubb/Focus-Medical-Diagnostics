@@ -6,6 +6,7 @@ import { adminDb, db, databaseHealthCheck } from '../db/index.ts';
 import { ensureDbReady, resetDatabaseToClean, resetDatabaseToSeed } from '../db/init.ts';
 import {
   auditLogs,
+  deletedRecords,
   deliveryOrders,
   facilityInvitations,
   facilityMessages,
@@ -136,7 +137,7 @@ import {
   validateUpload,
   verifySignedDownloadToken
 } from './storage.ts';
-import { runDatabaseBackup, verifyBackupFile } from './backup.ts';
+import { runDatabaseBackup, verifyBackupFile, listBackupFiles, pruneBackupFiles } from './backup.ts';
 import {
   deleteStudy,
   getOrthancStatistics,
@@ -194,6 +195,12 @@ import {
   sanitizeProcedureCommissions,
   type ReferralCommissionItem
 } from './commissions.ts';
+import {
+  archiveDeletedRecord,
+  listDeletedRecords,
+  recordDeletionGuardrail,
+  restoreDeletedRecord
+} from './deletedRecords.ts';
 import { checkContractWindow, completedSalaryPeriodFor, isPayoutDue } from './staffCompensation.ts';
 import {
   cancelOpenAssignmentsForOrder,
@@ -4548,6 +4555,16 @@ apiRouter.post('/auth/impersonate', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'Cannot impersonate a suspended user account.' });
       return;
     }
+    const reason = asTrimmedString(req.body?.reason, 300);
+    if (reason.length < 5) {
+      sendError(
+        res,
+        400,
+        'A written reason of at least 5 characters is required before impersonating a user.',
+        'reason_required'
+      );
+      return;
+    }
 
     // Strict facility isolation: a platform super administrator may switch to
     // any facility account, but never to another platform owner account.
@@ -4570,8 +4587,18 @@ apiRouter.post('/auth/impersonate', async (req: Request, res: Response) => {
       role: actor.designation || actor.role,
       module: 'Security & Impersonation',
       action: 'Started User Impersonation Session',
-      details: `${actor.name} (${actor.role}) started audited impersonation of ${target.name} (${target.role}, ${target.email}).`,
+      details: `${actor.name} (${actor.role}) started audited impersonation of ${target.name} (${target.role}, ${target.email}). Reason: ${reason}.`,
       timestamp: nowIso
+    });
+    await db.insert(notifications).values({
+      id: `notif-imp-${crypto.randomUUID()}`,
+      tenantId: target.tenantId,
+      type: 'system',
+      recipient: target.name,
+      title: 'Impersonation session started',
+      message: `${actor.name} (Platform Super Administrator) started an audited impersonation of your account. Reason: ${reason}. Contact platform administration if this was not authorised.`,
+      timestamp: nowIso,
+      status: 'queued'
     });
 
     res.json({
@@ -8047,6 +8074,27 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
       return;
     }
 
+    const portalUserRows = await db
+      .select()
+      .from(users)
+      .where(eq(users.patientId, id))
+      .limit(1);
+    const reason =
+      asTrimmedString(req.body?.reason, 400) || 'Administrative patient record deletion.';
+    const archiveId = await archiveDeletedRecord({
+      tenantId: patient.tenantId,
+      recordType: 'patient',
+      recordId: patient.id,
+      label: `${patient.firstName} ${patient.lastName} (${patient.mrn})`,
+      reason,
+      deletedBy: authz.user.name,
+      payload: patient as unknown as Record<string, unknown>,
+      related: {
+        portalUser: portalUserRows[0] || null,
+        linkedRecords
+      }
+    });
+
     await db.transaction(async (tx) => {
       // Remove dependent records before the patient. The patient portal account
       // is part of the registration record, not clinical history.
@@ -8078,7 +8126,13 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
       }.`,
       timestamp: new Date().toISOString()
     });
-    res.json({ ok: true });
+    await recordDeletionGuardrail({
+      tenantId: patient.tenantId,
+      actorName: authz.user.name,
+      actorRole: authz.user.designation || authz.user.role,
+      recordLabel: `${patient.mrn} (${patient.firstName} ${patient.lastName})`
+    });
+    res.json({ ok: true, recycleBinId: archiveId });
   } catch (err) {
     handleRouteError(res, 'delete patient', err);
   }
@@ -9052,6 +9106,20 @@ apiRouter.delete('/lab-orders/:id', async (req: Request, res: Response) => {
       return;
     }
 
+    const reason =
+      asTrimmedString(req.body?.reason, 400) ||
+      'Administrative deletion from the laboratory worklist.';
+
+    const archiveId = await archiveDeletedRecord({
+      tenantId: order.tenantId,
+      recordType: 'lab_order',
+      recordId: order.id,
+      label: `${order.orderNumber} — ${order.testNames.join(', ')}`,
+      reason,
+      deletedBy: authz.user.name,
+      payload: order as unknown as Record<string, unknown>
+    });
+
     await db.transaction(async (tx) => {
       await tx
         .update(physicianReferrals)
@@ -9067,13 +9135,23 @@ apiRouter.delete('/lab-orders/:id', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Laboratory',
       action: 'Deleted Laboratory Request',
-      details: `Deleted laboratory request ${order.orderNumber} (${order.testNames.join(', ')}) for patient ${order.patientId}. Reason: ${
-        asTrimmedString(req.body?.reason, 400) || 'Administrative deletion from the laboratory worklist.'
-      }`,
+      details: `Deleted laboratory request ${order.orderNumber} (${order.testNames.join(', ')}) for patient ${order.patientId}. Reason: ${reason}`,
       timestamp: new Date().toISOString()
     });
 
-    res.json({ ok: true, deletedOrderId: order.id, orderNumber: order.orderNumber });
+    await recordDeletionGuardrail({
+      tenantId: order.tenantId,
+      actorName: authz.user.name,
+      actorRole: authz.user.designation || authz.user.role,
+      recordLabel: `${order.orderNumber} (laboratory request)`
+    });
+
+    res.json({
+      ok: true,
+      deletedOrderId: order.id,
+      orderNumber: order.orderNumber,
+      recycleBinId: archiveId
+    });
   } catch (err) {
     handleRouteError(res, 'delete laboratory order', err);
   }
@@ -9165,6 +9243,24 @@ apiRouter.delete('/radiology-orders/:id', async (req: Request, res: Response) =>
       }
     }
 
+    const reason =
+      asTrimmedString(req.body?.reason, 400) ||
+      'Administrative deletion from the RIS-PACS study pipeline.';
+
+    const archiveId = await archiveDeletedRecord({
+      tenantId: order.tenantId,
+      recordType: 'radiology_order',
+      recordId: order.id,
+      label: `${order.accessionNumber} — ${order.examName}`,
+      reason,
+      deletedBy: authz.user.name,
+      payload: order as unknown as Record<string, unknown>,
+      related: {
+        signedReport: Boolean(order.verifiedAt),
+        pacsArchived: Boolean(order.pacsArchived)
+      }
+    });
+
     await cancelOpenAssignmentsForOrder({
       tenantId: order.tenantId,
       module: 'radiology',
@@ -9184,9 +9280,6 @@ apiRouter.delete('/radiology-orders/:id', async (req: Request, res: Response) =>
       await tx.delete(radiologyOrders).where(eq(radiologyOrders.id, order.id));
     });
 
-    const reason =
-      asTrimmedString(req.body?.reason, 400) ||
-      'Administrative deletion from the RIS-PACS study pipeline.';
     await db.insert(auditLogs).values({
       id: `log-rad-delete-${crypto.randomUUID()}`,
       tenantId: order.tenantId,
@@ -9200,7 +9293,19 @@ apiRouter.delete('/radiology-orders/:id', async (req: Request, res: Response) =>
       timestamp: new Date().toISOString()
     });
 
-    res.json({ ok: true, deletedOrderId: order.id, accessionNumber: order.accessionNumber });
+    await recordDeletionGuardrail({
+      tenantId: order.tenantId,
+      actorName: authz.user.name,
+      actorRole: authz.user.designation || authz.user.role,
+      recordLabel: `${order.accessionNumber} (${order.examName})`
+    });
+
+    res.json({
+      ok: true,
+      deletedOrderId: order.id,
+      accessionNumber: order.accessionNumber,
+      recycleBinId: archiveId
+    });
   } catch (err) {
     handleRouteError(res, 'delete radiology order', err);
   }
@@ -10095,6 +10200,21 @@ apiRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
       return;
     }
 
+    const archiveEvents = await db
+      .select()
+      .from(paymentEvents)
+      .where(eq(paymentEvents.invoiceId, invoice.id));
+    const archiveId = await archiveDeletedRecord({
+      tenantId: invoice.tenantId,
+      recordType: 'invoice',
+      recordId: invoice.id,
+      label: `${invoice.invoiceNumber} — ${invoice.patientName}`,
+      reason,
+      deletedBy: authz.user.name,
+      payload: invoice as unknown as Record<string, unknown>,
+      related: { paymentEvents: archiveEvents }
+    });
+
     if (receipts.length > 0) {
       const events = await db
         .select()
@@ -10166,7 +10286,19 @@ apiRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
       timestamp: new Date().toISOString()
     });
 
-    res.json({ ok: true, deletedInvoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber });
+    await recordDeletionGuardrail({
+      tenantId: invoice.tenantId,
+      actorName: authz.user.name,
+      actorRole: authz.user.designation || authz.user.role,
+      recordLabel: `${invoice.invoiceNumber} (invoice)`
+    });
+
+    res.json({
+      ok: true,
+      deletedInvoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      recycleBinId: archiveId
+    });
   } catch (err) {
     handleRouteError(res, 'delete invoice', err);
   }
@@ -10409,6 +10541,33 @@ apiRouter.delete('/invoices/:id/payments/:receiptId', async (req: Request, res: 
       return;
     }
 
+    const receiptEvents = await db
+      .select()
+      .from(paymentEvents)
+      .where(eq(paymentEvents.invoiceId, invoice.id));
+    const linkedReceiptEvent = receiptEvents.find((event) => {
+      const metadata =
+        event.metadata && typeof event.metadata === 'object'
+          ? (event.metadata as Record<string, unknown>)
+          : {};
+      return metadata.receiptNumber === receipt.receiptNumber;
+    });
+    const archiveId = await archiveDeletedRecord({
+      tenantId: invoice.tenantId,
+      recordType: 'receipt',
+      recordId: receipt.id,
+      label: `${receipt.receiptNumber} — ${invoice.invoiceNumber} (${receipt.amount.toFixed(2)})`,
+      reason,
+      deletedBy: authUser.name,
+      payload: receipt as unknown as Record<string, unknown>,
+      related: {
+        invoiceId: invoice.id,
+        invoiceNumber: invoice.invoiceNumber,
+        paymentEventId: linkedReceiptEvent?.id || null,
+        paymentEventStatus: linkedReceiptEvent?.status || null
+      }
+    });
+
     const nextPayments = previousPayments.filter((payment) => payment.id !== receiptId);
     const nextAmountPaid = Number(
       nextPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0).toFixed(2)
@@ -10481,8 +10640,16 @@ apiRouter.delete('/invoices/:id/payments/:receiptId', async (req: Request, res: 
 
     await syncReferralCommissionForInvoice(invoiceId);
 
+    await recordDeletionGuardrail({
+      tenantId: invoice.tenantId,
+      actorName: authUser.name,
+      actorRole: authUser.designation || authUser.role,
+      recordLabel: `${receipt.receiptNumber} (receipt)`
+    });
+
     res.json({
       ok: true,
+      recycleBinId: archiveId,
       invoice: {
         ...invoice,
         amountPaid: nextAmountPaid,
@@ -11571,6 +11738,80 @@ apiRouter.get('/platform/audit', async (req: Request, res: Response) => {
     });
   } catch (err) {
     handleRouteError(res, 'load platform audit trail', err);
+  }
+});
+
+apiRouter.get('/platform/recycle-bin', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'super_admin') {
+      sendError(
+        res,
+        403,
+        'Only the platform super administrator may view the recycle bin.',
+        'permission_denied'
+      );
+      return;
+    }
+    const result = await listDeletedRecords({
+      tenantId: asTrimmedString(req.query.tenantId, 120) || undefined,
+      recordType: asTrimmedString(req.query.recordType, 80) || undefined,
+      search: asTrimmedString(req.query.search, 200) || undefined,
+      status: asTrimmedString(req.query.status, 40) || undefined,
+      limit: Number(req.query.limit) || 100,
+      offset: Number(req.query.offset) || 0
+    });
+    const tenantRows = await adminDb
+      .select({ id: tenants.id, name: tenants.name, code: tenants.code })
+      .from(tenants)
+      .orderBy(tenants.name);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ ok: true, ...result, tenants: tenantRows });
+  } catch (err) {
+    handleRouteError(res, 'load recycle bin', err);
+  }
+});
+
+apiRouter.post('/platform/recycle-bin/:id/restore', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'super_admin') {
+      sendError(
+        res,
+        403,
+        'Only the platform super administrator may restore deleted records.',
+        'permission_denied'
+      );
+      return;
+    }
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid recycle-bin record ID.', 'invalid_request');
+      return;
+    }
+    const rows = await adminDb
+      .select({ tenantId: deletedRecords.tenantId })
+      .from(deletedRecords)
+      .where(eq(deletedRecords.id, id))
+      .limit(1);
+    if (!rows[0]) {
+      sendError(res, 404, 'Deleted record not found.', 'not_found');
+      return;
+    }
+    const result = await restoreDeletedRecord({
+      id,
+      tenantId: rows[0].tenantId,
+      restoredBy: authUser.name
+    });
+    if (!result.ok) {
+      sendError(res, 409, result.message, 'restore_failed');
+      return;
+    }
+    res.json(result);
+  } catch (err) {
+    handleRouteError(res, 'restore deleted record', err);
   }
 });
 
@@ -12688,6 +12929,17 @@ apiRouter.delete('/physician/referrals/:id', async (req: Request, res: Response)
       sendError(res, 403, ACCESS_DENIED_MESSAGE, 'tenant_forbidden');
       return;
     }
+    const reason =
+      asTrimmedString(req.body?.reason, 400) || 'Administrative referral deletion.';
+    const archiveId = await archiveDeletedRecord({
+      tenantId: existing.tenantId,
+      recordType: 'referral',
+      recordId: existing.id,
+      label: `${existing.referralNumber} — ${existing.patientName}`,
+      reason,
+      deletedBy: authz.user.name,
+      payload: existing as unknown as Record<string, unknown>
+    });
     await db.delete(physicianReferrals).where(eq(physicianReferrals.id, id));
     await db.insert(auditLogs).values({
       id: `log-referral-delete-${crypto.randomUUID()}`,
@@ -12696,10 +12948,16 @@ apiRouter.delete('/physician/referrals/:id', async (req: Request, res: Response)
       role: authz.user.designation || authz.user.role,
       module: 'Referrals & Commissions',
       action: 'Deleted Referral',
-      details: `Deleted referral ${existing.referralNumber} for ${existing.patientName} (commission ${existing.commissionStatus || 'pending'}, ${existing.commissionAmount || 0}).`,
+      details: `Deleted referral ${existing.referralNumber} for ${existing.patientName} (commission ${existing.commissionStatus || 'pending'}, ${existing.commissionAmount || 0}). Reason: ${reason}`,
       timestamp: new Date().toISOString()
     });
-    res.json({ ok: true });
+    await recordDeletionGuardrail({
+      tenantId: existing.tenantId,
+      actorName: authz.user.name,
+      actorRole: authz.user.designation || authz.user.role,
+      recordLabel: `${existing.referralNumber} (referral)`
+    });
+    res.json({ ok: true, recycleBinId: archiveId });
   } catch (err) {
     handleRouteError(res, 'delete referral', err);
   }
@@ -16097,6 +16355,51 @@ apiRouter.get('/patients/:id/export', async (req: Request, res: Response) => {
   }
 });
 
+export async function runScheduledDatabaseBackup(): Promise<{
+  ok: boolean;
+  file?: string;
+  bytes?: number;
+  sha256?: string;
+  pruned: number;
+  error?: string;
+}> {
+  const result = await runDatabaseBackup();
+  const pruned = result.ok ? pruneBackupFiles(30) : 0;
+  await db.insert(auditLogs).values({
+    id: `log-backup-auto-${crypto.randomUUID()}`,
+    tenantId: 'platform',
+    userName: 'Backup scheduler',
+    role: 'System',
+    module: 'Operations',
+    action: result.ok ? 'Scheduled Database Backup Completed' : 'Scheduled Database Backup Failed',
+    details: result.ok
+      ? `pg_dump completed (${result.bytes} bytes, sha256 ${result.sha256}); ${pruned} old backup(s) pruned.`
+      : `Scheduled backup failed: ${result.error}`,
+    timestamp: new Date().toISOString()
+  });
+  return { ...result, pruned };
+}
+
+apiRouter.get('/system/backups', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'super_admin') {
+      sendError(res, 403, 'Only platform super administrators may inspect backups.', 'permission_denied');
+      return;
+    }
+    const files = listBackupFiles();
+    res.json({
+      ok: true,
+      backupDir: config.backupDir,
+      files,
+      latest: files[0] || null
+    });
+  } catch (err) {
+    handleRouteError(res, 'list database backups', err);
+  }
+});
+
 apiRouter.post('/system/backup', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -16106,6 +16409,7 @@ apiRouter.post('/system/backup', async (req: Request, res: Response) => {
       return;
     }
     const result = await runDatabaseBackup();
+    const pruned = result.ok ? pruneBackupFiles(30) : 0;
     await db.insert(auditLogs).values({
       id: `log-backup-${crypto.randomUUID()}`,
       tenantId: authUser.tenantId,
@@ -16114,7 +16418,7 @@ apiRouter.post('/system/backup', async (req: Request, res: Response) => {
       module: 'Operations',
       action: result.ok ? 'Database Backup Completed' : 'Database Backup Failed',
       details: result.ok
-        ? `pg_dump completed (${result.bytes} bytes, sha256 ${result.sha256}).`
+        ? `pg_dump completed (${result.bytes} bytes, sha256 ${result.sha256}); ${pruned} old backup(s) pruned.`
         : `Backup failed: ${result.error}`,
       timestamp: new Date().toISOString()
     });

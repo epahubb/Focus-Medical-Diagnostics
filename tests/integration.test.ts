@@ -2509,7 +2509,10 @@ test('14 only the superadmin may switch accounts; responses never expose bearer 
   });
   assert.equal(stepUp.status, 200, JSON.stringify(stepUp.body));
 
-  const imp = await superClient.post('/api/auth/impersonate', { targetUserId: target.id });
+  const imp = await superClient.post('/api/auth/impersonate', {
+    targetUserId: target.id,
+    reason: 'Integration support test'
+  });
   assert.equal(imp.status, 200, JSON.stringify(imp.body));
   assert.equal(imp.body.token, undefined);
   assert.ok(imp.body.impersonatedBy);
@@ -2896,6 +2899,76 @@ test('33 a marketing role with referral access can invite referring physicians',
       overrides: before.body.overrides
     });
   }
+});
+
+test('36 recycle bin restores deleted studies and impersonation requires a reason', async () => {
+  const admin = await login('orgadmin@teapcare.test');
+  const stamp = Date.now();
+  const orderId = `rad-bin-${stamp}`;
+  const order = {
+    id: orderId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    accessionNumber: `ACC-BIN-${stamp}`,
+    studyInstanceUid: `1.2.826.0.1.3680043.10.994.${stamp}`,
+    patientId: epahubbPatientId,
+    examId: 'rad-cxr',
+    examName: 'Chest Radiograph PA & Lateral View',
+    modality: 'DX',
+    referringDoctor: 'Integration Clinician',
+    clinicalHistory: 'Recycle bin integration test.',
+    priority: 'routine',
+    status: 'scheduled',
+    scheduledDate: new Date().toISOString().slice(0, 10),
+    dicomSeries: []
+  };
+  const created = await admin.post('/api/radiology-orders', order);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const deniedBin = await admin.get('/api/platform/recycle-bin');
+  assert.equal(deniedBin.status, 403, 'facility administrators must not see the platform recycle bin');
+
+  const deleted = await admin.request('DELETE', `/api/radiology-orders/${orderId}`, {
+    reason: 'Integration recycle bin test'
+  });
+  assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
+  assert.ok(deleted.body.recycleBinId, 'deletion must return the recycle-bin archive ID');
+
+  const bin = await superClient.get(
+    `/api/platform/recycle-bin?recordType=radiology_order&search=${encodeURIComponent(orderId)}`
+  );
+  assert.equal(bin.status, 200, JSON.stringify(bin.body));
+  const archived = bin.body.records.find((record: any) => record.recordId === orderId);
+  assert.ok(archived, 'the deleted study must appear in the recycle bin');
+  assert.equal(archived.restoreStatus, 'available');
+
+  const restored = await superClient.post(
+    `/api/platform/recycle-bin/${encodeURIComponent(archived.id)}/restore`,
+    {}
+  );
+  assert.equal(restored.status, 200, JSON.stringify(restored.body));
+
+  const bootstrap = await admin.get('/api/bootstrap');
+  assert.equal(bootstrap.status, 200, JSON.stringify(bootstrap.body));
+  assert.ok(
+    bootstrap.body.radiologyOrders.some((item: any) => item.id === orderId),
+    'restored study must be visible again'
+  );
+
+  const backups = await superClient.get('/api/system/backups');
+  assert.equal(backups.status, 200, JSON.stringify(backups.body));
+  assert.ok(Array.isArray(backups.body.files));
+
+  const { generateTotp } = await import('../src/server/mfa.ts');
+  const stepUp = await superClient.post('/api/auth/mfa/step-up', {
+    code: generateTotp(superTotpSecret)
+  });
+  assert.equal(stepUp.status, 200, JSON.stringify(stepUp.body));
+  const noReason = await superClient.post('/api/auth/impersonate', {
+    targetUserId: 'usr-test-radiology'
+  });
+  assert.equal(noReason.status, 400, JSON.stringify(noReason.body));
+  assert.equal(noReason.body.code, 'reason_required');
 });
 
 test('35 platform audit trail is super-admin only and filterable', async () => {

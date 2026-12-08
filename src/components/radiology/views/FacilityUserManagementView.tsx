@@ -537,8 +537,15 @@ export const FacilityUserManagementView: React.FC = () => {
     if (!canSwitchAccounts || impersonatingId) return;
     setActionError('');
     setSuccess('');
+    const reason = window.prompt(
+      `Reason for impersonating ${user.name}. This reason is written to the audit trail and the user is notified:`
+    );
+    if (!reason || reason.trim().length < 5) {
+      setActionError('A written reason of at least 5 characters is required to impersonate a user.');
+      return;
+    }
     setImpersonatingId(user.id);
-    const result = await impersonateUser(user.id);
+    const result = await impersonateUser(user.id, reason.trim());
     setImpersonatingId(null);
     if (!result.ok) {
       setActionError(result.error || 'Unable to start the impersonation session.');

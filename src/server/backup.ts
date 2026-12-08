@@ -123,3 +123,55 @@ export async function verifyBackupFile(filePath: string): Promise<{ ok: boolean;
   }
 }
 
+export interface BackupFileInfo {
+  name: string;
+  bytes: number;
+  modifiedAt: string;
+  verified: boolean;
+}
+
+export function listBackupFiles(): BackupFileInfo[] {
+  const dir = path.resolve(process.cwd(), config.backupDir);
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith('.dump'))
+    .map((name) => {
+      const full = path.join(dir, name);
+      const stat = fs.statSync(full);
+      return {
+        name,
+        bytes: stat.size,
+        modifiedAt: stat.mtime.toISOString(),
+        verified: fs.existsSync(`${full}.sha256`)
+      };
+    })
+    .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+}
+
+/** Keep the newest daily dumps and remove older files plus their checksums. */
+export function pruneBackupFiles(retain = 30): number {
+  const dir = path.resolve(process.cwd(), config.backupDir);
+  if (!fs.existsSync(dir)) return 0;
+  const dumps = fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith('.dump'))
+    .map((name) => {
+      const full = path.join(dir, name);
+      return { name, full, mtime: fs.statSync(full).mtimeMs };
+    })
+    .sort((a, b) => b.mtime - a.mtime);
+  let removed = 0;
+  for (const dump of dumps.slice(Math.max(1, retain))) {
+    try {
+      fs.unlinkSync(dump.full);
+      if (fs.existsSync(`${dump.full}.sha256`)) fs.unlinkSync(`${dump.full}.sha256`);
+      removed += 1;
+    } catch {
+      // A failed prune must never break the backup run.
+    }
+  }
+  return removed;
+}
+
+

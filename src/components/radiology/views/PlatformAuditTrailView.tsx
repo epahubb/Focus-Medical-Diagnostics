@@ -204,6 +204,52 @@ export const PlatformAuditTrailView: React.FC = () => {
     }
   };
 
+  const exportDeletionIncidentReport = async () => {
+    try {
+      const params = buildParams(500, 0);
+      params.set('category', 'deletions');
+      const token = getAuthToken();
+      const response = await fetch(`/api/platform/audit?${params.toString()}`, {
+        credentials: 'include',
+        headers: {
+          'X-Requested-With': 'TeapCare-SPA',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        }
+      });
+      const json = (await response.json().catch(() => ({}))) as PlatformAuditResponse & {
+        error?: string;
+      };
+      if (!response.ok) throw new Error(json.error || 'The incident report could not be generated.');
+      const rows: (string | number)[][] = [
+        ['Deletion Incident Report'],
+        ['Generated', new Date().toISOString()],
+        ['Matching destructive events', json.summary.total],
+        ['Facilities affected', json.summary.facilities],
+        ['Named actors', json.summary.actors],
+        [],
+        ['Timestamp', 'Facility', 'Actor', 'Role', 'Module', 'Action', 'Details']
+      ];
+      for (const log of json.logs) {
+        rows.push([
+          log.timestamp,
+          tenantName(log.tenantId),
+          log.userName,
+          log.role,
+          log.module,
+          log.action,
+          log.details
+        ]);
+      }
+      downloadCsv(
+        `deletion-incident-report-${new Date().toISOString().slice(0, 10)}.csv`,
+        rows[0] as string[],
+        rows.slice(1)
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The incident report could not be generated.');
+    }
+  };
+
   const printReport = async () => {
     try {
       const exportData = await fetchPage(500, 0);
@@ -311,6 +357,13 @@ export const PlatformAuditTrailView: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF] disabled:opacity-60 dark:border-slate-700 dark:bg-[#131924] dark:text-slate-200"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => void exportDeletionIncidentReport()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:border-rose-300 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300"
+          >
+            <AlertTriangle className="h-3.5 w-3.5" /> Deletion Incident Report
           </button>
           <button
             type="button"

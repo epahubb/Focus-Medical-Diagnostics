@@ -79,6 +79,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp, permission: 'referral.manage', group: 'Operations' },
     { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText, group: 'Operations' },
     { id: 'admin_audit', label: 'Platform Audit Trail', icon: ScrollText, superAdminOnly: true, group: 'Administration' },
+    { id: 'admin_recycle_bin', label: 'Recycle Bin', icon: Archive, superAdminOnly: true, group: 'Administration' },
     { id: 'admin_uploaded_reports', label: 'Uploaded Reports', icon: FileText, group: 'Operations' },
     { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage', group: 'Administration' },
     { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette, group: 'Administration' },

@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { apiRouter, runScheduledStaffPayroll } from './src/server/apiRouter.ts';
+import { apiRouter, runScheduledDatabaseBackup, runScheduledStaffPayroll } from './src/server/apiRouter.ts';
 import { ensureDbReady } from './src/db/init.ts';
 import {
   bindRequestDb,
@@ -477,6 +477,26 @@ async function startServer() {
     });
   }, 30 * 60 * 1000);
   staffPayrollScheduler.unref();
+
+  // Daily logical PostgreSQL backup with 30-day retention. The first run is
+  // delayed so a rolling deployment never blocks startup on a large dump.
+  const firstBackup = setTimeout(() => {
+    runScheduledDatabaseBackup().catch((err) => {
+      logEvent('warn', 'database_backup.initial_failed', {
+        message: err instanceof Error ? err.message : 'unknown'
+      });
+    });
+  }, 2 * 60 * 1000);
+  firstBackup.unref();
+
+  const databaseBackupScheduler = setInterval(() => {
+    runScheduledDatabaseBackup().catch((err) => {
+      logEvent('warn', 'database_backup.sweep_failed', {
+        message: err instanceof Error ? err.message : 'unknown'
+      });
+    });
+  }, 12 * 60 * 60 * 1000);
+  databaseBackupScheduler.unref();
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
