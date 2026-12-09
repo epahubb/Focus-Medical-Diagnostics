@@ -46,7 +46,6 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
     : order;
   const radiologist =
     displayOrder.verifiedBy || displayOrder.reportedBy || displayOrder.assignedRadiologist || 'Radiologist';
-  const reportDate = displayOrder.verifiedAt || displayOrder.reportedAt;
 
   return (
     <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
@@ -87,18 +86,12 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
             <div>
               <div className="text-[9px] font-bold uppercase tracking-wide text-slate-400">Examination</div>
               <div className="mt-0.5 font-bold text-slate-900">{order.examName}</div>
-              <div className="text-slate-500">
-                {order.modality} · {order.priority.toUpperCase()}
-              </div>
             </div>
             <div>
               <div className="text-[9px] font-bold uppercase tracking-wide text-slate-400">
                 Reporting Radiologist
               </div>
               <div className="mt-0.5 font-bold text-slate-900">{radiologist}</div>
-              <div className="text-slate-500">
-                {reportDate ? new Date(reportDate).toLocaleString() : 'Date not recorded'}
-              </div>
             </div>
           </div>
 

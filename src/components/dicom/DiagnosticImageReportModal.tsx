@@ -81,10 +81,17 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     [order.verificationCode, order.accessionNumber, header.code]
   );
 
-  const verificationUrl = useMemo(
-    () => buildReportVerificationUrl(verificationCode),
-    [verificationCode]
-  );
+  const verificationUrl = useMemo(() => {
+    const details: Record<string, string> = {};
+    if (patient?.phone) details.phone = patient.phone;
+    const delivered = order.releasedAt || order.verifiedAt || order.reportedAt;
+    if (delivered) details.deliveredAt = delivered;
+    details.modality = order.modality;
+    details.examinationDate = order.acquiredAt || order.scheduledDate;
+    if (order.priority) details.priority = order.priority;
+    if (order.laterality) details.laterality = order.laterality;
+    return buildReportVerificationUrl(verificationCode, details);
+  }, [verificationCode, patient, order]);
 
   const radiologist = useMemo(() => {
     const hint = order.verifiedBy || order.reportedBy || 'Consultant Radiologist';
@@ -191,7 +198,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
       : `<div class="plain-head">
           <div>
             <div class="plain-title">Radiology Report</div>
-            <div class="plain-sub">${order.examName} · ${order.modality}</div>
+            <div class="plain-sub">${order.examName}</div>
           </div>
           <div class="ref">
             <div class="label">Report reference</div>
@@ -253,19 +260,15 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
   ${headerBlock}
 
   ${withLetterhead ? `<div class="title">Radiology Report</div>
-  <div class="subtitle">${order.examName} · ${order.modality}</div>` : ''}
+  <div class="subtitle">${order.examName}</div>` : ''}
 
   <div class="meta">
     <div class="cell"><div class="label">Patient name</div><div class="value">${patName}</div></div>
     <div class="cell"><div class="label">Patient ID</div><div class="value">${patient?.publicId || '—'}</div></div>
     <div class="cell"><div class="label">Medical record no.</div><div class="value">${patient?.mrn || '—'}</div></div>
     <div class="cell"><div class="label">Age / sex</div><div class="value">${patient?.age ?? '—'} yrs · ${patient?.gender || '—'}</div></div>
+    <div class="cell"><div class="label">Date of birth</div><div class="value">${patient?.dateOfBirth || '—'}</div></div>
     <div class="cell"><div class="label">Referred by</div><div class="value">${order.referringDoctor || '—'}</div></div>
-    <div class="cell"><div class="label">Date delivered</div><div class="value">${deliveredAt ? new Date(deliveredAt).toLocaleString() : 'Not recorded'}</div></div>
-    <div class="cell"><div class="label">Modality</div><div class="value">${order.modality}</div></div>
-    <div class="cell"><div class="label">Examination date</div><div class="value">${order.acquiredAt ? new Date(order.acquiredAt).toLocaleString() : order.scheduledDate ? new Date(order.scheduledDate).toLocaleDateString() : 'Not recorded'}</div></div>
-    <div class="cell"><div class="label">Priority</div><div class="value">${order.priority}</div></div>
-    <div class="cell"><div class="label">Laterality</div><div class="value">${order.laterality || 'Not specified'}</div></div>
   </div>
 
   ${order.clinicalHistory ? `<div class="section"><h3>Clinical indication</h3><div class="box">${order.clinicalHistory.replace(/</g, '&lt;')}</div></div>` : ''}
@@ -280,7 +283,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
   <div class="footer">
     <div class="qr">
       ${qrSvg || `<div style="font-family:monospace;font-size:10px;">${verificationCode}</div>`}
-      <div class="qr-label">Scan to verify</div>
+      <div class="qr-label">Scan to verify · details embedded</div>
       <div style="font-family:monospace;font-size:8px;color:#64748b;">${verificationCode}</div>
     </div>
     <div class="sig">
@@ -288,8 +291,6 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
       <div class="sig-line">${radSigImg}</div>
       <div class="sig-name">${radiologist.name}</div>
       <div class="sig-meta">${radiologist.licenseNumber ? `License / Reg: ${radiologist.licenseNumber}` : 'Consultant Radiologist'}</div>
-      <div class="sig-meta" style="margin-top:4px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;">Date delivered</div>
-      <div class="sig-meta">${deliveredAt ? new Date(deliveredAt).toLocaleString() : 'Not recorded'}</div>
     </div>
   </div>
   ${footerBrandBlock}
@@ -672,10 +673,10 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
           <div className="mt-2 grid grid-cols-1 items-end gap-4 border-t-2 border-[#0f2744] pt-4 sm:grid-cols-[auto_1fr]">
             <div className="order-2 flex flex-col items-start sm:order-1">
               <div className="rounded border border-slate-200 bg-white p-1">
-                <QrCodeSvg value={verificationUrl} size={68} />
+                <QrCodeSvg value={verificationUrl} size={84} />
               </div>
               <div className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
-                Scan to verify
+                Scan to verify · details embedded
               </div>
               <div className="font-mono text-[8px] text-slate-500">{verificationCode}</div>
             </div>

@@ -32,12 +32,34 @@ export function buildReportVerificationCode(prefix: 'LAB' | 'RAD' | 'RX' | 'RCP'
   return `TCV-${prefix}-${cleanRef}-${check}`;
 }
 
-export function buildReportVerificationUrl(verificationCode: string): string {
+function encodeBase64Url(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let binary = '';
+  bytes.forEach((byte) => {
+    binary += String.fromCharCode(byte);
+  });
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function buildReportVerificationUrl(
+  verificationCode: string,
+  details?: Record<string, string | number | null | undefined>
+): string {
   const safeCode = encodeURIComponent(verificationCode.trim());
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}/?verify=${safeCode}`;
+  let dataParam = '';
+  if (details) {
+    const compactEntries = Object.entries(details).filter(
+      ([, value]) => value !== undefined && value !== null && `${value}`.trim() !== ''
+    );
+    if (compactEntries.length > 0) {
+      dataParam = `&d=${encodeBase64Url(JSON.stringify(Object.fromEntries(compactEntries)))}`;
+    }
   }
-  return `https://focusmedicaldiagnostics.com/?verify=${safeCode}`;
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://fmdghana.com';
+  return `${origin}/?verify=${safeCode}${dataParam}`;
 }
 
 export function resolveStaffProfile(

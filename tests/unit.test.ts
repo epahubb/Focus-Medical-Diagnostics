@@ -1151,6 +1151,32 @@ test('invoice verification codes follow the public verification format', async (
   assert.notEqual(code, buildReportVerificationCode('INV', 'INV-2026-5502', 'EPH'));
 });
 
+test('report QR embeds removed metadata in the verification URL', async () => {
+  const { buildReportVerificationUrl } = await import('../src/utils/reportSecurity.ts');
+  const url = new URL(
+    buildReportVerificationUrl('TCV-RAD-ACC-2026-1-ABC123', {
+      phone: '+233 24 000 0000',
+      modality: 'DX',
+      examinationDate: '2026-12-09T13:20:00Z',
+      priority: 'routine',
+      laterality: 'left',
+      deliveredAt: '2026-12-09T14:05:00Z'
+    })
+  );
+  assert.equal(url.searchParams.get('verify'), 'TCV-RAD-ACC-2026-1-ABC123');
+  const encoded = url.searchParams.get('d');
+  assert.ok(encoded);
+  const decoded = JSON.parse(Buffer.from(encoded as string, 'base64url').toString('utf8'));
+  assert.deepEqual(decoded, {
+    phone: '+233 24 000 0000',
+    modality: 'DX',
+    examinationDate: '2026-12-09T13:20:00Z',
+    priority: 'routine',
+    laterality: 'left',
+    deliveredAt: '2026-12-09T14:05:00Z'
+  });
+});
+
 const eligibilityPatient = (overrides: Partial<Patient> = {}): Patient => ({
   id: 'pat-eligibility',
   tenantId: 'tenant-eligibility',

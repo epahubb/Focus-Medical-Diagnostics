@@ -45,10 +45,7 @@ type Signatory = {
   timestamp?: string;
 };
 
-const SignatureBlock: React.FC<{ signatory: Signatory; deliveredAt?: string }> = ({
-  signatory,
-  deliveredAt
-}) => (
+const SignatureBlock: React.FC<{ signatory: Signatory }> = ({ signatory }) => (
   <div className="min-w-[230px] text-left sm:text-right">
     <div className="text-[9px] font-bold uppercase tracking-[0.16em] text-slate-500">
       {signatory.roleLabel}
@@ -74,12 +71,6 @@ const SignatureBlock: React.FC<{ signatory: Signatory; deliveredAt?: string }> =
           License / Reg: {signatory.licenseNumber}
         </div>
       )}
-      <div className="mt-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500">
-        Date delivered
-      </div>
-      <div className="text-[10px] font-mono text-slate-700">
-        {deliveredAt ? new Date(deliveredAt).toLocaleString() : 'Not recorded'}
-      </div>
     </div>
   </div>
 );
@@ -156,10 +147,34 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     return buildReportVerificationCode(prefix, refNumber, header.code);
   }, [type, labOrder, radiologyOrder, prescription, receiptData, prefix, refNumber, header.code]);
 
-  const verificationUrl = useMemo(
-    () => buildReportVerificationUrl(verificationCode),
-    [verificationCode]
-  );
+  const deliveredAt =
+    type === 'radiology'
+      ? radiologyOrder?.releasedAt || radiologyOrder?.verifiedAt || radiologyOrder?.reportedAt
+      : type === 'lab'
+      ? labOrder?.verifiedAt
+      : type === 'pharmacy'
+      ? prescription?.verifiedAt
+      : receiptData?.paidAt;
+
+  const verificationUrl = useMemo(() => {
+    const details: Record<string, string> = {};
+    if (patient?.phone) details.phone = patient.phone;
+    if (deliveredAt) details.deliveredAt = deliveredAt;
+
+    if (type === 'radiology' && radiologyOrder) {
+      details.modality = radiologyOrder.modality;
+      details.examinationDate = radiologyOrder.acquiredAt || radiologyOrder.scheduledDate;
+      if (radiologyOrder.priority) details.priority = radiologyOrder.priority;
+      if (radiologyOrder.laterality) details.laterality = radiologyOrder.laterality;
+    }
+    if (type === 'lab' && labOrder) {
+      if (labOrder.priority) details.priority = labOrder.priority;
+      if (labOrder.specimenType) details.specimenType = labOrder.specimenType;
+      if (labOrder.collectedAt) details.collectedAt = labOrder.collectedAt;
+      if (labOrder.sampleBarcode) details.specimenBarcode = labOrder.sampleBarcode;
+    }
+    return buildReportVerificationUrl(verificationCode, details);
+  }, [verificationCode, type, patient, radiologyOrder, labOrder, deliveredAt]);
 
   const signatory: Signatory = useMemo(() => {
     if (type === 'lab') {
@@ -216,15 +231,6 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     };
   }, [type, labOrder, radiologyOrder, prescription, receiptData, staffPool, tenant.id]);
 
-  const deliveredAt =
-    type === 'radiology'
-      ? radiologyOrder?.releasedAt || radiologyOrder?.verifiedAt || radiologyOrder?.reportedAt
-      : type === 'lab'
-      ? labOrder?.verifiedAt
-      : type === 'pharmacy'
-      ? prescription?.verifiedAt
-      : receiptData?.paidAt;
-
   const reportTitle =
     type === 'lab'
       ? 'Laboratory Report'
@@ -236,11 +242,9 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
   const reportSubtitle =
     type === 'radiology'
-      ? `${radiologyOrder?.examName || 'Imaging examination'} · ${radiologyOrder?.modality || 'Imaging'}`
+      ? radiologyOrder?.examName || 'Imaging examination'
       : type === 'lab'
-      ? `${labOrder?.testNames?.join(', ') || 'Laboratory investigation'}${
-          labOrder?.specimenType ? ` · ${labOrder.specimenType}` : ''
-        }`
+      ? labOrder?.testNames?.join(', ') || 'Laboratory investigation'
       : type === 'pharmacy'
       ? `${prescription?.items.length || 0} medication(s)`
       : receiptData?.invoiceNumber
@@ -291,23 +295,13 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
   if (type === 'lab' && labOrder) {
     encounterCells.push(
       { label: 'Specimen type', value: labOrder.specimenType },
-      { label: 'Collected on', value: labOrder.collectedAt ? new Date(labOrder.collectedAt).toLocaleString() : 'Not recorded' },
-      { label: 'Specimen / barcode', value: labOrder.sampleBarcode, mono: true },
-      { label: 'Priority', value: labOrder.priority }
-    );
-  } else if (type === 'radiology' && radiologyOrder) {
-    encounterCells.push(
-      { label: 'Modality', value: radiologyOrder.modality, mono: true },
       {
-        label: 'Examination date',
-        value: radiologyOrder.acquiredAt
-          ? new Date(radiologyOrder.acquiredAt).toLocaleString()
-          : radiologyOrder.scheduledDate
-          ? new Date(radiologyOrder.scheduledDate).toLocaleDateString()
+        label: 'Collected on',
+        value: labOrder.collectedAt
+          ? new Date(labOrder.collectedAt).toLocaleString()
           : 'Not recorded'
       },
-      { label: 'Priority', value: radiologyOrder.priority },
-      { label: 'Laterality', value: radiologyOrder.laterality || 'Not specified' }
+      { label: 'Specimen / barcode', value: labOrder.sampleBarcode, mono: true }
     );
   }
 
@@ -497,7 +491,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             {/* Patient / encounter summary */}
             {patient && (
               <section className="mt-4 break-inside-avoid border border-slate-300">
-                <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 sm:grid-cols-4">
+                <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 sm:grid-cols-3">
                   <InfoCell
                     label="Patient name"
                     value={`${patient.firstName} ${patient.lastName}`}
@@ -509,12 +503,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                     value={`${patient.age} yrs · ${patient.gender}`}
                   />
                   <InfoCell label="Date of birth" value={patient.dateOfBirth || '—'} />
-                  <InfoCell label="Phone" value={patient.phone || '—'} />
                   <InfoCell label="Referred by" value={referringClinician} />
-                  <InfoCell
-                    label="Date delivered"
-                    value={deliveredAt ? new Date(deliveredAt).toLocaleString() : 'Not recorded'}
-                  />
                 </div>
               </section>
             )}
@@ -522,9 +511,9 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             {encounterCells.length > 0 && (
               <section className="mt-3 break-inside-avoid border border-slate-300">
                 <div className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                  {type === 'lab' ? 'Specimen and request details' : 'Examination details'}
+                  Specimen details
                 </div>
-                <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 sm:grid-cols-4">
+                <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 sm:grid-cols-3">
                   {encounterCells.map((cell) => (
                     <InfoCell key={cell.label} label={cell.label} value={cell.value} mono={cell.mono} />
                   ))}
@@ -575,13 +564,10 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             {/* Laboratory content */}
             {type === 'lab' && labOrder && (
               <section className="mt-5 space-y-4">
-                <div className="flex items-center justify-between gap-2 border-b border-slate-300 pb-1.5">
+                <div className="border-b border-slate-300 pb-1.5">
                   <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
                     Investigation results
                   </h3>
-                  <span className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">
-                    {labOrder.status === 'verified' ? 'Verified final report' : 'Preliminary result'}
-                  </span>
                 </div>
 
                 {Object.entries(labOrder.results || {}).map(([testId, paramList], tIdx) => (
@@ -830,16 +816,16 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             )}
 
             {/* QR verification and reporting clinician */}
-            <footer className="mt-auto grid break-inside-avoid grid-cols-1 items-end gap-5 border-t-2 border-[#0f2744] pt-4 sm:grid-cols-[auto_1fr]">
+            <footer className="mt-8 grid break-inside-avoid grid-cols-1 items-end gap-5 border-t-2 border-[#0f2744] pt-4 sm:grid-cols-[auto_1fr]">
               <div className="order-2 flex flex-col items-start sm:order-1">
-                <QrCodeSvg value={verificationUrl} size={78} />
+                <QrCodeSvg value={verificationUrl} size={92} />
                 <div className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
-                  Scan to verify
+                  Scan to verify · report details embedded
                 </div>
                 <div className="font-mono text-[8px] text-slate-500">{verificationCode}</div>
               </div>
               <div className="order-1 sm:order-2">
-                <SignatureBlock signatory={signatory} deliveredAt={deliveredAt || signatory.timestamp} />
+                <SignatureBlock signatory={signatory} />
               </div>
             </footer>
 
@@ -848,9 +834,8 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 {header.name} · {header.address} · {header.phone} · {header.email}
               </div>
             )}
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-              <span>Confidential clinical record · authorised recipients only</span>
-              <span>Electronically verified · {verificationCode}</span>
+            <div className="mt-2 text-center text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+              Confidential clinical record · authorised recipients only
             </div>
             <div className="mt-1 text-center text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
               System developed by Epahubb Consult · +233 570 364 383

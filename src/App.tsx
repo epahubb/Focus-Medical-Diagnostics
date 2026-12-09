@@ -123,6 +123,7 @@ const AppContent: React.FC = () => {
       const url = new URL(window.location.href);
       if (url.searchParams.has('verify')) {
         url.searchParams.delete('verify');
+        url.searchParams.delete('d');
         window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
       }
     }
