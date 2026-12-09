@@ -569,7 +569,7 @@ interface AppContextType {
   
   // Patient state
   patients: Patient[];
-  addPatient: (data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>) => Patient;
+  addPatient: (data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>) => Promise<Patient>;
   updatePatient: (patient: Patient) => void;
   selectedPatientId: string | null;
   setSelectedPatientId: (id: string | null) => void;
@@ -647,7 +647,7 @@ interface AppContextType {
     patientId: string,
     items: Array<{ module: SubscribedModule; serviceCode: string; description: string; quantity: number; unitPrice: number; referenceId: string; pricingScheme?: string }>,
     options?: { discount?: number; tax?: number }
-  ) => Invoice;
+  ) => Promise<Invoice>;
   recordPayment: (
     invoiceId: string,
     amount: number,
@@ -3045,29 +3045,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const addPatient = (data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>): Patient => {
-    const year = new Date().getFullYear();
-    const existingMrns = new Set(patients.map((patient) => patient.mrn));
-    let sequence = patients.length + 1;
-    let mrn = `TPC-${year}-${sequence.toString().padStart(4, '0')}`;
-    while (existingMrns.has(mrn)) {
-      sequence += 1;
-      mrn = `TPC-${year}-${sequence.toString().padStart(4, '0')}`;
-    }
-    const newPatient: Patient = {
+  const addPatient: AppContextType['addPatient'] = async (data) => {
+    const draft: Patient = {
       ...data,
       publicId: data.publicId || generateSixDigitCode(),
       id: `pat-${Date.now()}`,
       tenantId: currentTenant.id,
-      mrn,
+      // The server allocates a unique medical record number so two staff
+      // devices can never create the same MRN.
+      mrn: '',
       createdAt: new Date().toISOString()
     };
+
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      mrn: string;
+      publicId: string;
+      patient: { id: string; mrn: string; publicId: string };
+    }>('/api/patients', 'POST', draft);
+
+    if (!result.ok || !result.data?.patient?.mrn) {
+      throw new Error(
+        result.error || 'The patient could not be saved. Refresh the registry and try again.'
+      );
+    }
+
+    const newPatient: Patient = { ...draft, ...result.data.patient };
     setPatients(prev => [newPatient, ...prev]);
-    void apiRequest('/api/patients', 'POST', newPatient);
     logAudit(
       'Patient Registration',
       'Reception',
-      `Registered new patient ${newPatient.firstName} ${newPatient.lastName} (${mrn}, ID ${newPatient.publicId}).`
+      `Registered new patient ${newPatient.firstName} ${newPatient.lastName} (${newPatient.mrn}, ID ${newPatient.publicId}).`
     );
     return newPatient;
   };
@@ -3925,11 +3933,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { invoice: newInvoice, receipt: newReceipt };
   };
 
-  const createCombinedInvoice = (
-    patientId: string,
-    items: Array<{ module: SubscribedModule; serviceCode: string; description: string; quantity: number; unitPrice: number; referenceId: string; pricingScheme?: string }>,
-    options: { discount?: number; tax?: number } = {}
-  ): Invoice => {
+  const createCombinedInvoice: AppContextType['createCombinedInvoice'] = async (
+    patientId,
+    items,
+    options = {}
+  ) => {
     const patient = patients.find(p => p.id === patientId);
     const invoiceNum = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const subtotal = items.reduce((sum, it) => sum + (it.unitPrice * it.quantity), 0);
@@ -3960,10 +3968,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       payments: []
     };
 
-    setInvoices(prev => [newInv, ...prev]);
-    void apiRequest('/api/invoices', 'POST', newInv);
-    logAudit('Generate Consolidated Invoice', 'Finance Desk', `Generated unified bill ${invoiceNum} for ${newInv.patientName} (${formatCurrency(total, currentTenant.currency)})`);
-    return newInv;
+    // The invoice must exist on the server before it is shown to staff or
+    // linked to a clinical request. Otherwise a payment attempt later fails
+    // with "invoice not found".
+    const result = await apiRequestWithResult<{ ok: boolean; invoice: Invoice }>(
+      '/api/invoices',
+      'POST',
+      newInv
+    );
+    if (!result.ok || !result.data?.invoice) {
+      throw new Error(
+        result.error || 'The invoice could not be saved. No invoice was issued and no payment can be taken.'
+      );
+    }
+
+    const savedInvoice: Invoice = { ...newInv, ...result.data.invoice };
+    setInvoices(prev => [savedInvoice, ...prev]);
+    logAudit(
+      'Generate Consolidated Invoice',
+      'Finance Desk',
+      `Generated unified bill ${savedInvoice.invoiceNumber} for ${savedInvoice.patientName} (${formatCurrency(savedInvoice.total, currentTenant.currency)})`
+    );
+    return savedInvoice;
   };
 
   const recordPayment: AppContextType['recordPayment'] = async (

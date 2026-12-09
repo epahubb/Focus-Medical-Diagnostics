@@ -201,7 +201,7 @@ interface LaboratoryContextType {
     customTotalCost?: number;
     invoiceId?: string;
     invoiceNumber?: string;
-  }) => LabOrder | null;
+  }) => Promise<LabOrder | null>;
   updateOrderMeta: (orderId: string, patch: Partial<ExtendedLabOrderMeta>) => void;
   logOrderAudit: (orderId: string, action: string, details: string) => void;
   cancelLabOrder: (orderId: string, reason: string) => void;
@@ -711,7 +711,7 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     });
   };
 
-  const createLabRequisition: LaboratoryContextType['createLabRequisition'] = (data) => {
+  const createLabRequisition: LaboratoryContextType['createLabRequisition'] = async (data) => {
     if (!data.patientId || data.testIds.length === 0) {
       pushToast('error', 'Select a patient and at least one laboratory test.');
       return null;
@@ -770,7 +770,7 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
     const inv = data.invoiceId
       ? { id: data.invoiceId, invoiceNumber: data.invoiceNumber || 'Shared invoice' }
-      : createCombinedInvoice(data.patientId, invoiceItems, { discount: requestedDiscount });
+      : await createCombinedInvoice(data.patientId, invoiceItems, { discount: requestedDiscount });
     const created = addLabOrder({
       id: orderId,
       patientId: data.patientId,

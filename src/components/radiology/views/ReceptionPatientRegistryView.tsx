@@ -238,7 +238,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     );
   };
 
-  const submit = (saveAndAnother: boolean) => {
+  const submit = async (saveAndAnother: boolean) => {
     setError('');
     setSuccess('');
     setDuplicate(null);
@@ -306,35 +306,43 @@ export const ReceptionPatientRegistryView: React.FC = () => {
       return;
     }
 
-    const created = addPatient({
-      firstName: firstName.trim(),
-      middleName: middleName.trim() || undefined,
-      lastName: lastName.trim(),
-      dateOfBirth: dateOfBirth || 'Not Recorded',
-      age: effectiveAge,
-      gender,
-      phone: phone.trim(),
-      email:
-        email.trim() ||
-        `${firstName.trim().toLowerCase()}.${lastName.trim().toLowerCase()}.${Date.now()}@patient.invalid`,
-      nationalId: nationalId.trim(),
-      address,
-      city: city.trim(),
-      region,
-      bloodGroup: 'Unknown',
-      genotype: 'Not Recorded',
-      allergies: [],
-      emergencyContact,
-      identityVerificationStatus: 'unverified'
-    });
+    try {
+      const created = await addPatient({
+        firstName: firstName.trim(),
+        middleName: middleName.trim() || undefined,
+        lastName: lastName.trim(),
+        dateOfBirth: dateOfBirth || 'Not Recorded',
+        age: effectiveAge,
+        gender,
+        phone: phone.trim(),
+        email:
+          email.trim() ||
+          `${firstName.trim().toLowerCase()}.${lastName.trim().toLowerCase()}.${Date.now()}@patient.invalid`,
+        nationalId: nationalId.trim(),
+        address,
+        city: city.trim(),
+        region,
+        bloodGroup: 'Unknown',
+        genotype: 'Not Recorded',
+        allergies: [],
+        emergencyContact,
+        identityVerificationStatus: 'unverified'
+      });
 
-    setSuccess(`Patient registered successfully. Patient ID: ${created.mrn}`);
-    if (saveAndAnother) {
-      resetForm();
-      setShowForm(true);
-    } else {
-      setShowForm(false);
-      resetForm();
+      setSuccess(`Patient registered successfully. Patient ID: ${created.mrn}`);
+      if (saveAndAnother) {
+        resetForm();
+        setShowForm(true);
+      } else {
+        setShowForm(false);
+        resetForm();
+      }
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : 'The patient could not be saved. No medical record number was issued.'
+      );
     }
   };
 

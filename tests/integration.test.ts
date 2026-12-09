@@ -1918,6 +1918,50 @@ test('24b receptionist desks are isolated and the facility admin sees the pool',
   );
 });
 
+test('24c duplicate MRNs are reallocated instead of silently dropping the patient', async () => {
+  const receptionist = await login('reception@teapcare.test');
+  const stamp = Date.now();
+  const requestedMrn = `TPC-DUP-${stamp}`;
+  const base = {
+    tenantId: 'tenant-epahubb',
+    dateOfBirth: '1990-01-01',
+    age: 36,
+    gender: 'Female',
+    phone: '+233240000111',
+    email: `duplicate.${stamp}@patient.invalid`,
+    nationalId: '',
+    address: 'Accra',
+    city: 'Accra',
+    region: 'Greater Accra',
+    bloodGroup: 'Unknown',
+    genotype: 'Not Recorded',
+    allergies: [],
+    emergencyContact: { name: 'Contact', relationship: 'Relative', phone: '+233240000111' },
+    identityVerificationStatus: 'unverified'
+  };
+
+  const first = await receptionist.post('/api/patients', {
+    ...base,
+    id: `pat-dup-a-${stamp}`,
+    mrn: requestedMrn,
+    firstName: 'First',
+    lastName: 'Duplicate'
+  });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.equal(first.body.mrn, requestedMrn);
+
+  const second = await receptionist.post('/api/patients', {
+    ...base,
+    id: `pat-dup-b-${stamp}`,
+    mrn: requestedMrn,
+    firstName: 'Second',
+    lastName: 'Duplicate'
+  });
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+  assert.notEqual(second.body.mrn, requestedMrn, 'a duplicate MRN must be reallocated');
+  assert.ok(second.body.patient?.mrn, 'the saved patient MRN is returned to the client');
+});
+
 test('25 walk-in service requests record a referral commission', async () => {
   const receptionist = await login('reception@teapcare.test');
   const invoiceId = `inv-ref-staff-${Date.now()}`;

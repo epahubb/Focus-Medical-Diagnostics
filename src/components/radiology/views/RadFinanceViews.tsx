@@ -177,22 +177,32 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   const totalRefunded = refunds.reduce((s, r) => s + r.amount, 0);
   const insuranceOrders = radOrders.filter((o) => Boolean(o.insuranceProvider));
 
-  const handleGenerateRadiologyInvoice = (e: React.FormEvent) => {
+  const handleGenerateRadiologyInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     const exam = examCatalogue.find((x) => x.id === newInvExamId);
     if (!exam || !newInvPatientId) return;
-    const inv = createCombinedInvoice(newInvPatientId, [
-      {
-        module: 'radiology',
-        serviceCode: exam.code,
-        description: `${exam.name} (${exam.modality})`,
-        quantity: 1,
-        unitPrice: exam.price,
-        referenceId: `rad-bill-${Date.now()}`
-      }
-    ]);
-    setSelectedInvoiceId(inv.id);
-    pushToast('success', `Generated Radiology Invoice ${inv.invoiceNumber} (${currency} ${inv.total.toFixed(2)})`);
+    try {
+      const inv = await createCombinedInvoice(newInvPatientId, [
+        {
+          module: 'radiology',
+          serviceCode: exam.code,
+          description: `${exam.name} (${exam.modality})`,
+          quantity: 1,
+          unitPrice: exam.price,
+          referenceId: `rad-bill-${Date.now()}`
+        }
+      ]);
+      setSelectedInvoiceId(inv.id);
+      pushToast(
+        'success',
+        `Generated Radiology Invoice ${inv.invoiceNumber} (${currency} ${inv.total.toFixed(2)})`
+      );
+    } catch (error) {
+      pushToast(
+        'error',
+        error instanceof Error ? error.message : 'The radiology invoice could not be saved.'
+      );
+    }
   };
 
   const handleCollectPayment = async (e: React.FormEvent) => {

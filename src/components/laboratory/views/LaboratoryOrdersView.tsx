@@ -238,7 +238,7 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
         : [...current.testIds, testId]
     }));
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError('');
     setSuccess('');
@@ -255,35 +255,43 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
       return;
     }
 
-    const created = createLabRequisition({
-      patientId: selectedPatient.id,
-      testIds: selectedTests.map((test) => test.id),
-      doctorName: form.doctorName.trim() || activeUser.name,
-      clinicalIndication: form.clinicalIndication.trim(),
-      priority: form.priority,
-      fastingStatus: form.fastingStatus,
-      billingMode: form.billingMode,
-      insuranceOrCorporateAccount: form.insuranceAccount.trim() || undefined,
-      pricingScheme: form.pricingScheme
-    });
+    try {
+      const created = await createLabRequisition({
+        patientId: selectedPatient.id,
+        testIds: selectedTests.map((test) => test.id),
+        doctorName: form.doctorName.trim() || activeUser.name,
+        clinicalIndication: form.clinicalIndication.trim(),
+        priority: form.priority,
+        fastingStatus: form.fastingStatus,
+        billingMode: form.billingMode,
+        insuranceOrCorporateAccount: form.insuranceAccount.trim() || undefined,
+        pricingScheme: form.pricingScheme
+      });
 
-    if (!created) {
-      setFormError('The laboratory request could not be created. Confirm the test catalogue is active.');
-      return;
+      if (!created) {
+        setFormError('The laboratory request could not be created. Confirm the test catalogue is active.');
+        return;
+      }
+
+      logAudit(
+        'Create Laboratory Request',
+        'Laboratory',
+        `Created ${created.orderNumber} for ${fullPatientName(selectedPatient)} (${selectedTests.length} test(s)).`
+      );
+      setSuccess(
+        `${created.orderNumber} created, invoiced and barcoded (${created.sampleBarcode}). The specimen is now in the collection queue.`
+      );
+      setForm(emptyForm());
+      setTestSearch('');
+      setShowForm(false);
+      pushToast('success', `Laboratory request ${created.orderNumber} created`);
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : 'The laboratory request could not be saved. No invoice was issued.'
+      );
     }
-
-    logAudit(
-      'Create Laboratory Request',
-      'Laboratory',
-      `Created ${created.orderNumber} for ${fullPatientName(selectedPatient)} (${selectedTests.length} test(s)).`
-    );
-    setSuccess(
-      `${created.orderNumber} created, invoiced and barcoded (${created.sampleBarcode}). The specimen is now in the collection queue.`
-    );
-    setForm(emptyForm());
-    setTestSearch('');
-    setShowForm(false);
-    pushToast('success', `Laboratory request ${created.orderNumber} created`);
   };
 
   const confirmCancel = () => {

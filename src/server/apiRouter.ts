@@ -7817,7 +7817,11 @@ apiRouter.post('/patients', async (req: Request, res: Response) => {
     ]);
     if (!authUser) return;
 
-    const existing = await db.select({ tenantId: patients.tenantId }).from(patients).where(eq(patients.id, p.id)).limit(1);
+    const existing = await db
+      .select({ tenantId: patients.tenantId, mrn: patients.mrn })
+      .from(patients)
+      .where(eq(patients.id, p.id))
+      .limit(1);
     if (existing[0] && !isTenantAllowed(authUser, existing[0].tenantId)) {
       res.status(403).json({ error: 'Access denied: cannot modify another facility patient record.' });
       return;
@@ -7825,35 +7829,95 @@ apiRouter.post('/patients', async (req: Request, res: Response) => {
     const targetTenantId = authUser.role === 'super_admin' ? p.tenantId || authUser.tenantId : authUser.tenantId;
     const publicId = await resolvePatientPortalId(p.publicId);
 
-    await db
-      .insert(patients)
-      .values({
-        id: p.id,
-        publicId,
-        tenantId: targetTenantId,
-        deskUserId: authUser.role === 'receptionist' ? authUser.id : null,
-        mrn: p.mrn,
-        firstName: asTrimmedString(p.firstName, 120),
-        middleName: asTrimmedString(p.middleName || '', 120) || null,
-        lastName: asTrimmedString(p.lastName, 120),
-        dateOfBirth: /^\d{4}-\d{2}-\d{2}$/.test(p.dateOfBirth || '') ? p.dateOfBirth : 'Not Recorded',
-        age: Number.isFinite(Number(p.age)) && Number(p.age) >= 0 && Number(p.age) <= 130 ? Math.round(Number(p.age)) : 0,
-        gender: ['Male', 'Female', 'Other'].includes(p.gender) ? p.gender : 'Not Recorded',
-        phone: asTrimmedString(p.phone, 40),
-        email: asTrimmedString(p.email, 160),
-        nationalId: asTrimmedString(p.nationalId, 80),
-        address: asTrimmedString(p.address, 300) || 'Not Recorded',
-        city: asTrimmedString(p.city || '', 100) || null,
-        region: asTrimmedString(p.region || '', 100) || null,
-        bloodGroup: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].includes(p.bloodGroup)
-          ? p.bloodGroup
-          : 'Unknown',
-        genotype: ['AA', 'AS', 'AC', 'SS', 'SC', 'CC'].includes(p.genotype) ? p.genotype : 'Not Recorded',
-        allergies: Array.isArray(p.allergies) ? p.allergies.map((a) => asTrimmedString(a, 120)).filter(Boolean) : [],
-        emergencyContact: p.emergencyContact || { name: '', relationship: '', phone: '' },
-        createdAt: p.createdAt || new Date().toISOString()
-      })
-      .onConflictDoNothing();
+    const year = new Date().getFullYear();
+    const mrnPrefix = `TPC-${year}-`;
+    const allocateNextMrn = async () => {
+      const rows = await db
+        .select({ mrn: patients.mrn })
+        .from(patients)
+        .where(like(patients.mrn, `${mrnPrefix}%`));
+      let max = 0;
+      for (const row of rows) {
+        const sequence = Number.parseInt(row.mrn.slice(mrnPrefix.length), 10);
+        if (Number.isFinite(sequence) && sequence > max) max = sequence;
+      }
+      return `${mrnPrefix}${String(max + 1).padStart(4, '0')}`;
+    };
+
+    const requestedMrn = asTrimmedString(p.mrn, 40);
+    let storedMrn = existing[0]?.mrn || '';
+    let patientInserted = Boolean(existing[0]);
+
+    if (!patientInserted) {
+      const requestedTaken = requestedMrn
+        ? await db
+            .select({ id: patients.id })
+            .from(patients)
+            .where(eq(patients.mrn, requestedMrn))
+            .limit(1)
+        : [];
+      storedMrn = requestedMrn && !requestedTaken[0] ? requestedMrn : await allocateNextMrn();
+
+      for (let attempt = 0; attempt < 6 && !patientInserted; attempt += 1) {
+        const inserted = await db
+          .insert(patients)
+          .values({
+            id: p.id,
+            publicId,
+            tenantId: targetTenantId,
+            deskUserId: authUser.role === 'receptionist' ? authUser.id : null,
+            mrn: storedMrn,
+            firstName: asTrimmedString(p.firstName, 120),
+            middleName: asTrimmedString(p.middleName || '', 120) || null,
+            lastName: asTrimmedString(p.lastName, 120),
+            dateOfBirth: /^\d{4}-\d{2}-\d{2}$/.test(p.dateOfBirth || '') ? p.dateOfBirth : 'Not Recorded',
+            age: Number.isFinite(Number(p.age)) && Number(p.age) >= 0 && Number(p.age) <= 130 ? Math.round(Number(p.age)) : 0,
+            gender: ['Male', 'Female', 'Other'].includes(p.gender) ? p.gender : 'Not Recorded',
+            phone: asTrimmedString(p.phone, 40),
+            email: asTrimmedString(p.email, 160),
+            nationalId: asTrimmedString(p.nationalId, 80),
+            address: asTrimmedString(p.address, 300) || 'Not Recorded',
+            city: asTrimmedString(p.city || '', 100) || null,
+            region: asTrimmedString(p.region || '', 100) || null,
+            bloodGroup: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].includes(p.bloodGroup)
+              ? p.bloodGroup
+              : 'Unknown',
+            genotype: ['AA', 'AS', 'AC', 'SS', 'SC', 'CC'].includes(p.genotype) ? p.genotype : 'Not Recorded',
+            allergies: Array.isArray(p.allergies) ? p.allergies.map((a) => asTrimmedString(a, 120)).filter(Boolean) : [],
+            emergencyContact: p.emergencyContact || { name: '', relationship: '', phone: '' },
+            createdAt: p.createdAt || new Date().toISOString()
+          })
+          .onConflictDoNothing()
+          .returning({ id: patients.id });
+        if (inserted[0]) {
+          patientInserted = true;
+          break;
+        }
+        // A retry with the same record ID is treated as an idempotent save.
+        const concurrent = await db
+          .select({ id: patients.id, mrn: patients.mrn })
+          .from(patients)
+          .where(eq(patients.id, p.id))
+          .limit(1);
+        if (concurrent[0]) {
+          storedMrn = concurrent[0].mrn;
+          patientInserted = true;
+          break;
+        }
+        // Otherwise the MRN was already taken; allocate the next sequence.
+        storedMrn = await allocateNextMrn();
+      }
+    }
+
+    if (!patientInserted) {
+      sendError(
+        res,
+        409,
+        'The patient could not be saved because an identifier is already in use. Refresh the patient list and try again.',
+        'patient_conflict'
+      );
+      return;
+    }
 
     let portalAccountCreated = false;
     let messageResults: NotificationDispatchResult[] = [];
@@ -7918,7 +7982,14 @@ apiRouter.post('/patients', async (req: Request, res: Response) => {
       // Registration succeeds even if portal provisioning or messaging fails.
     }
 
-    res.status(201).json({ ok: true, publicId, portalAccountCreated, messageResults });
+    res.status(201).json({
+      ok: true,
+      mrn: storedMrn,
+      publicId,
+      patient: { id: p.id, mrn: storedMrn, publicId },
+      portalAccountCreated,
+      messageResults
+    });
   } catch (err) {
     handleRouteError(res, 'save patient', err);
   }
@@ -8188,6 +8259,23 @@ apiRouter.post('/lab-orders', async (req: Request, res: Response) => {
     if ((o.status === 'verified' || o.status === 'delivered') && !canAmendLab) {
       res.status(403).json({ error: 'Only authorised Laboratory Scientists or Facility Admins may verify laboratory reports.' });
       return;
+    }
+
+    if (!existing[0] && o.invoiceId) {
+      const linkedInvoice = await db
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(and(eq(invoices.id, o.invoiceId), eq(invoices.tenantId, o.tenantId)))
+        .limit(1);
+      if (!linkedInvoice[0]) {
+        sendError(
+          res,
+          400,
+          'The linked invoice could not be found. Create the invoice before the laboratory request.',
+          'invoice_not_found'
+        );
+        return;
+      }
     }
 
     const amendmentReason = asTrimmedString(o.amendmentReason, 400);
@@ -8613,6 +8701,23 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
         amendmentReason: asTrimmedString(o.amendmentReason, 400) || 'Addendum issued',
         snapshot: existing[0]
       });
+    }
+
+    if (!existing[0] && o.invoiceId) {
+      const linkedInvoice = await db
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(and(eq(invoices.id, o.invoiceId), eq(invoices.tenantId, targetTenantId)))
+        .limit(1);
+      if (!linkedInvoice[0]) {
+        sendError(
+          res,
+          400,
+          'The linked invoice could not be found. Create the invoice before the imaging request.',
+          'invoice_not_found'
+        );
+        return;
+      }
     }
 
     await db

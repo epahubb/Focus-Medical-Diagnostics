@@ -800,38 +800,50 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       });
     });
 
-    const invoice = createCombinedInvoice(selectedPatient.id, invoiceItems, {
-      discount: discountValue
-    });
+    let invoice: Invoice;
+    try {
+      invoice = await createCombinedInvoice(selectedPatient.id, invoiceItems, {
+        discount: discountValue
+      });
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : 'The invoice could not be saved, so the request was not created.'
+      );
+      return;
+    }
 
-    const createdImaging = selectedExams
-      .map((exam) =>
-        createIntegratedImagingRequest({
-          patientId: selectedPatient.id,
-          examId: exam.id,
-          referringDoctor: referrerLabel,
-          clinicalHistory: clinicalHistory.trim(),
-          priority,
-          scheduledDate: new Date(scheduledDate).toISOString(),
-          branchId: activeBranchId,
-          insuranceProvider: insuranceProvider.trim() || undefined,
-          insurancePolicyNo: insurancePolicyNo.trim() || undefined,
-          eligibilityStatus: eligibility?.status,
-          eligibilitySummary: eligibility?.summary,
-          eligibilityChecks: eligibility?.checks,
-          laterality: laterality || undefined,
-          pregnancyStatus: pregnancyStatus || undefined,
-          contrastReadiness:
-            contrastReadiness || (exam.contrastRequired ? undefined : 'not_required'),
-          invoiceId: invoice.id,
-          invoiceNumber: invoice.invoiceNumber
-        })
+    const createdImaging = (
+      await Promise.all(
+        selectedExams.map(async (exam) =>
+          createIntegratedImagingRequest({
+            patientId: selectedPatient.id,
+            examId: exam.id,
+            referringDoctor: referrerLabel,
+            clinicalHistory: clinicalHistory.trim(),
+            priority,
+            scheduledDate: new Date(scheduledDate).toISOString(),
+            branchId: activeBranchId,
+            insuranceProvider: insuranceProvider.trim() || undefined,
+            insurancePolicyNo: insurancePolicyNo.trim() || undefined,
+            eligibilityStatus: eligibility?.status,
+            eligibilitySummary: eligibility?.summary,
+            eligibilityChecks: eligibility?.checks,
+            laterality: laterality || undefined,
+            pregnancyStatus: pregnancyStatus || undefined,
+            contrastReadiness:
+              contrastReadiness || (exam.contrastRequired ? undefined : 'not_required'),
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber
+          })
+        )
       )
-      .filter((order): order is NonNullable<typeof order> => Boolean(order));
+    ).filter((order): order is NonNullable<typeof order> => Boolean(order));
 
     const createdLab =
       selectedLabTests.length > 0
-        ? createLabRequisition({
+        ? await createLabRequisition({
             patientId: selectedPatient.id,
             testIds: selectedLabTests.map((test) => test.id),
             doctorName: referrerLabel,

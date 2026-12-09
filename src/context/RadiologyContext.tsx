@@ -292,7 +292,7 @@ interface RadiologyContextType {
     contrastReadiness?: RadiologyContrastReadiness;
     invoiceId?: string;
     invoiceNumber?: string;
-  }) => RadiologyOrder | null;
+  }) => Promise<RadiologyOrder | null>;
   checkInRadiologyPatient: (orderId: string) => void;
   acquireAndPushToPacs: (
     orderId: string,
@@ -1132,7 +1132,7 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   // Integrated Flow 1: Create Request -> Schedule -> Auto Invoice -> Push DICOM Modality Worklist
-  const createIntegratedImagingRequest = (data: {
+  const createIntegratedImagingRequest = async (data: {
     patientId: string;
     examId: string;
     referringDoctor: string;
@@ -1150,7 +1150,7 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     contrastReadiness?: RadiologyContrastReadiness;
     invoiceId?: string;
     invoiceNumber?: string;
-  }): RadiologyOrder | null => {
+  }): Promise<RadiologyOrder | null> => {
     const exam = examCatalogue.find((e) => e.id === data.examId);
     if (!exam) return null;
 
@@ -1161,7 +1161,7 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         : exam.price;
     const inv = data.invoiceId
       ? { id: data.invoiceId, invoiceNumber: data.invoiceNumber || 'Shared invoice' }
-      : createCombinedInvoice(data.patientId, [
+      : await createCombinedInvoice(data.patientId, [
           {
             module: 'radiology',
             serviceCode: exam.code,
