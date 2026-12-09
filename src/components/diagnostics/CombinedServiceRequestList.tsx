@@ -267,8 +267,8 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
                     {row.invoice ? (
                       <div>
                         <div className="font-mono text-[10px] font-semibold text-slate-700">{row.invoice.invoiceNumber}</div>
-                        <div className={`text-[9px] font-bold ${row.invoice.status === 'paid' ? 'text-emerald-600' : 'text-amber-600'}`}>
-                          {row.invoice.status === 'paid' ? 'Paid' : 'Unpaid'}
+                        <div className={`text-[9px] font-bold ${row.invoice.status === 'paid' ? 'text-emerald-600' : row.invoice.status === 'partial' ? 'text-amber-600' : 'text-rose-600'}`}>
+                          {row.invoice.status === 'paid' ? 'Paid' : row.invoice.status === 'partial' ? 'Partial' : 'Unpaid'}
                         </div>
                       </div>
                     ) : (

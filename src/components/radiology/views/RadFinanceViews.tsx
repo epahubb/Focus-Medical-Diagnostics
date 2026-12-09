@@ -195,7 +195,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
     pushToast('success', `Generated Radiology Invoice ${inv.invoiceNumber} (${currency} ${inv.total.toFixed(2)})`);
   };
 
-  const handleCollectPayment = (e: React.FormEvent) => {
+  const handleCollectPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     const inv = radInvoices.find((i) => i.id === selectedInvoiceId);
     if (!inv) return;
@@ -204,16 +204,23 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
       pushToast('warning', 'Enter a valid payment amount greater than 0');
       return;
     }
-    const receipt = recordPayment(
-      inv.id,
-      amt,
-      payMethod,
-      payMethod === 'momo_mtn' || payMethod === 'momo_telecel' ? momoPhone : undefined,
-      payMethod === 'momo_mtn' ? 'MTN MoMo' : payMethod === 'momo_telecel' ? 'Telecel Cash' : undefined
-    );
-    setPayAmount('');
-    setReceiptModal({ invoice: inv, receipt });
-    pushToast('success', `Payment ${receipt.receiptNumber} recorded for ${currency} ${amt.toFixed(2)}`);
+    try {
+      const receipt = await recordPayment(
+        inv.id,
+        amt,
+        payMethod,
+        payMethod === 'momo_mtn' || payMethod === 'momo_telecel' ? momoPhone : undefined,
+        payMethod === 'momo_mtn' ? 'MTN MoMo' : payMethod === 'momo_telecel' ? 'Telecel Cash' : undefined
+      );
+      setPayAmount('');
+      setReceiptModal({ invoice: inv, receipt });
+      pushToast('success', `Payment ${receipt.receiptNumber} recorded for ${currency} ${amt.toFixed(2)}`);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'The payment could not be recorded.'
+      );
+    }
   };
 
   const handleCreateRefund = (e: React.FormEvent) => {

@@ -63,7 +63,8 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
     labOrders,
     invoices,
     availableUsers,
-    logAudit
+    logAudit,
+    refreshBootstrap
   } = useApp();
   const {
     testCatalogue,
@@ -73,6 +74,14 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
     cancelLabOrder,
     pushToast
   } = useLaboratory();
+
+  useEffect(() => {
+    // Invoices are shared with the finance desk. Pull the latest payment state
+    // when the laboratory workspace opens so a payment taken at reception is
+    // reflected here immediately.
+    void refreshBootstrap();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const activeUser = authenticatedUser || currentUser;
 
   const [search, setSearch] = useState(searchQuery);
@@ -670,8 +679,8 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
                       {invoice ? (
                         <div>
                           <div className="font-mono text-[10px] font-semibold text-slate-700">{invoice.invoiceNumber}</div>
-                          <div className={`text-[9px] font-bold ${invoice.status === 'paid' ? 'text-emerald-600' : 'text-amber-600'}`}>
-                            {invoice.status === 'paid' ? 'Paid' : 'Unpaid'}
+                          <div className={`text-[9px] font-bold ${invoice.status === 'paid' ? 'text-emerald-600' : invoice.status === 'partial' ? 'text-amber-600' : 'text-rose-600'}`}>
+                            {invoice.status === 'paid' ? 'Paid' : invoice.status === 'partial' ? 'Partial' : 'Unpaid'}
                           </div>
                         </div>
                       ) : (

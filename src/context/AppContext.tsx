@@ -659,7 +659,7 @@ interface AppContextType {
       insuranceProvider?: string;
       insuranceMemberNumber?: string;
     }
-  ) => PaymentReceipt;
+  ) => Promise<PaymentReceipt>;
   editInvoiceRecord: (
     invoiceId: string,
     payload: {
@@ -3966,71 +3966,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newInv;
   };
 
-  const recordPayment = (
-    invoiceId: string,
-    amount: number,
-    method: PaymentMethod,
-    momoPhone?: string,
-    momoNetwork?: string,
-    details?: {
-      transactionRef?: string;
-      insuranceProvider?: string;
-      insuranceMemberNumber?: string;
+  const recordPayment: AppContextType['recordPayment'] = async (
+    invoiceId,
+    amount,
+    method,
+    momoPhone,
+    momoNetwork,
+    details
+  ) => {
+    const existingInv = invoices.find(inv => inv.id === invoiceId);
+    if (!existingInv) {
+      throw new Error('The invoice could not be found. Refresh the page and try again.');
     }
-  ): PaymentReceipt => {
-    const receiptNum = `REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const newReceipt: PaymentReceipt = {
-      id: `pmt-${Date.now()}`,
-      receiptNumber: receiptNum,
-      invoiceId,
-      tenantId: currentTenant.id,
+
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      receipt: PaymentReceipt;
+      invoice: Invoice;
+    }>(`/api/invoices/${invoiceId}/payments`, 'POST', {
       amount,
       method,
       momoPhoneNumber: momoPhone,
       momoNetwork,
+      transactionRef: details?.transactionRef,
       insuranceProvider: details?.insuranceProvider,
-      insuranceMemberNumber: details?.insuranceMemberNumber,
-      transactionRef:
-        details?.transactionRef ||
-        (method.includes('momo')
-          ? `MOMO-${Math.floor(10000000 + Math.random() * 90000000)}`
-          : `REF-${Date.now().toString().slice(-8)}`),
-      cashierName: currentUser.name,
-      paidAt: new Date().toISOString()
-    };
+      insuranceMemberNumber: details?.insuranceMemberNumber
+    });
 
-    const existingInv = invoices.find(inv => inv.id === invoiceId);
-    if (existingInv) {
-      const newPaid = existingInv.amountPaid + amount;
-      const newBalance = Math.max(0, existingInv.total - newPaid);
-      const newStatus = newBalance <= 0 ? 'paid' : 'partial';
-      void apiRequest(`/api/invoices/${invoiceId}/payments`, 'POST', {
-        amount,
-        method,
-        momoPhoneNumber: momoPhone,
-        momoNetwork,
-        transactionRef: details?.transactionRef,
-        insuranceProvider: details?.insuranceProvider,
-        insuranceMemberNumber: details?.insuranceMemberNumber
-      });
+    if (!result.ok || !result.data?.receipt || !result.data?.invoice) {
+      throw new Error(result.error || 'The payment could not be recorded. No receipt was issued.');
     }
 
-    setInvoices(prev => prev.map(inv => {
-      if (inv.id !== invoiceId) return inv;
-      const newPaid = inv.amountPaid + amount;
-      const newBalance = Math.max(0, inv.total - newPaid);
-      const newStatus = newBalance <= 0 ? 'paid' : 'partial';
-      return {
-        ...inv,
-        amountPaid: newPaid,
-        balance: newBalance,
-        status: newStatus,
-        payments: [...inv.payments, newReceipt]
-      };
-    }));
-
-    logAudit('Payment Received', 'Finance', `Recorded ${method} payment of ${formatCurrency(amount, currentTenant.currency)} on invoice ${invoiceId}`);
-    return newReceipt;
+    const receipt = result.data.receipt;
+    const nextInvoice = result.data.invoice;
+    setInvoices(prev => prev.map(inv => (inv.id === invoiceId ? nextInvoice : inv)));
+    logAudit(
+      'Payment Received',
+      'Finance',
+      `Recorded ${method} payment of ${formatCurrency(receipt.amount, currentTenant.currency)} on invoice ${invoiceId}`
+    );
+    return receipt;
   };
 
   const financeMutation = async <T,>(

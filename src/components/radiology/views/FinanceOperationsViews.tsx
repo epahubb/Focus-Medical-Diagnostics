@@ -358,7 +358,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
     setError('');
   };
 
-  const submitPayment = (event: React.FormEvent) => {
+  const submitPayment = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedInvoice) return;
     const numeric = Number(amount);
@@ -369,7 +369,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
     setBusy(true);
     setError('');
     try {
-      const receipt = recordPayment(
+      const receipt = await recordPayment(
         selectedInvoice.id,
         numeric,
         method,

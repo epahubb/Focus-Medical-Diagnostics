@@ -12,7 +12,8 @@ interface Props {
 }
 
 export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => {
-  const { currentTenant, invoices, patients, authenticatedUser, currentUser } = useApp();
+  const { currentTenant, invoices, patients, authenticatedUser, currentUser, refreshBootstrap } =
+    useApp();
   const activeUser = authenticatedUser || currentUser;
   const canAdministerFinance = ['super_admin', 'org_admin'].includes(activeUser.role);
   const [search, setSearch] = useState(searchQuery);
@@ -22,6 +23,13 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
     invoice: (typeof invoices)[number];
     receipt?: (typeof invoices)[number]['payments'][number];
   } | null>(null);
+
+  React.useEffect(() => {
+    // Finance and laboratory are separate portals but share the same invoice
+    // ledger. Refresh invoices on entry so cross-portal payments are visible.
+    void refreshBootstrap();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   React.useEffect(() => {
     setSearch(searchQuery);
@@ -87,7 +95,7 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
           { label: 'Laboratory billed', value: `${currency} ${stats.total.toFixed(2)}`, hint: 'All matching invoices', tone: 'brand' },
           { label: 'Collected', value: `${currency} ${stats.paid.toFixed(2)}`, hint: 'Payments received', tone: 'success' },
           { label: 'Outstanding', value: `${currency} ${stats.outstanding.toFixed(2)}`, hint: 'Balance due', tone: stats.outstanding ? 'warning' : 'neutral' },
-          { label: 'Unpaid invoices', value: stats.unpaid, hint: 'Awaiting settlement', tone: stats.unpaid ? 'danger' : 'success' }
+          { label: 'Unsettled invoices', value: stats.unpaid, hint: 'Unpaid or partially paid', tone: stats.unpaid ? 'danger' : 'success' }
         ]}
       />
 
