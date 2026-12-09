@@ -232,7 +232,8 @@ const AppContent: React.FC = () => {
             RIS/PACS
           </span>
           <span className="font-mono">
-            Developed by Epahubb Consult · epahubb.com · +233570364383 · {currentTenant?.code || 'RADIOLOGY'}
+            System developed by Epahubb Consult · +233 570 364 383 · epahubb.com ·{' '}
+            {currentTenant?.code || 'RADIOLOGY'}
           </span>
         </div>
       </footer>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { FileText, MonitorPlay, Printer, ShieldCheck, X, Download } from 'lucide-react';
 import { downloadPrivateDocument } from '../../../utils/documentDownload';
+import { ExternalDocumentPreview } from '../../common/ExternalDocumentPreview';
 import type { Patient, RadiologyOrder, Tenant } from '../../../types';
 import { getReportingStatus, REPORTING_STATUS_LABELS } from '../../../utils/radiologyReporting';
 
@@ -102,27 +103,28 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
           </div>
 
           {order.externalReport && (
-            <div className="flex flex-col gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <div className="font-bold">Signed report uploaded by the reporting clinician</div>
-                <div className="mt-0.5 text-[10px] text-sky-800">
-                  {order.externalReport.originalName} · {order.externalReport.uploadedBy} ·{' '}
-                  {new Date(order.externalReport.uploadedAt).toLocaleString()}
+            <section className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    Signed report document
+                  </h3>
+                  <p className="mt-0.5 text-[10px] text-slate-600">
+                    Uploaded by {order.externalReport.uploadedBy} ·{' '}
+                    {new Date(order.externalReport.uploadedAt).toLocaleString()}
+                  </p>
                 </div>
+                <span className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wide text-sky-800">
+                  External signed upload
+                </span>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  void downloadPrivateDocument(
-                    order.externalReport!.fileId,
-                    order.externalReport!.originalName
-                  )
-                }
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-sky-700 px-3 py-1.5 text-[10px] font-bold text-white hover:bg-sky-800"
-              >
-                <Download className="h-3 w-3" /> Download report
-              </button>
-            </div>
+              <ExternalDocumentPreview
+                fileId={order.externalReport.fileId}
+                fileName={order.externalReport.originalName}
+                mimeType={order.externalReport.mimeType}
+                heightClass="h-[520px]"
+              />
+            </section>
           )}
 
           <section>
@@ -134,32 +136,36 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
             </p>
           </section>
 
-          <section>
-            <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-              Findings
-            </h3>
-            <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
-              {displayOrder.findings || 'No findings recorded.'}
-            </p>
-          </section>
+          {!order.externalReport && (
+            <>
+              <section>
+                <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                  Findings
+                </h3>
+                <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                  {displayOrder.findings || 'No findings recorded.'}
+                </p>
+              </section>
 
-          <section>
-            <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-              Impression
-            </h3>
-            <p className="mt-2 whitespace-pre-wrap text-sm font-semibold leading-relaxed text-slate-900">
-              {displayOrder.impression || 'No impression recorded.'}
-            </p>
-          </section>
+              <section>
+                <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                  Impression
+                </h3>
+                <p className="mt-2 whitespace-pre-wrap text-sm font-semibold leading-relaxed text-slate-900">
+                  {displayOrder.impression || 'No impression recorded.'}
+                </p>
+              </section>
 
-          <section>
-            <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-              Recommendations
-            </h3>
-            <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
-              {displayOrder.recommendations || 'Clinical correlation recommended.'}
-            </p>
-          </section>
+              <section>
+                <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                  Recommendations
+                </h3>
+                <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                  {displayOrder.recommendations || 'Clinical correlation recommended.'}
+                </p>
+              </section>
+            </>
+          )}
 
           {order.isCriticalFinding && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">

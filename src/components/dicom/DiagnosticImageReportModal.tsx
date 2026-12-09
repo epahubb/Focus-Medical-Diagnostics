@@ -23,6 +23,7 @@ import { drawAnatomicalSlice, RenderPlane } from './dicomRenderEngine';
 import { QrCodeSvg } from '../common/QrCodeSvg';
 import { ReportVerificationModal } from '../common/ReportVerificationModal';
 import { MedicalReportPrintModal } from '../common/MedicalReportPrintModal';
+import { ExternalDocumentPreview } from '../common/ExternalDocumentPreview';
 import {
   buildReportVerificationCode,
   buildReportVerificationUrl,
@@ -157,6 +158,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
   }, [order.id, currentSeries, currentSlice, sliceIdx, totalSlices, imageReadyTick]);
 
   const handleDownloadHtmlReport = async (withLetterhead: boolean) => {
+    const externalReport = order.externalReport;
     const findingsText = (order.findings || 'Report pending verification.').replace(/</g, '&lt;');
     const impressionText = (order.impression || 'Awaiting verified diagnostic impression.').replace(/</g, '&lt;');
     const recommendationsText = (order.recommendations || 'Clinical correlation recommended.').replace(/</g, '&lt;');
@@ -244,6 +246,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
   .qr { text-align: left; }
   .qr-label { font-size: 8px; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b; margin-top: 3px; font-weight: 700; }
   .foot { text-align: center; font-size: 8px; color: #94a3b8; margin-top: 12px; }
+  .credit { text-align: center; font-size: 7px; color: #94a3b8; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -266,9 +269,13 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
   </div>
 
   ${order.clinicalHistory ? `<div class="section"><h3>Clinical indication</h3><div class="box">${order.clinicalHistory.replace(/</g, '&lt;')}</div></div>` : ''}
-  <div class="section"><h3>Findings</h3><div class="box">${findingsText}</div></div>
+  ${
+    externalReport
+      ? `<div class="section"><h3>External signed report</h3><div class="box">This report was uploaded as a signed external document by <strong>${externalReport.uploadedBy}</strong> on ${new Date(externalReport.uploadedAt).toLocaleString()}.<br/>File: ${externalReport.originalName}</div></div>`
+      : `<div class="section"><h3>Findings</h3><div class="box">${findingsText}</div></div>
   <div class="section"><h3>Impression</h3><div class="box"><strong>${impressionText}</strong></div></div>
-  ${order.recommendations ? `<div class="section"><h3>Recommendations</h3><div class="box">${recommendationsText}</div></div>` : ''}
+  ${order.recommendations ? `<div class="section"><h3>Recommendations</h3><div class="box">${recommendationsText}</div></div>` : ''}`
+  }
 
   <div class="footer">
     <div class="qr">
@@ -286,6 +293,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     </div>
   </div>
   ${footerBrandBlock}
+  <div class="credit">System developed by Epahubb Consult · +233 570 364 383</div>
 </body>
 </html>`;
 
@@ -299,6 +307,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
   };
 
   const isVerified = order.status === 'verified';
+  const externalReport = order.externalReport;
   const patientName = patient ? `${patient.firstName} ${patient.lastName}` : 'Patient';
 
   const content = (
@@ -591,27 +600,56 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Findings</div>
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 whitespace-pre-line leading-relaxed">
-              {order.findings || 'Report observations pending radiologist sign-off.'}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Radiological Impression</div>
-            <div className="p-3.5 rounded-xl bg-teal-50/60 border border-teal-200 font-semibold text-[#022759] whitespace-pre-line leading-relaxed">
-              {order.impression || 'Awaiting final diagnostic impression.'}
-            </div>
-          </div>
-
-          {order.recommendations && (
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Recommendations</div>
-              <div className="p-3.5 rounded-xl bg-white border border-slate-200 text-slate-700 whitespace-pre-line leading-relaxed">
-                {order.recommendations}
+          {externalReport && (
+            <section className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Signed report document
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    Uploaded by {externalReport.uploadedBy} ·{' '}
+                    {new Date(externalReport.uploadedAt).toLocaleString()}
+                  </div>
+                </div>
+                <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[8px] font-bold uppercase tracking-wide text-sky-800">
+                  External upload
+                </span>
               </div>
-            </div>
+              <ExternalDocumentPreview
+                fileId={externalReport.fileId}
+                fileName={externalReport.originalName}
+                mimeType={externalReport.mimeType}
+                heightClass="h-[420px]"
+              />
+            </section>
+          )}
+
+          {!externalReport && (
+            <>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Findings</div>
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 whitespace-pre-line leading-relaxed">
+                  {order.findings || 'Report observations pending radiologist sign-off.'}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Radiological Impression</div>
+                <div className="p-3.5 rounded-xl bg-teal-50/60 border border-teal-200 font-semibold text-[#022759] whitespace-pre-line leading-relaxed">
+                  {order.impression || 'Awaiting final diagnostic impression.'}
+                </div>
+              </div>
+
+              {order.recommendations && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Recommendations</div>
+                  <div className="p-3.5 rounded-xl bg-white border border-slate-200 text-slate-700 whitespace-pre-line leading-relaxed">
+                    {order.recommendations}
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
           {order.keyImages && order.keyImages.length > 0 && (
@@ -678,6 +716,10 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
                 </div>
               </div>
             </div>
+          </div>
+
+          <div className="text-center text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+            System developed by Epahubb Consult · +233 570 364 383
           </div>
         </div>
       </div>

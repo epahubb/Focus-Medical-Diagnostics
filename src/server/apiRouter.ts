@@ -15987,7 +15987,7 @@ apiRouter.get('/documents/:id', async (req: Request, res: Response) => {
     }
     const token = typeof req.query?.token === 'string' ? req.query.token : '';
     let tenantId: string | null = null;
-    let actingUser: { role: string; tenantId: string } | null = null;
+    let actingUser: Awaited<ReturnType<typeof getAuthenticatedUserFromRequest>> = null;
     if (token) {
       const proof = verifySignedDownloadToken(token, id);
       if (!proof.ok || !proof.tenantId) {
@@ -16019,7 +16019,25 @@ apiRouter.get('/documents/:id', async (req: Request, res: Response) => {
         'receptionist',
         'physician'
       ];
-      if (!actingUser || !allowedReportRoles.includes(actingUser.role)) {
+      let permitted = Boolean(actingUser && allowedReportRoles.includes(actingUser.role));
+
+      // A patient may open the signed report that belongs to their own record.
+      if (!permitted && actingUser?.role === 'patient' && actingUser.patientId) {
+        const ownerRows = await db
+          .select({ id: radiologyOrders.id })
+          .from(radiologyOrders)
+          .where(
+            and(
+              eq(radiologyOrders.tenantId, tenantId),
+              eq(radiologyOrders.patientId, actingUser.patientId),
+              sql`${radiologyOrders.externalReport}->>'fileId' = ${id}`
+            )
+          )
+          .limit(1);
+        permitted = ownerRows.length > 0;
+      }
+
+      if (!permitted) {
         sendError(res, 403, 'Your role does not permit access to uploaded reports.', 'permission_denied');
         return;
       }

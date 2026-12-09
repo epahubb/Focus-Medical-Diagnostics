@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Download, FileText, Search } from 'lucide-react';
+import { Download, Eye, FileText, Search, X } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { downloadPrivateDocument } from '../../../utils/documentDownload';
+import { ExternalDocumentPreview } from '../../common/ExternalDocumentPreview';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 
 interface Props {
@@ -20,6 +21,7 @@ export const UploadedReportsView: React.FC<Props> = ({
   const { currentTenant, radiologyOrders, patients } = useApp();
   const [search, setSearch] = useState('');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const rows = useMemo(() => {
@@ -52,6 +54,7 @@ export const UploadedReportsView: React.FC<Props> = ({
   }, [radiologyOrders, currentTenant.id, patients, search]);
 
   const pagination = useTablePagination(rows, 10);
+  const previewOrder = previewOrderId ? rows.find((order) => order.id === previewOrderId) : undefined;
 
   const download = async (orderId: string) => {
     const order = rows.find((item) => item.id === orderId);
@@ -147,15 +150,25 @@ export const UploadedReportsView: React.FC<Props> = ({
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => void download(order.id)}
-                          disabled={downloadingId === order.id}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-[11px] font-bold text-sky-800 hover:bg-sky-100 disabled:opacity-50"
-                        >
-                          <Download className="h-3 w-3" />
-                          {downloadingId === order.id ? 'Downloading…' : 'Download'}
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewOrderId(order.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Eye className="h-3 w-3" />
+                            View
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void download(order.id)}
+                            disabled={downloadingId === order.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-[11px] font-bold text-sky-800 hover:bg-sky-100 disabled:opacity-50"
+                          >
+                            <Download className="h-3 w-3" />
+                            {downloadingId === order.id ? 'Downloading…' : 'Download'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -173,6 +186,44 @@ export const UploadedReportsView: React.FC<Props> = ({
           onPageSizeChange={pagination.setPageSize}
         />
       </div>
+
+      {previewOrder?.externalReport && (
+        <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
+          <div className="my-8 w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900">Uploaded signed report</h2>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {previewOrder.accessionNumber} · {previewOrder.examName} ·{' '}
+                  {patients.find((item) => item.id === previewOrder.patientId)
+                    ? `${patients.find((item) => item.id === previewOrder.patientId)?.firstName} ${patients.find((item) => item.id === previewOrder.patientId)?.lastName}`
+                    : 'Patient'}
+                </p>
+                <p className="mt-0.5 text-[10px] text-slate-500">
+                  Uploaded by {previewOrder.externalReport.uploadedBy} ·{' '}
+                  {new Date(previewOrder.externalReport.uploadedAt).toLocaleString()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewOrderId(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Close uploaded report preview"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-4 sm:p-5">
+              <ExternalDocumentPreview
+                fileId={previewOrder.externalReport.fileId}
+                fileName={previewOrder.externalReport.originalName}
+                mimeType={previewOrder.externalReport.mimeType}
+                heightClass="h-[65vh]"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

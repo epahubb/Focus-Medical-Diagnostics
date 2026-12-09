@@ -1151,7 +1151,7 @@ export const LoginPage: React.FC = () => {
         <span aria-hidden="true"> · </span>
         <span>Ghana Data Protection Act (Act 843)</span>
         <span aria-hidden="true"> · </span>
-        <span className="font-semibold">Developed by Epahubb Consult</span>
+        <span className="font-semibold">System developed by Epahubb Consult</span>
         <span aria-hidden="true"> · </span>
         <a href="https://epahubb.com" className="font-semibold underline-offset-2 hover:underline">
           epahubb.com

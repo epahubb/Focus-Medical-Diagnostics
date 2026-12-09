@@ -417,7 +417,10 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                 </div>
 
                 <footer className="flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-[6mm] py-[2mm] text-[6px] font-medium text-slate-500">
-                  <span>System-generated receipt · {header.name} · Keep this receipt for your records.</span>
+                  <span>
+                    System-generated receipt · {header.name} · System developed by Epahubb Consult ·
+                    +233 570 364 383
+                  </span>
                   <span className="shrink-0 font-mono font-bold uppercase">{verificationCode}</span>
                 </footer>
               </div>
@@ -603,6 +606,9 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
 
                 <p className="mt-3 border-t border-slate-100 pt-2 text-center text-[6.5px] font-medium text-slate-400">
                   System-generated document · {header.name} · Keep this invoice for your records.
+                </p>
+                <p className="mt-1 text-center text-[6px] font-semibold uppercase tracking-[0.1em] text-slate-400">
+                  System developed by Epahubb Consult · +233 570 364 383
                 </p>
               </div>
             )}

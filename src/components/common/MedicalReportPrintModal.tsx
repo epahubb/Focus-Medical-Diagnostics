@@ -16,6 +16,8 @@ import { LabOrder, RadiologyOrder, Patient, Prescription, Tenant } from '../../t
 import { useApp } from '../../context/AppContext';
 import { QrCodeSvg } from './QrCodeSvg';
 import { ReportVerificationModal } from './ReportVerificationModal';
+import { ExternalDocumentPreview } from './ExternalDocumentPreview';
+import { downloadPrivateDocument } from '../../utils/documentDownload';
 import {
   buildReportVerificationCode,
   buildReportVerificationUrl,
@@ -108,6 +110,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
   const { availableUsers, authenticatedUser, currentUser, systemBranding } = useApp();
   const [showVerifyTool, setShowVerifyTool] = useState(false);
   const [includeLetterhead, setIncludeLetterhead] = useState(true);
+  const [downloadingExternal, setDownloadingExternal] = useState(false);
 
   const staffPool = useMemo(
     () => (availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser]),
@@ -270,6 +273,8 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
   const clinicalSummary =
     labOrder?.clinicalIndication || radiologyOrder?.clinicalHistory || prescription?.diagnosis;
 
+  const externalReport = type === 'radiology' ? radiologyOrder?.externalReport : undefined;
+
   const downloadReport = (withLetterhead: boolean) => {
     flushSync(() => setIncludeLetterhead(withLetterhead));
     const previousTitle = document.title;
@@ -331,6 +336,24 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 <QrCode className="h-4 w-4" />
                 Verify
               </button>
+              {externalReport && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setDownloadingExternal(true);
+                    await downloadPrivateDocument(
+                      externalReport.fileId,
+                      externalReport.originalName
+                    );
+                    setDownloadingExternal(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-sky-500"
+                  title="Download the original signed report uploaded by the reporting clinician"
+                >
+                  <Download className="h-4 w-4" />
+                  {downloadingExternal ? 'Saving…' : 'Signed report'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => downloadReport(true)}
@@ -362,11 +385,21 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
           <div className="no-print flex items-start gap-2 border-b border-slate-800 bg-slate-950 px-4 py-1.5 text-[10px] leading-snug text-slate-400 sm:px-6">
             <Info className="mt-0.5 h-3 w-3 shrink-0 text-teal-400" />
             <span>
-              Both download options open your browser&apos;s print dialog — choose{' '}
-              <strong className="text-slate-200">Save as PDF</strong> to keep a signed, printable
-              copy. Use <strong className="text-slate-200">with letterhead</strong> for official
-              copies and <strong className="text-slate-200">without letterhead</strong> when the
-              facility header is supplied separately.
+              {externalReport ? (
+                <>
+                  This accession includes an uploaded signed report. Use{' '}
+                  <strong className="text-slate-200">Signed report</strong> for the original
+                  document, or the letterhead options below for a printable cover sheet.
+                </>
+              ) : (
+                <>
+                  Both download options open your browser&apos;s print dialog — choose{' '}
+                  <strong className="text-slate-200">Save as PDF</strong> to keep a signed, printable
+                  copy. Use <strong className="text-slate-200">with letterhead</strong> for official
+                  copies and <strong className="text-slate-200">without letterhead</strong> when the
+                  facility header is supplied separately.
+                </>
+              )}
             </span>
           </div>
 
@@ -499,6 +532,35 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               </section>
             )}
 
+            {externalReport && (
+              <section className="mt-4 break-inside-avoid border border-sky-300 bg-sky-50 px-3 py-2">
+                <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-sky-800">
+                  External signed report
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-800">
+                  This radiology report was uploaded as a signed external document by{' '}
+                  <strong>{externalReport.uploadedBy}</strong> on{' '}
+                  {new Date(externalReport.uploadedAt).toLocaleString()}. The original signed
+                  document is the authoritative report and is attached to this accession.
+                </p>
+                <div className="mt-1 font-mono text-[9px] text-slate-600">
+                  {externalReport.originalName} ·{' '}
+                  {(externalReport.sizeBytes / 1024).toFixed(0)} KB
+                </div>
+              </section>
+            )}
+
+            {externalReport && (
+              <div className="no-print mt-3">
+                <ExternalDocumentPreview
+                  fileId={externalReport.fileId}
+                  fileName={externalReport.originalName}
+                  mimeType={externalReport.mimeType}
+                  heightClass="h-[560px]"
+                />
+              </div>
+            )}
+
             {clinicalSummary && (
               <section className="mt-4 break-inside-avoid border-l-2 border-[#0f2744] bg-slate-50 px-3 py-2">
                 <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
@@ -605,7 +667,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             )}
 
             {/* Radiology content */}
-            {type === 'radiology' && radiologyOrder && (
+            {type === 'radiology' && radiologyOrder && !externalReport && (
               <section className="mt-5 space-y-3.5 text-[11px] leading-relaxed">
                 <div className="border-b border-slate-300 pb-1.5">
                   <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
@@ -789,6 +851,9 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
               <span>Confidential clinical record · authorised recipients only</span>
               <span>Electronically verified · {verificationCode}</span>
+            </div>
+            <div className="mt-1 text-center text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+              System developed by Epahubb Consult · +233 570 364 383
             </div>
           </div>
         </div>

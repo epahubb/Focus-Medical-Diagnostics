@@ -903,7 +903,7 @@ export const FacilityDirectPortalModal: React.FC = () => {
             {facility?.code && <span className="text-slate-400 font-mono">({facility.code})</span>}
           </div>
           <div className="text-slate-300 text-[11px] sm:text-xs font-medium">
-            Developed by <strong className="text-teal-300">Epahubb Consult</strong> ·{' '}
+            System developed by <strong className="text-teal-300">Epahubb Consult</strong> ·{' '}
             <a href="https://epahubb.com" className="underline-offset-2 hover:underline">
               epahubb.com
             </a>{' '}

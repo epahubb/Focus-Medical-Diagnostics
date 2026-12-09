@@ -1346,7 +1346,7 @@ export const MarketingSite: React.FC<MarketingSiteProps> = ({ onStaffLogin }) =>
 
           <div className="flex flex-col gap-2 border-t border-white/10 py-6 text-[10px] text-white/40 sm:flex-row sm:items-center sm:justify-between">
             <span>© {year} Focus Medical Diagnostics. All rights reserved.</span>
-            <span>Developed by Epahubb Consult · epahubb.com · {contact.phone}</span>
+            <span>System developed by Epahubb Consult · epahubb.com · +233 570 364 383</span>
           </div>
         </div>
       </footer>
