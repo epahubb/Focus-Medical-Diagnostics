@@ -75,6 +75,28 @@ export const RadiologyWorkspace: React.FC<{
     navigationItems.find((item) => item.id === activeMenu)?.label ||
     getRadiologyMenuLabel(activeRole, activeMenu);
 
+  const isReceptionWorkspace = activeRole === 'rad_reception';
+  const isClinicalWorkspace = ['radiographer', 'radiologist', 'sonographer', 'sono_technician'].includes(
+    activeRole
+  );
+  const portalTheme: 'reception' | 'clinical' | 'default' = isReceptionWorkspace
+    ? 'reception'
+    : isClinicalWorkspace
+    ? 'clinical'
+    : 'default';
+  const portalShellClass =
+    portalTheme === 'reception'
+      ? 'bg-[#FFF8F1] border-orange-100'
+      : portalTheme === 'clinical'
+      ? 'bg-[#F5F3FF] border-indigo-100'
+      : 'bg-white border-slate-200/80';
+  const stageClass =
+    portalTheme === 'reception'
+      ? 'bg-[#FFF7ED]'
+      : portalTheme === 'clinical'
+      ? 'bg-[#F6F4FF]'
+      : 'bg-[#F6F8FC]';
+
   if (allowedRoles.length === 0) {
     return (
       <div className="flex min-h-[70vh] items-center justify-center px-4">
@@ -141,7 +163,7 @@ export const RadiologyWorkspace: React.FC<{
         </div>
       )}
 
-      <div className="tc-portal bg-white dark:bg-[#131924] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-x-clip flex flex-col lg:flex-row min-h-[calc(100vh-110px)]">
+      <div className={`tc-portal ${portalShellClass} dark:bg-[#131924] rounded-2xl border shadow-xs overflow-x-clip flex flex-col lg:flex-row min-h-[calc(100vh-110px)]`}>
       {!desktopSidebarHidden && (
         <RadiologySidebar
 
@@ -150,6 +172,7 @@ export const RadiologyWorkspace: React.FC<{
           mobileOpen={mobileSidebarOpen}
           onCloseMobile={() => setMobileSidebarOpen(false)}
           onSwitchWorkspace={onSwitchWorkspace}
+          theme={portalTheme}
         />
       )}
 
@@ -163,13 +186,14 @@ export const RadiologyWorkspace: React.FC<{
             mobileOpen={mobileSidebarOpen}
             onCloseMobile={() => setMobileSidebarOpen(false)}
             onSwitchWorkspace={onSwitchWorkspace}
+            theme={portalTheme}
           />
         </div>
       )}
 
       {/* Main Content Stage (Zero Top Navigation Menus) */}
       <div
-        className="tc-stage flex-1 min-w-0 bg-[#F6F8FC] dark:bg-[#0F141E] flex flex-col"
+        className={`tc-stage flex-1 min-w-0 ${stageClass} dark:bg-[#0F141E] flex flex-col`}
         style={
           systemBranding.facilityPortalBgUrl
             ? {

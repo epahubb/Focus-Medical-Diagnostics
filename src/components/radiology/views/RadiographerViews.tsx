@@ -9,7 +9,7 @@ import {
 import { RadiologyNavMenu } from '../../../types/radiology';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
-import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { ClinicalWorkspaceDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { TableToolbar } from '../../common/TableToolbar';
@@ -99,12 +99,7 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
   }
 
   if (menu === 'tech_dashboard') {
-    return (
-      <RadiologyOverviewDashboard
-        title="Radiographer Acquisition Console"
-        subtitle="DICOM Modality Worklist (CT, MRI, X-Ray, DR, Mammography, Fluoroscopy, DEXA), patient positioning, and study assignment."
-      />
-    );
+    return <ClinicalWorkspaceDashboardView />;
   }
 
   if (menu === 'tech_acquisition' || menu === 'tech_uploads') {

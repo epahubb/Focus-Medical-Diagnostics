@@ -343,6 +343,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [pregnancyStatus, setPregnancyStatus] = useState<RadiologyPregnancyStatus | ''>('');
   const [contrastReadiness, setContrastReadiness] = useState<RadiologyContrastReadiness | ''>('');
   const [duplicateAcknowledged, setDuplicateAcknowledged] = useState(false);
+  const [discountAmount, setDiscountAmount] = useState('');
 
   const [search, setSearch] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>('all');
@@ -455,6 +456,9 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         (examQuantities[exam.id] || 1),
     0
   );
+  const invoiceSubtotal = Number((selectedExamTotal + selectedLabTotal).toFixed(2));
+  const discountValue = Math.min(invoiceSubtotal, Math.max(0, Number(discountAmount) || 0));
+  const invoiceTotal = Number(Math.max(0, invoiceSubtotal - discountValue).toFixed(2));
   const selectedReferrer =
     referringPhysicianOptions.find((option) => option.value === referringPhysicianValue) || null;
 
@@ -567,6 +571,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     setPregnancyStatus('');
     setContrastReadiness(selectedExams.some((exam) => exam.contrastRequired) ? '' : 'not_required');
     setDuplicateAcknowledged(false);
+    setDiscountAmount('');
     setLinkedReferralId(null);
     setLinkedReferralNumber('');
     setLinkedReferralPhysicianUserId('');
@@ -795,7 +800,9 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       });
     });
 
-    const invoice = createCombinedInvoice(selectedPatient.id, invoiceItems);
+    const invoice = createCombinedInvoice(selectedPatient.id, invoiceItems, {
+      discount: discountValue
+    });
 
     const createdImaging = selectedExams
       .map((exam) =>
@@ -1875,6 +1882,41 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                     </div>
                   </div>
                 </div>
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+                  <label className="rounded-xl border border-slate-200 bg-white p-3">
+                    <span className="block text-[10px] font-bold uppercase text-slate-400">
+                      Discount ({currentTenant.currency})
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={invoiceSubtotal}
+                      step="0.01"
+                      value={discountAmount}
+                      onChange={(event) => setDiscountAmount(event.target.value)}
+                      placeholder="0.00"
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-sm font-bold text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                    />
+                  </label>
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Subtotal</div>
+                    <div className="mt-1 font-mono text-sm font-bold text-slate-900">
+                      {currentTenant.currency} {invoiceSubtotal.toFixed(2)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                    <div className="text-[10px] font-bold uppercase text-emerald-700">Total payable</div>
+                    <div className="mt-1 font-mono text-sm font-bold text-emerald-900">
+                      {currentTenant.currency} {invoiceTotal.toFixed(2)}
+                    </div>
+                  </div>
+                </div>
+                {discountValue > 0 && (
+                  <p className="text-[10px] font-semibold text-emerald-700">
+                    Discount of {currentTenant.currency} {discountValue.toFixed(2)} will be applied to the
+                    consolidated invoice.
+                  </p>
+                )}
                 <div className="space-y-2">
                   {eligibility.checks.map((check) => (
                     <div

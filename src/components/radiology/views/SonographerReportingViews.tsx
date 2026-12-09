@@ -3,7 +3,7 @@ import type { RadiologyNavMenu } from '../../../types/radiology';
 import { RadiologistViews } from './RadiologistViews';
 import { RadiologistWorklist } from './RadiologistWorklist';
 import { RadiologistReportHistory } from './RadiologistReportHistory';
-import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { ClinicalWorkspaceDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 
 interface Props {
@@ -17,12 +17,7 @@ interface Props {
  */
 export const SonographerReportingViews: React.FC<Props> = ({ menu }) => {
   if (menu === 'rad_dashboard') {
-    return (
-      <RadiologyOverviewDashboard
-        title="Sonographer Reporting Console"
-        subtitle="Assigned ultrasound studies, structured reporting, report verification and versioned history."
-      />
-    );
+    return <ClinicalWorkspaceDashboardView />;
   }
   if (menu === 'rad_worklist') {
     return (

@@ -4,7 +4,7 @@ import type { RadiologyNavMenu } from '../../../types/radiology';
 import type { Patient, RadiologyExamItem, RadiologyOrder } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
-import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { ReceptionDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { ReceptionPatientRegistryView } from './ReceptionPatientRegistryView';
 import { ReceptionServiceRequestsView } from './ReceptionServiceRequestsView';
@@ -304,12 +304,7 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
   }
 
   if (menu === 'rec_dashboard') {
-    return (
-      <RadiologyOverviewDashboard
-        title="Radiology Reception & Scheduling"
-        subtitle="Patient registration, imaging examination requests, preparation instructions, appointment slots, and arrival check-ins."
-      />
-    );
+    return <ReceptionDashboardView />;
   }
 
   if (menu === 'rec_register' || menu === 'rec_patients') {

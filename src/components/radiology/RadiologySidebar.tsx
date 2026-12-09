@@ -20,6 +20,7 @@ interface RadiologySidebarProps {
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
   onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
+  theme?: 'reception' | 'clinical' | 'default';
 }
 
 export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
@@ -27,7 +28,8 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   onSearchChange,
   mobileOpen = false,
   onCloseMobile,
-  onSwitchWorkspace
+  onSwitchWorkspace,
+  theme = 'default'
 }) => {
   const {
     currentTenant,
@@ -53,6 +55,34 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   } = useLaboratory();
 
   const activeUser = authenticatedUser || currentUser;
+  const sidebarBg =
+    theme === 'reception'
+      ? 'bg-[#FFFBF6] border-orange-100'
+      : theme === 'clinical'
+      ? 'bg-[#FBFAFF] border-indigo-100'
+      : 'bg-white border-slate-200/80';
+  const accentBg =
+    theme === 'reception' ? 'bg-[#F97316]' : theme === 'clinical' ? 'bg-[#6366F1]' : 'bg-[#2589FF]';
+  const accentText =
+    theme === 'reception' ? 'text-[#EA580C]' : theme === 'clinical' ? 'text-[#4F46E5]' : 'text-[#2589FF]';
+  const accentShadow =
+    theme === 'reception'
+      ? 'shadow-[0_6px_16px_-4px_rgba(249,115,22,0.45)]'
+      : theme === 'clinical'
+      ? 'shadow-[0_6px_16px_-4px_rgba(99,102,241,0.45)]'
+      : 'shadow-[0_6px_16px_-4px_rgba(37,137,255,0.45)]';
+  const accentButtonShadow =
+    theme === 'reception'
+      ? 'shadow-[0_6px_14px_-4px_rgba(249,115,22,0.5)] hover:bg-[#EA580C]'
+      : theme === 'clinical'
+      ? 'shadow-[0_6px_14px_-4px_rgba(99,102,241,0.5)] hover:bg-[#4F46E5]'
+      : 'shadow-[0_6px_14px_-4px_rgba(37,137,255,0.5)] hover:bg-blue-600';
+  const searchFocus =
+    theme === 'reception'
+      ? 'focus:border-[#F97316]'
+      : theme === 'clinical'
+      ? 'focus:border-[#6366F1]'
+      : 'focus:border-[#2589FF]';
 
   const tenantOrders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
   const scheduledCount = tenantOrders.filter((o) => o.status === 'scheduled' || o.status === 'checked_in').length;
@@ -147,8 +177,8 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
         }}
         className={`group flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-semibold transition-all duration-150 cursor-pointer ${
           isActive
-            ? 'bg-[#2589FF] text-white shadow-[0_6px_16px_-4px_rgba(37,137,255,0.45)]'
-            : 'text-slate-600 hover:bg-slate-50/90 hover:text-slate-900'
+            ? `${accentBg} text-white ${accentShadow}`
+            : 'text-slate-600 hover:bg-white/80 hover:text-slate-900'
         }`}
       >
         <span className="flex items-center gap-2.5 truncate">
@@ -227,7 +257,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     <aside
       className={`${
         mobileOpen ? 'flex' : 'hidden'
-      } lg:flex flex-col justify-between w-full lg:w-64 shrink-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto bg-white dark:bg-[#131924] border-b lg:border-b-0 lg:border-r border-slate-200/80 dark:border-slate-800 p-5 gap-5`}
+      } lg:flex flex-col justify-between w-full lg:w-64 shrink-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto ${sidebarBg} dark:bg-[#131924] border-b lg:border-b-0 lg:border-r dark:border-slate-800 p-5 gap-5`}
     >
       <div className="space-y-4">
         {/* Sidebar Brand Header (Replaces Top Navbar) */}
@@ -240,7 +270,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
                 className="w-9 h-9 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0"
               />
             ) : (
-              <div className="w-9 h-9 rounded-xl bg-[#2589FF] text-white flex items-center justify-center shrink-0">
+              <div className={`w-9 h-9 rounded-xl ${accentBg} text-white flex items-center justify-center shrink-0`}>
                 <ScanLine className="w-4 h-4" />
               </div>
             )}
@@ -274,7 +304,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search patients, accessions or studies…"
               aria-label="Search the current workspace"
-              className="w-full rounded-xl border border-slate-200/80 bg-[#F6F8FC] py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:border-[#2589FF] focus:bg-white focus:outline-none"
+              className={`w-full rounded-xl border border-slate-200/80 bg-white/70 py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder-slate-400 ${searchFocus} focus:bg-white focus:outline-none`}
             />
           </div>
         )}
@@ -362,7 +392,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
         {(statPending > 0 || reportingQueueCount > 0 || offlineDevices > 0) && activeUser.role !== 'patient' && (
           <div className="rounded-xl border border-slate-200/80 bg-[#F6F8FC] p-3 space-y-1.5 text-[11px]">
             <div className="flex items-center gap-1.5 font-bold text-slate-700">
-              <Bell className="w-3.5 h-3.5 text-[#2589FF]" />
+              <Bell className={`w-3.5 h-3.5 ${accentText}`} />
               <span>Operational Queue</span>
             </div>
             <div className="flex items-center justify-between text-slate-600">
@@ -383,8 +413,14 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
 
       <div className="space-y-4">
         {canCreateQuickRequest && (
-          <div className="bg-gradient-to-b from-[#F4F9FF] to-[#EBF3FF] border border-blue-100/80 rounded-2xl p-4 text-center space-y-2.5">
-            <div className="w-9 h-9 rounded-full bg-white text-[#2589FF] shadow-xs flex items-center justify-center mx-auto">
+          <div className={`border rounded-2xl p-4 text-center space-y-2.5 ${
+            theme === 'reception'
+              ? 'bg-gradient-to-b from-[#FFF7ED] to-[#FFEDD5] border-orange-100/80'
+              : theme === 'clinical'
+              ? 'bg-gradient-to-b from-[#F5F3FF] to-[#EDE9FE] border-indigo-100/80'
+              : 'bg-gradient-to-b from-[#F4F9FF] to-[#EBF3FF] border-blue-100/80'
+          }`}>
+            <div className={`w-9 h-9 rounded-full bg-white ${accentText} shadow-xs flex items-center justify-center mx-auto`}>
               <Scan className="w-4 h-4" />
             </div>
             <div className="text-xs font-semibold text-slate-700 leading-snug">
@@ -395,7 +431,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
             <button
               type="button"
               onClick={primaryAction}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] py-2 text-xs font-bold text-white shadow-[0_6px_14px_-4px_rgba(37,137,255,0.5)] transition-colors hover:bg-blue-600"
+              className={`flex w-full items-center justify-center gap-1.5 rounded-xl ${accentBg} py-2 text-xs font-bold text-white ${accentButtonShadow} transition-colors`}
             >
               <Plus className="w-3.5 h-3.5" />
               {primaryLabel}

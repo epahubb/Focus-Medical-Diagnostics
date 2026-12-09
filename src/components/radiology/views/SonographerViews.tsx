@@ -4,7 +4,7 @@ import { RadiologyNavMenu } from '../../../types/radiology';
 import { UltrasoundMeasurement } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
-import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { ClinicalWorkspaceDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { TableToolbar } from '../../common/TableToolbar';
@@ -264,12 +264,7 @@ export const SonographyTechnicianViews: React.FC<Props> = ({ menu }) => {
   }
 
   if (menu === 'sono_dashboard') {
-    return (
-      <RadiologyOverviewDashboard
-        title="Sonography Technician Ultrasound Console"
-        subtitle="Manage ultrasound appointments, capture grayscale & Color Doppler images, record biometry, and submit preliminary findings."
-      />
-    );
+    return <ClinicalWorkspaceDashboardView />;
   }
 
   if (menu === 'sono_appointments' || menu === 'sono_worklist') {

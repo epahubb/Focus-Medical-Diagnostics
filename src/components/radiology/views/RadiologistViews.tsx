@@ -24,7 +24,7 @@ const DiagnosticDicomViewer = React.lazy(() =>
 );
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RowAction } from '../../common/RowAction';
-import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
+import { ClinicalWorkspaceDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { RadiologistWorklist } from './RadiologistWorklist';
 import { RadiologistReportHistory } from './RadiologistReportHistory';
@@ -222,12 +222,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
   };
 
   if (menu === 'rad_dashboard') {
-    return (
-      <RadiologyOverviewDashboard
-        title="Radiologist Interpretation Console"
-        subtitle="Prioritised reading worklist, diagnostic DICOM viewer with MPR/comparison, and structured reporting."
-      />
-    );
+    return <ClinicalWorkspaceDashboardView />;
   }
 
   if (menu === 'rad_viewer') {
