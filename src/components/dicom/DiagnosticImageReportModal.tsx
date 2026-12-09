@@ -52,6 +52,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const [imageReadyTick, setImageReadyTick] = useState(0);
   const [showVerifyModal, setShowVerifyModal] = useState(false);
+  const [includeLetterhead, setIncludeLetterhead] = useState(true);
 
   const seriesList = order.dicomSeries || [];
   const [selectedSeriesIdx, setSelectedSeriesIdx] = useState(0);
@@ -153,7 +154,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     ctx.restore();
   }, [order.id, currentSeries, currentSlice, sliceIdx, totalSlices, imageReadyTick]);
 
-  const handleDownloadHtmlReport = async () => {
+  const handleDownloadHtmlReport = async (withLetterhead: boolean) => {
     const findingsText = (order.findings || 'Report pending verification.').replace(/</g, '&lt;');
     const impressionText = (order.impression || 'Awaiting verified diagnostic impression.').replace(/</g, '&lt;');
     const recommendationsText = (order.recommendations || 'Clinical correlation recommended.').replace(/</g, '&lt;');
@@ -167,6 +168,37 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     const radSigImg = radiologist.signatureDataUrl
       ? `<img src="${radiologist.signatureDataUrl}" alt="${radiologist.name}" style="max-height:52px;max-width:210px;object-fit:contain;" />`
       : `<div style="font-family:Georgia,serif;font-style:italic;font-size:18px;font-weight:700;color:#0f2744;">${radiologist.name}</div>`;
+
+    const headerBlock = withLetterhead
+      ? `<div class="header">
+          <div class="brand-row">
+            ${logoBlock}
+            <div>
+              <div class="brand">${header.name}</div>
+              <div class="contact">${header.address}${header.ghanaPostGps ? ` · GPS: ${header.ghanaPostGps}` : ''}<br/>Tel: ${header.phone} · Email: ${header.email}<br/>Accreditation: ${header.accreditationNumber}</div>
+            </div>
+          </div>
+          <div class="ref">
+            <div class="label">Report reference</div>
+            <strong>${order.accessionNumber}</strong><br/>
+            ${order.status === 'verified' ? 'Verified final report' : 'Preliminary report'}
+          </div>
+        </div>`
+      : `<div class="plain-head">
+          <div>
+            <div class="plain-title">Radiology Report</div>
+            <div class="plain-sub">${order.examName} · ${order.modality}</div>
+          </div>
+          <div class="ref">
+            <div class="label">Report reference</div>
+            <strong>${order.accessionNumber}</strong><br/>
+            ${order.status === 'verified' ? 'Verified final report' : 'Preliminary report'}
+          </div>
+        </div>`;
+
+    const footerBrandBlock = withLetterhead
+      ? `<div class="foot">${header.name} · ${header.address} · ${header.phone} · ${header.email}</div>`
+      : `<div class="foot">Confidential clinical record · authorised recipients only · electronically verified</div>`;
 
     let qrSvg = '';
     try {
@@ -189,6 +221,9 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
   .contact { font-size: 10px; color: #475569; margin-top: 4px; line-height: 1.5; }
   .ref { text-align: right; font-size: 10px; color: #475569; white-space: nowrap; }
   .ref strong { color: #0f2744; }
+  .plain-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 18px; border-bottom: 1px solid #94a3b8; padding-bottom: 10px; }
+  .plain-title { font-size: 14px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; color: #0f2744; }
+  .plain-sub { font-size: 10px; color: #64748b; margin-top: 3px; }
   .title { text-align: center; margin: 18px 0 4px; font-size: 13px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase; color: #0f2744; }
   .subtitle { text-align: center; font-size: 10px; color: #64748b; margin-bottom: 14px; }
   .meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid #cbd5e1; margin-bottom: 14px; }
@@ -210,23 +245,10 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
 </style>
 </head>
 <body>
-  <div class="header">
-    <div class="brand-row">
-      ${logoBlock}
-      <div>
-        <div class="brand">${header.name}</div>
-        <div class="contact">${header.address}${header.ghanaPostGps ? ` · GPS: ${header.ghanaPostGps}` : ''}<br/>Tel: ${header.phone} · Email: ${header.email}<br/>Accreditation: ${header.accreditationNumber}</div>
-      </div>
-    </div>
-    <div class="ref">
-      <div class="label">Report reference</div>
-      <strong>${order.accessionNumber}</strong><br/>
-      ${order.status === 'verified' ? 'Verified final report' : 'Preliminary report'}
-    </div>
-  </div>
+  ${headerBlock}
 
-  <div class="title">Radiology Report</div>
-  <div class="subtitle">${order.examName} · ${order.modality}</div>
+  ${withLetterhead ? `<div class="title">Radiology Report</div>
+  <div class="subtitle">${order.examName} · ${order.modality}</div>` : ''}
 
   <div class="meta">
     <div class="cell"><div class="label">Patient name</div><div class="value">${patName}</div></div>
@@ -257,7 +279,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
       <div class="sig-meta">${deliveredAt ? new Date(deliveredAt).toLocaleString() : 'Not recorded'}</div>
     </div>
   </div>
-  <div class="foot">${header.name} · ${header.address} · ${header.phone} · ${header.email}</div>
+  ${footerBrandBlock}
 </body>
 </html>`;
 
@@ -265,7 +287,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `RadiologyReport-${order.accessionNumber}.html`;
+    a.download = `RadiologyReport-${order.accessionNumber}${withLetterhead ? '' : '-plain'}.html`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -341,10 +363,24 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
             </button>
           )}
 
+          <label
+            className="px-2.5 py-1.5 rounded-lg bg-white/10 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer select-none"
+            title="Include the facility letterhead in the downloaded report"
+          >
+            <input
+              type="checkbox"
+              checked={includeLetterhead}
+              onChange={(event) => setIncludeLetterhead(event.target.checked)}
+              className="h-3.5 w-3.5 accent-teal-500"
+            />
+            <span className="hidden sm:inline">Letterhead</span>
+          </label>
+
           <button
             type="button"
-            onClick={handleDownloadHtmlReport}
+            onClick={() => handleDownloadHtmlReport(includeLetterhead)}
             className="px-3 py-1.5 rounded-lg bg-[#0d9488] hover:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            title="Download a self-contained report file that can be opened and printed"
           >
             <Download className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Download</span>

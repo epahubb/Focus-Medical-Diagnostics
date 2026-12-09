@@ -1,5 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { FileCheck2, Mail, MapPin, Phone, Pill, Printer, QrCode, X } from 'lucide-react';
+import { flushSync } from 'react-dom';
+import {
+  Download,
+  FileCheck2,
+  Info,
+  Mail,
+  MapPin,
+  Phone,
+  Pill,
+  Printer,
+  QrCode,
+  X
+} from 'lucide-react';
 import { LabOrder, RadiologyOrder, Patient, Prescription, Tenant } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { QrCodeSvg } from './QrCodeSvg';
@@ -95,6 +107,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 }) => {
   const { availableUsers, authenticatedUser, currentUser, systemBranding } = useApp();
   const [showVerifyTool, setShowVerifyTool] = useState(false);
+  const [includeLetterhead, setIncludeLetterhead] = useState(true);
 
   const staffPool = useMemo(
     () => (availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser]),
@@ -237,13 +250,66 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     prescription?.doctorName ||
     'Attending clinician';
 
+  const reportStatusLabel =
+    type === 'lab'
+      ? labOrder?.status === 'verified' || labOrder?.status === 'delivered'
+        ? 'Final verified report'
+        : 'Preliminary report'
+      : type === 'radiology'
+      ? radiologyOrder?.status === 'verified'
+        ? 'Final signed report'
+        : radiologyOrder?.status === 'reported'
+        ? 'Pending verification'
+        : 'Provisional report'
+      : type === 'pharmacy'
+      ? prescription?.validationStatus === 'verified'
+        ? 'Verified dispensing record'
+        : 'Pending verification'
+      : 'Official payment receipt';
+
   const clinicalSummary =
     labOrder?.clinicalIndication || radiologyOrder?.clinicalHistory || prescription?.diagnosis;
 
+  const downloadReport = (withLetterhead: boolean) => {
+    flushSync(() => setIncludeLetterhead(withLetterhead));
+    const previousTitle = document.title;
+    document.title = `${reportTitle} ${refNumber}${withLetterhead ? '' : ' - plain'}`;
+    window.setTimeout(() => {
+      window.print();
+      window.setTimeout(() => {
+        document.title = previousTitle;
+      }, 900);
+    }, 120);
+  };
+
+  const encounterCells: Array<{ label: string; value: React.ReactNode; mono?: boolean }> = [];
+  if (type === 'lab' && labOrder) {
+    encounterCells.push(
+      { label: 'Specimen type', value: labOrder.specimenType },
+      { label: 'Collected on', value: labOrder.collectedAt ? new Date(labOrder.collectedAt).toLocaleString() : 'Not recorded' },
+      { label: 'Specimen / barcode', value: labOrder.sampleBarcode, mono: true },
+      { label: 'Priority', value: labOrder.priority }
+    );
+  } else if (type === 'radiology' && radiologyOrder) {
+    encounterCells.push(
+      { label: 'Modality', value: radiologyOrder.modality, mono: true },
+      {
+        label: 'Examination date',
+        value: radiologyOrder.acquiredAt
+          ? new Date(radiologyOrder.acquiredAt).toLocaleString()
+          : radiologyOrder.scheduledDate
+          ? new Date(radiologyOrder.scheduledDate).toLocaleDateString()
+          : 'Not recorded'
+      },
+      { label: 'Priority', value: radiologyOrder.priority },
+      { label: 'Laterality', value: radiologyOrder.laterality || 'Not specified' }
+    );
+  }
+
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/75 p-2 backdrop-blur-sm sm:p-4">
-        <div className="my-4 w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:my-8">
+      <div className="report-print-root fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/75 p-2 backdrop-blur-sm sm:p-4">
+        <div className="report-print-card my-4 w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:my-8">
           <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3 text-white sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <span className="shrink-0 rounded-lg bg-teal-500/15 p-2 text-teal-300">
@@ -267,11 +333,21 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               </button>
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => downloadReport(true)}
                 className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-teal-500 sm:text-sm"
+                title="Opens the print dialog. Choose Save as PDF to download the branded report."
               >
-                <Printer className="h-4 w-4" />
-                Print report
+                <Download className="h-4 w-4" />
+                Download with letterhead
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadReport(false)}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                title="Downloads a plain report without facility branding."
+              >
+                <Download className="h-4 w-4" />
+                Without letterhead
               </button>
               <button
                 type="button"
@@ -283,12 +359,23 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               </button>
             </div>
           </div>
+          <div className="no-print flex items-start gap-2 border-b border-slate-800 bg-slate-950 px-4 py-1.5 text-[10px] leading-snug text-slate-400 sm:px-6">
+            <Info className="mt-0.5 h-3 w-3 shrink-0 text-teal-400" />
+            <span>
+              Both download options open your browser&apos;s print dialog — choose{' '}
+              <strong className="text-slate-200">Save as PDF</strong> to keep a signed, printable
+              copy. Use <strong className="text-slate-200">with letterhead</strong> for official
+              copies and <strong className="text-slate-200">without letterhead</strong> when the
+              facility header is supplied separately.
+            </span>
+          </div>
 
           <div
             id="printable-area"
-            className="relative flex min-h-[260mm] flex-col bg-white px-6 py-7 text-slate-900 sm:px-10 sm:py-9"
+            className="clinical-report-sheet relative flex min-h-[260mm] flex-col bg-white px-6 py-7 text-slate-900 sm:px-10 sm:py-9"
           >
             {/* Professional facility letterhead */}
+            {includeLetterhead ? (
             <header className="flex flex-col justify-between gap-4 border-b-2 border-[#0f2744] pb-4 sm:flex-row sm:items-start">
               <div className="flex min-w-0 items-start gap-4">
                 {header.logoUrl ? (
@@ -343,17 +430,40 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 </div>
               </div>
             </header>
+            ) : (
+              <div className="flex items-end justify-between gap-3 border-b border-slate-300 pb-3">
+                <div>
+                  <div className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
+                    Confidential clinical report
+                  </div>
+                  <div className="mt-1 text-[10px] font-medium text-slate-500">{reportSubtitle}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
+                    Reference
+                  </div>
+                  <div className="font-mono text-[11px] font-bold text-slate-900">{refNumber}</div>
+                  <div className="text-[9px] text-slate-500">
+                    Printed {new Date().toLocaleDateString()}
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="mt-5 text-center">
               <h2 className="text-[13px] font-bold uppercase tracking-[0.22em] text-[#0f2744]">
                 {reportTitle}
               </h2>
               <p className="mt-0.5 text-[10px] font-medium text-slate-500">{reportSubtitle}</p>
+              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-slate-50 px-2.5 py-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-600">
+                <FileCheck2 className="h-3 w-3 text-[#0f2744]" />
+                {reportStatusLabel}
+              </div>
             </div>
 
             {/* Patient / encounter summary */}
             {patient && (
-              <section className="mt-4 border border-slate-300">
+              <section className="mt-4 break-inside-avoid border border-slate-300">
                 <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 sm:grid-cols-4">
                   <InfoCell
                     label="Patient name"
@@ -376,8 +486,21 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               </section>
             )}
 
+            {encounterCells.length > 0 && (
+              <section className="mt-3 break-inside-avoid border border-slate-300">
+                <div className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                  {type === 'lab' ? 'Specimen and request details' : 'Examination details'}
+                </div>
+                <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 sm:grid-cols-4">
+                  {encounterCells.map((cell) => (
+                    <InfoCell key={cell.label} label={cell.label} value={cell.value} mono={cell.mono} />
+                  ))}
+                </div>
+              </section>
+            )}
+
             {clinicalSummary && (
-              <section className="mt-4 border-l-2 border-[#0f2744] bg-slate-50 px-3 py-2">
+              <section className="mt-4 break-inside-avoid border-l-2 border-[#0f2744] bg-slate-50 px-3 py-2">
                 <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
                   Clinical indication
                 </div>
@@ -645,7 +768,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             )}
 
             {/* QR verification and reporting clinician */}
-            <footer className="mt-auto grid grid-cols-1 items-end gap-5 border-t-2 border-[#0f2744] pt-4 sm:grid-cols-[auto_1fr]">
+            <footer className="mt-auto grid break-inside-avoid grid-cols-1 items-end gap-5 border-t-2 border-[#0f2744] pt-4 sm:grid-cols-[auto_1fr]">
               <div className="order-2 flex flex-col items-start sm:order-1">
                 <QrCodeSvg value={verificationUrl} size={78} />
                 <div className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
@@ -658,8 +781,14 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               </div>
             </footer>
 
-            <div className="mt-4 border-t border-slate-200 pt-2 text-center text-[8px] text-slate-400">
-              {header.name} · {header.address} · {header.phone} · {header.email}
+            {includeLetterhead && (
+              <div className="mt-4 border-t border-slate-200 pt-2 text-center text-[8px] text-slate-400">
+                {header.name} · {header.address} · {header.phone} · {header.email}
+              </div>
+            )}
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+              <span>Confidential clinical record · authorised recipients only</span>
+              <span>Electronically verified · {verificationCode}</span>
             </div>
           </div>
         </div>

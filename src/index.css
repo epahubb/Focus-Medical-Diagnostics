@@ -293,9 +293,36 @@ html.dark .tc-portal .tc-stage {
 }
 
 /* Medical Print Styling for verified diagnostic reports and POS receipts */
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
 @media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
   body * {
     visibility: hidden;
+  }
+  .report-print-root {
+    position: static !important;
+    display: block !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: none !important;
+    backdrop-filter: none !important;
+  }
+  .report-print-card {
+    max-width: none !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
   }
   #printable-area, #printable-area * {
     visibility: visible;
@@ -311,6 +338,23 @@ html.dark .tc-portal .tc-stage {
     color: black;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+  .clinical-report-sheet {
+    min-height: 297mm;
+    padding: 12mm 14mm !important;
+  }
+  #printable-area table {
+    page-break-inside: auto;
+  }
+  #printable-area tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+  #printable-area thead {
+    display: table-header-group;
+  }
+  #printable-area tfoot {
+    display: table-footer-group;
   }
   .no-print {
     display: none !important;
