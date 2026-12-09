@@ -127,6 +127,11 @@ export const ExternalDocumentPreview: React.FC<Props> = ({
           </div>
         )}
       </div>
+      {!loading && !error && url && isPdf && (
+        <div className="border-t border-slate-200 bg-white px-3 py-1.5 text-[9px] font-medium text-slate-500">
+          If your browser blocks the preview, use Open or Download above.
+        </div>
+      )}
     </div>
   );
 };

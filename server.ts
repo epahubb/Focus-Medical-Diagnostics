@@ -66,7 +66,7 @@ function buildHelmetOptions(): Parameters<typeof helmet>[0] {
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
         connectSrc,
-        frameSrc: ["'self'", 'https://checkout.paystack.com'],
+        frameSrc: ["'self'", 'blob:', 'https://checkout.paystack.com'],
         mediaSrc: ["'self'", 'blob:', 'data:'],
         manifestSrc: ["'self'"],
         workerSrc: ["'self'", 'blob:'],
