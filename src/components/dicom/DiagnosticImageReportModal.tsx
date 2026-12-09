@@ -22,6 +22,7 @@ import { useApp } from '../../context/AppContext';
 import { drawAnatomicalSlice, RenderPlane } from './dicomRenderEngine';
 import { QrCodeSvg } from '../common/QrCodeSvg';
 import { ReportVerificationModal } from '../common/ReportVerificationModal';
+import { MedicalReportPrintModal } from '../common/MedicalReportPrintModal';
 import {
   buildReportVerificationCode,
   buildReportVerificationUrl,
@@ -47,11 +48,12 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
   onPrintReport,
   embedded = false
 }) => {
-  const { availableUsers, authenticatedUser, currentUser } = useApp();
+  const { availableUsers, authenticatedUser, currentUser, currentTenant } = useApp();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const [imageReadyTick, setImageReadyTick] = useState(0);
   const [showVerifyModal, setShowVerifyModal] = useState(false);
+  const [showA4Report, setShowA4Report] = useState(false);
   const [includeLetterhead, setIncludeLetterhead] = useState(true);
 
   const seriesList = order.dicomSeries || [];
@@ -257,6 +259,10 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     <div class="cell"><div class="label">Age / sex</div><div class="value">${patient?.age ?? '—'} yrs · ${patient?.gender || '—'}</div></div>
     <div class="cell"><div class="label">Referred by</div><div class="value">${order.referringDoctor || '—'}</div></div>
     <div class="cell"><div class="label">Date delivered</div><div class="value">${deliveredAt ? new Date(deliveredAt).toLocaleString() : 'Not recorded'}</div></div>
+    <div class="cell"><div class="label">Modality</div><div class="value">${order.modality}</div></div>
+    <div class="cell"><div class="label">Examination date</div><div class="value">${order.acquiredAt ? new Date(order.acquiredAt).toLocaleString() : order.scheduledDate ? new Date(order.scheduledDate).toLocaleDateString() : 'Not recorded'}</div></div>
+    <div class="cell"><div class="label">Priority</div><div class="value">${order.priority}</div></div>
+    <div class="cell"><div class="label">Laterality</div><div class="value">${order.laterality || 'Not specified'}</div></div>
   </div>
 
   ${order.clinicalHistory ? `<div class="section"><h3>Clinical indication</h3><div class="box">${order.clinicalHistory.replace(/</g, '&lt;')}</div></div>` : ''}
@@ -352,16 +358,15 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
             <span className="hidden sm:inline">Verify QR</span>
           </button>
 
-          {onPrintReport && (
-            <button
-              type="button"
-              onClick={onPrintReport}
-              className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Print Report</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => (onPrintReport ? onPrintReport() : setShowA4Report(true))}
+            className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            title="Open the signed A4 report with download and QR verification options"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">A4 report</span>
+          </button>
 
           <label
             className="px-2.5 py-1.5 rounded-lg bg-white/10 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer select-none"
@@ -689,6 +694,15 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
             onClose={() => setShowVerifyModal(false)}
           />
         )}
+        {showA4Report && (tenant || currentTenant) && (
+          <MedicalReportPrintModal
+            type="radiology"
+            tenant={tenant || currentTenant}
+            patient={patient}
+            radiologyOrder={order}
+            onClose={() => setShowA4Report(false)}
+          />
+        )}
       </>
     );
   }
@@ -707,6 +721,15 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
         <ReportVerificationModal
           initialCode={verificationCode}
           onClose={() => setShowVerifyModal(false)}
+        />
+      )}
+      {showA4Report && (tenant || currentTenant) && (
+        <MedicalReportPrintModal
+          type="radiology"
+          tenant={tenant || currentTenant}
+          patient={patient}
+          radiologyOrder={order}
+          onClose={() => setShowA4Report(false)}
         />
       )}
     </>
