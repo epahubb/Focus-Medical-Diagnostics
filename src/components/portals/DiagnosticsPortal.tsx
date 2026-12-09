@@ -5,7 +5,7 @@ import { RadiologyProvider } from '../../context/RadiologyContext';
 import { StaffCompensationProvider } from '../../context/StaffCompensationContext';
 import { RadiologyPortalContent } from './RadiologyPortal';
 import { LaboratoryPortalContent } from './LaboratoryPortal';
-import { GlobalMessageCenter } from '../common/GlobalMessageCenter';
+import { GlobalAlertModal } from '../common/GlobalAlertModal';
 
 type Workspace = 'radiology' | 'laboratory';
 
@@ -98,7 +98,7 @@ const DiagnosticsProviders: React.FC<{ children: React.ReactNode }> = ({ childre
     <LaboratoryProvider>
       <StaffCompensationProvider>
         {children}
-        <GlobalMessageCenter />
+        <GlobalAlertModal />
       </StaffCompensationProvider>
     </LaboratoryProvider>
   </RadiologyProvider>
