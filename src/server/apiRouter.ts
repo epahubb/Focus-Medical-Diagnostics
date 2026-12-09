@@ -210,6 +210,7 @@ import {
 import type { StaffSalaryPayment } from '../types/staffCompensation.ts';
 import { parseAgeEvidence } from './age.ts';
 import { buildReportVerificationCode } from '../utils/reportSecurity.ts';
+import { isProtectedFromImpersonation } from '../utils/impersonation.ts';
 import {
   closeAccountingPeriod,
   createLedgerAccount,
@@ -4551,8 +4552,8 @@ apiRouter.post('/auth/impersonate', async (req: Request, res: Response) => {
       res.status(404).json({ error: 'Target user account not found.' });
       return;
     }
-    if (target.status === 'suspended') {
-      res.status(400).json({ error: 'Cannot impersonate a suspended user account.' });
+    if (target.status === 'suspended' || target.status === 'deleted') {
+      res.status(400).json({ error: 'Cannot impersonate a suspended or deleted user account.' });
       return;
     }
     const reason = asTrimmedString(req.body?.reason, 300);
@@ -4566,12 +4567,25 @@ apiRouter.post('/auth/impersonate', async (req: Request, res: Response) => {
       return;
     }
 
-    // Strict facility isolation: a platform super administrator may switch to
-    // any facility account, but never to another platform owner account.
-    if (actor.role === 'super_admin' && target.role === 'super_admin' && target.id !== actor.id) {
-      res.status(403).json({
-        error: 'Switching between Platform Super Administrator accounts is not permitted.'
+    // The Platform Super Administrator account is never impersonable by anyone,
+    // including another platform owner.
+    if (isProtectedFromImpersonation(target)) {
+      await db.insert(auditLogs).values({
+        id: `log-imp-blocked-${crypto.randomUUID()}`,
+        tenantId: target.tenantId,
+        userName: actor.name,
+        role: actor.designation || actor.role,
+        module: 'Security & Impersonation',
+        action: 'Blocked Super Administrator Impersonation Attempt',
+        details: `${actor.name} (${actor.role}) attempted to impersonate protected account ${target.name} (${target.role}, ${target.email}). Reason supplied: ${reason}.`,
+        timestamp: new Date().toISOString()
       });
+      sendError(
+        res,
+        403,
+        'The Platform Super Administrator account cannot be impersonated by anyone.',
+        'super_admin_impersonation_forbidden'
+      );
       return;
     }
 

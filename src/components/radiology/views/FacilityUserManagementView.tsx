@@ -727,6 +727,8 @@ export const FacilityUserManagementView: React.FC = () => {
                     canSwitchAccounts &&
                     !isSelf &&
                     user.status !== 'suspended' &&
+                    user.role !== 'super_admin' &&
+                    user.role !== 'platform_support' &&
                     !platformAccount;
                   return (
                     <tr

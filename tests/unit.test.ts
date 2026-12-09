@@ -617,6 +617,14 @@ test('report signing detects payload tampering and ignores client hashes', async
   assert.equal((await verifyDocumentSync(payload, 'DEADBEEF')).valid, false);
 });
 
+test('the platform super administrator can never be impersonated', async () => {
+  const { isProtectedFromImpersonation } = await import('../src/utils/impersonation.ts');
+  assert.equal(isProtectedFromImpersonation({ role: 'super_admin' }), true);
+  assert.equal(isProtectedFromImpersonation({ role: 'org_admin' }), false);
+  assert.equal(isProtectedFromImpersonation({ role: 'receptionist' }), false);
+  assert.equal(isProtectedFromImpersonation(null), false);
+});
+
 test('verification codes are high entropy and not derived from references', async () => {
   const { buildVerificationCode } = await import('../src/server/reportSigning.ts');
   const codes = new Set(Array.from({ length: 200 }, () => buildVerificationCode('LAB')));

@@ -7,6 +7,7 @@ import type { ImpersonatedByInfo, User, UserRole } from '../types/index.ts';
 import { config } from './config.ts';
 import { sha256Hex } from './security.ts';
 import { updateRequestContext } from './requestContext.ts';
+import { isProtectedFromImpersonation } from '../utils/impersonation.ts';
 
 export const SESSION_COOKIE_NAME = config.cookie.name;
 
@@ -381,6 +382,13 @@ export async function getAuthenticatedSessionContext(
   }
 
   if (match.user.status === 'suspended' || match.user.status === 'deleted') {
+    await db.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
+    return null;
+  }
+
+  // An impersonated session must never act as the Platform Super Administrator.
+  // This also covers a target who is promoted after the impersonation began.
+  if (match.session.impersonatorUserId && isProtectedFromImpersonation(match.user)) {
     await db.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
     return null;
   }
