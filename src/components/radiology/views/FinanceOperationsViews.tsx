@@ -125,7 +125,11 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   const canAdministerFinance = ['super_admin', 'org_admin'].includes(activeUser.role);
   const currency = currentTenant.currency;
   const tenantInvoices = invoices.filter(
-    (invoice) => invoice.tenantId === currentTenant.id && invoice.items.some((item) => item.module === 'radiology')
+    (invoice) =>
+      invoice.tenantId === currentTenant.id &&
+      invoice.items.some(
+        (item) => item.module === 'radiology' || item.module === 'lab' || item.module === 'pharmacy'
+      )
   );
   const tenantPayments = useMemo(
     () =>
@@ -184,10 +188,16 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
-    if (menu === 'fin_referral_commissions') {
+    if (
+      menu === 'fin_referral_commissions' ||
+      menu === 'cash_pending' ||
+      menu === 'cash_dashboard' ||
+      menu === 'cash_received'
+    ) {
+      // Pull the shared ledger so invoices raised at another desk appear here.
       void refreshBootstrap();
     }
-    // Refresh once when the commission ledger is opened.
+    // Refresh once when a finance or cash ledger is opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [menu]);
 
@@ -708,7 +718,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
       <div className="space-y-5">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Clock className="h-5 w-5 text-[#2589FF]" /> Pending Payments</h2>
-          <p className="text-xs text-slate-500">Outstanding radiology balances awaiting collection.</p>
+          <p className="text-xs text-slate-500">Outstanding diagnostic balances awaiting collection, including laboratory and imaging invoices.</p>
         </div>
         <TableSummaryCards
           cards={[

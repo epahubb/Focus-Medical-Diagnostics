@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   FlaskConical,
-  Info,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -51,9 +49,7 @@ export const LaboratoryWorkspace: React.FC<{
     activeMenu,
     setActiveRole,
     setActiveMenu,
-    allowedRoles,
-    toasts,
-    dismissToast
+    allowedRoles
   } = useLaboratory();
 
   const [globalSearch, setGlobalSearch] = useState('');
@@ -268,48 +264,6 @@ export const LaboratoryWorkspace: React.FC<{
             )}
           </div>
         </div>
-
-        {toasts.length > 0 && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="no-print fixed bottom-4 left-4 right-4 z-50 space-y-2 sm:left-auto sm:w-full sm:max-w-sm"
-          >
-            {toasts.map((toast) => (
-              <div
-                key={toast.id}
-                className={`p-3.5 rounded-xl border shadow-lg flex items-start justify-between gap-2 text-xs font-semibold ${
-                  toast.type === 'success'
-                    ? 'bg-emerald-950 text-emerald-50 border-emerald-800'
-                    : toast.type === 'error'
-                    ? 'bg-rose-950 text-rose-50 border-rose-800'
-                    : toast.type === 'warning'
-                    ? 'bg-amber-950 text-amber-50 border-amber-800'
-                    : 'bg-slate-900 text-white border-slate-700'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  {toast.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  ) : toast.type === 'warning' || toast.type === 'error' ? (
-                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                  ) : (
-                    <Info className="w-4 h-4 text-sky-400 shrink-0" />
-                  )}
-                  <span>{toast.text}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => dismissToast(toast.id)}
-                  className="opacity-70 hover:opacity-100"
-                  aria-label="Dismiss notification"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     </>
   );

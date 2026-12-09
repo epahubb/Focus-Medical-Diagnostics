@@ -5,6 +5,7 @@ import { RadiologyProvider } from '../../context/RadiologyContext';
 import { StaffCompensationProvider } from '../../context/StaffCompensationContext';
 import { RadiologyPortalContent } from './RadiologyPortal';
 import { LaboratoryPortalContent } from './LaboratoryPortal';
+import { GlobalMessageCenter } from '../common/GlobalMessageCenter';
 
 type Workspace = 'radiology' | 'laboratory';
 
@@ -95,7 +96,10 @@ export const DiagnosticsPortal: React.FC = () => {
 const DiagnosticsProviders: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <RadiologyProvider>
     <LaboratoryProvider>
-      <StaffCompensationProvider>{children}</StaffCompensationProvider>
+      <StaffCompensationProvider>
+        {children}
+        <GlobalMessageCenter />
+      </StaffCompensationProvider>
     </LaboratoryProvider>
   </RadiologyProvider>
 );

@@ -1,12 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
   ScanLine,
-  CheckCircle2,
   AlertTriangle,
-  Info,
   X,
   Menu,
-  MessageSquare,
   PanelLeftOpen,
   PanelLeftClose,
   UserCheck,
@@ -49,9 +46,7 @@ export const RadiologyWorkspace: React.FC<{
     setActiveRole,
     allowedRoles,
     isCustomRole,
-    navigationItems,
-    toasts,
-    dismissToast
+    navigationItems
   } = useRadiology();
 
   const [globalSearch, setGlobalSearch] = useState('');
@@ -296,81 +291,6 @@ export const RadiologyWorkspace: React.FC<{
         </div>
       </div>
 
-      {/* Message box for system feedback */}
-      {toasts.length > 0 && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="no-print fixed bottom-4 right-4 z-50 w-full max-w-sm overflow-hidden border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#131924]"
-        >
-          <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-            <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300">
-              <MessageSquare className="h-3.5 w-3.5 text-blue-600" /> Messages
-              <span className="border border-slate-200 px-1.5 py-0.5 text-[9px] font-bold text-slate-500 dark:border-slate-700 dark:text-slate-400">
-                {toasts.length}
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => toasts.forEach((toast) => dismissToast(toast.id))}
-              className="text-[9px] font-bold uppercase tracking-wide text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-            >
-              Clear all
-            </button>
-          </div>
-          <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
-            {toasts.map((t) => (
-              <div key={t.id} className="flex items-start gap-2.5 px-3 py-2.5">
-                <span
-                  className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center border ${
-                    t.type === 'success'
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
-                      : t.type === 'error'
-                      ? 'border-rose-200 bg-rose-50 text-rose-600 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
-                      : t.type === 'warning'
-                      ? 'border-amber-200 bg-amber-50 text-amber-600 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-                      : 'border-blue-200 bg-blue-50 text-blue-600 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300'
-                  }`}
-                >
-                  {t.type === 'success' ? (
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                  ) : t.type === 'warning' || t.type === 'error' ? (
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                  ) : (
-                    <Info className="h-3.5 w-3.5" />
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div
-                    className={`text-[9px] font-black uppercase tracking-wide ${
-                      t.type === 'success'
-                        ? 'text-emerald-600 dark:text-emerald-300'
-                        : t.type === 'error'
-                        ? 'text-rose-600 dark:text-rose-300'
-                        : t.type === 'warning'
-                        ? 'text-amber-600 dark:text-amber-300'
-                        : 'text-blue-600 dark:text-blue-300'
-                    }`}
-                  >
-                    {t.type}
-                  </div>
-                  <div className="text-[11px] font-semibold leading-snug text-slate-700 dark:text-slate-200">
-                    {t.text}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => dismissToast(t.id)}
-                  className="shrink-0 text-slate-300 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-300"
-                  aria-label="Dismiss message"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
       </div>
     </>
   );

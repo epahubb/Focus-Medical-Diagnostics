@@ -1799,11 +1799,11 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
 
               <div className="md:col-span-2">
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Clinical history &amp; diagnostic question
+                  Clinical history &amp; diagnostic question{' '}
+                  <span className="font-medium text-slate-400">(optional)</span>
                 </label>
                 <textarea
                   rows={3}
-                  required
                   value={clinicalHistory}
                   onChange={(event) => setClinicalHistory(event.target.value)}
                   placeholder="Symptoms, suspected pathology, contrast allergy status, relevant prior imaging…"

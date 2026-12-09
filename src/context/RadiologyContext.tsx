@@ -48,6 +48,7 @@ interface ToastMessage {
   id: string;
   type: 'success' | 'error' | 'warning' | 'info';
   text: string;
+  createdAt: number;
 }
 
 export const RADIOLOGY_ROLE_TABS: Array<{
@@ -654,10 +655,7 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const pushToast = (type: ToastMessage['type'], text: string) => {
     const id = `rtoast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev, { id, type, text }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
+    setToasts((prev) => [...prev, { id, type, text, createdAt: Date.now() }]);
   };
   const dismissToast = (id: string) => setToasts((prev) => prev.filter((t) => t.id !== id));
 

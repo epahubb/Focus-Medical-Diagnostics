@@ -105,6 +105,7 @@ export interface LabToast {
   id: string;
   type: 'success' | 'error' | 'warning' | 'info';
   text: string;
+  createdAt: number;
 }
 
 function loadLis<T>(_tenantId: string, _key: string, fallback: T): T {
@@ -561,8 +562,7 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const pushToast = (type: LabToast['type'], text: string) => {
     const id = `ltoast-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
-    setToasts((prev) => [...prev, { id, type, text }]);
-    setTimeout(() => dismissToast(id), 4500);
+    setToasts((prev) => [...prev, { id, type, text, createdAt: Date.now() }]);
   };
 
   const setActiveRole = (role: LabPortalRole) => {
