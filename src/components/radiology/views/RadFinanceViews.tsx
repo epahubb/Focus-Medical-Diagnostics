@@ -72,9 +72,13 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   const radInvoices = invoices.filter(
     (inv) => inv.tenantId === currentTenant.id && inv.items.some((i) => i.module === 'radiology')
   );
+  // Billing ledger is shared across laboratory, imaging and pharmacy.
+  const diagnosticInvoices = invoices.filter((inv) => inv.tenantId === currentTenant.id);
   const currency = currentTenant.currency;
 
-  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string>(radInvoices.find((i) => i.status !== 'paid')?.id || radInvoices[0]?.id || '');
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string>(
+    diagnosticInvoices.find((i) => i.status !== 'paid')?.id || diagnosticInvoices[0]?.id || ''
+  );
   const [payAmount, setPayAmount] = useState<string>('');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('momo_mtn');
   const [momoPhone, setMomoPhone] = useState('');
@@ -123,11 +127,11 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
 
   useEffect(() => {
     setSelectedInvoiceId((prev) =>
-      radInvoices.some((i) => i.id === prev)
+      diagnosticInvoices.some((i) => i.id === prev)
         ? prev
-        : (radInvoices.find((i) => i.status !== 'paid')?.id || radInvoices[0]?.id || '')
+        : (diagnosticInvoices.find((i) => i.status !== 'paid')?.id || diagnosticInvoices[0]?.id || '')
     );
-  }, [currentTenant.id, radInvoices.length]);
+  }, [currentTenant.id, diagnosticInvoices.length]);
 
   useEffect(() => {
     setNewInvPatientId((prev) =>
@@ -149,7 +153,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
 
   const q = searchQuery.toLowerCase();
   const invoiceSearchText = invoiceSearch.trim().toLowerCase();
-  const filteredInvoices = radInvoices.filter((inv) => {
+  const filteredInvoices = diagnosticInvoices.filter((inv) => {
     const matchGlobal =
       !q ||
       inv.invoiceNumber.toLowerCase().includes(q) ||
@@ -171,9 +175,9 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
     return matchGlobal && matchSearch && matchStatus;
   });
 
-  const totalBilled = radInvoices.reduce((s, i) => s + i.total, 0);
-  const totalCollected = radInvoices.reduce((s, i) => s + i.amountPaid, 0);
-  const totalOutstanding = radInvoices.reduce((s, i) => s + i.balance, 0);
+  const totalBilled = diagnosticInvoices.reduce((s, i) => s + i.total, 0);
+  const totalCollected = diagnosticInvoices.reduce((s, i) => s + i.amountPaid, 0);
+  const totalOutstanding = diagnosticInvoices.reduce((s, i) => s + i.balance, 0);
   const totalRefunded = refunds.reduce((s, r) => s + r.amount, 0);
   const insuranceOrders = radOrders.filter((o) => Boolean(o.insuranceProvider));
 
@@ -207,7 +211,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
 
   const handleCollectPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    const inv = radInvoices.find((i) => i.id === selectedInvoiceId);
+    const inv = diagnosticInvoices.find((i) => i.id === selectedInvoiceId);
     if (!inv) return;
     const amt = Number(payAmount) || inv.balance;
     if (amt <= 0) {
@@ -278,17 +282,17 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Radiology Finance &amp; Billing Overview</h1>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Diagnostics Finance &amp; Billing Overview</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Imaging charges, MoMo &amp; card settlement, NHIS/private insurance billing, and refund reconciliation.
+            Laboratory and imaging charges, MoMo &amp; card settlement, insurance billing, and refund reconciliation.
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_2px_14px_-3px_rgba(15,23,42,0.05)]">
-            <div className="text-xs text-slate-500 font-medium">Total Radiology Billed</div>
+            <div className="text-xs text-slate-500 font-medium">Total Diagnostic Billed</div>
             <div className="text-2xl font-extrabold text-slate-900 tabular-nums mt-1">{currency} {totalBilled.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
-            <div className="text-[11px] text-slate-400 mt-2">{radInvoices.length} active imaging invoices</div>
+            <div className="text-[11px] text-slate-400 mt-2">{diagnosticInvoices.length} active diagnostic invoices</div>
           </div>
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_2px_14px_-3px_rgba(15,23,42,0.05)]">
             <div className="text-xs text-slate-500 font-medium">Collected Revenue</div>
@@ -300,7 +304,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_2px_14px_-3px_rgba(15,23,42,0.05)]">
             <div className="text-xs text-slate-500 font-medium">Outstanding Receivable</div>
             <div className="text-2xl font-extrabold text-amber-600 tabular-nums mt-1">{currency} {totalOutstanding.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
-            <div className="text-[11px] text-slate-400 mt-2">{radInvoices.filter((i) => i.status !== 'paid').length} unpaid / partial bills</div>
+            <div className="text-[11px] text-slate-400 mt-2">{diagnosticInvoices.filter((i) => i.status !== 'paid').length} unpaid / partial bills</div>
           </div>
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_2px_14px_-3px_rgba(15,23,42,0.05)]">
             <div className="text-xs text-slate-500 font-medium">Insurance &amp; Refunds</div>
@@ -345,7 +349,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Radiology Invoices &amp; Billing Queue</h1>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Diagnostics Invoices &amp; Billing Queue</h1>
           <p className="text-xs text-slate-500 mt-0.5">
             Automatically linked with RIS imaging requests, with support for standalone imaging billing.
           </p>
@@ -396,10 +400,10 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
 
         <TableSummaryCards
           cards={[
-            { label: 'Invoices', value: radInvoices.length, hint: `${filteredInvoices.length} in view`, tone: 'neutral' },
-            { label: 'Unpaid', value: radInvoices.filter((inv) => inv.status === 'unpaid').length, hint: 'No payment received', tone: 'warning' },
-            { label: 'Partially paid', value: radInvoices.filter((inv) => inv.status === 'partial').length, hint: 'Balance remaining', tone: 'info' },
-            { label: 'Outstanding', value: `${currency} ${totalOutstanding.toFixed(2)}`, hint: 'Across all radiology invoices', tone: 'danger' }
+            { label: 'Invoices', value: diagnosticInvoices.length, hint: `${filteredInvoices.length} in view`, tone: 'neutral' },
+            { label: 'Unpaid', value: diagnosticInvoices.filter((inv) => inv.status === 'unpaid').length, hint: 'No payment received', tone: 'warning' },
+            { label: 'Partially paid', value: diagnosticInvoices.filter((inv) => inv.status === 'partial').length, hint: 'Balance remaining', tone: 'info' },
+            { label: 'Outstanding', value: `${currency} ${totalOutstanding.toFixed(2)}`, hint: 'Across all diagnostic invoices', tone: 'danger' }
           ]}
         />
 
@@ -448,9 +452,9 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                 {filteredInvoices.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="py-10 text-center text-slate-400">
-                      {radInvoices.length === 0
-                        ? 'No radiology invoices generated yet.'
-                        : 'No radiology invoices match the current search or filters.'}
+                      {diagnosticInvoices.length === 0
+                        ? 'No diagnostic invoices generated yet.'
+                        : 'No diagnostic invoices match the current search or filters.'}
                     </td>
                   </tr>
                 ) : (
@@ -459,7 +463,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                       <td className="py-3 px-4 font-mono font-semibold text-slate-800">{inv.invoiceNumber}</td>
                       <td className="py-3 px-4 font-semibold text-slate-900">{inv.patientName}</td>
                       <td className="py-3 px-4 text-slate-600">
-                        {inv.items.filter((i) => i.module === 'radiology').map((i) => i.description).join(', ')}
+                        {inv.items.map((i) => i.description).join(', ')}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums">{currency} {inv.total.toFixed(2)}</td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700">{currency} {inv.amountPaid.toFixed(2)}</td>

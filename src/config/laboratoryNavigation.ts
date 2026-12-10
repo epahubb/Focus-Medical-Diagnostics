@@ -34,11 +34,11 @@ export const LABORATORY_NAVIGATION: Record<LabPortalRole, LaboratoryMenuItem[]> 
   lab_admin: [
     { id: 'dashboard', label: 'Laboratory Dashboard', icon: LayoutDashboard },
     { id: 'test_catalogue', label: 'Procedures & Pricing', icon: Receipt, permission: 'lab.catalog.manage' },
-    { id: 'service_requested', label: 'Service Requested', icon: ClipboardList, permission: 'lab.order.create' },
+    { id: 'service_requested', label: 'Service Requests', icon: ClipboardList, permission: 'lab.order.create' },
     { id: 'requests_orders', label: 'Lab Worklist', icon: ClipboardList, permission: 'lab.order.create' },
     { id: 'validation_queue', label: 'Validation Queue', icon: BadgeCheck, permission: 'lab.result.verify' },
     { id: 'critical_results', label: 'Critical Results', icon: AlertTriangle, permission: 'lab.qc.manage' },
-    { id: 'billing_finance', label: 'Laboratory Billing', icon: Receipt, permission: 'finance.report.view' },
+    { id: 'billing_finance', label: 'Billing & Payments', icon: Receipt, permission: 'finance.report.view' },
     { id: 'staff_compensation', label: 'Staff Compensation', icon: HandCoins, permission: 'staff.earnings.view' },
     { id: 'website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' },
     { id: 'analytics_reports', label: 'TAT & Analytics', icon: BarChart3, permission: 'finance.report.view' }
@@ -58,8 +58,8 @@ export const LABORATORY_NAVIGATION: Record<LabPortalRole, LaboratoryMenuItem[]> 
   ],
   lab_reception: [
     { id: 'dashboard', label: 'Laboratory Dashboard', icon: LayoutDashboard },
-    { id: 'service_requested', label: 'Service Requested', icon: ClipboardList },
-    { id: 'billing_finance', label: 'Laboratory Billing', icon: Receipt, permission: 'finance.report.view' },
+    { id: 'service_requested', label: 'Service Requests', icon: ClipboardList },
+    { id: 'billing_finance', label: 'Billing & Payments', icon: Receipt, permission: 'finance.report.view' },
     { id: 'website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send' }
   ],
   lab_clinician: [

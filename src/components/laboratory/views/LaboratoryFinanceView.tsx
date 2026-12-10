@@ -35,11 +35,10 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
     setSearch(searchQuery);
   }, [searchQuery]);
 
-  const labInvoices = useMemo(() => {
+  const diagnosticInvoices = useMemo(() => {
     const term = search.trim().toLowerCase();
     return invoices
       .filter((invoice) => invoice.tenantId === currentTenant.id)
-      .filter((invoice) => invoice.items.some((item) => item.module === 'lab'))
       .filter((invoice) => {
         if (statusFilter !== 'all' && invoice.status !== statusFilter) return false;
         if (!term) return true;
@@ -58,15 +57,15 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
   }, [invoices, currentTenant.id, patients, search, statusFilter]);
 
   const stats = useMemo(() => {
-    const total = labInvoices.reduce((sum, invoice) => sum + invoice.total, 0);
-    const paid = labInvoices.reduce((sum, invoice) => sum + invoice.amountPaid, 0);
-    const outstanding = labInvoices.reduce((sum, invoice) => sum + invoice.balance, 0);
-    return { total, paid, outstanding, unpaid: labInvoices.filter((invoice) => invoice.status !== 'paid').length };
-  }, [labInvoices]);
+    const total = diagnosticInvoices.reduce((sum, invoice) => sum + invoice.total, 0);
+    const paid = diagnosticInvoices.reduce((sum, invoice) => sum + invoice.amountPaid, 0);
+    const outstanding = diagnosticInvoices.reduce((sum, invoice) => sum + invoice.balance, 0);
+    return { total, paid, outstanding, unpaid: diagnosticInvoices.filter((invoice) => invoice.status !== 'paid').length };
+  }, [diagnosticInvoices]);
 
-  const labPayments = useMemo(
+  const diagnosticPayments = useMemo(
     () =>
-      labInvoices
+      diagnosticInvoices
         .flatMap((invoice) =>
           (invoice.payments || []).map((payment) => ({
             payment,
@@ -74,7 +73,7 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
           }))
         )
         .sort((a, b) => new Date(b.payment.paidAt).getTime() - new Date(a.payment.paidAt).getTime()),
-    [labInvoices]
+    [diagnosticInvoices]
   );
 
   const currency = currentTenant.currency;
@@ -83,16 +82,17 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
     <div className="space-y-5">
       <div>
         <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-          <Receipt className="h-5 w-5 text-teal-700" /> Laboratory Billing
+          <Receipt className="h-5 w-5 text-teal-700" /> Billing &amp; Payments
         </h2>
         <p className="text-xs text-slate-500">
-          Laboratory invoices are generated automatically with each requisition and share the facility payment ledger.
+          Laboratory, imaging and pharmacy invoices share one facility ledger. Collect outstanding
+          balances from the pending payments queue.
         </p>
       </div>
 
       <TableSummaryCards
         cards={[
-          { label: 'Laboratory billed', value: `${currency} ${stats.total.toFixed(2)}`, hint: 'All matching invoices', tone: 'brand' },
+          { label: 'Total billed', value: `${currency} ${stats.total.toFixed(2)}`, hint: 'All diagnostic and pharmacy invoices', tone: 'brand' },
           { label: 'Collected', value: `${currency} ${stats.paid.toFixed(2)}`, hint: 'Payments received', tone: 'success' },
           { label: 'Outstanding', value: `${currency} ${stats.outstanding.toFixed(2)}`, hint: 'Balance due', tone: stats.outstanding ? 'warning' : 'neutral' },
           { label: 'Unsettled invoices', value: stats.unpaid, hint: 'Unpaid or partially paid', tone: stats.unpaid ? 'danger' : 'success' }
@@ -102,8 +102,8 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
       <TableToolbar
         search={search}
         onSearchChange={setSearch}
-        placeholder="Search invoice, patient, MRN or test…"
-        resultCount={labInvoices.length}
+        placeholder="Search invoice, patient, MRN or service…"
+        resultCount={diagnosticInvoices.length}
         resultLabel="invoice"
         onClear={() => {
           setSearch('');
@@ -132,7 +132,7 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
               <tr>
                 <th className="px-4 py-3">Invoice</th>
                 <th className="px-4 py-3">Patient</th>
-                <th className="px-4 py-3">Laboratory items</th>
+                <th className="px-4 py-3">Services</th>
                 <th className="px-4 py-3">Total</th>
                 <th className="px-4 py-3">Paid</th>
                 <th className="px-4 py-3">Balance</th>
@@ -142,8 +142,8 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {labInvoices.map((invoice) => {
-                const labItems = invoice.items.filter((item) => item.module === 'lab');
+              {diagnosticInvoices.map((invoice) => {
+                const services = invoice.items;
                 return (
                   <tr key={invoice.id} className="hover:bg-slate-50/60">
                     <td className="px-4 py-3 font-mono text-[11px] font-bold text-slate-800">{invoice.invoiceNumber}</td>
@@ -152,7 +152,7 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
                       <div className="text-[10px] text-slate-400">{patients.find((item) => item.id === invoice.patientId)?.mrn}</div>
                     </td>
                     <td className="max-w-[300px] px-4 py-3">
-                      {labItems.map((item) => (
+                      {services.map((item) => (
                         <div key={item.id} className="truncate text-slate-600">
                           {item.description}
                         </div>
@@ -192,10 +192,10 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
                   </tr>
                 );
               })}
-              {labInvoices.length === 0 && (
+              {diagnosticInvoices.length === 0 && (
                 <tr>
                   <td colSpan={9} className="px-4 py-12 text-center text-xs text-slate-400">
-                    No laboratory invoices match the current filters.
+                    No invoices match the current filters.
                   </td>
                 </tr>
               )}
@@ -207,10 +207,10 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="border-b border-slate-100 px-4 py-3">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Receipt className="h-4 w-4 text-teal-700" /> Laboratory receipts
+            <Receipt className="h-4 w-4 text-teal-700" /> Payment receipts
           </h3>
           <p className="mt-0.5 text-[11px] text-slate-500">
-            Receipts attached to laboratory invoices. Facility administrators may correct or delete a receipt with a
+            Receipts attached to facility invoices. Administrators may correct or delete a receipt with a
             documented reason.
           </p>
         </div>
@@ -227,7 +227,7 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {labPayments.map(({ payment, invoice }) => (
+              {diagnosticPayments.map(({ payment, invoice }) => (
                 <tr key={payment.id} className="hover:bg-slate-50/60">
                   <td className="px-4 py-3 font-mono text-[11px] font-bold text-slate-800">
                     {payment.receiptNumber}
@@ -273,10 +273,10 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
                   </td>
                 </tr>
               ))}
-              {labPayments.length === 0 && (
+              {diagnosticPayments.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-xs text-slate-400">
-                    No laboratory receipts recorded yet.
+                    No receipts recorded yet.
                   </td>
                 </tr>
               )}
