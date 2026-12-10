@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, ChevronDown, Plus, Scan, ScanLine, Search, X } from 'lucide-react';
+import { Bell, ChevronDown, LayoutDashboard, Plus, Scan, ScanLine, Search, X } from 'lucide-react';
 import type { RadiologyNavMenu } from '../../types/radiology';
 import { LABORATORY_NAVIGATION } from '../../config/laboratoryNavigation';
 import { roleHasPermission } from '../../config/rbacCatalog';
@@ -19,7 +19,7 @@ interface RadiologySidebarProps {
   onSearchChange: (val: string) => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
-  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
+  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory' | 'combined') => void;
   theme?: 'reception' | 'clinical' | 'default';
 }
 
@@ -307,6 +307,23 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
               className={`w-full rounded-xl border border-slate-200/80 bg-white/70 py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder-slate-400 ${searchFocus} focus:bg-white focus:outline-none`}
             />
           </div>
+        )}
+
+        {/* Unified entry point for multi-service roles */}
+        {onSwitchWorkspace && labAllowedRoles.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              onSwitchWorkspace('combined');
+              onCloseMobile?.();
+            }}
+            className="flex w-full items-center justify-between rounded-xl border border-[#2589FF]/25 bg-[#2589FF]/5 px-3 py-2 text-[12px] font-bold text-[#1d6fd1] transition-colors hover:bg-[#2589FF]/10 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300"
+          >
+            <span className="flex items-center gap-2">
+              <LayoutDashboard className="h-4 w-4" /> Diagnostics Hub
+            </span>
+            <span className="text-[9px] font-black uppercase tracking-wide">Combined</span>
+          </button>
         )}
 
         {/* Navigation Items */}

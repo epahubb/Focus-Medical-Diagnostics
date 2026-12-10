@@ -32,7 +32,7 @@ import { StaffCompensationView } from '../compensation/StaffCompensationView';
 import { WebsiteCallbackRequestsView } from '../radiology/views/WebsiteCallbackRequestsView';
 
 export const LaboratoryWorkspace: React.FC<{
-  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
+  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory' | 'combined') => void;
 }> = ({ onSwitchWorkspace }) => {
   const {
     currentTenant,
@@ -270,7 +270,7 @@ export const LaboratoryWorkspace: React.FC<{
 };
 
 export const LaboratoryPortalContent: React.FC<{
-  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
+  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory' | 'combined') => void;
 }> = ({ onSwitchWorkspace }) => {
   const { currentTenant, toggleTenantModule, authenticatedUser, currentUser } = useApp();
   const activeUser = authenticatedUser || currentUser;
