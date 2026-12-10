@@ -7,6 +7,12 @@ import { useApp } from '../../context/AppContext';
 import { useRadiology } from '../../context/RadiologyContext';
 import { useLaboratory } from '../../context/LaboratoryContext';
 import { SidebarSessionControls } from '../navigation/SidebarSessionControls';
+import { SharedDiagnosticsNav } from '../navigation/SharedDiagnosticsNav';
+import {
+  SHARED_DIAGNOSTICS_NAVIGATION,
+  getVisibleSharedMenuAliases,
+  resolveSharedDiagnosticsMenu
+} from '../../config/sharedDiagnosticsNavigation';
 import type { LabNavMenu } from '../../types/laboratory';
 
 type MenuBadge = {
@@ -126,6 +132,10 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   };
 
   const canManageBranding = ['super_admin', 'org_admin', 'branch_admin'].includes(activeUser.role);
+  const visibleSharedMenuIds = useMemo(
+    () => getVisibleSharedMenuAliases(activeUser.role, currentTenant.rolePermissions, activeRole),
+    [activeUser.role, currentTenant.rolePermissions, activeRole]
+  );
   const items = navigationItems
     .filter((item) => item.id !== 'admin_branding' || canManageBranding)
     .filter(
@@ -135,6 +145,8 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
         (item.id === 'admin_invite_physician' &&
           roleHasPermission(activeUser.role, 'referral.manage', currentTenant.rolePermissions))
     )
+    // Cross-cutting items are rendered once in the shared group above.
+    .filter((item) => !visibleSharedMenuIds.has(item.id))
     .map((item) => ({ ...item, ...badgeFor(item.id) }));
 
   const groupedItems = useMemo(() => {
@@ -147,6 +159,12 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     }
     return groups;
   }, [items]);
+
+  const sharedActiveMenu = SHARED_DIAGNOSTICS_NAVIGATION.find(
+    (item) =>
+      item.workspace === 'radiology' &&
+      resolveSharedDiagnosticsMenu(item, activeRole) === activeMenu
+  )?.menu;
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [labNavOpen, setLabNavOpen] = useState(false);
@@ -308,6 +326,29 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
             />
           </div>
         )}
+
+        {/* Shared cross-cutting menus */}
+        <div className="border-t border-slate-100 pt-1 dark:border-slate-800">
+          <SharedDiagnosticsNav
+            activeMenu={sharedActiveMenu}
+            radiologyRole={activeRole}
+            counts={{
+              shared_pending_payments: unpaidRadInvoices,
+              shared_invoices: unpaidRadInvoices,
+              shared_appointments: scheduledCount,
+              shared_reports: verifiedCount
+            }}
+            onOpen={(item) => {
+              if (item.workspace === 'laboratory') {
+                setLabMenu(item.menu as LabNavMenu);
+                onSwitchWorkspace?.('laboratory');
+              } else {
+                setActiveMenu(resolveSharedDiagnosticsMenu(item, activeRole) as RadiologyNavMenu);
+              }
+              onCloseMobile?.();
+            }}
+          />
+        </div>
 
         {/* Navigation Items */}
         <nav aria-label="Radiology Navigation" className="space-y-1.5 pt-2 border-t border-slate-100">

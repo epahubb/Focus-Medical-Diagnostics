@@ -617,6 +617,36 @@ test('report signing detects payload tampering and ignores client hashes', async
   assert.equal((await verifyDocumentSync(payload, 'DEADBEEF')).valid, false);
 });
 
+test('shared diagnostics menus are limited to views that exist for the role', async () => {
+  const { getVisibleSharedDiagnosticsNavigation } = await import(
+    '../src/config/sharedDiagnosticsNavigation.ts'
+  );
+  const reception = getVisibleSharedDiagnosticsNavigation(
+    'receptionist',
+    null,
+    'rad_reception'
+  ).map((item) => item.id);
+  assert.ok(reception.includes('shared_patients'));
+  assert.ok(reception.includes('shared_requests'));
+  assert.ok(reception.includes('shared_pending_payments'));
+  assert.ok(reception.includes('shared_uploaded_reports'));
+  assert.ok(!reception.includes('shared_invoices'));
+  assert.ok(!reception.includes('shared_accounting'));
+
+  const radiologist = getVisibleSharedDiagnosticsNavigation(
+    'radiologist',
+    null,
+    'radiologist'
+  ).map((item) => item.id);
+  assert.ok(radiologist.includes('shared_reports'));
+  assert.ok(!radiologist.includes('shared_pending_payments'));
+
+  const admin = getVisibleSharedDiagnosticsNavigation('org_admin', null, 'rad_admin').map(
+    (item) => item.id
+  );
+  assert.equal(admin.length, 10);
+});
+
 test('the platform super administrator can never be impersonated', async () => {
   const { isProtectedFromImpersonation } = await import('../src/utils/impersonation.ts');
   assert.equal(isProtectedFromImpersonation({ role: 'super_admin' }), true);

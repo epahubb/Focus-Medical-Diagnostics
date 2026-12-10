@@ -8,6 +8,11 @@ import { useApp } from '../../context/AppContext';
 import { useLaboratory } from '../../context/LaboratoryContext';
 import { useRadiology } from '../../context/RadiologyContext';
 import { SidebarSessionControls } from '../navigation/SidebarSessionControls';
+import { SharedDiagnosticsNav } from '../navigation/SharedDiagnosticsNav';
+import {
+  getVisibleSharedMenuAliases,
+  resolveSharedDiagnosticsMenu
+} from '../../config/sharedDiagnosticsNavigation';
 import type { RadiologyNavMenu } from '../../types/radiology';
 
 type MenuBadge = {
@@ -95,13 +100,20 @@ export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
     )
     .map((item) => ({ ...item, ...badgeFor(item.id) }));
 
+  const visibleSharedMenuIds = getVisibleSharedMenuAliases(
+    activeUser.role,
+    currentTenant.rolePermissions,
+    radRole
+  );
   const radItems =
     radAllowedRoles.length > 0
-      ? RADIOLOGY_NAVIGATION[radRole].filter(
-          (item) =>
-            !item.permission ||
-            roleHasPermission(activeUser.role, item.permission, currentTenant.rolePermissions)
-        )
+      ? RADIOLOGY_NAVIGATION[radRole]
+          .filter(
+            (item) =>
+              !item.permission ||
+              roleHasPermission(activeUser.role, item.permission, currentTenant.rolePermissions)
+          )
+          .filter((item) => !visibleSharedMenuIds.has(item.id))
       : [];
 
   const supportsSearch = [
@@ -197,6 +209,20 @@ export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
           >
             <Plus className="h-3.5 w-3.5" /> New Service Request
           </button>
+        )}
+
+        {/* Shared cross-cutting menus, available when the user also has a radiology workspace */}
+        {radAllowedRoles.length > 0 && (
+          <div className="border-t border-slate-100 pt-1 dark:border-slate-800">
+            <SharedDiagnosticsNav
+              radiologyRole={radRole}
+              onOpen={(item) => {
+                setRadMenu(resolveSharedDiagnosticsMenu(item, radRole) as RadiologyNavMenu);
+                onSwitchWorkspace?.('radiology');
+                onCloseMobile?.();
+              }}
+            />
+          </div>
         )}
 
         <nav aria-label="Laboratory Navigation" className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
