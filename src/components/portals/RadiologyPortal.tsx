@@ -27,7 +27,7 @@ import { RadManagementViews } from '../radiology/views/RadManagementViews';
 import { PacsConnectionAlert } from '../radiology/views/PacsConnectionAlert';
 
 export const RadiologyWorkspace: React.FC<{
-  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory' | 'combined') => void;
+  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
 }> = ({ onSwitchWorkspace }) => {
   const {
     currentTenant,
@@ -296,7 +296,7 @@ export const RadiologyWorkspace: React.FC<{
   );
 };
 
-export const RadiologyPortalContent: React.FC<{ onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory' | 'combined') => void }> = ({
+export const RadiologyPortalContent: React.FC<{ onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void }> = ({
   onSwitchWorkspace
 }) => {
   const { currentTenant, toggleTenantModule, authenticatedUser, currentUser } = useApp();

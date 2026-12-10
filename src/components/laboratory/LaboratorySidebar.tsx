@@ -1,5 +1,5 @@
 import React from 'react';
-import { FlaskConical, LayoutDashboard, Plus, Search, X } from 'lucide-react';
+import { FlaskConical, Plus, Search, X } from 'lucide-react';
 import type { LabNavMenu } from '../../types/laboratory';
 import { LABORATORY_NAVIGATION } from '../../config/laboratoryNavigation';
 import { RADIOLOGY_NAVIGATION } from '../../config/radiologyNavigation';
@@ -20,7 +20,7 @@ interface LaboratorySidebarProps {
   onSearchChange: (value: string) => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
-  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory' | 'combined') => void;
+  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
 }
 
 export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
@@ -196,23 +196,6 @@ export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
             className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800"
           >
             <Plus className="h-3.5 w-3.5" /> New Service Request
-          </button>
-        )}
-
-        {/* Unified entry point for multi-service roles */}
-        {onSwitchWorkspace && radAllowedRoles.length > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              onSwitchWorkspace('combined');
-              onCloseMobile?.();
-            }}
-            className="flex w-full items-center justify-between rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2 text-[12px] font-bold text-teal-800 transition-colors hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/30 dark:text-teal-300"
-          >
-            <span className="flex items-center gap-2">
-              <LayoutDashboard className="h-4 w-4" /> Diagnostics Hub
-            </span>
-            <span className="text-[9px] font-black uppercase tracking-wide">Combined</span>
           </button>
         )}
 

@@ -5,10 +5,9 @@ import { RadiologyProvider } from '../../context/RadiologyContext';
 import { StaffCompensationProvider } from '../../context/StaffCompensationContext';
 import { RadiologyPortalContent } from './RadiologyPortal';
 import { LaboratoryPortalContent } from './LaboratoryPortal';
-import { CombinedDiagnosticsWorkspace } from '../diagnostics/CombinedDiagnosticsWorkspace';
 import { GlobalAlertModal } from '../common/GlobalAlertModal';
 
-type Workspace = 'radiology' | 'laboratory' | 'combined';
+type Workspace = 'radiology' | 'laboratory';
 
 const LAB_ONLY_ROLES = new Set(['lab_scientist', 'lab_manager', 'lab_quality_officer']);
 const STORAGE_KEY = 'teapcare:diagnostics-workspace';
@@ -34,23 +33,16 @@ export const DiagnosticsPortal: React.FC = () => {
     if (!hasRadiology && hasLab && labAllowed) return 'laboratory';
     try {
       const stored = sessionStorage.getItem(STORAGE_KEY);
-      if (stored === 'combined' && canSwitch) return 'combined';
       if (stored === 'laboratory' && (hasLab || isAdmin) && labAllowed) return 'laboratory';
-      if (stored === 'radiology') return 'radiology';
     } catch {
       // Storage can be unavailable in hardened browser modes.
     }
-    // Phase 1: multi-service roles start in the unified diagnostics view.
-    return canSwitch ? 'combined' : 'radiology';
+    return 'radiology';
   });
 
   useEffect(() => {
     if (LAB_ONLY_ROLES.has(activeUser.role)) {
       setWorkspace('laboratory');
-      return;
-    }
-    if (workspace === 'combined' && !canSwitch) {
-      setWorkspace('radiology');
       return;
     }
     if (workspace === 'radiology' && !hasRadiology && hasLab && labAllowed && !isAdmin) {
@@ -59,7 +51,7 @@ export const DiagnosticsPortal: React.FC = () => {
     if (workspace === 'laboratory' && (!labAllowed || (!hasLab && !isAdmin))) {
       setWorkspace('radiology');
     }
-  }, [activeUser.role, workspace, hasRadiology, hasLab, labAllowed, isAdmin, canSwitch]);
+  }, [activeUser.role, workspace, hasRadiology, hasLab, labAllowed, isAdmin]);
 
   const chooseWorkspace = (next: Workspace) => {
     setWorkspace(next);
@@ -72,19 +64,27 @@ export const DiagnosticsPortal: React.FC = () => {
 
   const effectiveWorkspace: Workspace = LAB_ONLY_ROLES.has(activeUser.role)
     ? 'laboratory'
-    : workspace === 'combined' && !canSwitch
-    ? 'radiology'
     : workspace === 'laboratory' && !labAllowed
     ? 'radiology'
     : workspace === 'radiology' && !hasRadiology && hasLab && labAllowed && !isAdmin
     ? 'laboratory'
     : workspace;
 
+  if (!canSwitch) {
+    return (
+      <DiagnosticsProviders>
+        {effectiveWorkspace === 'laboratory' ? (
+          <LaboratoryPortalContent onSwitchWorkspace={chooseWorkspace} />
+        ) : (
+          <RadiologyPortalContent onSwitchWorkspace={chooseWorkspace} />
+        )}
+      </DiagnosticsProviders>
+    );
+  }
+
   return (
     <DiagnosticsProviders>
-      {effectiveWorkspace === 'combined' ? (
-        <CombinedDiagnosticsWorkspace onSwitchWorkspace={chooseWorkspace} />
-      ) : effectiveWorkspace === 'laboratory' ? (
+      {effectiveWorkspace === 'laboratory' ? (
         <LaboratoryPortalContent onSwitchWorkspace={chooseWorkspace} />
       ) : (
         <RadiologyPortalContent onSwitchWorkspace={chooseWorkspace} />
