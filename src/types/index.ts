@@ -896,6 +896,10 @@ export interface Invoice {
   status: 'unpaid' | 'partial' | 'paid';
   createdAt: string;
   payments: PaymentReceipt[];
+  /** Staff member who issued the invoice. Used for reception desk isolation. */
+  createdByUserId?: string | null;
+  createdByName?: string | null;
+  createdByRole?: string | null;
 }
 
 export interface AuditLog {

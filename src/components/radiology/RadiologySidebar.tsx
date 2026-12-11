@@ -116,6 +116,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
       case 'ref_reports':
         return verifiedCount ? { badge: verifiedCount, badgeTone: 'emerald' } : {};
       case 'fin_invoices':
+      case 'rec_invoices':
       case 'cash_pending':
         return unpaidRadInvoices ? { badge: unpaidRadInvoices, badgeTone: 'amber' } : {};
       default:
@@ -225,6 +226,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     'rad_history',
     'pacs_studies',
     'fin_invoices',
+    'rec_invoices',
     'cash_received',
     'cash_pending',
     'admin_referrals',

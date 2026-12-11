@@ -377,9 +377,15 @@ export const invoices = pgTable(
     balance: doublePrecision('balance').notNull(),
     status: text('status').notNull(),
     payments: jsonb('payments').$type<PaymentReceipt[]>().notNull(),
-    createdAt: text('created_at').notNull()
+    createdAt: text('created_at').notNull(),
+    createdByUserId: text('created_by_user_id'),
+    createdByName: text('created_by_name'),
+    createdByRole: text('created_by_role')
   },
-  (table) => [index('idx_invoices_tenant').on(table.tenantId)]
+  (table) => [
+    index('idx_invoices_tenant').on(table.tenantId),
+    index('idx_invoices_creator').on(table.createdByUserId)
+  ]
 );
 
 export const deliveryOrders = pgTable(

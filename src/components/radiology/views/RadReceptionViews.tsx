@@ -12,6 +12,7 @@ import { StudyAssignmentView } from './StudyAssignmentView';
 import { UploadedReportsView } from './UploadedReportsView';
 import { WebsiteCallbackRequestsView } from './WebsiteCallbackRequestsView';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
+import { RadFinanceViews } from './RadFinanceViews';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
@@ -305,6 +306,16 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
 
   if (menu === 'rec_dashboard') {
     return <ReceptionDashboardView />;
+  }
+
+  if (menu === 'rec_invoices') {
+    return (
+      <RadFinanceViews
+        menu="fin_invoices"
+        searchQuery={searchQuery}
+        scopeToCurrentUser
+      />
+    );
   }
 
   if (menu === 'rec_register' || menu === 'rec_patients') {

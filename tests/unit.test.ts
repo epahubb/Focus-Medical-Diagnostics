@@ -1126,7 +1126,6 @@ test('radiology navigation has one clear destination per menu', async () => {
     '../src/config/radiologyNavigation.ts'
   );
   const deprecatedDuplicates = new Set(['rec_patients', 'cash_history', 'cash_receipts']);
-
   for (const [role, items] of Object.entries(RADIOLOGY_NAVIGATION)) {
     assert.ok(items.length > 0, `${role} must expose at least one workspace`);
     assert.equal(new Set(items.map((item) => item.id)).size, items.length, `${role} has duplicate menu ids`);
@@ -1170,6 +1169,23 @@ test('radiology navigation has one clear destination per menu', async () => {
   const facilityRbac = RADIOLOGY_NAVIGATION.rad_admin.find((entry) => entry.id === 'admin_rbac');
   assert.ok(facilityRbac, 'facility admins must receive the RBAC workspace');
   assert.ok(!facilityRbac.superAdminOnly, 'RBAC must be available to the facility admin');
+});
+
+test('receptionist invoice ownership isolates each front desk', async () => {
+  const { invoiceCreatedByUser } = await import('../src/utils/invoiceOwnership.ts');
+
+  assert.equal(invoiceCreatedByUser({ createdByUserId: 'usr-elizabeth' }, 'usr-elizabeth'), true);
+  assert.equal(
+    invoiceCreatedByUser({ createdByUserId: 'usr-elizabeth' }, 'usr-another'),
+    false,
+    'a receptionist must never see invoices another receptionist created'
+  );
+  assert.equal(
+    invoiceCreatedByUser({ createdByUserId: null }, 'usr-elizabeth'),
+    true,
+    'legacy invoices without a creator stay visible within the API-scoped desk'
+  );
+  assert.equal(invoiceCreatedByUser({ createdByUserId: 'usr-elizabeth' }, undefined), false);
 });
 
 test('Horos launch links encode the study identifiers', async () => {

@@ -174,6 +174,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'rec_requests', label: 'Service Requested', icon: FilePlus2, group: 'Front Desk' },
     { id: 'rec_assignment', label: 'Study Assignment', icon: UserCheck, permission: 'radiology.study.assign', group: 'Front Desk' },
     { id: 'rec_checkins', label: 'Patient Check-in', icon: UserCheck, group: 'Front Desk' },
+    { id: 'rec_invoices', label: 'My Invoices', icon: Receipt, permission: 'finance.invoice.create', group: 'Billing' },
     { id: 'cash_pending', label: 'Pending Payments', icon: Clock, permission: 'finance.payment.pending.view', group: 'Billing' },
     { id: 'cash_received', label: 'Payments & Receipts', icon: CreditCard, permission: 'finance.receipt.view', group: 'Billing' },
     { id: 'cash_drawer', label: 'Cash Drawer', icon: Banknote, group: 'Billing' },

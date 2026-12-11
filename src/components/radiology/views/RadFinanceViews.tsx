@@ -29,10 +29,13 @@ import { TablePagination } from '../../common/TablePagination';
 import { TableToolbar } from '../../common/TableToolbar';
 import { SearchableSelect } from '../../common/SearchableSelect';
 import { roleHasPermission } from '../../../config/rbacCatalog';
+import { invoiceCreatedByUser } from '../../../utils/invoiceOwnership';
 
 interface Props {
   menu: RadiologyNavMenu;
   searchQuery?: string;
+  /** Limit the billing queue to invoices created by the signed-in receptionist. */
+  scopeToCurrentUser?: boolean;
 }
 
 const PAYMENT_LABELS: Record<PaymentMethod, string> = {
@@ -46,7 +49,7 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   insurance: 'Insurance / HMO'
 };
 
-export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
+export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scopeToCurrentUser = false }) => {
   const { currentTenant, patients, radiologyOrders, labOrders, invoices, createCombinedInvoice, recordPayment, authenticatedUser, currentUser } = useApp();
   const { examCatalogue, refunds, processRadiologyRefund, pushToast, updateExamPrice, setActiveMenu } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
@@ -72,8 +75,14 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   const radInvoices = invoices.filter(
     (inv) => inv.tenantId === currentTenant.id && inv.items.some((i) => i.module === 'radiology')
   );
-  // Billing ledger is shared across laboratory, imaging and pharmacy.
-  const diagnosticInvoices = invoices.filter((inv) => inv.tenantId === currentTenant.id);
+  // Billing ledger is shared across laboratory, imaging and pharmacy. A
+  // receptionist only receives their own desk's invoices from the API; the
+  // ownership guard also keeps any legacy/unscoped records out of their view.
+  const diagnosticInvoices = invoices.filter(
+    (inv) =>
+      inv.tenantId === currentTenant.id &&
+      (!scopeToCurrentUser || invoiceCreatedByUser(inv, activeUser.id))
+  );
   const currency = currentTenant.currency;
 
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string>(
@@ -384,9 +393,13 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Diagnostics Invoices &amp; Billing Queue</h1>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+            {scopeToCurrentUser ? 'My Invoices & Billing Queue' : 'Diagnostics Invoices & Billing Queue'}
+          </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Laboratory, imaging and pharmacy invoices in one billing queue, with payment status and date filters.
+            {scopeToCurrentUser
+              ? 'Only invoices you issued are shown here. Filter by invoice date to review a period.'
+              : 'Laboratory, imaging and pharmacy invoices in one billing queue, with payment status and date filters.'}
           </p>
         </div>
 
@@ -438,7 +451,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
             { label: 'Invoices', value: diagnosticInvoices.length, hint: `${filteredInvoices.length} in view`, tone: 'neutral' },
             { label: 'Unpaid', value: diagnosticInvoices.filter((inv) => inv.status === 'unpaid').length, hint: 'No payment received', tone: 'warning' },
             { label: 'Partially paid', value: diagnosticInvoices.filter((inv) => inv.status === 'partial').length, hint: 'Balance remaining', tone: 'info' },
-            { label: 'Outstanding', value: `${currency} ${totalOutstanding.toFixed(2)}`, hint: 'Across all diagnostic invoices', tone: 'danger' }
+            { label: 'Outstanding', value: `${currency} ${totalOutstanding.toFixed(2)}`, hint: scopeToCurrentUser ? 'Across invoices you created' : 'Across all diagnostic invoices', tone: 'danger' }
           ]}
         />
 
@@ -519,7 +532,9 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                   <tr>
                     <td colSpan={11} className="py-10 text-center text-slate-400">
                       {diagnosticInvoices.length === 0
-                        ? 'No diagnostic invoices generated yet.'
+                        ? scopeToCurrentUser
+                          ? 'You have not created any invoices yet.'
+                          : 'No diagnostic invoices generated yet.'
                         : 'No diagnostic invoices match the current search or filters.'}
                     </td>
                   </tr>
@@ -560,7 +575,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                               icon={<CreditCard className="h-3 w-3" />}
                               onClick={() => {
                                 setSelectedInvoiceId(inv.id);
-                                setActiveMenu('fin_payments');
+                                setActiveMenu(scopeToCurrentUser ? 'cash_pending' : 'fin_payments');
                               }}
                             >
                               Collect
@@ -604,6 +619,15 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
             </table>
           </div>
         </div>
+        {printInvoice && (
+          <FinancialDocumentPrintModal
+            type="invoice"
+            tenant={currentTenant}
+            invoice={printInvoice}
+            patient={patients.find((patient) => patient.id === printInvoice.patientId)}
+            onClose={() => setPrintInvoice(null)}
+          />
+        )}
         {correction && (
           <FinanceCorrectionModal
             mode={correction.mode}

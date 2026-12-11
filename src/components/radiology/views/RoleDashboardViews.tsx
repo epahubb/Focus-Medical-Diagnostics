@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Banknote,
@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
+import { invoiceCreatedByUser } from '../../../utils/invoiceOwnership';
 
 const money = (currency: string, value: number) =>
   `${currency} ${Number(value || 0).toLocaleString(undefined, {
@@ -111,6 +112,39 @@ export const ReceptionDashboardView: React.FC = () => {
     () => invoices.filter((invoice) => invoice.tenantId === currentTenant.id),
     [invoices, currentTenant.id]
   );
+  // Receptionists only work with the invoices they issued themselves.
+  const ownInvoices = useMemo(
+    () => tenantInvoices.filter((invoice) => invoiceCreatedByUser(invoice, activeUser.id)),
+    [tenantInvoices, activeUser.id]
+  );
+  const [invoiceFrom, setInvoiceFrom] = useState('');
+  const [invoiceTo, setInvoiceTo] = useState('');
+  const filteredOwnInvoices = useMemo(() => {
+    const fromMs = invoiceFrom ? new Date(`${invoiceFrom}T00:00:00`).getTime() : null;
+    const toMs = invoiceTo ? new Date(`${invoiceTo}T23:59:59.999`).getTime() : null;
+    return ownInvoices
+      .filter((invoice) => {
+        const createdMs = new Date(invoice.createdAt).getTime();
+        return (
+          (fromMs === null || createdMs >= fromMs) &&
+          (toMs === null || createdMs <= toMs)
+        );
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [ownInvoices, invoiceFrom, invoiceTo]);
+
+  const applyInvoicePreset = (days: number) => {
+    if (days < 0) {
+      setInvoiceFrom('');
+      setInvoiceTo('');
+      return;
+    }
+    const end = new Date();
+    const start = new Date();
+    if (days > 0) start.setDate(start.getDate() - (days - 1));
+    setInvoiceFrom(start.toISOString().slice(0, 10));
+    setInvoiceTo(end.toISOString().slice(0, 10));
+  };
   const tenantOrders = useMemo(
     () => radiologyOrders.filter((order) => order.tenantId === currentTenant.id),
     [radiologyOrders, currentTenant.id]
@@ -120,16 +154,16 @@ export const ReceptionDashboardView: React.FC = () => {
     [labOrders, currentTenant.id]
   );
 
-  const todayPayments = tenantInvoices.flatMap((invoice) =>
+  const todayPayments = ownInvoices.flatMap((invoice) =>
     (invoice.payments || [])
       .filter((payment) => dayKey(payment.paidAt) === today)
       .map((payment) => ({ ...payment, patientName: invoice.patientName, invoiceNumber: invoice.invoiceNumber }))
   );
   const collectedToday = todayPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
-  const billedToday = tenantInvoices
+  const billedToday = ownInvoices
     .filter((invoice) => dayKey(invoice.createdAt) === today)
     .reduce((sum, invoice) => sum + Number(invoice.total || 0), 0);
-  const outstanding = tenantInvoices
+  const outstanding = ownInvoices
     .filter((invoice) => invoice.status !== 'paid')
     .reduce((sum, invoice) => sum + Number(invoice.balance || 0), 0);
   const todayRegistrations = tenantPatients.filter((patient) => dayKey(patient.createdAt) === today).length;
@@ -150,11 +184,11 @@ export const ReceptionDashboardView: React.FC = () => {
   const days = useMemo(() => lastDays(7), []);
   const chart = days.map((day) => ({
     day,
-    collected: tenantInvoices
+    collected: ownInvoices
       .flatMap((invoice) => invoice.payments || [])
       .filter((payment) => dayKey(payment.paidAt) === day)
       .reduce((sum, payment) => sum + Number(payment.amount || 0), 0),
-    billed: tenantInvoices
+    billed: ownInvoices
       .filter((invoice) => dayKey(invoice.createdAt) === day)
       .reduce((sum, invoice) => sum + Number(invoice.total || 0), 0)
   }));
@@ -171,7 +205,7 @@ export const ReceptionDashboardView: React.FC = () => {
       timestamp: string;
       icon: React.ReactNode;
     }> = [];
-    for (const invoice of tenantInvoices.slice(0, 6)) {
+    for (const invoice of ownInvoices.slice(0, 6)) {
       rows.push({
         id: `inv-${invoice.id}`,
         title: invoice.invoiceNumber,
@@ -206,7 +240,7 @@ export const ReceptionDashboardView: React.FC = () => {
       });
     }
     return rows.sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 8);
-  }, [tenantInvoices, tenantPatients, tenantOrders]);
+  }, [ownInvoices, tenantPatients, tenantOrders]);
 
   return (
     <div className="space-y-5">
@@ -240,9 +274,9 @@ export const ReceptionDashboardView: React.FC = () => {
             onClick={() => setActiveMenu('rec_requests')}
           />
           <ActionButton
-            label="Invoices"
+            label="My invoices"
             icon={<Receipt className="h-3.5 w-3.5" />}
-            onClick={() => setActiveMenu('fin_invoices')}
+            onClick={() => setActiveMenu('rec_invoices')}
           />
         </div>
       </div>
@@ -253,7 +287,7 @@ export const ReceptionDashboardView: React.FC = () => {
           { label: 'Registration', menu: 'rec_register' as const },
           { label: 'Service requests', menu: 'rec_requests' as const },
           { label: 'Appointments', menu: 'rec_appointments' as const },
-          { label: 'Billing', menu: 'fin_invoices' as const }
+          { label: 'My invoices', menu: 'rec_invoices' as const }
         ].map((tab) => (
           <button
             key={tab.label}
@@ -311,7 +345,7 @@ export const ReceptionDashboardView: React.FC = () => {
             { label: 'Outstanding', value: money(currency, outstanding), hint: 'Unpaid balances', icon: CreditCard, tone: 'bg-rose-50 text-rose-600' },
             { label: 'Registered patients', value: tenantPatients.length.toLocaleString(), hint: `${todayRegistrations} today`, icon: Users, tone: 'bg-sky-50 text-sky-600' },
             { label: 'Open requests', value: openRequests, hint: 'Imaging + laboratory', icon: ClipboardList, tone: 'bg-amber-50 text-amber-600' },
-            { label: 'Invoices today', value: tenantInvoices.filter((invoice) => dayKey(invoice.createdAt) === today).length, hint: 'New consolidated bills', icon: Receipt, tone: 'bg-orange-50 text-[#EA580C]' }
+            { label: 'Invoices today', value: ownInvoices.filter((invoice) => dayKey(invoice.createdAt) === today).length, hint: 'New consolidated bills', icon: Receipt, tone: 'bg-orange-50 text-[#EA580C]' }
           ].map((card) => {
             const Icon = card.icon;
             return (
@@ -372,7 +406,7 @@ export const ReceptionDashboardView: React.FC = () => {
             {[
               { label: 'Register a new patient', hint: 'Create the MRN and portal account', icon: UserPlus, menu: 'rec_register' as const },
               { label: 'Create service request', hint: 'Imaging or laboratory with eligibility', icon: ClipboardList, menu: 'rec_requests' as const },
-              { label: 'Collect a payment', hint: 'Open invoices and receipting', icon: Banknote, menu: 'fin_invoices' as const },
+              { label: 'Collect a payment', hint: 'Open your pending invoices and receipting', icon: Banknote, menu: 'cash_pending' as const },
               { label: 'Check in a patient', hint: 'Move arrivals to the modality queue', icon: CalendarCheck2, menu: 'rec_checkins' as const }
             ].map((action) => {
               const Icon = action.icon;
@@ -395,6 +429,110 @@ export const ReceptionDashboardView: React.FC = () => {
               );
             })}
           </div>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-orange-100 bg-white">
+        <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-3 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">My invoices</h3>
+            <p className="text-[10px] font-medium text-slate-400">
+              {filteredOwnInvoices.length} of {ownInvoices.length} invoice(s) you created
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              From
+              <input
+                type="date"
+                value={invoiceFrom}
+                max={invoiceTo || undefined}
+                onChange={(event) => setInvoiceFrom(event.target.value)}
+                aria-label="My invoice date from"
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 focus:border-[#F97316] focus:outline-none"
+              />
+            </label>
+            <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              To
+              <input
+                type="date"
+                value={invoiceTo}
+                min={invoiceFrom || undefined}
+                onChange={(event) => setInvoiceTo(event.target.value)}
+                aria-label="My invoice date to"
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 focus:border-[#F97316] focus:outline-none"
+              />
+            </label>
+            <div className="flex items-center gap-1">
+              {[
+                { label: 'Today', days: 0 },
+                { label: '7D', days: 7 },
+                { label: '30D', days: 30 },
+                { label: 'All', days: -1 }
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => applyInvoicePreset(preset.days)}
+                  className="rounded-lg border border-slate-200 px-2 py-1.5 text-[10px] font-bold text-slate-600 hover:border-orange-200 hover:bg-orange-50 hover:text-[#EA580C]"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveMenu('rec_invoices')}
+              className="rounded-lg bg-[#F97316] px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-[#EA580C]"
+            >
+              Open all
+            </button>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left text-xs">
+            <thead className="bg-[#FFF8F1] text-[9px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-2.5">Invoice</th>
+                <th className="px-4 py-2.5">Patient</th>
+                <th className="px-4 py-2.5">Invoice date</th>
+                <th className="px-4 py-2.5 text-right">Total</th>
+                <th className="px-4 py-2.5 text-right">Paid</th>
+                <th className="px-4 py-2.5 text-right">Balance</th>
+                <th className="px-4 py-2.5">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredOwnInvoices.slice(0, 8).map((invoice) => (
+                <tr key={invoice.id} className="hover:bg-orange-50/30">
+                  <td className="px-4 py-3 font-mono font-semibold text-slate-800">{invoice.invoiceNumber}</td>
+                  <td className="px-4 py-3 font-semibold text-slate-900">{invoice.patientName}</td>
+                  <td className="px-4 py-3 font-mono text-[10px] text-slate-500">
+                    {new Date(invoice.createdAt).toLocaleDateString()}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
+                    {money(currency, invoice.total)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700">
+                    {money(currency, invoice.amountPaid)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-slate-900">
+                    {money(currency, invoice.balance)}
+                  </td>
+                  <td className="px-4 py-3"><StatusPill status={invoice.status} /></td>
+                </tr>
+              ))}
+              {filteredOwnInvoices.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-xs text-slate-400">
+                    {ownInvoices.length === 0
+                      ? 'Invoices you create will appear here.'
+                      : 'No invoices match the selected dates.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 

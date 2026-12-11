@@ -81,6 +81,7 @@ export type RadiologyNavMenu =
   | 'rec_appointments'
   | 'rec_assignment'
   | 'rec_checkins'
+  | 'rec_invoices'
   | 'rec_website_requests'
   | 'rec_uploaded_reports'
   | 'rec_notifications'

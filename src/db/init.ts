@@ -290,9 +290,16 @@ async function createTablesIfMissing(): Promise<void> {
       balance DOUBLE PRECISION NOT NULL,
       status TEXT NOT NULL,
       payments JSONB NOT NULL,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      created_by_user_id TEXT,
+      created_by_name TEXT,
+      created_by_role TEXT
     );`,
     `CREATE INDEX IF NOT EXISTS idx_invoices_tenant ON invoices(tenant_id);`,
+    `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS created_by_user_id TEXT;`,
+    `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS created_by_name TEXT;`,
+    `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS created_by_role TEXT;`,
+    `CREATE INDEX IF NOT EXISTS idx_invoices_creator ON invoices(created_by_user_id);`,
     `CREATE TABLE IF NOT EXISTS delivery_orders (
       id TEXT PRIMARY KEY,
       order_number TEXT NOT NULL UNIQUE,

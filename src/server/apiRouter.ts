@@ -3147,7 +3147,11 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         : prescriptionRows;
     const scopedInvoiceRows =
       authUser.role === 'receptionist'
-        ? invoiceRows.filter((row) => receptionistPatientIds.has(row.patientId))
+        ? invoiceRows.filter(
+            (row) =>
+              row.createdByUserId === authUser.id ||
+              (!row.createdByUserId && receptionistPatientIds.has(row.patientId))
+          )
         : invoiceRows;
     const scopedReferralRows =
       authUser.role === 'receptionist'
@@ -10079,7 +10083,10 @@ apiRouter.post('/invoices', async (req: Request, res: Response) => {
       balance: total,
       status: 'unpaid',
       payments: [],
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      createdByUserId: authUser.id,
+      createdByName: authUser.name,
+      createdByRole: authUser.role
     });
 
     await db.insert(auditLogs).values({
@@ -10115,7 +10122,10 @@ apiRouter.post('/invoices', async (req: Request, res: Response) => {
         amountPaid: 0,
         balance: total,
         status: 'unpaid',
-        payments: []
+        payments: [],
+        createdByUserId: authUser.id,
+        createdByName: authUser.name,
+        createdByRole: authUser.role
       }
     });
   } catch (err) {
@@ -12596,7 +12606,10 @@ apiRouter.post('/appointments', async (req: Request, res: Response) => {
         balance: estimatedCost,
         status: 'unpaid',
         createdAt: nowIso,
-        payments: []
+        payments: [],
+        createdByUserId: authUser.id,
+        createdByName: authUser.name,
+        createdByRole: authUser.role
       };
       await tx.insert(invoices).values(newInvoice);
 

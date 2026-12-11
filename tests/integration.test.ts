@@ -1894,6 +1894,42 @@ test('24b receptionist desks are isolated and the facility admin sees the pool',
     'facility admin must see the combined receptionist patient pool'
   );
 
+  const deskInvoiceId = `inv-desk-one-${stamp}`;
+  const deskInvoice = await receptionOne.post('/api/invoices', {
+    id: deskInvoiceId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    invoiceNumber: `INV-DESK-ONE-${stamp}`,
+    patientId: patientOne.id,
+    patientName: `${patientOne.firstName} ${patientOne.lastName}`,
+    items: [
+      { id: 'desk-it-1', module: 'lab', serviceCode: 'CBC', description: 'Full blood count', quantity: 1, unitPrice: 100 }
+    ],
+    subtotal: 100,
+    total: 100,
+    amountPaid: 0,
+    balance: 100,
+    status: 'unpaid',
+    payments: []
+  });
+  assert.equal(deskInvoice.status, 201, JSON.stringify(deskInvoice.body));
+
+  const oneInvoiceBootstrap = await receptionOne.get('/api/bootstrap');
+  assert.ok(
+    oneInvoiceBootstrap.body.invoices.some((invoice: any) => invoice.id === deskInvoiceId),
+    'receptionist one must see the invoice they created'
+  );
+  const twoInvoiceBootstrap = await receptionTwo.get('/api/bootstrap');
+  assert.ok(
+    !twoInvoiceBootstrap.body.invoices.some((invoice: any) => invoice.id === deskInvoiceId),
+    'receptionist two must not see an invoice created by receptionist one'
+  );
+  const adminInvoiceBootstrap = await facilityAdmin.get('/api/bootstrap');
+  assert.ok(
+    adminInvoiceBootstrap.body.invoices.some((invoice: any) => invoice.id === deskInvoiceId),
+    'the facility admin must see invoices from every receptionist desk'
+  );
+
   const deniedOrder = await receptionOne.post('/api/lab-orders', {
     id: `lo-desk-denied-${stamp}`,
     tenantId: 'tenant-epahubb',

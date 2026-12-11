@@ -3912,7 +3912,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       balance: 0,
       status: 'paid',
       createdAt: new Date().toISOString(),
-      payments: [newReceipt]
+      payments: [newReceipt],
+      createdByUserId: currentUser.id,
+      createdByName: currentUser.name,
+      createdByRole: currentUser.role
     };
 
     setInvoices(prev => [newInvoice, ...prev]);
@@ -3940,6 +3943,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ) => {
     const patient = patients.find(p => p.id === patientId);
     const invoiceNum = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const actingUser = authenticatedUser || currentUser;
     const subtotal = items.reduce((sum, it) => sum + (it.unitPrice * it.quantity), 0);
     const discount = Math.min(subtotal, Math.max(0, Number(options.discount) || 0));
     const tax = Math.max(0, Number(options.tax) || 0);
@@ -3965,7 +3969,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       balance: total,
       status: 'unpaid',
       createdAt: new Date().toISOString(),
-      payments: []
+      payments: [],
+      createdByUserId: actingUser.id,
+      createdByName: actingUser.name,
+      createdByRole: actingUser.role
     };
 
     // The invoice must exist on the server before it is shown to staff or
