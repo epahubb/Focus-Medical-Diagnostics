@@ -7,6 +7,7 @@ import { MessageBoxHost } from './components/common/MessageBoxHost';
 import { CookieConsent } from './components/common/CookieConsent';
 import { StepUpModal } from './components/common/StepUpModal';
 import { GlobalActionGuard } from './components/common/GlobalActionGuard';
+import { GlobalTableExport } from './components/common/GlobalTableExport';
 import { FacilityInviteModal } from './components/common/FacilityInviteModal';
 import { MarketingSite } from './components/marketing/MarketingSite';
 
@@ -245,6 +246,7 @@ const AppContent: React.FC = () => {
       {inviteModal}
       <GlobalActionGuard />
       <MessageBoxHost />
+      <GlobalTableExport />
     </div>
   );
 };

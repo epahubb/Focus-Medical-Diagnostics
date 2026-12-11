@@ -1188,6 +1188,34 @@ test('receptionist invoice ownership isolates each front desk', async () => {
   assert.equal(invoiceCreatedByUser({ createdByUserId: 'usr-elizabeth' }, undefined), false);
 });
 
+test('table export builds spreadsheet-safe CSV for every user', async () => {
+  const { rowsToCsv, tableToCsv, tablesToCsv, sanitizeExportFilename } = await import(
+    '../src/utils/tableExport.ts'
+  );
+
+  assert.equal(
+    rowsToCsv([
+      ['Patient', 'Amount'],
+      ['Ama, Mensah', 'GHS 1,200.00'],
+      ['Quote "test"', 'line\nbreak']
+    ]),
+    'Patient,Amount\r\n"Ama, Mensah","GHS 1,200.00"\r\n"Quote ""test""","line\nbreak"'
+  );
+  assert.equal(
+    tableToCsv({ headers: ['Invoice', 'Balance'], rows: [['INV-1', '0.00']] }),
+    'Invoice,Balance\r\nINV-1,0.00'
+  );
+  assert.equal(
+    tablesToCsv([
+      { label: 'Invoices', headers: ['Invoice'], rows: [['INV-1']] },
+      { label: 'Patients', headers: ['MRN'], rows: [['TPC-1']] }
+    ]),
+    'Invoices\r\nInvoice\r\nINV-1\r\n\r\nPatients\r\nMRN\r\nTPC-1'
+  );
+  assert.equal(sanitizeExportFilename('Invoice / Bill (Today)'), 'invoice-bill-today');
+  assert.equal(sanitizeExportFilename('***'), 'table');
+});
+
 test('Horos launch links encode the study identifiers', async () => {
   const { buildHorosLaunchUrl } = await import('../src/utils/horos.ts');
   const link = buildHorosLaunchUrl(undefined, {
