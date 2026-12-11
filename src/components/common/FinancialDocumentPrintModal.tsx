@@ -223,9 +223,9 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                         {header.name}
                       </h1>
                       <p className="mt-0.5 text-[7px] font-semibold text-slate-600">
-                        {header.address}
+                        {header.address} ·{' '}
+                        <span className="text-[9px] font-bold text-slate-700">Tel: {header.phone}</span>
                       </p>
-                      <p className="text-[9px] font-bold text-slate-700">Tel: {header.phone}</p>
                       <p className="mt-0.5 text-[6.5px] font-medium text-slate-400">
                         Integrated Diagnostic Services · LIMS &amp; RIS/PACS
                       </p>
@@ -272,9 +272,9 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                         </div>
                         <div className="truncate font-mono text-[9px] font-bold text-slate-600">
                           {patient?.phone || '—'}
-                        </div>
-                        <div className="truncate text-[7.5px] font-semibold text-slate-500">
-                          {patient ? `${patient.age} yrs · ${patient.gender}` : '—'}
+                          <span className="ml-1 font-sans text-[7.5px] font-semibold text-slate-500">
+                            {patient ? `${patient.age} yrs · ${patient.gender}` : ''}
+                          </span>
                         </div>
                       </div>
                       <div>
