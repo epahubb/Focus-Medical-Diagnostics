@@ -632,6 +632,7 @@ test('shared diagnostics menus are limited to views that exist for the role', as
   assert.ok(reception.includes('shared_uploaded_reports'));
   assert.ok(!reception.includes('shared_invoices'));
   assert.ok(!reception.includes('shared_accounting'));
+  assert.ok(!reception.includes('shared_procedures'));
 
   const radiologist = getVisibleSharedDiagnosticsNavigation(
     'radiologist',
@@ -644,7 +645,7 @@ test('shared diagnostics menus are limited to views that exist for the role', as
   const admin = getVisibleSharedDiagnosticsNavigation('org_admin', null, 'rad_admin').map(
     (item) => item.id
   );
-  assert.equal(admin.length, 10);
+  assert.equal(admin.length, 11);
 
   const aliases = getVisibleSharedMenuAliases('org_admin', null, 'rad_admin');
   assert.ok(aliases.has('rec_register'));

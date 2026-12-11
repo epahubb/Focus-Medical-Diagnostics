@@ -11,11 +11,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { RadiologyProvider, useRadiology, RADIOLOGY_ROLE_TABS } from '../../context/RadiologyContext';
-import { useLaboratory, LAB_ROLE_TABS } from '../../context/LaboratoryContext';
 import { RadiologySidebar } from '../radiology/RadiologySidebar';
 import { getRadiologyMenuLabel } from '../../config/radiologyNavigation';
-import { getLaboratoryMenuLabel } from '../../config/laboratoryNavigation';
-import { LaboratoryContent } from '../laboratory/LaboratoryContent';
 import { RadiologyAdminViews } from '../radiology/views/RadiologyAdminViews';
 import { RadiologistViews } from '../radiology/views/RadiologistViews';
 import { RadiographerViews } from '../radiology/views/RadiographerViews';
@@ -51,23 +48,13 @@ export const RadiologyWorkspace: React.FC<{
     isCustomRole,
     navigationItems
   } = useRadiology();
-  const {
-    activeRole: labRole,
-    activeMenu: labMenu,
-    setActiveRole: setLabRole,
-    allowedRoles: labAllowedRoles
-  } = useLaboratory();
 
   const [globalSearch, setGlobalSearch] = useState('');
-  const [labMode, setLabMode] = useState(false);
   const [impersonationBusy, setImpersonationBusy] = useState(false);
   const [impersonationError, setImpersonationError] = useState('');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const showLaboratory =
-    labMode && labAllowedRoles.length > 0 && currentTenant.subscribedModules.includes('lab');
   const isViewerMenu =
-    !showLaboratory &&
-    (activeMenu === 'rad_viewer' || activeMenu === 'ref_images' || activeMenu === 'pat_images');
+    activeMenu === 'rad_viewer' || activeMenu === 'ref_images' || activeMenu === 'pat_images';
   const [desktopSidebarHidden, setDesktopSidebarHidden] = useState(false);
 
   // Automatically collapse the desktop sidebar for full-width DICOM workstations.
@@ -83,25 +70,6 @@ export const RadiologyWorkspace: React.FC<{
   const activeMenuLabel =
     navigationItems.find((item) => item.id === activeMenu)?.label ||
     getRadiologyMenuLabel(activeRole, activeMenu);
-  const effectiveRoleLabel = showLaboratory
-    ? LAB_ROLE_TABS.find((role) => role.id === labRole)?.label || 'Laboratory'
-    : activeRoleLabel;
-  const effectiveMenuLabel = showLaboratory
-    ? getLaboratoryMenuLabel(labRole, labMenu)
-    : activeMenuLabel;
-
-  const handleWorkspaceSwitch = (workspace: 'radiology' | 'laboratory') => {
-    if (
-      workspace === 'laboratory' &&
-      labAllowedRoles.length > 0 &&
-      currentTenant.subscribedModules.includes('lab')
-    ) {
-      setLabMode(true);
-      return;
-    }
-    setLabMode(false);
-    onSwitchWorkspace?.(workspace);
-  };
 
   const isReceptionWorkspace = activeRole === 'rad_reception';
   const isClinicalWorkspace = ['radiographer', 'radiologist', 'sonographer', 'sono_technician'].includes(
@@ -199,8 +167,6 @@ export const RadiologyWorkspace: React.FC<{
           onSearchChange={setGlobalSearch}
           mobileOpen={mobileSidebarOpen}
           onCloseMobile={() => setMobileSidebarOpen(false)}
-          onSwitchWorkspace={handleWorkspaceSwitch}
-          onOpenRadiologyMenu={() => setLabMode(false)}
           theme={portalTheme}
         />
       )}
@@ -214,8 +180,6 @@ export const RadiologyWorkspace: React.FC<{
             onSearchChange={setGlobalSearch}
             mobileOpen={mobileSidebarOpen}
             onCloseMobile={() => setMobileSidebarOpen(false)}
-            onSwitchWorkspace={handleWorkspaceSwitch}
-            onOpenRadiologyMenu={() => setLabMode(false)}
             theme={portalTheme}
           />
         </div>
@@ -265,43 +229,25 @@ export const RadiologyWorkspace: React.FC<{
               </button>
             )}
             <div className="min-w-0 truncate text-xs text-slate-500">
-              <span className="font-semibold text-slate-900">{effectiveRoleLabel}</span>
+              <span className="font-semibold text-slate-900">{activeRoleLabel}</span>
               <span className="mx-1.5" aria-hidden="true">·</span>
-              <span className="font-semibold text-slate-700">{effectiveMenuLabel}</span>
+              <span className="font-semibold text-slate-700">{activeMenuLabel}</span>
               <span className="mx-1.5" aria-hidden="true">·</span>
               <span className="font-mono">{currentTenant.code}</span>
             </div>
-            {showLaboratory ? (
-              labAllowedRoles.length > 1 && (
-                <select
-                  value={labRole}
-                  onChange={(event) => setLabRole(event.target.value as typeof labRole)}
-                  aria-label="Switch laboratory bench"
-                  className="max-w-[190px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-700 focus:border-[#2589FF] focus:outline-none"
-                >
-                  {labAllowedRoles.map((role) => (
-                    <option key={role} value={role}>
-                      {LAB_ROLE_TABS.find((tab) => tab.id === role)?.label || role}
-                    </option>
-                  ))}
-                </select>
-              )
-            ) : (
-              activeUser.role === 'super_admin' &&
-              allowedRoles.length > 1 && (
-                <select
-                  value={activeRole}
-                  onChange={(event) => setActiveRole(event.target.value as typeof activeRole)}
-                  aria-label="Switch radiology workspace"
-                  className="max-w-[190px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-700 focus:border-[#2589FF] focus:outline-none"
-                >
-                  {allowedRoles.map((role) => (
-                    <option key={role} value={role}>
-                      {RADIOLOGY_ROLE_TABS.find((tab) => tab.id === role)?.label || role}
-                    </option>
-                  ))}
-                </select>
-              )
+            {activeUser.role === 'super_admin' && allowedRoles.length > 1 && (
+              <select
+                value={activeRole}
+                onChange={(event) => setActiveRole(event.target.value as typeof activeRole)}
+                aria-label="Switch radiology workspace"
+                className="max-w-[190px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-700 focus:border-[#2589FF] focus:outline-none"
+              >
+                {allowedRoles.map((role) => (
+                  <option key={role} value={role}>
+                    {RADIOLOGY_ROLE_TABS.find((tab) => tab.id === role)?.label || role}
+                  </option>
+                ))}
+              </select>
             )}
           </div>
           <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
@@ -310,41 +256,35 @@ export const RadiologyWorkspace: React.FC<{
         </div>
 
         <div className={`flex-1 ${isViewerMenu ? 'bg-[#070A0D] p-3 sm:p-4' : 'p-5 sm:p-7'}`}>
-          {showLaboratory ? (
-            <LaboratoryContent menu={labMenu} searchQuery={globalSearch} />
+          {activeRole === 'pacs_admin' &&
+            activeMenu !== 'pacs_connect_guide' && <PacsConnectionAlert />}
+          {activeMenu === 'admin_security' ? (
+            <RadiologyAdminViews menu={activeMenu} />
           ) : (
             <>
-              {activeRole === 'pacs_admin' &&
-                activeMenu !== 'pacs_connect_guide' && <PacsConnectionAlert />}
-              {activeMenu === 'admin_security' ? (
-                <RadiologyAdminViews menu={activeMenu} />
-              ) : (
-                <>
-                  {(activeRole === 'rad_admin' ||
-                    activeRole === 'platform_admin' ||
-                    activeRole === 'rad_marketing') && <RadiologyAdminViews menu={activeMenu} />}
-                  {activeRole === 'radiologist' && (
-                    <RadiologistViews menu={activeMenu} searchQuery={globalSearch} />
-                  )}
-                  {activeRole === 'radiographer' && <RadiographerViews menu={activeMenu} />}
-                  {activeRole === 'sonographer' && <SonographerReportingViews menu={activeMenu} />}
-                  {activeRole === 'sono_technician' && <SonographyTechnicianViews menu={activeMenu} />}
-                  {activeRole === 'rad_reception' && (
-                    <RadReceptionViews menu={activeMenu} searchQuery={globalSearch} />
-                  )}
-                  {activeRole === 'pacs_admin' && (
-                    <PacsAdminViews menu={activeMenu} searchQuery={globalSearch} />
-                  )}
-                  {activeRole === 'referring_clinician' && (
-                    <ReferringClinicianViews menu={activeMenu} searchQuery={globalSearch} />
-                  )}
-                  {(activeRole === 'rad_finance' || activeRole === 'rad_cashier') && (
-                    <RadFinanceViews menu={activeMenu} searchQuery={globalSearch} />
-                  )}
-                  {activeRole === 'rad_patient' && <RadPatientViews menu={activeMenu} />}
-                  {activeRole === 'rad_management' && <RadManagementViews menu={activeMenu} />}
-                </>
+              {(activeRole === 'rad_admin' ||
+                activeRole === 'platform_admin' ||
+                activeRole === 'rad_marketing') && <RadiologyAdminViews menu={activeMenu} />}
+              {activeRole === 'radiologist' && (
+                <RadiologistViews menu={activeMenu} searchQuery={globalSearch} />
               )}
+              {activeRole === 'radiographer' && <RadiographerViews menu={activeMenu} />}
+              {activeRole === 'sonographer' && <SonographerReportingViews menu={activeMenu} />}
+              {activeRole === 'sono_technician' && <SonographyTechnicianViews menu={activeMenu} />}
+              {activeRole === 'rad_reception' && (
+                <RadReceptionViews menu={activeMenu} searchQuery={globalSearch} />
+              )}
+              {activeRole === 'pacs_admin' && (
+                <PacsAdminViews menu={activeMenu} searchQuery={globalSearch} />
+              )}
+              {activeRole === 'referring_clinician' && (
+                <ReferringClinicianViews menu={activeMenu} searchQuery={globalSearch} />
+              )}
+              {(activeRole === 'rad_finance' || activeRole === 'rad_cashier') && (
+                <RadFinanceViews menu={activeMenu} searchQuery={globalSearch} />
+              )}
+              {activeRole === 'rad_patient' && <RadPatientViews menu={activeMenu} />}
+              {activeRole === 'rad_management' && <RadManagementViews menu={activeMenu} />}
             </>
           )}
         </div>

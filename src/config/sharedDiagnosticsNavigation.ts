@@ -50,6 +50,15 @@ export const SHARED_DIAGNOSTICS_NAVIGATION: SharedDiagnosticsNavItem[] = [
     menu: 'rec_requests'
   },
   {
+    id: 'shared_procedures',
+    label: 'Procedures & Pricing',
+    icon: Receipt,
+    section: 'clinical',
+    permissions: ['lab.catalog.manage', 'radiology.catalog.manage'],
+    workspace: 'radiology',
+    menu: 'admin_procedures'
+  },
+  {
     id: 'shared_appointments',
     label: 'Appointments',
     icon: CalendarClock,
@@ -166,6 +175,7 @@ const SHARED_MENU_ALIASES: Record<string, string[]> = {
 const SHARED_ITEM_ROLES: Record<string, string[]> = {
   shared_patients: ['platform_admin', 'rad_admin', 'rad_reception'],
   shared_requests: ['platform_admin', 'rad_admin', 'rad_reception'],
+  shared_procedures: ['platform_admin', 'rad_admin'],
   shared_appointments: ['platform_admin', 'rad_admin', 'rad_reception', 'sonographer'],
   shared_reports: ['platform_admin', 'rad_admin', 'radiologist', 'sonographer'],
   shared_uploaded_reports: ['platform_admin', 'rad_admin', 'rad_reception'],
@@ -213,6 +223,7 @@ export function resolveSharedDiagnosticsMenu(
   const directMenus = new Set([
     'shared_patients',
     'shared_requests',
+    'shared_procedures',
     'shared_appointments',
     'shared_uploaded_reports',
     'shared_pending_payments',

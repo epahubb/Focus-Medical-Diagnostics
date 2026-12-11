@@ -1,11 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bell, ChevronDown, Plus, Scan, ScanLine, Search, X } from 'lucide-react';
 import type { RadiologyNavMenu } from '../../types/radiology';
-import { LABORATORY_NAVIGATION } from '../../config/laboratoryNavigation';
 import { roleHasPermission } from '../../config/rbacCatalog';
 import { useApp } from '../../context/AppContext';
 import { useRadiology } from '../../context/RadiologyContext';
-import { useLaboratory } from '../../context/LaboratoryContext';
 import { SidebarSessionControls } from '../navigation/SidebarSessionControls';
 import { SharedDiagnosticsNav } from '../navigation/SharedDiagnosticsNav';
 import {
@@ -13,7 +11,6 @@ import {
   getVisibleSharedMenuAliases,
   resolveSharedDiagnosticsMenu
 } from '../../config/sharedDiagnosticsNavigation';
-import type { LabNavMenu } from '../../types/laboratory';
 
 type MenuBadge = {
   badge?: number | string;
@@ -25,7 +22,6 @@ interface RadiologySidebarProps {
   onSearchChange: (val: string) => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
-  onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
   onOpenRadiologyMenu?: () => void;
   theme?: 'reception' | 'clinical' | 'default';
 }
@@ -35,7 +31,6 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   onSearchChange,
   mobileOpen = false,
   onCloseMobile,
-  onSwitchWorkspace,
   onOpenRadiologyMenu,
   theme = 'default'
 }) => {
@@ -56,11 +51,6 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     isCustomRole,
     navigationItems
   } = useRadiology();
-  const {
-    activeRole: labRole,
-    setActiveMenu: setLabMenu,
-    allowedRoles: labAllowedRoles
-  } = useLaboratory();
 
   const activeUser = authenticatedUser || currentUser;
   const sidebarBg =
@@ -169,7 +159,6 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   )?.menu;
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const [labNavOpen, setLabNavOpen] = useState(false);
 
   useEffect(() => {
     const activeGroup = items.find((item) => item.id === activeMenu)?.group;
@@ -227,14 +216,6 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     );
   };
 
-  const labItems =
-    labAllowedRoles.length > 0 && currentTenant.subscribedModules.includes('lab')
-      ? LABORATORY_NAVIGATION[labRole].filter(
-          (item) =>
-            !item.permission ||
-            roleHasPermission(activeUser.role, item.permission, currentTenant.rolePermissions)
-        )
-      : [];
   const searchableMenus = [
     'rec_register',
     'rec_requests',
@@ -342,13 +323,8 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
               shared_reports: verifiedCount
             }}
             onOpen={(item) => {
-              if (item.workspace === 'laboratory') {
-                setLabMenu(item.menu as LabNavMenu);
-                onSwitchWorkspace?.('laboratory');
-              } else {
-                onOpenRadiologyMenu?.();
-                setActiveMenu(resolveSharedDiagnosticsMenu(item, activeRole) as RadiologyNavMenu);
-              }
+              onOpenRadiologyMenu?.();
+              setActiveMenu(resolveSharedDiagnosticsMenu(item, activeRole) as RadiologyNavMenu);
               onCloseMobile?.();
             }}
           />
@@ -392,46 +368,6 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
             );
           })}
         </nav>
-
-        {labItems.length > 0 && (
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => setLabNavOpen((prev) => !prev)}
-              aria-expanded={labNavOpen}
-              className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400 transition-colors hover:text-slate-600"
-            >
-              <span>Laboratory Bench</span>
-              <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform ${labNavOpen ? 'rotate-180' : ''}`}
-              />
-            </button>
-            {labNavOpen && (
-              <nav aria-label="Laboratory Navigation" className="space-y-1 border-l border-slate-100 pl-1.5">
-                {labItems.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={`lab-${item.id}`}
-                      type="button"
-                      onClick={() => {
-                        setLabMenu(item.id as LabNavMenu);
-                        onSwitchWorkspace?.('laboratory');
-                        onCloseMobile?.();
-                      }}
-                      className="group w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-150 cursor-pointer text-slate-600 hover:bg-teal-50/70 hover:text-teal-900"
-                    >
-                      <span className="flex items-center gap-2.5 truncate">
-                        <Icon className="w-4 h-4 shrink-0 text-teal-600/70" />
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </nav>
-            )}
-          </div>
-        )}
 
         {/* Compact RIS/PACS Operational Summary inside Sidebar */}
         {(statPending > 0 || reportingQueueCount > 0 || offlineDevices > 0) && activeUser.role !== 'patient' && (
