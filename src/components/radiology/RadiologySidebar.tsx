@@ -26,6 +26,7 @@ interface RadiologySidebarProps {
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
   onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
+  onOpenRadiologyMenu?: () => void;
   theme?: 'reception' | 'clinical' | 'default';
 }
 
@@ -35,6 +36,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   mobileOpen = false,
   onCloseMobile,
   onSwitchWorkspace,
+  onOpenRadiologyMenu,
   theme = 'default'
 }) => {
   const {
@@ -190,6 +192,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
         type="button"
         aria-current={isActive ? 'page' : undefined}
         onClick={() => {
+          onOpenRadiologyMenu?.();
           setActiveMenu(item.id);
           onCloseMobile?.();
         }}
@@ -294,10 +297,10 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
             )}
             <div className="min-w-0">
               <span className="block text-[13px] font-extrabold leading-tight tracking-tight text-slate-900 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden dark:text-white">
-                {brandName} RIS
+                {brandName} Diagnostics
               </span>
               <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 block truncate">
-                {currentTenant.code} · PACS &amp; DICOM
+                {currentTenant.code} · LIS &amp; RIS
               </span>
             </div>
           </div>
@@ -343,6 +346,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
                 setLabMenu(item.menu as LabNavMenu);
                 onSwitchWorkspace?.('laboratory');
               } else {
+                onOpenRadiologyMenu?.();
                 setActiveMenu(resolveSharedDiagnosticsMenu(item, activeRole) as RadiologyNavMenu);
               }
               onCloseMobile?.();
@@ -397,7 +401,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
               aria-expanded={labNavOpen}
               className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400 transition-colors hover:text-slate-600"
             >
-              <span>Laboratory</span>
+              <span>Laboratory Bench</span>
               <ChevronDown
                 className={`h-3.5 w-3.5 transition-transform ${labNavOpen ? 'rotate-180' : ''}`}
               />

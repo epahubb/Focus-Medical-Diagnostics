@@ -17,19 +17,7 @@ import {
 } from '../../context/LaboratoryContext';
 import { LaboratorySidebar } from '../laboratory/LaboratorySidebar';
 import { getLaboratoryMenuLabel } from '../../config/laboratoryNavigation';
-import { LaboratoryDashboardView } from '../laboratory/views/LaboratoryDashboardView';
-import { UnifiedProceduresPricingView } from '../diagnostics/UnifiedProceduresPricingView';
-import { LaboratoryOrdersView } from '../laboratory/views/LaboratoryOrdersView';
-import { ReceptionServiceRequestsView } from '../radiology/views/ReceptionServiceRequestsView';
-import { LaboratorySpecimenView } from '../laboratory/views/LaboratorySpecimenView';
-import { LaboratoryResultsView } from '../laboratory/views/LaboratoryResultsView';
-import { LaboratoryValidationView } from '../laboratory/views/LaboratoryValidationView';
-import { LaboratoryCriticalView } from '../laboratory/views/LaboratoryCriticalView';
-import { LaboratoryFinanceView } from '../laboratory/views/LaboratoryFinanceView';
-import { LaboratoryAnalyticsView } from '../laboratory/views/LaboratoryAnalyticsView';
-import { LaboratoryRecordsView } from '../laboratory/views/LaboratoryRecordsView';
-import { StaffCompensationView } from '../compensation/StaffCompensationView';
-import { WebsiteCallbackRequestsView } from '../radiology/views/WebsiteCallbackRequestsView';
+import { LaboratoryContent } from '../laboratory/LaboratoryContent';
 
 export const LaboratoryWorkspace: React.FC<{
   onSwitchWorkspace?: (workspace: 'radiology' | 'laboratory') => void;
@@ -222,46 +210,7 @@ export const LaboratoryWorkspace: React.FC<{
           </div>
 
           <div className="flex-1 p-5 sm:p-7">
-            {activeMenu === 'dashboard' && <LaboratoryDashboardView />}
-            {activeMenu === 'test_catalogue' && (
-              <UnifiedProceduresPricingView />
-            )}
-            {(activeMenu === 'service_requested' || activeMenu === 'clin_request_new') && (
-              <ReceptionServiceRequestsView initialSearch={globalSearch} />
-            )}
-            {activeMenu === 'requests_orders' && (
-              <LaboratoryOrdersView searchQuery={globalSearch} worklistOnly />
-            )}
-            {activeMenu === 'sample_collection' && (
-              <LaboratorySpecimenView mode="collection" searchQuery={globalSearch} />
-            )}
-            {activeMenu === 'specimen_reception' && (
-              <LaboratorySpecimenView mode="reception" searchQuery={globalSearch} />
-            )}
-            {activeMenu === 'result_entry' && (
-              <LaboratoryResultsView searchQuery={globalSearch} />
-            )}
-            {activeMenu === 'validation_queue' && (
-              <LaboratoryValidationView searchQuery={globalSearch} />
-            )}
-            {(activeMenu === 'critical_results' || activeMenu === 'clin_critical') && (
-              <LaboratoryCriticalView searchQuery={globalSearch} />
-            )}
-            {activeMenu === 'billing_finance' && (
-              <LaboratoryFinanceView searchQuery={globalSearch} />
-            )}
-            {activeMenu === 'analytics_reports' && <LaboratoryAnalyticsView />}
-            {activeMenu === 'staff_compensation' && <StaffCompensationView />}
-            {activeMenu === 'website_requests' && <WebsiteCallbackRequestsView />}
-            {[
-              'clin_pending',
-              'clin_reports',
-              'pat_requests',
-              'pat_tracking',
-              'pat_reports'
-            ].includes(activeMenu) && (
-              <LaboratoryRecordsView menu={activeMenu} searchQuery={globalSearch} />
-            )}
+            <LaboratoryContent menu={activeMenu} searchQuery={globalSearch} />
           </div>
         </div>
       </div>

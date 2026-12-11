@@ -62,25 +62,16 @@ export const DiagnosticsPortal: React.FC = () => {
     }
   };
 
+  const bothModules = hasLab && hasRadiology && labAllowed;
   const effectiveWorkspace: Workspace = LAB_ONLY_ROLES.has(activeUser.role)
     ? 'laboratory'
+    : bothModules
+    ? 'radiology'
     : workspace === 'laboratory' && !labAllowed
     ? 'radiology'
     : workspace === 'radiology' && !hasRadiology && hasLab && labAllowed && !isAdmin
     ? 'laboratory'
     : workspace;
-
-  if (!canSwitch) {
-    return (
-      <DiagnosticsProviders>
-        {effectiveWorkspace === 'laboratory' ? (
-          <LaboratoryPortalContent onSwitchWorkspace={chooseWorkspace} />
-        ) : (
-          <RadiologyPortalContent onSwitchWorkspace={chooseWorkspace} />
-        )}
-      </DiagnosticsProviders>
-    );
-  }
 
   return (
     <DiagnosticsProviders>
