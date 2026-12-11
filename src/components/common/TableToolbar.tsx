@@ -22,6 +22,7 @@ interface TableToolbarProps {
   resultCount?: number;
   resultLabel?: string;
   onClear?: () => void;
+  extraActive?: boolean;
   children?: React.ReactNode;
 }
 
@@ -39,9 +40,11 @@ export const TableToolbar: React.FC<TableToolbarProps> = ({
   resultCount,
   resultLabel = 'record',
   onClear,
+  extraActive = false,
   children
 }) => {
   const hasActiveFilter =
+    extraActive ||
     search.trim().length > 0 ||
     filters.some((filter) => filter.value !== 'all' && filter.value !== '' && filter.value !== 'any');
   const pluralLabel = resultLabel.endsWith('y')

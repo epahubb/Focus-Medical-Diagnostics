@@ -110,6 +110,8 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
   // Registry filters
   const [invoiceSearch, setInvoiceSearch] = useState('');
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('all');
+  const [invoiceDateFrom, setInvoiceDateFrom] = useState('');
+  const [invoiceDateTo, setInvoiceDateTo] = useState('');
   const [receiptSearch, setReceiptSearch] = useState('');
   const [receiptChannelFilter, setReceiptChannelFilter] = useState('all');
   const [receiptDateFrom, setReceiptDateFrom] = useState('');
@@ -172,7 +174,12 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
       .toLowerCase();
     const matchSearch = !invoiceSearchText || haystack.includes(invoiceSearchText);
     const matchStatus = invoiceStatusFilter === 'all' || inv.status === invoiceStatusFilter;
-    return matchGlobal && matchSearch && matchStatus;
+    const createdMs = new Date(inv.createdAt).getTime();
+    const fromMs = invoiceDateFrom ? new Date(`${invoiceDateFrom}T00:00:00`).getTime() : null;
+    const toMs = invoiceDateTo ? new Date(`${invoiceDateTo}T23:59:59.999`).getTime() : null;
+    const matchDate =
+      (fromMs === null || createdMs >= fromMs) && (toMs === null || createdMs <= toMs);
+    return matchGlobal && matchSearch && matchStatus && matchDate;
   });
 
   const totalBilled = diagnosticInvoices.reduce((s, i) => s + i.total, 0);
@@ -351,7 +358,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">Diagnostics Invoices &amp; Billing Queue</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Automatically linked with RIS imaging requests, with support for standalone imaging billing.
+            Laboratory, imaging and pharmacy invoices in one billing queue, with payment status and date filters.
           </p>
         </div>
 
@@ -410,7 +417,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
         <TableToolbar
           search={invoiceSearch}
           onSearchChange={setInvoiceSearch}
-          placeholder="Search invoice, patient, imaging service, amount…"
+          placeholder="Search invoice, patient, service or amount…"
           filters={[
             {
               key: 'status',
@@ -427,11 +434,39 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
           ]}
           resultCount={filteredInvoices.length}
           resultLabel="invoice"
+          extraActive={Boolean(invoiceDateFrom || invoiceDateTo)}
           onClear={() => {
             setInvoiceSearch('');
             setInvoiceStatusFilter('all');
+            setInvoiceDateFrom('');
+            setInvoiceDateTo('');
           }}
-        />
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              From
+              <input
+                type="date"
+                value={invoiceDateFrom}
+                max={invoiceDateTo || undefined}
+                onChange={(event) => setInvoiceDateFrom(event.target.value)}
+                aria-label="Invoice date from"
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 focus:border-[#2589FF] focus:outline-none"
+              />
+            </label>
+            <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              To
+              <input
+                type="date"
+                value={invoiceDateTo}
+                min={invoiceDateFrom || undefined}
+                onChange={(event) => setInvoiceDateTo(event.target.value)}
+                aria-label="Invoice date to"
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 focus:border-[#2589FF] focus:outline-none"
+              />
+            </label>
+          </div>
+        </TableToolbar>
 
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_14px_-3px_rgba(15,23,42,0.05)] overflow-hidden">
           <div className="overflow-x-auto">
@@ -440,7 +475,8 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                 <tr>
                   <th className="py-2.5 px-4 font-semibold">Invoice #</th>
                   <th className="py-2.5 px-4 font-semibold">Patient</th>
-                  <th className="py-2.5 px-4 font-semibold">Imaging Services</th>
+                  <th className="py-2.5 px-4 font-semibold">Date</th>
+                  <th className="py-2.5 px-4 font-semibold">Services</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Total</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Paid</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Balance</th>
@@ -451,7 +487,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
               <tbody className="divide-y divide-slate-100">
                 {filteredInvoices.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-slate-400">
+                    <td colSpan={9} className="py-10 text-center text-slate-400">
                       {diagnosticInvoices.length === 0
                         ? 'No diagnostic invoices generated yet.'
                         : 'No diagnostic invoices match the current search or filters.'}
@@ -462,6 +498,9 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                     <tr key={inv.id} className="hover:bg-slate-50/60">
                       <td className="py-3 px-4 font-mono font-semibold text-slate-800">{inv.invoiceNumber}</td>
                       <td className="py-3 px-4 font-semibold text-slate-900">{inv.patientName}</td>
+                      <td className="py-3 px-4 font-mono text-[11px] text-slate-600" title={new Date(inv.createdAt).toLocaleString()}>
+                        {new Date(inv.createdAt).toLocaleDateString()}
+                      </td>
                       <td className="py-3 px-4 text-slate-600">
                         {inv.items.map((i) => i.description).join(', ')}
                       </td>
