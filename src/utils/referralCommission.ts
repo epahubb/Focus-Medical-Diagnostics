@@ -68,6 +68,49 @@ export function resolveReferralCommissionStatus(
   return 'processing';
 }
 
+export interface CommissionSummaryLine {
+  status: ReferralCommissionDisplayStatus;
+  commission: number;
+  createdAt: string;
+}
+
+/**
+ * Summarises the cards above the physician commission ledger. The date range
+ * must be applied here as well as to the table, otherwise the headline figures
+ * and the filtered history disagree.
+ */
+export function summarizeCommissionLines(
+  lines: CommissionSummaryLine[],
+  dateFrom = '',
+  dateTo = ''
+): {
+  earnedUnpaid: number;
+  processingCount: number;
+  paid: number;
+  lifetimeEarned: number;
+  inRange: CommissionSummaryLine[];
+} {
+  const inRange = lines.filter((line) => {
+    const lineDate = line.createdAt.slice(0, 10);
+    if (dateFrom && lineDate < dateFrom) return false;
+    if (dateTo && lineDate > dateTo) return false;
+    return true;
+  });
+  const earnedUnpaid = inRange
+    .filter((line) => line.status === 'earned')
+    .reduce((sum, line) => sum + line.commission, 0);
+  const paid = inRange
+    .filter((line) => line.status === 'paid')
+    .reduce((sum, line) => sum + line.commission, 0);
+  return {
+    earnedUnpaid,
+    processingCount: inRange.filter((line) => line.status === 'processing').length,
+    paid,
+    lifetimeEarned: earnedUnpaid + paid,
+    inRange
+  };
+}
+
 /**
  * Counts the billable procedure lines attached to a referral. Falls back to
  * the comma-separated service summary when no commission breakdown exists.

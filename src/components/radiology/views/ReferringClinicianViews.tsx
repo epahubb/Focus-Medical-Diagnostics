@@ -62,6 +62,7 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
     menu === 'ref_dashboard' ||
     menu === 'ref_new_referral' ||
     menu === 'ref_referrals' ||
+    menu === 'ref_commissions' ||
     menu === 'ref_appointments' ||
     menu === 'ref_analytics' ||
     menu === 'ref_notifications' ||

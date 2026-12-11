@@ -236,6 +236,10 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
     );
   }
 
+  if (menu === 'ref_commissions') {
+    return <ReferringMyReferralsView initialTab="commission" />;
+  }
+
   if (menu === 'ref_new_referral' || menu === 'ref_requests' || menu === 'ref_referrals') {
     return (
       <div className="space-y-5">

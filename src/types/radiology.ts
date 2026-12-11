@@ -100,6 +100,7 @@ export type RadiologyNavMenu =
   | 'ref_dashboard'
   | 'ref_new_referral'
   | 'ref_referrals'
+  | 'ref_commissions'
   | 'ref_requests'
   | 'ref_reports'
   | 'ref_images'

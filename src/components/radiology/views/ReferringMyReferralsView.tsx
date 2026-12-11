@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { TableToolbar } from '../../common/TableToolbar';
-import { resolveReferralCommissionStatus } from '../../../utils/referralCommission';
+import { resolveReferralCommissionStatus, summarizeCommissionLines } from '../../../utils/referralCommission';
 import type { ReferralCommissionDisplayStatus } from '../../../utils/referralCommission';
 import type { PhysicianReferral } from '../../../types';
 
@@ -53,7 +53,9 @@ function commissionStyle(status: string | undefined): string {
   return 'bg-sky-50 text-sky-700';
 }
 
-export const ReferringMyReferralsView: React.FC = () => {
+export const ReferringMyReferralsView: React.FC<{
+  initialTab?: 'patient' | 'commission';
+}> = ({ initialTab = 'patient' }) => {
   const {
     currentTenant,
     radiologyOrders,
@@ -65,7 +67,7 @@ export const ReferringMyReferralsView: React.FC = () => {
     currentUser
   } = useApp();
   const activeUser = authenticatedUser || currentUser;
-  const [tab, setTab] = useState<'patient' | 'commission'>('patient');
+  const [tab, setTab] = useState<'patient' | 'commission'>(initialTab);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ReferralProgress>('all');
   const [commissionSearch, setCommissionSearch] = useState('');
@@ -171,26 +173,15 @@ export const ReferringMyReferralsView: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myReferrals, statusFilter, search, radiologyOrders, invoices, patientAppointments]);
 
-  const commissionRows = myReferrals.filter((referral) => (referral.commissionAmount || 0) > 0);
   const commissionStatusFor = (referral: PhysicianReferral) =>
     resolveReferralCommissionStatus(referral, invoices);
-  const earnedUnpaidTotal = commissionRows
-    .filter((referral) => commissionStatusFor(referral) === 'earned')
-    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const processingCount = commissionRows.filter(
-    (referral) => commissionStatusFor(referral) === 'processing'
-  ).length;
-  const paidTotal = commissionRows
-    .filter((referral) => commissionStatusFor(referral) === 'paid')
-    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const lifetimeEarnedTotal = earnedUnpaidTotal + paidTotal;
-  const commissionStatusBars = (['earned', 'paid'] as const).map((status) => ({
-    status,
-    amount: commissionRows
-      .filter((referral) => commissionStatusFor(referral) === status)
-      .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0)
-  }));
-  const maxStatusBar = Math.max(...commissionStatusBars.map((item) => item.amount), 1);
+  // Include processing referrals even before an amount is calculated, otherwise
+  // the "Awaiting payment" card and history table undercount them.
+  const commissionRows = myReferrals.filter(
+    (referral) =>
+      (referral.commissionAmount || 0) > 0 ||
+      commissionStatusFor(referral) === 'processing'
+  );
   const monthlyCommissions = Array.from({ length: 6 }).map((_, index) => {
     const date = new Date();
     date.setMonth(date.getMonth() - (5 - index));
@@ -277,6 +268,27 @@ export const ReferringMyReferralsView: React.FC = () => {
       .includes(term);
   });
 
+  const commissionDateFilterActive = Boolean(commissionDateFrom || commissionDateTo);
+  const commissionSummary = summarizeCommissionLines(
+    commissionLines,
+    commissionDateFrom,
+    commissionDateTo
+  );
+  const {
+    earnedUnpaid: earnedUnpaidTotal,
+    processingCount,
+    paid: paidTotal,
+    lifetimeEarned: lifetimeEarnedTotal,
+    inRange: commissionLinesInRange
+  } = commissionSummary;
+  const commissionStatusBars = (['earned', 'paid'] as const).map((status) => ({
+    status,
+    amount: commissionLinesInRange
+      .filter((line) => line.status === status)
+      .reduce((sum, line) => sum + line.commission, 0)
+  }));
+  const maxStatusBar = Math.max(...commissionStatusBars.map((item) => item.amount), 1);
+
   const downloadStatement = () => {
     const rows: string[][] = [
       ['Referral ID', 'Patient', 'Procedure', 'Commission', 'Status', 'Generated']
@@ -317,10 +329,13 @@ export const ReferringMyReferralsView: React.FC = () => {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-            <ClipboardList className="h-5 w-5 text-[#2589FF]" /> My Referrals
+            <ClipboardList className="h-5 w-5 text-[#2589FF]" />{' '}
+            {tab === 'commission' ? 'My Commissions' : 'My Referrals'}
           </h2>
           <p className="text-xs text-slate-500">
-            Monitor referred patients, procedure progress and commission earnings.
+            {tab === 'commission'
+              ? 'Track earned, awaiting-payment and settled referral commissions.'
+              : 'Monitor referred patients, procedure progress and commission earnings.'}
           </p>
         </div>
         <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
@@ -448,24 +463,40 @@ export const ReferringMyReferralsView: React.FC = () => {
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Earned (unpaid)</div>
               <div className="mt-1 text-2xl font-extrabold tabular-nums text-emerald-700">{money(earnedUnpaidTotal)}</div>
-              <div className="mt-1 text-[11px] text-slate-500">Invoice fully paid, awaiting payout</div>
+              <div className="mt-1 text-[11px] text-slate-500">
+                {commissionDateFilterActive
+                  ? 'Earned in the selected dates, awaiting payout'
+                  : 'Invoice fully paid, awaiting payout'}
+              </div>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Awaiting payment</div>
               <div className="mt-1 text-2xl font-extrabold tabular-nums text-amber-700">
                 {processingCount} referral{processingCount === 1 ? '' : 's'}
               </div>
-              <div className="mt-1 text-[11px] text-slate-500">Commission hidden until the invoice is fully paid</div>
+              <div className="mt-1 text-[11px] text-slate-500">
+                {commissionDateFilterActive
+                  ? 'In the selected dates · commission hidden until the invoice is fully paid'
+                  : 'Commission hidden until the invoice is fully paid'}
+              </div>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Paid</div>
               <div className="mt-1 text-2xl font-extrabold tabular-nums text-sky-700">{money(paidTotal)}</div>
-              <div className="mt-1 text-[11px] text-slate-500">Settled by the facility</div>
+              <div className="mt-1 text-[11px] text-slate-500">
+                {commissionDateFilterActive
+                  ? 'Settled in the selected dates'
+                  : 'Settled by the facility'}
+              </div>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Lifetime earned</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                {commissionDateFilterActive ? 'Total earned in range' : 'Lifetime earned'}
+              </div>
               <div className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">{money(lifetimeEarnedTotal)}</div>
-              <div className="mt-1 text-[11px] text-slate-500">Earned unpaid + paid</div>
+              <div className="mt-1 text-[11px] text-slate-500">
+                {commissionDateFilterActive ? 'Earned + paid in the selected dates' : 'Earned unpaid + paid'}
+              </div>
             </div>
           </div>
 

@@ -197,6 +197,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
   referring_clinician: [
     { id: 'ref_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Referrals' },
     { id: 'ref_referrals', label: 'Referrals', icon: ClipboardList, group: 'Referrals' },
+    { id: 'ref_commissions', label: 'Commissions', icon: HandCoins, group: 'Referrals' },
     { id: 'ref_appointments', label: 'Appointments', icon: CalendarClock, group: 'Referrals' },
     { id: 'ref_reports', label: 'Reports & Images', icon: FileText, group: 'Clinical Records' },
     { id: 'ref_notifications', label: 'Notifications', icon: Bell, group: 'Account' },

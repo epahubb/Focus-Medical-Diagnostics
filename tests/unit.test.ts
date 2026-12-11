@@ -842,6 +842,33 @@ test('referred value visibility is limited to administrative and finance roles',
   }
 });
 
+test('commission cards match the selected date range', async () => {
+  const { summarizeCommissionLines } = await import('../src/utils/referralCommission.ts');
+  const lines = [
+    { status: 'processing' as const, commission: 0, createdAt: '2026-01-02T10:00:00.000Z' },
+    { status: 'earned' as const, commission: 40, createdAt: '2026-01-10T10:00:00.000Z' },
+    { status: 'paid' as const, commission: 60, createdAt: '2026-01-20T10:00:00.000Z' },
+    { status: 'earned' as const, commission: 25, createdAt: '2026-02-05T10:00:00.000Z' },
+    { status: 'paid' as const, commission: 15, createdAt: '2026-02-12T10:00:00.000Z' }
+  ] as Array<{
+    status: 'processing' | 'earned' | 'paid';
+    commission: number;
+    createdAt: string;
+  }>;
+
+  const january = summarizeCommissionLines(lines, '2026-01-01', '2026-01-31');
+  assert.equal(january.earnedUnpaid, 40);
+  assert.equal(january.processingCount, 1);
+  assert.equal(january.paid, 60);
+  assert.equal(january.lifetimeEarned, 100);
+
+  const all = summarizeCommissionLines(lines);
+  assert.equal(all.earnedUnpaid, 65);
+  assert.equal(all.processingCount, 1);
+  assert.equal(all.paid, 75);
+  assert.equal(all.lifetimeEarned, 140);
+});
+
 test('uniform and per-procedure facility commissions calculate correctly', async () => {
   const { computeReferralCommission, sanitizeProcedureCommissions } = await import(
     '../src/server/commissions.ts'
