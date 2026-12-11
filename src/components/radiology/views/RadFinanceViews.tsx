@@ -47,7 +47,7 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
 };
 
 export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
-  const { currentTenant, patients, radiologyOrders, invoices, createCombinedInvoice, recordPayment, authenticatedUser, currentUser } = useApp();
+  const { currentTenant, patients, radiologyOrders, labOrders, invoices, createCombinedInvoice, recordPayment, authenticatedUser, currentUser } = useApp();
   const { examCatalogue, refunds, processRadiologyRefund, pushToast, updateExamPrice, setActiveMenu } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
   const canRecordPayment = roleHasPermission(
@@ -181,6 +181,34 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
       (fromMs === null || createdMs >= fromMs) && (toMs === null || createdMs <= toMs);
     return matchGlobal && matchSearch && matchStatus && matchDate;
   });
+
+  const serviceDateForInvoice = (invoice: Invoice): Date => {
+    const serviceTimes: number[] = [];
+    labOrders
+      .filter((order) => order.invoiceId === invoice.id)
+      .forEach((order) => {
+        const stamp = order.collectedAt || order.createdAt;
+        const time = stamp ? new Date(stamp).getTime() : NaN;
+        if (Number.isFinite(time)) serviceTimes.push(time);
+      });
+    radiologyOrders
+      .filter((order) => order.invoiceId === invoice.id)
+      .forEach((order) => {
+        const stamp = order.acquiredAt || order.scheduledDate || order.createdAt;
+        const time = stamp ? new Date(stamp).getTime() : NaN;
+        if (Number.isFinite(time)) serviceTimes.push(time);
+      });
+    return new Date(
+      serviceTimes.length ? Math.min(...serviceTimes) : new Date(invoice.createdAt).getTime()
+    );
+  };
+
+  const paymentDateForInvoice = (invoice: Invoice): Date | null => {
+    const paymentTimes = (invoice.payments || [])
+      .map((payment) => new Date(payment.paidAt).getTime())
+      .filter((time) => Number.isFinite(time));
+    return paymentTimes.length ? new Date(Math.max(...paymentTimes)) : null;
+  };
 
   const totalBilled = diagnosticInvoices.reduce((s, i) => s + i.total, 0);
   const totalCollected = diagnosticInvoices.reduce((s, i) => s + i.amountPaid, 0);
@@ -475,7 +503,9 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                 <tr>
                   <th className="py-2.5 px-4 font-semibold">Invoice #</th>
                   <th className="py-2.5 px-4 font-semibold">Patient</th>
-                  <th className="py-2.5 px-4 font-semibold">Date</th>
+                  <th className="py-2.5 px-4 font-semibold">Invoice date</th>
+                  <th className="py-2.5 px-4 font-semibold">Service date/time</th>
+                  <th className="py-2.5 px-4 font-semibold">Payment date/time</th>
                   <th className="py-2.5 px-4 font-semibold">Services</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Total</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Paid</th>
@@ -487,7 +517,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
               <tbody className="divide-y divide-slate-100">
                 {filteredInvoices.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-slate-400">
+                    <td colSpan={11} className="py-10 text-center text-slate-400">
                       {diagnosticInvoices.length === 0
                         ? 'No diagnostic invoices generated yet.'
                         : 'No diagnostic invoices match the current search or filters.'}
@@ -500,6 +530,12 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '' }) => 
                       <td className="py-3 px-4 font-semibold text-slate-900">{inv.patientName}</td>
                       <td className="py-3 px-4 font-mono text-[11px] text-slate-600" title={new Date(inv.createdAt).toLocaleString()}>
                         {new Date(inv.createdAt).toLocaleDateString()}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
+                        {serviceDateForInvoice(inv).toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
+                        {paymentDateForInvoice(inv)?.toLocaleString() || '—'}
                       </td>
                       <td className="py-3 px-4 text-slate-600">
                         {inv.items.map((i) => i.description).join(', ')}
