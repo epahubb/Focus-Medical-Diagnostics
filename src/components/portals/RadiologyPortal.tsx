@@ -63,7 +63,8 @@ export const RadiologyWorkspace: React.FC<{
   const [impersonationBusy, setImpersonationBusy] = useState(false);
   const [impersonationError, setImpersonationError] = useState('');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const showLaboratory = labMode && labAllowedRoles.length > 0;
+  const showLaboratory =
+    labMode && labAllowedRoles.length > 0 && currentTenant.subscribedModules.includes('lab');
   const isViewerMenu =
     !showLaboratory &&
     (activeMenu === 'rad_viewer' || activeMenu === 'ref_images' || activeMenu === 'pat_images');
@@ -90,7 +91,11 @@ export const RadiologyWorkspace: React.FC<{
     : activeMenuLabel;
 
   const handleWorkspaceSwitch = (workspace: 'radiology' | 'laboratory') => {
-    if (workspace === 'laboratory' && labAllowedRoles.length > 0) {
+    if (
+      workspace === 'laboratory' &&
+      labAllowedRoles.length > 0 &&
+      currentTenant.subscribedModules.includes('lab')
+    ) {
       setLabMode(true);
       return;
     }

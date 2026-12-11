@@ -228,7 +228,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   };
 
   const labItems =
-    labAllowedRoles.length > 0
+    labAllowedRoles.length > 0 && currentTenant.subscribedModules.includes('lab')
       ? LABORATORY_NAVIGATION[labRole].filter(
           (item) =>
             !item.permission ||
