@@ -358,7 +358,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
         <nav aria-label="Radiology Navigation" className="space-y-1.5 pt-2 border-t border-slate-100">
           {groupedItems.map((group) => {
             const isCollapsible = group.items.length > 1;
-            const isOpen = isCollapsible ? Boolean(openGroups[group.label]) : true;
+            const isOpen = isCollapsible ? openGroups[group.label] !== false : true;
             const groupHasActive = group.items.some((item) => item.id === activeMenu);
             return (
               <div key={group.label} className="space-y-0.5">

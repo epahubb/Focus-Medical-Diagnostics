@@ -181,6 +181,15 @@ export function getVisibleSharedMenuAliases(
   rolePermissions?: Record<string, string[]> | null,
   radiologyRole?: string
 ): Set<string> {
+  // Fallback destinations such as the dashboard and user management are not
+  // replacements for the shared item, so they must remain in the role menu.
+  const exclusions = new Set([
+    'admin_dashboard',
+    'rec_dashboard',
+    'fin_dashboard',
+    'cash_dashboard',
+    'admin_users'
+  ]);
   const ids = new Set<string>();
   for (const item of getVisibleSharedDiagnosticsNavigation(
     userRole,
@@ -188,7 +197,9 @@ export function getVisibleSharedMenuAliases(
     radiologyRole
   )) {
     ids.add(item.menu);
-    for (const alias of SHARED_MENU_ALIASES[item.id] || []) ids.add(alias);
+    for (const alias of SHARED_MENU_ALIASES[item.id] || []) {
+      if (!exclusions.has(alias)) ids.add(alias);
+    }
   }
   return ids;
 }

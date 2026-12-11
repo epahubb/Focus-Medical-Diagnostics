@@ -618,7 +618,7 @@ test('report signing detects payload tampering and ignores client hashes', async
 });
 
 test('shared diagnostics menus are limited to views that exist for the role', async () => {
-  const { getVisibleSharedDiagnosticsNavigation } = await import(
+  const { getVisibleSharedDiagnosticsNavigation, getVisibleSharedMenuAliases } = await import(
     '../src/config/sharedDiagnosticsNavigation.ts'
   );
   const reception = getVisibleSharedDiagnosticsNavigation(
@@ -645,6 +645,12 @@ test('shared diagnostics menus are limited to views that exist for the role', as
     (item) => item.id
   );
   assert.equal(admin.length, 10);
+
+  const aliases = getVisibleSharedMenuAliases('org_admin', null, 'rad_admin');
+  assert.ok(aliases.has('rec_register'));
+  assert.ok(aliases.has('admin_expenses'));
+  assert.equal(aliases.has('admin_users'), false, 'Users & Impersonation must stay in the admin menu');
+  assert.equal(aliases.has('admin_dashboard'), false, 'the dashboard must stay in the admin menu');
 });
 
 test('the platform super administrator can never be impersonated', async () => {
