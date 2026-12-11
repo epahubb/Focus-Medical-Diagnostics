@@ -26,22 +26,25 @@ const toneStyles: Record<TableSummaryTone, string> = {
 /**
  * Compact meaning-first summary above a data table.
  *
- * Cards are deliberately limited to four so each table has a clear "what am I
+ * Cards are deliberately limited to five so each table has a clear "what am I
  * looking at?" header without turning every workspace into a dashboard.
  */
-export const TableSummaryCards: React.FC<TableSummaryCardsProps> = ({ cards, className = '' }) => (
-  <div className={`grid grid-cols-2 gap-3 lg:grid-cols-4 ${className}`}>
-    {cards.slice(0, 4).map((card) => (
-      <div
-        key={card.label}
-        className={`rounded-2xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${
-          toneStyles[card.tone || 'neutral']
-        }`}
-      >
-        <div className="text-[10px] font-bold uppercase tracking-wide opacity-70">{card.label}</div>
-        <div className="mt-1 text-xl font-extrabold tabular-nums">{card.value}</div>
-        {card.hint && <div className="mt-1 text-[10px] leading-snug opacity-70">{card.hint}</div>}
-      </div>
-    ))}
-  </div>
-);
+export const TableSummaryCards: React.FC<TableSummaryCardsProps> = ({ cards, className = '' }) => {
+  const columnClass = cards.length >= 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4';
+  return (
+    <div className={`grid grid-cols-2 gap-3 ${columnClass} ${className}`}>
+      {cards.slice(0, 5).map((card) => (
+        <div
+          key={card.label}
+          className={`rounded-2xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${
+            toneStyles[card.tone || 'neutral']
+          }`}
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wide opacity-70">{card.label}</div>
+          <div className="mt-1 text-xl font-extrabold tabular-nums">{card.value}</div>
+          {card.hint && <div className="mt-1 text-[10px] leading-snug opacity-70">{card.hint}</div>}
+        </div>
+      ))}
+    </div>
+  );
+};

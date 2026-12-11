@@ -30,6 +30,7 @@ import { TableToolbar } from '../../common/TableToolbar';
 import { SearchableSelect } from '../../common/SearchableSelect';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { invoiceCreatedByUser } from '../../../utils/invoiceOwnership';
+import { roleCanViewReferredValue } from '../../../utils/referralCommission';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -50,7 +51,7 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
 };
 
 export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scopeToCurrentUser = false }) => {
-  const { currentTenant, patients, radiologyOrders, labOrders, invoices, createCombinedInvoice, recordPayment, authenticatedUser, currentUser } = useApp();
+  const { currentTenant, patients, radiologyOrders, labOrders, invoices, createCombinedInvoice, recordPayment, authenticatedUser, currentUser, physicianReferrals } = useApp();
   const { examCatalogue, refunds, processRadiologyRefund, pushToast, updateExamPrice, setActiveMenu } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
   const canRecordPayment = roleHasPermission(
@@ -69,6 +70,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
     currentTenant.rolePermissions
   );
   const canAdministerFinance = ['super_admin', 'org_admin'].includes(activeUser.role);
+  const canViewCommission = roleCanViewReferredValue(activeUser.role);
 
   const tenantPatients = patients.filter((p) => p.tenantId === currentTenant.id);
   const radOrders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
@@ -190,6 +192,31 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
       (fromMs === null || createdMs >= fromMs) && (toMs === null || createdMs <= toMs);
     return matchGlobal && matchSearch && matchStatus && matchDate;
   });
+
+  const invoiceDateFilterActive = Boolean(invoiceDateFrom || invoiceDateTo);
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const invoicesToday = diagnosticInvoices.filter(
+    (invoice) => invoice.createdAt.slice(0, 10) === todayKey
+  ).length;
+  const receiptsToday = diagnosticInvoices
+    .flatMap((invoice) => invoice.payments || [])
+    .filter((payment) => payment.paidAt.slice(0, 10) === todayKey);
+  const filteredInvoiceIds = new Set(filteredInvoices.map((invoice) => invoice.id));
+  const linkedReferrals = physicianReferrals.filter(
+    (referral) =>
+      referral.tenantId === currentTenant.id &&
+      Boolean(referral.invoiceId) &&
+      filteredInvoiceIds.has(referral.invoiceId as string)
+  );
+  const commissionInRange = linkedReferrals
+    .filter(
+      (referral) =>
+        referral.commissionStatus === 'earned' || referral.commissionStatus === 'paid'
+    )
+    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+  const pendingCommissionInRange = linkedReferrals
+    .filter((referral) => (referral.commissionStatus || 'pending') === 'pending')
+    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
 
   const serviceDateForInvoice = (invoice: Invoice): Date => {
     const serviceTimes: number[] = [];
@@ -448,10 +475,25 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
 
         <TableSummaryCards
           cards={[
-            { label: 'Invoices', value: diagnosticInvoices.length, hint: `${filteredInvoices.length} in view`, tone: 'neutral' },
+            {
+              label: 'Invoices',
+              value: diagnosticInvoices.length,
+              hint: `${invoicesToday} created today · ${receiptsToday.length} receipt(s) today · ${filteredInvoices.length} in view`,
+              tone: 'neutral'
+            },
             { label: 'Unpaid', value: diagnosticInvoices.filter((inv) => inv.status === 'unpaid').length, hint: 'No payment received', tone: 'warning' },
             { label: 'Partially paid', value: diagnosticInvoices.filter((inv) => inv.status === 'partial').length, hint: 'Balance remaining', tone: 'info' },
-            { label: 'Outstanding', value: `${currency} ${totalOutstanding.toFixed(2)}`, hint: scopeToCurrentUser ? 'Across invoices you created' : 'Across all diagnostic invoices', tone: 'danger' }
+            { label: 'Outstanding', value: `${currency} ${totalOutstanding.toFixed(2)}`, hint: scopeToCurrentUser ? 'Across invoices you created' : 'Across all diagnostic invoices', tone: 'danger' },
+            ...(invoiceDateFilterActive && canViewCommission
+              ? [
+                  {
+                    label: 'Commission in range',
+                    value: `${currency} ${commissionInRange.toFixed(2)}`,
+                    hint: `${linkedReferrals.length} referral(s) linked to invoices in range · Pending ${currency} ${pendingCommissionInRange.toFixed(2)}`,
+                    tone: 'success' as const
+                  }
+                ]
+              : [])
           ]}
         />
 

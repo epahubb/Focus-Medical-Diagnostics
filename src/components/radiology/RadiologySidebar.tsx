@@ -90,8 +90,8 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     (o) => o.modality === 'US' && (o.status === 'scheduled' || o.status === 'checked_in')
   ).length;
   const verifiedCount = tenantOrders.filter((o) => o.status === 'verified').length;
-  const unpaidRadInvoices = invoices.filter(
-    (inv) => inv.tenantId === currentTenant.id && inv.status !== 'paid' && inv.items.some((i) => i.module === 'radiology')
+  const unpaidDiagnosticInvoices = invoices.filter(
+    (inv) => inv.tenantId === currentTenant.id && inv.status !== 'paid'
   ).length;
   const offlineDevices = modalities.filter((m) => m.status !== 'online' && m.status !== 'busy').length;
 
@@ -118,7 +118,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
       case 'fin_invoices':
       case 'rec_invoices':
       case 'cash_pending':
-        return unpaidRadInvoices ? { badge: unpaidRadInvoices, badgeTone: 'amber' } : {};
+        return unpaidDiagnosticInvoices ? { badge: unpaidDiagnosticInvoices, badgeTone: 'amber' } : {};
       default:
         return {};
     }
@@ -319,8 +319,8 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
             activeMenu={sharedActiveMenu}
             radiologyRole={activeRole}
             counts={{
-              shared_pending_payments: unpaidRadInvoices,
-              shared_invoices: unpaidRadInvoices,
+              shared_pending_payments: unpaidDiagnosticInvoices,
+              shared_invoices: unpaidDiagnosticInvoices,
               shared_appointments: scheduledCount,
               shared_reports: verifiedCount
             }}

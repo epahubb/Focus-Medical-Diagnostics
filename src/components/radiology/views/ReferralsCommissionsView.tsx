@@ -248,6 +248,16 @@ export const ReferralsCommissionsView: React.FC = () => {
     (sum, referral) => sum + (referral.totalCost || 0),
     0
   );
+  const hasDateFilter = Boolean(dateFrom || dateTo);
+  const commissionInRange = filteredReferrals
+    .filter(
+      (referral) =>
+        referral.commissionStatus === 'earned' || referral.commissionStatus === 'paid'
+    )
+    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
+  const pendingCommissionInRange = filteredReferrals
+    .filter((referral) => (referral.commissionStatus || 'pending') === 'pending')
+    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
 
   const commissionStatusTotals = (['pending', 'earned', 'paid'] as const).map((status) => ({
     status,
@@ -465,7 +475,16 @@ export const ReferralsCommissionsView: React.FC = () => {
       label: 'Commission paid',
       value: `${currentTenant.currency} ${paid.toFixed(2)}`,
       hint: 'All time'
-    }
+    },
+    ...(hasDateFilter
+      ? [
+          {
+            label: 'Commission in range',
+            value: `${currentTenant.currency} ${commissionInRange.toFixed(2)}`,
+            hint: `${filteredReferrals.length} referral(s) in selected dates · Pending ${currentTenant.currency} ${pendingCommissionInRange.toFixed(2)}`
+          }
+        ]
+      : [])
   ];
 
   return (
@@ -541,7 +560,11 @@ export const ReferralsCommissionsView: React.FC = () => {
 
       <div
         className={`order-1 grid grid-cols-1 gap-4 sm:grid-cols-2 ${
-          canViewReferredValue ? 'xl:grid-cols-4' : 'xl:grid-cols-3'
+          summaryStats.length >= 5
+            ? 'xl:grid-cols-5'
+            : summaryStats.length === 4
+              ? 'xl:grid-cols-4'
+              : 'xl:grid-cols-3'
         }`}
       >
         {summaryStats.map((stat) => (

@@ -1037,6 +1037,24 @@ async function requireClinicalAuth(
   return authUser;
 }
 
+/**
+ * Built-in radiology roles and custom roles that were granted a radiology
+ * reporting or assignment permission may enter the imaging workflow.
+ */
+async function hasRadiologyClinicalAccess(user: User, tenantId: string): Promise<boolean> {
+  if (
+    ['super_admin', 'org_admin', 'radiologist', 'radiographer', 'sonographer', 'sonography_technician', 'receptionist'].includes(
+      user.role
+    )
+  ) {
+    return true;
+  }
+  return (
+    (await hasTenantPermission(user.role, tenantId, 'radiology.report.verify')) ||
+    (await hasTenantPermission(user.role, tenantId, 'radiology.study.assign'))
+  );
+}
+
 function sanitizePublicTenant(row: typeof tenants.$inferSelect) {
   const {
     updatedAt: _u,
@@ -4524,9 +4542,9 @@ apiRouter.post('/auth/impersonate', async (req: Request, res: Response) => {
     }
 
     const actor = sessionCtx.user;
-    if (actor.role !== 'super_admin') {
+    if (actor.role !== 'super_admin' && actor.role !== 'org_admin') {
       res.status(403).json({
-        error: 'Only the Platform Super Administrator may switch accounts through impersonation.'
+        error: 'Only the Platform Super Administrator or a Facility Administrator may switch accounts through impersonation.'
       });
       return;
     }
@@ -4593,6 +4611,21 @@ apiRouter.post('/auth/impersonate', async (req: Request, res: Response) => {
       return;
     }
 
+    if (actor.role === 'org_admin') {
+      if (target.tenantId !== actor.tenantId) {
+        res.status(403).json({
+          error: 'Facility administrators may only impersonate staff within their own facility.'
+        });
+        return;
+      }
+      if (target.role === 'platform_support') {
+        res.status(403).json({
+          error: 'Facility administrators cannot impersonate platform support accounts.'
+        });
+        return;
+      }
+    }
+
     await db.delete(sessions).where(eq(sessions.tokenHash, sessionCtx.tokenHash));
     const token = await createDbSession(target.id, actor.id);
     setSessionCookie(res, token);
@@ -4614,7 +4647,7 @@ apiRouter.post('/auth/impersonate', async (req: Request, res: Response) => {
       type: 'system',
       recipient: target.name,
       title: 'Impersonation session started',
-      message: `${actor.name} (Platform Super Administrator) started an audited impersonation of your account. Reason: ${reason}. Contact platform administration if this was not authorised.`,
+      message: `${actor.name} (${actor.role === 'super_admin' ? 'Platform Super Administrator' : 'Facility Administrator'}) started an audited impersonation of your account. Reason: ${reason}. Contact platform administration if this was not authorised.`,
       timestamp: nowIso,
       status: 'queued'
     });
@@ -8559,16 +8592,12 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
       return;
     }
 
-    const authUser = await requireClinicalAuth(req, res, o.tenantId, [
-      'super_admin',
-      'org_admin',
-      'radiologist',
-      'radiographer',
-      'sonographer',
-      'sonography_technician',
-      'receptionist'
-    ]);
+    const authUser = await requireClinicalAuth(req, res, o.tenantId);
     if (!authUser) return;
+    if (!(await hasRadiologyClinicalAccess(authUser, authUser.tenantId))) {
+      res.status(403).json({ error: 'Your role does not permit radiology workflow access.' });
+      return;
+    }
     if (!(await receptionistCanAccessPatient(authUser, o.patientId))) {
       res.status(403).json({
         error: 'This patient belongs to another receptionist desk. Ask the facility administrator for access.'
@@ -8606,7 +8635,9 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
       }
     }
 
-    const canWriteRadReport = ['super_admin', 'org_admin', 'radiologist', 'sonographer'].includes(authUser.role);
+    const canWriteRadReport =
+      ['super_admin', 'org_admin'].includes(authUser.role) ||
+      (await hasTenantPermission(authUser.role, existing[0]?.tenantId || o.tenantId, 'radiology.report.verify'));
     if ((o.status === 'reported' || o.status === 'verified') && !canWriteRadReport) {
       res.status(403).json({ error: 'Only authorised Radiologists or Facility Admins may submit or verify imaging reports.' });
       return;
@@ -8886,16 +8917,12 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       return;
     }
 
-    const authUser = await requireClinicalAuth(req, res, undefined, [
-      'super_admin',
-      'org_admin',
-      'radiologist',
-      'radiographer',
-      'sonographer',
-      'sonography_technician',
-      'receptionist'
-    ]);
+    const authUser = await requireClinicalAuth(req, res, undefined);
     if (!authUser) return;
+    if (!(await hasRadiologyClinicalAccess(authUser, authUser.tenantId))) {
+      res.status(403).json({ error: 'Your role does not permit radiology workflow access.' });
+      return;
+    }
 
     const existing = await db.select().from(radiologyOrders).where(eq(radiologyOrders.id, id)).limit(1);
     if (!existing[0]) {
@@ -8923,7 +8950,9 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       return;
     }
 
-    const canWriteRadReport = ['super_admin', 'org_admin', 'radiologist', 'sonographer'].includes(authUser.role);
+    const canWriteRadReport =
+      ['super_admin', 'org_admin'].includes(authUser.role) ||
+      (await hasTenantPermission(authUser.role, existing[0]?.tenantId || o.tenantId, 'radiology.report.verify'));
     if ((o.status === 'reported' || o.status === 'verified') && !canWriteRadReport) {
       res.status(403).json({ error: 'Only authorised Radiologists or Facility Admins may submit or verify imaging reports.' });
       return;

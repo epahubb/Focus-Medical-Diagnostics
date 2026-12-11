@@ -166,6 +166,8 @@ export const ReceptionDashboardView: React.FC = () => {
   const outstanding = ownInvoices
     .filter((invoice) => invoice.status !== 'paid')
     .reduce((sum, invoice) => sum + Number(invoice.balance || 0), 0);
+  const invoicesToday = ownInvoices.filter((invoice) => dayKey(invoice.createdAt) === today);
+  const unpaidInvoicesToday = invoicesToday.filter((invoice) => Number(invoice.balance || 0) > 0).length;
   const todayRegistrations = tenantPatients.filter((patient) => dayKey(patient.createdAt) === today).length;
   const openRequests =
     tenantOrders.filter((order) => order.status === 'scheduled' || order.status === 'checked_in').length +
@@ -316,6 +318,7 @@ export const ReceptionDashboardView: React.FC = () => {
               </div>
               <div className="mt-1 text-[11px] font-medium text-orange-100">
                 {todayPayments.length} receipt(s) · billed {money(currency, billedToday)}
+                {unpaidInvoicesToday > 0 ? ` · ${unpaidInvoicesToday} invoice(s) awaiting payment` : ''}
               </div>
             </div>
             <span className="rounded-2xl bg-white/15 p-2.5">
@@ -345,7 +348,7 @@ export const ReceptionDashboardView: React.FC = () => {
             { label: 'Outstanding', value: money(currency, outstanding), hint: 'Unpaid balances', icon: CreditCard, tone: 'bg-rose-50 text-rose-600' },
             { label: 'Registered patients', value: tenantPatients.length.toLocaleString(), hint: `${todayRegistrations} today`, icon: Users, tone: 'bg-sky-50 text-sky-600' },
             { label: 'Open requests', value: openRequests, hint: 'Imaging + laboratory', icon: ClipboardList, tone: 'bg-amber-50 text-amber-600' },
-            { label: 'Invoices today', value: ownInvoices.filter((invoice) => dayKey(invoice.createdAt) === today).length, hint: 'New consolidated bills', icon: Receipt, tone: 'bg-orange-50 text-[#EA580C]' }
+            { label: 'Invoices today', value: invoicesToday.length, hint: `${invoicesToday.length - unpaidInvoicesToday} paid · ${unpaidInvoicesToday} awaiting payment`, icon: Receipt, tone: 'bg-orange-50 text-[#EA580C]' }
           ].map((card) => {
             const Icon = card.icon;
             return (

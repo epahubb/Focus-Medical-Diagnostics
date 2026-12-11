@@ -2572,30 +2572,52 @@ test('28b referring physicians submit investigation requests without invoices', 
   assert.equal(linked.body.referral.commissionStatus, 'pending');
 });
 
-test('14 only the superadmin may switch accounts; responses never expose bearer tokens', async () => {
+test('14 facility administrators can switch accounts but never into the superadmin', async () => {
   const { generateTotp } = await import('../src/server/mfa.ts');
   const facilityAdmin = await login('orgadmin@teapcare.test', ADMIN_PASS);
   const bootstrap = await facilityAdmin.get('/api/bootstrap');
   const target = bootstrap.body.users.find(
-    (u: any) => u.role !== 'super_admin' && u.email !== 'orgadmin@teapcare.test'
+    (u: any) =>
+      !['super_admin', 'platform_support'].includes(u.role) &&
+      u.email !== 'orgadmin@teapcare.test'
   );
   assert.ok(target, 'expected a facility user to impersonate');
 
-  const denied = await facilityAdmin.post('/api/auth/impersonate', { targetUserId: target.id });
-  assert.equal(denied.status, 403, 'facility administrators must not be able to switch accounts');
+  const deniedSuper = await facilityAdmin.post('/api/auth/impersonate', {
+    targetUserId: 'usr-super-1',
+    reason: 'Facility admin must never enter the platform owner account'
+  });
+  assert.equal(
+    deniedSuper.status,
+    403,
+    'facility administrators must never impersonate the superadmin'
+  );
+
+  const imp = await facilityAdmin.post('/api/auth/impersonate', {
+    targetUserId: target.id,
+    reason: 'Facility administrator support test'
+  });
+  assert.equal(imp.status, 200, JSON.stringify(imp.body));
+  assert.equal(imp.body.token, undefined);
+  assert.ok(imp.body.impersonatedBy);
+
+  const stopFacility = await facilityAdmin.post('/api/auth/stop-impersonation', {});
+  assert.equal(stopFacility.status, 200, JSON.stringify(stopFacility.body));
+  assert.equal(stopFacility.body.token, undefined);
+  assert.equal(stopFacility.body.impersonatedBy, null);
 
   const stepUp = await superClient.post('/api/auth/mfa/step-up', {
     code: generateTotp(superTotpSecret)
   });
   assert.equal(stepUp.status, 200, JSON.stringify(stepUp.body));
 
-  const imp = await superClient.post('/api/auth/impersonate', {
+  const impSuper = await superClient.post('/api/auth/impersonate', {
     targetUserId: target.id,
     reason: 'Integration support test'
   });
-  assert.equal(imp.status, 200, JSON.stringify(imp.body));
-  assert.equal(imp.body.token, undefined);
-  assert.ok(imp.body.impersonatedBy);
+  assert.equal(impSuper.status, 200, JSON.stringify(impSuper.body));
+  assert.equal(impSuper.body.token, undefined);
+  assert.ok(impSuper.body.impersonatedBy);
 
   const stop = await superClient.post('/api/auth/stop-impersonation', {});
   assert.equal(stop.status, 200, JSON.stringify(stop.body));

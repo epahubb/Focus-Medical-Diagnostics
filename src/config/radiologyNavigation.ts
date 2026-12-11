@@ -97,7 +97,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_modalities', label: 'Modalities & Equipment', icon: Cpu, superAdminOnly: true, group: 'Clinical' },
     { id: 'admin_study_assignment', label: 'Radiologist Assignment', icon: UserCheck, permission: 'radiology.study.assign', group: 'Clinical' },
     { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt, group: 'Clinical' },
-    { id: 'admin_users', label: 'Users & Access', icon: Users, group: 'Administration' },
+    { id: 'admin_users', label: 'Users & Impersonation', icon: Users, group: 'Administration' },
     { id: 'admin_security', label: 'Account Security', icon: ShieldCheck, group: 'Administration' },
     { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog, group: 'Administration' },
     { id: 'admin_website', label: 'Website Content', icon: Globe, permission: 'platform.branding.manage', superAdminOnly: true, group: 'Administration' },

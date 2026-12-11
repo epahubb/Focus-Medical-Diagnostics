@@ -93,11 +93,7 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
   const tenantPayments = useMemo(
     () =>
       invoices
-        .filter(
-          (invoice) =>
-            invoice.tenantId === currentTenant.id &&
-            invoice.items.some((item) => item.module === 'radiology')
-        )
+        .filter((invoice) => invoice.tenantId === currentTenant.id)
         .flatMap((invoice) =>
           (invoice.payments || []).map((payment) => ({ payment, invoice, patientName: invoice.patientName }))
         )
@@ -199,7 +195,7 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
           <div>
             <h2 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">{title}</h2>
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Verified receipts issued against radiology invoices, with channel and audit detail.
+              Verified receipts issued against laboratory, imaging and pharmacy invoices, with channel and audit detail.
             </p>
           </div>
         </div>

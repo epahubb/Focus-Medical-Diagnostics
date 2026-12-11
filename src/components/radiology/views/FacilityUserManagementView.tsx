@@ -188,8 +188,10 @@ export const FacilityUserManagementView: React.FC = () => {
   const activeUser = authenticatedUser || currentUser;
   const isSuperAdmin = activeUser.role === 'super_admin';
   const canManage = isSuperAdmin || activeUser.role === 'org_admin';
-  // Switching into another account is a platform-owner capability only.
-  const canSwitchAccounts = isSuperAdmin;
+  // Facility administrators may switch into non-platform staff accounts for
+  // audited support. The Platform Super Administrator account is never a valid
+  // impersonation target (enforced here and by the API).
+  const canSwitchAccounts = isSuperAdmin || activeUser.role === 'org_admin';
   const canDelete = canManage;
 
   const [form, setForm] = useState<FormState | null>(null);
@@ -567,13 +569,14 @@ export const FacilityUserManagementView: React.FC = () => {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-            <Users className="h-5 w-5 text-[#2589FF]" /> Users &amp; Administrator Accounts
+            <Users className="h-5 w-5 text-[#2589FF]" /> Users &amp; Impersonation
           </h2>
           <p className="text-xs text-slate-500">
             Create facility administrators, change staff email addresses, reset passwords and control access.
-            {isSuperAdmin && (
+            {canSwitchAccounts && (
               <>
-                {' '}Use <strong>Impersonate</strong> for audited access to another role&apos;s workspace.
+                {' '}Use <strong>Impersonate</strong> for audited access to another staff role&apos;s
+                workspace. The Platform Super Administrator account cannot be impersonated.
               </>
             )}
           </p>
