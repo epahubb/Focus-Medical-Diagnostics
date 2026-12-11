@@ -103,7 +103,7 @@ function toOtlp(events: SecurityEvent[]): Record<string, unknown> {
         },
         scopeLogs: [
           {
-            scope: { name: 'teapcare.security' },
+            scope: { name: 'fmdghana.security' },
             logRecords: events.map((event) => ({
               timeUnixNano: String(new Date(event.timestamp).getTime() * 1_000_000),
               severityText: event.severity.toUpperCase(),

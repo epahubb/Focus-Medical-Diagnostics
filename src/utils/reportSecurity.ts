@@ -100,11 +100,11 @@ export function resolveStaffProfile(
 
 export function getFacilityReportHeader(tenant: Tenant | undefined) {
   return {
-    name: tenant?.name || 'TeapCare Accredited Facility',
+    name: tenant?.name || 'fmdghana Accredited Facility',
     tagline: tenant?.tagline || 'Integrated Laboratory, Radiology & Pharmacy Centre',
     address: tenant?.address || 'Diagnostic Facility Address',
     phone: tenant?.phone || 'Contact Pending',
-    email: tenant?.email || 'records@teapcare.com',
+    email: tenant?.email || 'records@fmdghana.com',
     logoUrl: tenant?.logoUrl,
     logoText: tenant?.logoText || tenant?.name?.slice(0, 2).toUpperCase() || 'TC',
     code: tenant?.code || 'TC-FAC',

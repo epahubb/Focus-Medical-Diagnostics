@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Verifies a TeapCare backup file and its recorded SHA-256 checksum.
- * Usage: npm run verify-backup -- ./data/backups/teapcare-....dump
+ * Verifies a fmdghana backup file and its recorded SHA-256 checksum.
+ * Usage: npm run verify-backup -- ./data/backups/fmdghana-....dump
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';

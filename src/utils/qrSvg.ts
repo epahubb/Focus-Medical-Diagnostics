@@ -5,7 +5,7 @@ import QRCode from 'qrcode';
  * service is involved, so verification pages do not depend on a third party.
  */
 export function buildQrSvgMarkup(value: string, size = 72): string {
-  const safe = (value || 'TEAPCARE').trim() || 'TEAPCARE';
+  const safe = (value || 'FMDGHANA').trim() || 'FMDGHANA';
   try {
     const qr = QRCode.create(safe, { errorCorrectionLevel: 'M' });
     const count = qr.modules.size;

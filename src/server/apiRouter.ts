@@ -1,4 +1,4 @@
-ï»¿import crypto from 'node:crypto';
+import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import dicomParser from 'dicom-parser';
 import { and, desc, eq, gte, ilike, inArray, isNull, like, lte, ne, or, sql, type SQL } from 'drizzle-orm';
@@ -1987,7 +1987,7 @@ apiRouter.put('/system-branding', async (req: Request, res: Response) => {
       role: authUser.role,
       module: 'White-Label Branding',
       action: 'Updated System Branding',
-      details: `Updated system name to "${systemName}"${logoUrl ? ' Â· Custom logo' : ''}${faviconUrl ? ' Â· Custom favicon' : ''}${loginBgUrl ? ' Â· Custom login backdrop' : ''}${websiteMediaCount > 0 ? ` Â· ${websiteMediaCount} custom website picture(s)` : ''}.`,
+      details: `Updated system name to "${systemName}"${logoUrl ? ' · Custom logo' : ''}${faviconUrl ? ' · Custom favicon' : ''}${loginBgUrl ? ' · Custom login backdrop' : ''}${websiteMediaCount > 0 ? ` · ${websiteMediaCount} custom website picture(s)` : ''}.`,
       timestamp: nowIso
     });
 
@@ -2117,7 +2117,7 @@ apiRouter.post('/public/callback-request', async (req: Request, res: Response) =
       role: 'Website Visitor',
       module: 'Website Requests',
       action: 'Callback Request Received',
-      details: `${name} Â· ${phone}${service ? ` Â· ${service}` : ''}`,
+      details: `${name} · ${phone}${service ? ` · ${service}` : ''}`,
       timestamp: nowIso
     });
     res.status(201).json({ ok: true, request });
@@ -2297,9 +2297,9 @@ apiRouter.post('/admin/smtp-settings/test', async (req: Request, res: Response) 
     const verified = await verifySmtp();
     const sent = await sendTransactionalEmail({
       to,
-      subject: 'TeapCare SMTP verification',
-      text: 'This message confirms that the TeapCare transactional SMTP relay is configured and reachable.',
-      html: '<p>This message confirms that the TeapCare transactional SMTP relay is configured and reachable.</p>'
+      subject: 'fmdghana SMTP verification',
+      text: 'This message confirms that the fmdghana transactional SMTP relay is configured and reachable.',
+      html: '<p>This message confirms that the fmdghana transactional SMTP relay is configured and reachable.</p>'
     });
     if (!sent.ok) {
       sendError(
@@ -2365,7 +2365,7 @@ apiRouter.post('/messaging/test', async (req: Request, res: Response) => {
     const to = asTrimmedString(req.body?.to, 200);
     const message =
       asTrimmedString(req.body?.message, 1000) ||
-      `${tenant.name}: this is a TeapCare ${channel.toUpperCase()} delivery test.`;
+      `${tenant.name}: this is a fmdghana ${channel.toUpperCase()} delivery test.`;
     const subject = asTrimmedString(req.body?.subject, 160) || `${tenant.name} service notice`;
 
     if (channel === 'email') {
@@ -2597,7 +2597,7 @@ apiRouter.put('/subscription-plans', async (req: Request, res: Response) => {
       role: 'Platform Super Admin',
       module: 'SaaS Pricing & Plans',
       action: 'Updated Subscription Plan Pricing',
-      details: normalized.map((p) => `${p.name}: GHS ${p.monthlyGHS}/mo (GHS ${p.annualGHS}/yr)`).join(' Â· '),
+      details: normalized.map((p) => `${p.name}: GHS ${p.monthlyGHS}/mo (GHS ${p.annualGHS}/yr)`).join(' · '),
       timestamp: new Date().toISOString()
     });
 
@@ -3288,7 +3288,7 @@ apiRouter.post('/auth/claim-admin', async (req: Request, res: Response) => {
       return;
     }
 
-    const email = asTrimmedString(req.body?.email || superRow?.email || 'superadmin@teapcare.com', 160).toLowerCase();
+    const email = asTrimmedString(req.body?.email || superRow?.email || 'superadmin@fmdghana.com', 160).toLowerCase();
     const name = asTrimmedString(req.body?.name || superRow?.name || 'Platform Super Admin', 140);
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     if (!email || !email.includes('@')) {
@@ -4265,8 +4265,8 @@ apiRouter.post('/auth/password-reset/request', async (req: Request, res: Respons
         const sms = await sendFacilitySms(
           tenant,
           userRow.phone,
-          'TeapCare Password Reset',
-          `Use this link within 30 minutes to reset your TeapCare password: ${link}. If you did not request this, ignore the message.`
+          'fmdghana Password Reset',
+          `Use this link within 30 minutes to reset your fmdghana password: ${link}. If you did not request this, ignore the message.`
         );
         delivered = Boolean(sms.deliveredLive);
       }
@@ -4275,9 +4275,9 @@ apiRouter.post('/auth/password-reset/request', async (req: Request, res: Respons
       const link = `${config.publicUrl || config.appUrl || 'https://fmdghana.com'}/?resetToken=${encodeURIComponent(token)}`;
       const email = await sendTransactionalEmail({
         to: userRow.email,
-        subject: 'Reset your TeapCare password',
-        text: `Use this link within 30 minutes to reset your TeapCare password: ${link}\n\nIf you did not request this, ignore the message.`,
-        html: `<p>Use the link below within 30 minutes to reset your TeapCare password.</p><p><a href="${link}">Reset password</a></p><p>If you did not request this, ignore the message.</p>`
+        subject: 'Reset your fmdghana password',
+        text: `Use this link within 30 minutes to reset your fmdghana password: ${link}\n\nIf you did not request this, ignore the message.`,
+        html: `<p>Use the link below within 30 minutes to reset your fmdghana password.</p><p><a href="${link}">Reset password</a></p><p>If you did not request this, ignore the message.</p>`
       });
       delivered = delivered || email.ok;
     }
@@ -4400,11 +4400,11 @@ apiRouter.post('/auth/patient-link/request-otp', async (req: Request, res: Respo
     });
     const tenantRows = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
     const tenant = tenantRows[0];
-    const message = `Your TeapCare verification code is ${challenge.code}. It expires in 10 minutes. Do not share this code.`;
+    const message = `Your fmdghana verification code is ${challenge.code}. It expires in 10 minutes. Do not share this code.`;
 
     let delivered = false;
     if (tenant && normalized === normalizeContact(candidate.phone) && tenant.mnotifyEnabled && tenant.mnotifyApiKey) {
-      const result = await sendFacilitySms(tenant, candidate.phone, 'TeapCare Verification', message);
+      const result = await sendFacilitySms(tenant, candidate.phone, 'fmdghana Verification', message);
       delivered = Boolean(result?.deliveredLive);
     }
     logEvent('info', 'auth.patient_link_otp_created', {
@@ -5289,7 +5289,7 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
         : mfaChanged
         ? 'Update User MFA'
         : 'Update User Account',
-      details: `Updated ${cur.email} â†’ ${nextEmail}; role ${cur.role} â†’ ${nextRole}; status ${cur.status} â†’ ${nextStatus}${
+      details: `Updated ${cur.email} ? ${nextEmail}; role ${cur.role} ? ${nextRole}; status ${cur.status} ? ${nextStatus}${
         passwordChanged ? '; password reset' : ''
       }${mfaChanged ? `; MFA ${nextMfaEnabled ? 'enabled and provisioned' : 'disabled'}` : ''}.`,
       timestamp: nowIso
@@ -5507,7 +5507,7 @@ apiRouter.post('/tenants', async (req: Request, res: Response) => {
       id,
       name,
       code,
-      tagline: asTrimmedString(body.tagline || `${facilityType} Â· Precision Care & Diagnostics`, 300),
+      tagline: asTrimmedString(body.tagline || `${facilityType} · Precision Care & Diagnostics`, 300),
       phone,
       email,
       address,
@@ -5611,7 +5611,7 @@ apiRouter.post('/tenants', async (req: Request, res: Response) => {
         role: 'Platform Super Admin',
         module: 'Super Admin Governance',
         action: 'Secure Facility Registration',
-        details: `Onboarded ${name} (${code}) Â· ${licensingBody} ${accreditationNumber} Â· Org Admin ${adminEmail} Â· MFA ${mfaEnforced ? 'Enforced' : 'Optional'}`,
+        details: `Onboarded ${name} (${code}) · ${licensingBody} ${accreditationNumber} · Org Admin ${adminEmail} · MFA ${mfaEnforced ? 'Enforced' : 'Optional'}`,
         timestamp: nowIso
       });
     });
@@ -5687,7 +5687,7 @@ apiRouter.post('/public/register-facility', async (req: Request, res: Response) 
       return;
     }
     if (!TENANT_CODE_RE.test(code)) {
-      res.status(400).json({ error: 'Facility code must be 2â€“20 uppercase letters, numbers, or hyphens.' });
+      res.status(400).json({ error: 'Facility code must be 2–20 uppercase letters, numbers, or hyphens.' });
       return;
     }
     if (phone.length < 7 || !EMAIL_RE.test(email)) {
@@ -5797,7 +5797,7 @@ apiRouter.post('/public/register-facility', async (req: Request, res: Response) 
       id,
       name,
       code,
-      tagline: `${facilityType} Â· Integrated Diagnostic Operations`,
+      tagline: `${facilityType} · Integrated Diagnostic Operations`,
       phone,
       email,
       address,
@@ -5901,7 +5901,7 @@ apiRouter.post('/public/register-facility', async (req: Request, res: Response) 
         role: 'Facility Director',
         module: 'Self-Serve Facility Onboarding',
         action: 'Facility Application Submitted (Pending Review)',
-        details: `Submitted ${name} (${code}) on ${plan} plan for Super Admin verification Â· Modules: ${subscribedModules.join(', ')}`,
+        details: `Submitted ${name} (${code}) on ${plan} plan for Super Admin verification · Modules: ${subscribedModules.join(', ')}`,
         timestamp: nowIso
       });
     });
@@ -5960,8 +5960,8 @@ apiRouter.post('/public/sales-inquiry', async (req: Request, res: Response) => {
       tenantId: 'tenant-epahubb',
       type: 'email',
       recipient: workEmail,
-      title: `TeapCare ${inquiryType === 'sales' ? 'Sales Enquiry' : 'Product Demo Request'} (${ref})`,
-      message: `${contactName} (${facilityName}) Â· Modules: ${modules.join(', ')} Â· Phone: ${phone}${message ? ` Â· Notes: ${message}` : ''}`,
+      title: `fmdghana ${inquiryType === 'sales' ? 'Sales Enquiry' : 'Product Demo Request'} (${ref})`,
+      message: `${contactName} (${facilityName}) · Modules: ${modules.join(', ')} · Phone: ${phone}${message ? ` · Notes: ${message}` : ''}`,
       timestamp: nowIso,
       status: 'logged'
     });
@@ -6247,7 +6247,7 @@ apiRouter.patch('/physician/affiliations/:id', async (req: Request, res: Respons
       role: authz.user.designation || authz.user.role,
       module: 'Physician Network',
       action: 'Physician Affiliation Decision',
-      details: `${affiliation.physicianName} (${affiliation.licenseNumber || 'licence not supplied'}): ${affiliation.status} â†’ ${status}.`,
+      details: `${affiliation.physicianName} (${affiliation.licenseNumber || 'licence not supplied'}): ${affiliation.status} ? ${status}.`,
       timestamp: nowIso
     });
     res.json({ ok: true, status });
@@ -6357,7 +6357,7 @@ async function syncReferralCommission(referral: typeof physicianReferrals.$infer
     role: 'System',
     module: 'Referral Commissions',
     action: 'Referral Commission Eligibility Updated',
-    details: `${referral.referralNumber}: ${referral.commissionStatus} â†’ ${nextStatus}; invoice ${
+    details: `${referral.referralNumber}: ${referral.commissionStatus} ? ${nextStatus}; invoice ${
       invoice?.invoiceNumber || 'not linked'
     }; balance ${invoice?.balance ?? 'n/a'}; receipts ${invoice?.payments?.length || 0}; amount ${
       referral.commissionAmount || 0
@@ -8202,7 +8202,7 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Patient Registry',
       action: 'Deleted Patient Record',
-      details: `Deleted patient ${patient.firstName} ${patient.lastName} (${patient.mrn}, ID ${patient.publicId || 'â€”'}) and their portal account${
+      details: `Deleted patient ${patient.firstName} ${patient.lastName} (${patient.mrn}, ID ${patient.publicId || '—'}) and their portal account${
         linkedTotal > 0
           ? ` together with ${linkedTotal} linked record${linkedTotal === 1 ? '' : 's'} (${linkedRecords
               .map((record) => `${record.count} ${record.label}`)
@@ -9233,7 +9233,7 @@ apiRouter.delete('/lab-orders/:id', async (req: Request, res: Response) => {
       tenantId: order.tenantId,
       recordType: 'lab_order',
       recordId: order.id,
-      label: `${order.orderNumber} â€” ${order.testNames.join(', ')}`,
+      label: `${order.orderNumber} — ${order.testNames.join(', ')}`,
       reason,
       deletedBy: authz.user.name,
       payload: order as unknown as Record<string, unknown>
@@ -9370,7 +9370,7 @@ apiRouter.delete('/radiology-orders/:id', async (req: Request, res: Response) =>
       tenantId: order.tenantId,
       recordType: 'radiology_order',
       recordId: order.id,
-      label: `${order.accessionNumber} â€” ${order.examName}`,
+      label: `${order.accessionNumber} — ${order.examName}`,
       reason,
       deletedBy: authz.user.name,
       payload: order as unknown as Record<string, unknown>,
@@ -10247,7 +10247,7 @@ apiRouter.put('/invoices/:id', async (req: Request, res: Response) => {
       role: authUser.designation || authUser.role,
       module: 'Finance & Billing',
       action: 'Invoice Edited',
-      details: `Invoice ${invoice.invoiceNumber} edited. Total ${invoice.total.toFixed(2)} â†’ ${total.toFixed(2)}. Reason: ${reason}`,
+      details: `Invoice ${invoice.invoiceNumber} edited. Total ${invoice.total.toFixed(2)} ? ${total.toFixed(2)}. Reason: ${reason}`,
       timestamp: new Date().toISOString()
     });
 
@@ -10327,7 +10327,7 @@ apiRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
       tenantId: invoice.tenantId,
       recordType: 'invoice',
       recordId: invoice.id,
-      label: `${invoice.invoiceNumber} â€” ${invoice.patientName}`,
+      label: `${invoice.invoiceNumber} — ${invoice.patientName}`,
       reason,
       deletedBy: authz.user.name,
       payload: invoice as unknown as Record<string, unknown>,
@@ -10594,7 +10594,7 @@ apiRouter.patch('/invoices/:id/payments/:receiptId', async (req: Request, res: R
       role: authUser.designation || authUser.role,
       module: 'Finance & Billing',
       action: 'Receipt Edited',
-      details: `Receipt ${receipt.receiptNumber} on invoice ${invoice.invoiceNumber} edited: ${receipt.method} ${receipt.amount.toFixed(2)} â†’ ${method} ${nextReceipt.amount.toFixed(2)}. Reason: ${reason}`,
+      details: `Receipt ${receipt.receiptNumber} on invoice ${invoice.invoiceNumber} edited: ${receipt.method} ${receipt.amount.toFixed(2)} ? ${method} ${nextReceipt.amount.toFixed(2)}. Reason: ${reason}`,
       timestamp: new Date().toISOString()
     });
 
@@ -10675,7 +10675,7 @@ apiRouter.delete('/invoices/:id/payments/:receiptId', async (req: Request, res: 
       tenantId: invoice.tenantId,
       recordType: 'receipt',
       recordId: receipt.id,
-      label: `${receipt.receiptNumber} â€” ${invoice.invoiceNumber} (${receipt.amount.toFixed(2)})`,
+      label: `${receipt.receiptNumber} — ${invoice.invoiceNumber} (${receipt.amount.toFixed(2)})`,
       reason,
       deletedBy: authUser.name,
       payload: receipt as unknown as Record<string, unknown>,
@@ -11065,7 +11065,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
       }
       const qty = Number(rawItem.quantity);
       if (!Number.isInteger(qty) || qty <= 0 || qty > 100) {
-        res.status(400).json({ error: 'Item quantity must be a positive whole number (1â€“100).' });
+        res.status(400).json({ error: 'Item quantity must be a positive whole number (1–100).' });
         return;
       }
 
@@ -11153,7 +11153,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
       if (payload.fulfilmentMode === 'delivery') {
         res.status(400).json({
           error:
-            'Regulatory restriction: Prescription (Rx) medications cannot be delivered. Only Over-the-Counter (OTC) medications qualify for courier delivery â€” please select Facility Pickup.'
+            'Regulatory restriction: Prescription (Rx) medications cannot be delivered. Only Over-the-Counter (OTC) medications qualify for courier delivery — please select Facility Pickup.'
         });
         return;
       }
@@ -11354,7 +11354,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
             rxNumber: rxNum,
             patientId: customerPatientId,
             doctorName: 'Uploaded Client Prescription Form',
-            diagnosis: 'Online Rx Pickup â€” Pharmacist Verification Required',
+            diagnosis: 'Online Rx Pickup — Pharmacist Verification Required',
             items: tenantMedItems.map((it) => {
               const medMeta = catalogMedById.get(it.catalogId);
               return {
@@ -11392,7 +11392,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
         if (labItems.length > 0) {
           const matchedTest = MASTER_LAB_CATALOGUE.find((t) => t.id === labItems[0].catalogId);
           const scheduledSlot = labItems.find((it) => it.scheduledDate)?.scheduledDate;
-          const slotNote = scheduledSlot ? ` Â· Appt: ${scheduledSlot.replace('T', ' ')}` : '';
+          const slotNote = scheduledSlot ? ` · Appt: ${scheduledSlot.replace('T', ' ')}` : '';
           const orderNum = `LIS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
           const labOrder: LabOrder = {
             id: `lo-mkt-${Date.now()}-${idx}`,
@@ -11457,7 +11457,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
                   {
                     sliceIndex: 1,
                     thickness: '1.0 mm',
-                    description: `Image 1 Â· ${it.name}`,
+                    description: `Image 1 · ${it.name}`,
                     kvp: 120,
                     mas: 3.2,
                     renderPreset: modality === 'US' ? 'abdomen_us' : modality === 'CT' ? 'brain_ct' : 'chest_xray'
@@ -11517,11 +11517,11 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
           estimatedEta:
             payload.fulfilmentMode === 'pickup'
               ? tenantHasRx
-                ? 'Pharmacist Verification & Pickup in 15â€“20 mins'
-                : 'Ready in 15â€“20 mins'
+                ? 'Pharmacist Verification & Pickup in 15–20 mins'
+                : 'Ready in 15–20 mins'
               : hasOnlyServices
               ? 'Phlebotomist / Appointment within 2 hrs'
-              : '35â€“50 mins Express Dispatch',
+              : '35–50 mins Express Dispatch',
           riderName: payload.fulfilmentMode === 'delivery' ? assignedRider.name : undefined,
           riderPhone: payload.fulfilmentMode === 'delivery' ? assignedRider.phone : undefined,
           createdAt: nowIso,
@@ -11659,7 +11659,7 @@ apiRouter.post('/delivery-orders/:id/advance', async (req: Request, res: Respons
       nextStep.status === 'delivered'
         ? 'Delivered'
         : nextStep.status === 'in_transit'
-        ? '10â€“15 mins away'
+        ? '10–15 mins away'
         : existing.estimatedEta;
     const nextTimeline = [
       ...existing.statusTimeline,
@@ -12545,7 +12545,7 @@ apiRouter.post('/appointments', async (req: Request, res: Response) => {
                   {
                     sliceIndex: 1,
                     thickness: '1.0 mm',
-                    description: `Image 1 Â· ${exam.name}`,
+                    description: `Image 1 · ${exam.name}`,
                     kvp: 120,
                     mas: 3.2,
                     renderPreset:
@@ -13054,7 +13054,7 @@ apiRouter.delete('/physician/referrals/:id', async (req: Request, res: Response)
       tenantId: existing.tenantId,
       recordType: 'referral',
       recordId: existing.id,
-      label: `${existing.referralNumber} â€” ${existing.patientName}`,
+      label: `${existing.referralNumber} — ${existing.patientName}`,
       reason,
       deletedBy: authz.user.name,
       payload: existing as unknown as Record<string, unknown>
@@ -13758,7 +13758,7 @@ async function autoPayoutReferralCommission(
       role: 'System',
       module: 'Referral Commissions',
       action: 'Automatic Commission Payout Failed',
-      details: `${referral.referralNumber} Â· ${physician.name} Â· ${provider} could not pay ${formatCurrency(amount, tenant.currency)}: ${result.message}. The commission remains earned for manual settlement.`,
+      details: `${referral.referralNumber} · ${physician.name} · ${provider} could not pay ${formatCurrency(amount, tenant.currency)}: ${result.message}. The commission remains earned for manual settlement.`,
       timestamp: nowIso
     });
     return;
@@ -14409,7 +14409,7 @@ apiRouter.post('/payments/paystack/initialize', async (req: Request, res: Respon
       amount: payableAmount,
       currency,
       email: payerEmail,
-      facilityName: facility?.name || 'TeapCare Facility',
+      facilityName: facility?.name || 'fmdghana Facility',
       authorizationUrl,
       gatewayNotice
     });
@@ -14538,7 +14538,7 @@ apiRouter.post('/payments/paystack/verify', async (req: Request, res: Response) 
       role: authUser.designation || authUser.role,
       module: 'Paystack Billing',
       action: 'Paystack Settlement Verified',
-      details: `Receipt ${applied.receipt.receiptNumber} Â· ${formatCurrency(applied.receipt.amount, facility?.currency)} for ${invoice.invoiceNumber} (Ref: ${reference}). Gateway verified: ${verifiedViaGateway}.`,
+      details: `Receipt ${applied.receipt.receiptNumber} · ${formatCurrency(applied.receipt.amount, facility?.currency)} for ${invoice.invoiceNumber} (Ref: ${reference}). Gateway verified: ${verifiedViaGateway}.`,
       timestamp: new Date().toISOString()
     });
 
@@ -14738,7 +14738,7 @@ apiRouter.post('/integrations/mnotify/test', async (req: Request, res: Response)
     const phone = asTrimmedString(req.body?.phone, 40);
     const customMsg =
       asTrimmedString(req.body?.message, 400) ||
-      'TeapCare Diagnostics: Your mNotify SMS gateway integration test succeeded.';
+      'fmdghana Diagnostics: Your mNotify SMS gateway integration test succeeded.';
 
     if (!phone || phone.length < 7) {
       res.status(400).json({ error: 'Enter a valid destination phone number for SMS test.' });
@@ -15890,7 +15890,7 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
           phone,
           email,
           nationalId: '',
-          address: `Invited Patient Â· ${facility.name}`,
+          address: `Invited Patient · ${facility.name}`,
           bloodGroup: 'Unknown',
           genotype: 'Not Recorded',
           allergies: [],
@@ -16804,7 +16804,7 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
       role: authUser.designation || authUser.role,
       module: 'Staff Compensation',
       action: 'Compensation Profile Saved',
-      details: `${targetRows[0].name}: ${employmentType} Â· ${payBasis} Â· salary ${baseSalary} Â· default procedure fee ${defaultProcedureFee}.`,
+      details: `${targetRows[0].name}: ${employmentType} · ${payBasis} · salary ${baseSalary} · default procedure fee ${defaultProcedureFee}.`,
       timestamp: now
     });
     res.json({ ok: true, profile: record });
@@ -17181,7 +17181,7 @@ apiRouter.patch('/staff-compensation/assignments/:id/status', async (req: Reques
       role: authUser.designation || authUser.role,
       module: 'Staff Compensation',
       action: 'Procedure Assignment Updated',
-      details: `${assignment.serviceName} (${assignment.serviceCode}) â†’ ${nextStatus}.`,
+      details: `${assignment.serviceName} (${assignment.serviceCode}) ? ${nextStatus}.`,
       timestamp: now
     });
     res.json({ ok: true });
@@ -17298,7 +17298,7 @@ apiRouter.post('/staff-compensation/earnings/:id/payout', async (req: Request, r
         sendError(
           res,
           400,
-          'Add the staff memberâ€™s payout network and account number before using Paystack.',
+          'Add the staff member’s payout network and account number before using Paystack.',
           'payout_details_required'
         );
         return;
@@ -17334,7 +17334,7 @@ apiRouter.post('/staff-compensation/earnings/:id/payout', async (req: Request, r
         sendError(
           res,
           400,
-          'Add the staff memberâ€™s payout network and account number before using Hubtel.',
+          'Add the staff member’s payout network and account number before using Hubtel.',
           'payout_details_required'
         );
         return;
@@ -17736,7 +17736,7 @@ apiRouter.post('/staff-compensation/salary-payments/:id/payout', async (req: Req
         return;
       }
       if (!payoutNetwork || !payoutAccount) {
-        sendError(res, 400, 'Add the staff memberâ€™s payout network and account before using Paystack.', 'payout_details_required');
+        sendError(res, 400, 'Add the staff member’s payout network and account before using Paystack.', 'payout_details_required');
         return;
       }
       const result = await paystackTransferPayout({
@@ -17767,7 +17767,7 @@ apiRouter.post('/staff-compensation/salary-payments/:id/payout', async (req: Req
         return;
       }
       if (!payoutNetwork || !payoutAccount) {
-        sendError(res, 400, 'Add the staff memberâ€™s payout network and account before using Hubtel.', 'payout_details_required');
+        sendError(res, 400, 'Add the staff member’s payout network and account before using Hubtel.', 'payout_details_required');
         return;
       }
       const result = await hubtelTransferPayout({
@@ -18057,7 +18057,7 @@ apiRouter.post('/accounting/accounts', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Accounting',
       action: 'Created Ledger Account',
-      details: `Created account ${account.code} â€” ${account.name} (${account.type}, ${account.category}).`,
+      details: `Created account ${account.code} — ${account.name} (${account.type}, ${account.category}).`,
       timestamp: new Date().toISOString()
     });
     res.status(201).json({ ok: true, account });
@@ -18088,7 +18088,7 @@ apiRouter.patch('/accounting/accounts/:id', async (req: Request, res: Response) 
       role: authz.user.designation || authz.user.role,
       module: 'Accounting',
       action: 'Updated Ledger Account',
-      details: `Updated account ${account.code} â€” ${account.name}. Active: ${account.active}.`,
+      details: `Updated account ${account.code} — ${account.name}. Active: ${account.active}.`,
       timestamp: new Date().toISOString()
     });
     res.json({ ok: true, account });
@@ -18229,7 +18229,7 @@ apiRouter.post('/accounting/journal-entries', async (req: Request, res: Response
       role: authz.user.designation || authz.user.role,
       module: 'Accounting',
       action: 'Posted Manual Journal',
-      details: `${entry.entryNumber} â€” ${entry.description} (${entry.lines.length} lines).`,
+      details: `${entry.entryNumber} — ${entry.description} (${entry.lines.length} lines).`,
       timestamp: new Date().toISOString()
     });
     res.status(201).json({ ok: true, entry });
@@ -18344,7 +18344,7 @@ apiRouter.post('/expenses', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Expenses',
       action: 'Recorded Expense',
-      details: `${record.expenseNumber} â€” ${record.description} for ${record.amount.toFixed(2)} ${record.category} (${record.paymentMethod}).`,
+      details: `${record.expenseNumber} — ${record.description} for ${record.amount.toFixed(2)} ${record.category} (${record.paymentMethod}).`,
       timestamp: new Date().toISOString()
     });
     res.status(201).json({ ok: true, record });
@@ -18391,7 +18391,7 @@ apiRouter.patch('/expenses/:id', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Expenses',
       action: 'Edited Expense',
-      details: `${record.expenseNumber} â€” ${record.description}. Amount: ${record.amount.toFixed(2)} ${record.category}. Reason: ${reason}.`,
+      details: `${record.expenseNumber} — ${record.description}. Amount: ${record.amount.toFixed(2)} ${record.category}. Reason: ${reason}.`,
       timestamp: new Date().toISOString()
     });
     res.json({ ok: true, record });
@@ -18423,7 +18423,7 @@ apiRouter.post('/expenses/:id/reverse', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Expenses',
       action: 'Reversed Expense',
-      details: `Reversed ${record.expenseNumber} â€” ${record.description}. Reason: ${reason}.`,
+      details: `Reversed ${record.expenseNumber} — ${record.description}. Reason: ${reason}.`,
       timestamp: new Date().toISOString()
     });
     res.status(201).json({ ok: true, record });

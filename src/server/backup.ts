@@ -1,4 +1,4 @@
-﻿import crypto from 'node:crypto';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -33,7 +33,7 @@ export async function runDatabaseBackup(): Promise<BackupResult> {
 
   const dir = path.resolve(process.cwd(), config.backupDir);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const file = path.join(dir, `teapcare-${timestamp()}.dump`);
+  const file = path.join(dir, `fmdghana-${timestamp()}.dump`);
   const started = Date.now();
 
   return new Promise<BackupResult>((resolve) => {

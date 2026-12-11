@@ -972,7 +972,7 @@ export async function seedInitialUsers(): Promise<void> {
   if (envAdminPass) {
     const { passwordPolicyError } = await import('../server/security.ts');
     const problem = passwordPolicyError(envAdminPass, {
-      email: process.env.SUPER_ADMIN_EMAIL || 'superadmin@teapcare.com',
+      email: process.env.SUPER_ADMIN_EMAIL || 'superadmin@fmdghana.com',
       name: 'Platform Super Administrator'
     });
     if (problem) {
@@ -985,7 +985,7 @@ export async function seedInitialUsers(): Promise<void> {
   const defaultPasswordHash = envAdminPass ? hashPassword(envAdminPass) : '__UNCLAIMED_FIRST_RUN__';
   const nowIso = new Date().toISOString();
 
-  const adminEmail = (process.env.SUPER_ADMIN_EMAIL || 'superadmin@teapcare.com').toLowerCase();
+  const adminEmail = (process.env.SUPER_ADMIN_EMAIL || 'superadmin@fmdghana.com').toLowerCase();
   const baseList = [
     {
       id: 'usr-super-1',
@@ -1155,7 +1155,7 @@ export async function seedLocalPacsNodesIfMissing(): Promise<void> {
 export async function seedPlatformTenantOnly(): Promise<void> {
   const facilityName = process.env.FACILITY_NAME?.trim() || 'Focus Medical Diagnostics';
   const facilityCode = process.env.FACILITY_CODE?.trim() || 'FOCUS-RAD';
-  const facilityEmail = process.env.FACILITY_EMAIL?.trim() || 'radiology@teapcare.local';
+  const facilityEmail = process.env.FACILITY_EMAIL?.trim() || 'radiology@fmdghana.local';
   const facilityPhone = process.env.FACILITY_PHONE?.trim() || '';
   const facilityAddress = process.env.FACILITY_ADDRESS?.trim() || 'Accra, Ghana';
   const facilityCurrency = process.env.FACILITY_CURRENCY?.trim() || 'GHS';

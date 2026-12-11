@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * Real PostgreSQL logical backup with pg_dump and SHA-256 verification.
  * Usage: npm run backup
@@ -20,7 +20,7 @@ if (!/^postgres(ql)?:\/\//i.test(databaseUrl)) {
 const backupDir = path.resolve(process.cwd(), process.env.BACKUP_DIR || './data/backups');
 fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-const file = path.join(backupDir, `teapcare-${stamp}.dump`);
+const file = path.join(backupDir, `fmdghana-${stamp}.dump`);
 
 function resolvePgBin(name) {
   if (process.env.PG_BIN_DIR) return path.join(process.env.PG_BIN_DIR, name);

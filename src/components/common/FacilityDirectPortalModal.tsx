@@ -245,7 +245,7 @@ export const FacilityDirectPortalModal: React.FC = () => {
         <div className="absolute inset-0 bg-gradient-to-br from-[#022759]/85 via-slate-950/75 to-slate-950/90" />
       </div>
 
-      {/* Facility-Scoped Minimal Top Bar (Zero TeapCare Website Links) */}
+      {/* Facility-Scoped Minimal Top Bar (Zero fmdghana Website Links) */}
       <header className="relative z-10 w-full border-b border-white/10 bg-slate-950/35 backdrop-blur-md">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">

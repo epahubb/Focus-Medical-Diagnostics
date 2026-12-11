@@ -21,11 +21,11 @@ import type {
 export const INITIAL_TENANTS: Tenant[] = [
   {
     id: 'tenant-epahubb',
-    name: process.env.FACILITY_NAME?.trim() || 'TeapCare Radiology Centre',
+    name: process.env.FACILITY_NAME?.trim() || 'fmdghana Radiology Centre',
     code: process.env.FACILITY_CODE?.trim() || 'RAD-CENTRE',
     tagline: 'Integrated Laboratory, RIS & PACS',
     phone: process.env.FACILITY_PHONE?.trim() || '',
-    email: process.env.FACILITY_EMAIL?.trim() || 'radiology@teapcare.local',
+    email: process.env.FACILITY_EMAIL?.trim() || 'radiology@fmdghana.local',
     address: process.env.FACILITY_ADDRESS?.trim() || 'Accra, Ghana',
     currency: process.env.FACILITY_CURRENCY?.trim() || 'GHS',
     subscribedModules: ['radiology'],
@@ -41,7 +41,7 @@ export const INITIAL_TENANTS: Tenant[] = [
         name: 'Main Radiology Centre',
         code: 'RAD-MAIN',
         phone: process.env.FACILITY_PHONE?.trim() || '',
-        email: process.env.FACILITY_EMAIL?.trim() || 'radiology@teapcare.local',
+        email: process.env.FACILITY_EMAIL?.trim() || 'radiology@fmdghana.local',
         address: process.env.FACILITY_ADDRESS?.trim() || 'Accra, Ghana',
         type: 'Headquarters',
         status: 'active',

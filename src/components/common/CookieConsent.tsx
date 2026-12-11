@@ -11,7 +11,7 @@ interface StoredChoice {
 }
 
 /**
- * Transparency banner for essential cookies. TeapCare does not load analytics,
+ * Transparency banner for essential cookies. fmdghana does not load analytics,
  * advertising, session-replay or heatmap scripts, so choosing "Essential only"
  * and "Accept" result in the same runtime behaviour; both are recorded so the
  * visitor's decision is evidenced.

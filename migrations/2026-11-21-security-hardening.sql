@@ -1,5 +1,5 @@
 -- ============================================================================
--- TeapCare security and integrity hardening migration
+-- fmdghana security and integrity hardening migration
 -- Date: 2026-11-21
 -- ----------------------------------------------------------------------------
 -- These statements are idempotent and are also applied automatically by

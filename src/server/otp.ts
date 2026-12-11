@@ -24,7 +24,7 @@ export interface OtpChallengeResult {
 }
 
 function hashCode(id: string, code: string): string {
-  const secret = config.secrets.session || 'teapcare-development-otp-key-not-for-production';
+  const secret = config.secrets.session || 'fmdghana-development-otp-key-not-for-production';
   return crypto.createHmac('sha256', secret).update(`${id}|${code}`).digest('hex');
 }
 

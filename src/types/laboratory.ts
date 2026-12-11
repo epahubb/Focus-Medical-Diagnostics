@@ -447,7 +447,7 @@ export interface LabRefundRecord {
 export interface LabExternalIntegration {
   id: string;
   name: string;
-  type: 'HL7 v2.5 Gateway' | 'Analyzer Middleware' | 'TeapCare Radiology & Pharmacy Sync' | 'External Referral Partner' | 'SMS / WhatsApp / Email Alerting' | 'Paystack & Mobile Money';
+  type: 'HL7 v2.5 Gateway' | 'Analyzer Middleware' | 'fmdghana Radiology & Pharmacy Sync' | 'External Referral Partner' | 'SMS / WhatsApp / Email Alerting' | 'Paystack & Mobile Money';
   endpoint: string;
   status: 'connected' | 'standby' | 'error';
   lastSyncAt: string;

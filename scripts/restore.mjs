@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * Restores a verified backup into a PostgreSQL database.
  *
@@ -10,7 +10,7 @@
  *
  * Usage:
  *   CONFIRM_RESTORE=YES RESTORE_DATABASE_URL=postgresql://... \
- *     node scripts/restore.mjs ./data/backups/teapcare-....dump
+ *     node scripts/restore.mjs ./data/backups/fmdghana-....dump
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';

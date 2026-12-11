@@ -89,7 +89,7 @@ const PLACEHOLDER_SECRET_PATTERNS = [
   /^change-me/i,
   /^secret/i,
   /^password/i,
-  /^teapcare$/i,
+  /^fmdghana$/i,
   /^test/i,
   /^dev/i,
   /^demo/i,
@@ -318,7 +318,7 @@ function buildConfig(): AppConfig {
       // password + TOTP re-authentication. Set this to false to lock MFA on
       // for every privileged account regardless of user preference.
       allowPrivilegedDisable: bool('MFA_ALLOW_PRIVILEGED_DISABLE', true),
-      issuer: env('MFA_ISSUER') || 'TeapCare',
+      issuer: env('MFA_ISSUER') || 'fmdghana',
       stepUpMinutes: int('MFA_STEP_UP_MINUTES', 5, 1, 30)
     },
     payments: {
@@ -329,7 +329,7 @@ function buildConfig(): AppConfig {
     },
     redis: {
       url: env('REDIS_URL'),
-      prefix: env('RATE_LIMIT_PREFIX') || 'teapcare',
+      prefix: env('RATE_LIMIT_PREFIX') || 'fmdghana',
       failMode:
         env('RATE_LIMIT_FAIL_MODE').toLowerCase() === 'open'
           ? 'open'
@@ -350,7 +350,7 @@ function buildConfig(): AppConfig {
       httpUrl: env('SIEM_HTTP_URL'),
       authToken: env('SIEM_AUTH_TOKEN'),
       otlpHttpEndpoint: env('SIEM_OTLP_HTTP_ENDPOINT'),
-      serviceName: env('SIEM_SERVICE_NAME') || 'teapcare',
+      serviceName: env('SIEM_SERVICE_NAME') || 'fmdghana',
       timeoutMs: int('SIEM_TIMEOUT_MS', 5000, 500, 60000),
       enabled: bool('SIEM_ENABLED', Boolean(env('SIEM_HTTP_URL') || env('SIEM_OTLP_HTTP_ENDPOINT')))
     },

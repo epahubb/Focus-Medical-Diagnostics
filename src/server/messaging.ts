@@ -184,7 +184,7 @@ export async function sendFacilitySms(
 
   if (tenant?.mnotifyEnabled && tenant.mnotifyApiKey && phone) {
     try {
-      const sender = (tenant.mnotifySenderId || tenant.code || 'TeapCare').trim().slice(0, 11) || 'TeapCare';
+      const sender = (tenant.mnotifySenderId || tenant.code || 'fmdghana').trim().slice(0, 11) || 'fmdghana';
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);
       const apiRes = await fetch(

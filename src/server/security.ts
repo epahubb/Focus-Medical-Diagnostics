@@ -52,7 +52,7 @@ const COMMON_PASSWORDS = new Set(
   [
     'password', 'password1', 'password123', 'passw0rd', 'p@ssw0rd', 'qwerty123',
     '12345678', '123456789', '1234567890', 'letmein', 'welcome', 'welcome1',
-    'admin123', 'administrator', 'teapcare', 'teapcare123', 'changeme', 'iloveyou',
+    'admin123', 'administrator', 'fmdghana', 'fmdghana123', 'changeme', 'iloveyou',
     'football', 'monkey123', 'dragon123', 'abc12345', 'qwertyuiop', 'superadmin'
   ].map((p) => p.toLowerCase())
 );

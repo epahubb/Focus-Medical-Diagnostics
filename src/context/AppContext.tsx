@@ -2519,7 +2519,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setTenants(prev => prev.map(t => t.id === tenantId ? { ...t, status: 'suspended' } : t));
     logAudit('Suspend Facility Access', 'Super Admin Governance', `Suspended facility ${target?.name || tenantId}. Reason: ${reason}`);
-    sendNotification('system', 'super_admin@teapcare.com', 'Facility Suspended', `Facility ${target?.name} was suspended. Reason: ${reason}`);
+    sendNotification('system', 'super_admin@fmdghana.com', 'Facility Suspended', `Facility ${target?.name} was suspended. Reason: ${reason}`);
   };
 
   const reactivateTenant = (tenantId: string) => {

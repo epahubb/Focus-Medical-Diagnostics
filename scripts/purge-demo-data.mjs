@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Remove only the records created by TeapCare's demonstration seed.
+ * Remove only the records created by fmdghana's demonstration seed.
  *
  * Safety:
  *  - Dry-run by default. Nothing is deleted without --confirm.
