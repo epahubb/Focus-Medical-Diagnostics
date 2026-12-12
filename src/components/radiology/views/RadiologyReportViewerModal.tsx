@@ -3,6 +3,8 @@ import { FileText, MonitorPlay, Printer, ShieldCheck, X, Download } from 'lucide
 import { useApp } from '../../../context/AppContext';
 import { downloadPrivateDocument } from '../../../utils/documentDownload';
 import { ExternalDocumentPreview } from '../../common/ExternalDocumentPreview';
+import { RichText } from '../../common/RichText';
+import { splitLegacyCombinedFindings } from '../../../utils/richText';
 import { radiologyReporterRoleLabel, resolveStaffProfile } from '../../../utils/reportSecurity';
 import type { Patient, RadiologyOrder, Tenant } from '../../../types';
 import { getReportingStatus, REPORTING_STATUS_LABELS } from '../../../utils/radiologyReporting';
@@ -40,6 +42,8 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
   const displayOrder: RadiologyOrder = selectedVersionRecord
     ? {
         ...order,
+        clinicalHistory: selectedVersionRecord.clinicalIndication ?? order.clinicalHistory,
+        technique: selectedVersionRecord.technique ?? order.technique,
         findings: selectedVersionRecord.findings,
         impression: selectedVersionRecord.impression,
         recommendations: selectedVersionRecord.recommendations,
@@ -47,6 +51,11 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
         verifiedAt: selectedVersionRecord.timestamp
       }
     : order;
+  const narrative = splitLegacyCombinedFindings(
+    displayOrder.findings,
+    displayOrder.clinicalHistory,
+    displayOrder.technique
+  );
   const radiologist =
     displayOrder.verifiedBy || displayOrder.reportedBy || displayOrder.assignedRadiologist || 'Radiologist';
   const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
@@ -137,10 +146,24 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
             <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
               Clinical Indication
             </h3>
-            <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
-              {displayOrder.clinicalHistory || 'Not recorded.'}
-            </p>
+            <RichText
+              value={narrative.clinicalHistory}
+              fallback="Not recorded."
+              className="mt-2 text-xs leading-relaxed text-slate-700 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+            />
           </section>
+
+          {narrative.technique && (
+            <section>
+              <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                Technique
+              </h3>
+              <RichText
+                value={narrative.technique}
+                className="mt-2 text-xs leading-relaxed text-slate-700 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+              />
+            </section>
+          )}
 
           {!order.externalReport && (
             <>
@@ -148,27 +171,33 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
                 <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
                   Findings
                 </h3>
-                <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
-                  {displayOrder.findings || 'No findings recorded.'}
-                </p>
+                <RichText
+                  value={narrative.findings}
+                  fallback="No findings recorded."
+                  className="mt-2 text-xs leading-relaxed text-slate-700 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                />
               </section>
 
               <section>
                 <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
                   Impression
                 </h3>
-                <p className="mt-2 whitespace-pre-wrap text-sm font-semibold leading-relaxed text-slate-900">
-                  {displayOrder.impression || 'No impression recorded.'}
-                </p>
+                <RichText
+                  value={displayOrder.impression}
+                  fallback="No impression recorded."
+                  className="mt-2 text-sm font-semibold leading-relaxed text-slate-900 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                />
               </section>
 
               <section>
                 <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
                   Recommendations
                 </h3>
-                <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
-                  {displayOrder.recommendations || 'Clinical correlation recommended.'}
-                </p>
+                <RichText
+                  value={displayOrder.recommendations}
+                  fallback="Clinical correlation recommended."
+                  className="mt-2 text-xs leading-relaxed text-slate-700 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                />
               </section>
             </>
           )}

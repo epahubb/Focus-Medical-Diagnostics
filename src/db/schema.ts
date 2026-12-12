@@ -261,6 +261,7 @@ export const radiologyOrders = pgTable(
     modality: text('modality').notNull(),
     referringDoctor: text('referring_doctor').notNull(),
     clinicalHistory: text('clinical_history').notNull(),
+    technique: text('technique'),
     priority: text('priority').notNull(),
     status: text('status').notNull(),
     scheduledDate: text('scheduled_date').notNull(),

@@ -569,8 +569,11 @@ interface AppContextType {
   
   // Patient state
   patients: Patient[];
-  addPatient: (data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>) => Promise<Patient>;
-  updatePatient: (patient: Patient) => void;
+  addPatient: (
+    data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>,
+    options?: { allowSimilarPhone?: boolean }
+  ) => Promise<Patient>;
+  updatePatient: (patient: Patient, options?: { allowSimilarPhone?: boolean }) => void;
   selectedPatientId: string | null;
   setSelectedPatientId: (id: string | null) => void;
 
@@ -625,7 +628,12 @@ interface AppContextType {
     impression: string,
     recommendations: string,
     radiologist: string,
-    options?: { isCriticalFinding?: boolean; amendmentReason?: string }
+    options?: {
+      isCriticalFinding?: boolean;
+      amendmentReason?: string;
+      clinicalIndication?: string;
+      technique?: string;
+    }
   ) => void;
 
   // Pharmacy state
@@ -854,7 +862,7 @@ async function apiRequestWithResult<T = any>(
   url: string,
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
   body?: unknown
-): Promise<{ ok: boolean; data?: T; error?: string; code?: string; status?: number }> {
+): Promise<{ ok: boolean; data?: T; error?: string; code?: string; status?: number; details?: unknown }> {
   try {
     const token = getAuthToken();
     const headers: Record<string, string> = {
@@ -893,7 +901,8 @@ async function apiRequestWithResult<T = any>(
         ok: false,
         error: (json as { error?: string })?.error || `Request failed (${res.status})`,
         code: (json as { code?: string })?.code,
-        status: res.status
+        status: res.status,
+        details: json
       };
     }
     return { ok: true, data: json as T };
@@ -3045,16 +3054,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const addPatient: AppContextType['addPatient'] = async (data) => {
-    const draft: Patient = {
+  const addPatient: AppContextType['addPatient'] = async (data, options) => {
+    const draft: Patient & { allowSimilarPhone?: boolean } = {
       ...data,
       publicId: data.publicId || generateSixDigitCode(),
-      id: `pat-${Date.now()}`,
+      id: `pat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       tenantId: currentTenant.id,
       // The server allocates a unique medical record number so two staff
       // devices can never create the same MRN.
       mrn: '',
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      allowSimilarPhone: options?.allowSimilarPhone === true
     };
 
     const result = await apiRequestWithResult<{
@@ -3065,9 +3075,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }>('/api/patients', 'POST', draft);
 
     if (!result.ok || !result.data?.patient?.mrn) {
-      throw new Error(
+      const failure = new Error(
         result.error || 'The patient could not be saved. Refresh the registry and try again.'
-      );
+      ) as Error & { code?: string; duplicates?: unknown };
+      failure.code = result.code;
+      failure.duplicates = (result.details as { duplicates?: unknown } | undefined)?.duplicates;
+      throw failure;
     }
 
     const newPatient: Patient = { ...draft, ...result.data.patient };
@@ -3080,9 +3093,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newPatient;
   };
 
-  const updatePatient = (updated: Patient) => {
+  const updatePatient = (updated: Patient, options?: { allowSimilarPhone?: boolean }) => {
     setPatients(prev => prev.map(p => p.id === updated.id ? updated : p));
-    void apiRequest(`/api/patients/${updated.id}`, 'PUT', updated);
+    void apiRequest(`/api/patients/${updated.id}`, 'PUT', {
+      ...updated,
+      allowSimilarPhone: options?.allowSimilarPhone === true
+    });
     logAudit('Update Patient Records', 'Shared Patient Registry', `Updated patient demographics for ${updated.mrn}`);
   };
 
@@ -3368,7 +3384,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     impression: string,
     recommendations: string,
     radiologist: string,
-    options?: { isCriticalFinding?: boolean; amendmentReason?: string }
+    options?: {
+      isCriticalFinding?: boolean;
+      amendmentReason?: string;
+      clinicalIndication?: string;
+      technique?: string;
+    }
   ) => {
     const now = new Date().toISOString();
     const existingOrder = radiologyOrders.find(o => o.id === orderId);
@@ -3399,6 +3420,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const updatedOrder: RadiologyOrder = {
         ...existingOrder,
         status: 'verified',
+        clinicalHistory: options?.clinicalIndication ?? existingOrder.clinicalHistory,
+        technique: options?.technique ?? existingOrder.technique,
         findings,
         impression,
         recommendations,
@@ -3422,6 +3445,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...existingVersions,
           {
             version: nextVer,
+            clinicalIndication: options?.clinicalIndication,
+            technique: options?.technique,
             findings,
             impression,
             recommendations,
@@ -3442,6 +3467,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const updated: RadiologyOrder = {
         ...o,
         status: 'verified',
+        clinicalHistory: options?.clinicalIndication ?? o.clinicalHistory,
+        technique: options?.technique ?? o.technique,
         findings,
         impression,
         recommendations,
@@ -3465,6 +3492,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...existingVersions,
           {
             version: nextVer,
+            clinicalIndication: options?.clinicalIndication,
+            technique: options?.technique,
             findings,
             impression,
             recommendations,

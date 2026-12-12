@@ -887,6 +887,62 @@ test('radiology report role labels follow the signer role', async () => {
   assert.equal(radiologyReporterRoleLabel('custom_role', 'Clinical Lead'), 'Reporting Clinician');
 });
 
+test('similar patient phone numbers are detected without blocking real differences', async () => {
+  const { phoneNumbersSimilar, findSimilarPhoneMatches } = await import(
+    '../src/utils/phoneSimilarity.ts'
+  );
+
+  assert.equal(phoneNumbersSimilar('024 412 3456', '0244123456'), true);
+  assert.equal(phoneNumbersSimilar('+233 24 412 3456', '0244123456'), true);
+  assert.equal(phoneNumbersSimilar('0244123456', '0244123457'), true, 'one mistyped digit');
+  assert.equal(phoneNumbersSimilar('0244123456', '0244999999'), false);
+
+  const matches = findSimilarPhoneMatches('0244123456', [
+    { id: 'p1', firstName: 'Ama', lastName: 'Mensah', mrn: 'TPC-1', phone: '0244123456' },
+    { id: 'p2', firstName: 'Kofi', lastName: 'Owusu', mrn: 'TPC-2', phone: '0200000000' }
+  ]);
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].id, 'p1');
+});
+
+test('rich report fields keep plain text intact and sanitise formatted values', async () => {
+  const {
+    isRichText,
+    sanitizeRichText,
+    richTextToPlainText,
+    appendTextToRichText,
+    plainTextToRichText
+  } = await import('../src/utils/richText.ts');
+
+  const plain = 'CLINICAL INDICATION\nPatient has right upper quadrant pain.';
+  assert.equal(isRichText(plain), false);
+  assert.equal(richTextToPlainText(plain), plain);
+
+  const rich = '<div><b>Findings</b><br>No <u>acute</u> abnormality.</div>';
+  assert.equal(isRichText(rich), true);
+  assert.equal(richTextToPlainText(rich), 'Findings\nNo acute abnormality.');
+
+  const unsafe = '<img src=x onerror=alert(1)><script>alert(2)</script><b>Safe</b>';
+  const safe = sanitizeRichText(unsafe);
+  assert.equal(safe.includes('<script'), false);
+  assert.equal(safe.includes('onerror'), false);
+  assert.equal(safe.includes('<img'), false);
+  assert.equal(safe, '<b>Safe</b>');
+
+  assert.equal(appendTextToRichText('Finding A', 'MEASUREMENTS\nLength 3 mm'), 'Finding A\n\nMEASUREMENTS\nLength 3 mm');
+  assert.equal(isRichText(plainTextToRichText('A\nB')), true);
+
+  const { splitLegacyCombinedFindings } = await import('../src/utils/richText.ts');
+  const repaired = splitLegacyCombinedFindings(
+    'CLINICAL INDICATION\nRight upper quadrant pain.\n\nTECHNIQUE\nTransabdominal ultrasound.\n\nFINDINGS\nGallbladder is normal.',
+    'Old history',
+    ''
+  );
+  assert.equal(repaired.clinicalHistory, 'Right upper quadrant pain.');
+  assert.equal(repaired.technique, 'Transabdominal ultrasound.');
+  assert.equal(repaired.findings, 'Gallbladder is normal.');
+});
+
 test('hubtel commission settlements post to the bank clearing account', async () => {
   const { paymentAccount } = await import('../src/server/accounting.ts');
   assert.equal(paymentAccount('hubtel'), '1010');

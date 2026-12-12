@@ -15,6 +15,8 @@ import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { RichText } from '../../common/RichText';
+import { splitLegacyCombinedFindings } from '../../../utils/richText';
 
 type ReportFilter = 'all' | 'verified' | 'awaiting' | 'critical' | 'amended';
 
@@ -129,6 +131,9 @@ export const ReportLogsView: React.FC = () => {
   };
 
   const selectedPatient = selected ? patientName(selected.patientId) : '';
+  const selectedNarrative = selected
+    ? splitLegacyCombinedFindings(selected.findings, selected.clinicalHistory, selected.technique)
+    : { clinicalHistory: '', technique: '', findings: '' };
   const selectedAudit = selected
     ? auditLogs
         .filter(
@@ -381,22 +386,45 @@ export const ReportLogsView: React.FC = () => {
               </div>
               <div className="space-y-4 p-5 text-xs">
                 <div>
-                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Findings</div>
-                  <div className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-slate-700">
-                    {selected.findings || 'No findings recorded.'}
+                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Clinical indication</div>
+                  <RichText
+                    value={selectedNarrative.clinicalHistory}
+                    fallback="Not recorded."
+                    className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-slate-700 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                  />
+                </div>
+                {selectedNarrative.technique && (
+                  <div>
+                    <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Technique</div>
+                    <RichText
+                      value={selectedNarrative.technique}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-slate-700 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                    />
                   </div>
+                )}
+                <div>
+                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Findings</div>
+                  <RichText
+                    value={selectedNarrative.findings}
+                    fallback="No findings recorded."
+                    className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-slate-700 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                  />
                 </div>
                 <div>
                   <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Impression</div>
-                  <div className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-slate-700">
-                    {selected.impression || 'No impression recorded.'}
-                  </div>
+                  <RichText
+                    value={selected.impression}
+                    fallback="No impression recorded."
+                    className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-slate-700 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                  />
                 </div>
                 <div>
                   <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Recommendations</div>
-                  <div className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-slate-700">
-                    {selected.recommendations || 'No recommendations recorded.'}
-                  </div>
+                  <RichText
+                    value={selected.recommendations}
+                    fallback="No recommendations recorded."
+                    className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-slate-700 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                  />
                 </div>
               </div>
             </div>

@@ -614,8 +614,10 @@ export const ClinicalWorkspaceDashboardView: React.FC = () => {
   const orders = useMemo(
     () => {
       const canSeeAll = ['super_admin', 'org_admin'].includes(activeUser.role);
-      const restrictToAssigned =
-        !canSeeAll && ['radiologist', 'sonographer'].includes(activeRole);
+      // Radiology acquisition staff still need the shared acquisition queue.
+      // Every other clinical workspace (radiologists, sonographers, cardiology
+      // and custom reporting roles) sees only studies assigned to them.
+      const restrictToAssigned = !canSeeAll && activeRole !== 'radiographer';
       return radiologyOrders.filter(
         (order) =>
           order.tenantId === currentTenant.id &&

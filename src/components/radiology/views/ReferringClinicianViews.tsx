@@ -16,6 +16,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { RichText } from '../../common/RichText';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
@@ -151,11 +152,19 @@ export const ReferringClinicianViews: React.FC<Props> = ({ menu, searchQuery = '
                   <div className="space-y-2 text-xs">
                     <div>
                       <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Findings</div>
-                      <p className="text-slate-700 whitespace-pre-line mt-0.5 line-clamp-4">{o.findings || 'Awaiting transcription.'}</p>
+                      <RichText
+                        value={o.findings}
+                        fallback="Awaiting transcription."
+                        className="text-slate-700 mt-0.5 line-clamp-4 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                      />
                     </div>
                     <div>
                       <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Impression</div>
-                      <p className="font-semibold text-slate-900 mt-0.5">{o.impression || '—'}</p>
+                      <RichText
+                        value={o.impression}
+                        fallback="—"
+                        className="font-semibold text-slate-900 mt-0.5 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                      />
                     </div>
                   </div>
 

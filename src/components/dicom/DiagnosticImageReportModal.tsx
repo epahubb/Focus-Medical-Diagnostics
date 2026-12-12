@@ -21,6 +21,14 @@ import { Patient, RadiologyOrder, Tenant } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { drawAnatomicalSlice, RenderPlane } from './dicomRenderEngine';
 import { QrCodeSvg } from '../common/QrCodeSvg';
+import { RichText } from '../common/RichText';
+import {
+  hasNarrativeContent,
+  isRichText,
+  plainTextToRichText,
+  sanitizeRichText,
+  splitLegacyCombinedFindings
+} from '../../utils/richText';
 import { ReportVerificationModal } from '../common/ReportVerificationModal';
 import { MedicalReportPrintModal } from '../common/MedicalReportPrintModal';
 import { ExternalDocumentPreview } from '../common/ExternalDocumentPreview';
@@ -74,6 +82,11 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
   );
 
   const header = useMemo(() => getFacilityReportHeader(tenant), [tenant]);
+
+  const narrative = useMemo(
+    () => splitLegacyCombinedFindings(order.findings, order.clinicalHistory, order.technique),
+    [order.findings, order.clinicalHistory, order.technique]
+  );
 
   const verificationCode = useMemo(
     () =>
@@ -173,9 +186,16 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
 
   const handleDownloadHtmlReport = async (withLetterhead: boolean) => {
     const externalReport = order.externalReport;
-    const findingsText = (order.findings || 'Report pending verification.').replace(/</g, '&lt;');
-    const impressionText = (order.impression || 'Awaiting verified diagnostic impression.').replace(/</g, '&lt;');
-    const recommendationsText = (order.recommendations || 'Clinical correlation recommended.').replace(/</g, '&lt;');
+    const toReportHtml = (value: string | undefined, fallback = '') => {
+      const text = hasNarrativeContent(value) ? (value as string) : fallback;
+      if (!hasNarrativeContent(text)) return '';
+      return isRichText(text) ? sanitizeRichText(text) : plainTextToRichText(text);
+    };
+    const findingsText = toReportHtml(narrative.findings, 'Report pending verification.');
+    const impressionText = toReportHtml(order.impression, 'Awaiting verified diagnostic impression.');
+    const recommendationsText = toReportHtml(order.recommendations, 'Clinical correlation recommended.');
+    const indicationText = toReportHtml(narrative.clinicalHistory);
+    const techniqueText = toReportHtml(narrative.technique);
     const patName = patient ? `${patient.firstName} ${patient.lastName}` : 'Patient';
     const deliveredAt = order.releasedAt || order.verifiedAt || order.reportedAt;
 
@@ -278,12 +298,13 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     <div class="cell"><div class="label">Referred by</div><div class="value">${order.referringDoctor || '—'}</div></div>
   </div>
 
-  ${order.clinicalHistory ? `<div class="section"><h3>Clinical indication</h3><div class="box">${order.clinicalHistory.replace(/</g, '&lt;')}</div></div>` : ''}
+  ${indicationText ? `<div class="section"><h3>Clinical indication</h3><div class="box">${indicationText}</div></div>` : ''}
+  ${techniqueText ? `<div class="section"><h3>Technique</h3><div class="box">${techniqueText}</div></div>` : ''}
   ${
     externalReport
       ? `<div class="section"><h3>External signed report</h3><div class="box">This report was uploaded as a signed external document by <strong>${externalReport.uploadedBy}</strong> on ${new Date(externalReport.uploadedAt).toLocaleString()}.<br/>File: ${externalReport.originalName}</div></div>`
       : `<div class="section"><h3>Findings</h3><div class="box">${findingsText}</div></div>
-  <div class="section"><h3>Impression</h3><div class="box"><strong>${impressionText}</strong></div></div>
+  <div class="section"><h3>Impression</h3><div class="box">${impressionText}</div></div>
   ${order.recommendations ? `<div class="section"><h3>Recommendations</h3><div class="box">${recommendationsText}</div></div>` : ''}`
   }
 
@@ -604,8 +625,21 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
             </div>
             <div className="col-span-2">
               <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Clinical History</div>
-              <div className="text-slate-700 mt-0.5">{order.clinicalHistory || 'Diagnostic imaging request'}</div>
+              <RichText
+                value={narrative.clinicalHistory}
+                fallback="Diagnostic imaging request"
+                className="text-slate-700 mt-0.5 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+              />
             </div>
+            {narrative.technique && (
+              <div className="col-span-2">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Technique</div>
+                <RichText
+                  value={narrative.technique}
+                  className="text-slate-700 mt-0.5 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                />
+              </div>
+            )}
           </div>
 
           {externalReport && (
@@ -637,24 +671,29 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
             <>
               <div className="space-y-1.5">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Findings</div>
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 whitespace-pre-line leading-relaxed">
-                  {order.findings || 'Report observations pending radiologist sign-off.'}
-                </div>
+                <RichText
+                  value={narrative.findings}
+                  fallback="Report observations pending radiologist sign-off."
+                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 leading-relaxed [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                />
               </div>
 
               <div className="space-y-1.5">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Radiological Impression</div>
-                <div className="p-3.5 rounded-xl bg-teal-50/60 border border-teal-200 font-semibold text-[#022759] whitespace-pre-line leading-relaxed">
-                  {order.impression || 'Awaiting final diagnostic impression.'}
-                </div>
+                <RichText
+                  value={order.impression}
+                  fallback="Awaiting final diagnostic impression."
+                  className="p-3.5 rounded-xl bg-teal-50/60 border border-teal-200 font-semibold text-[#022759] leading-relaxed [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                />
               </div>
 
               {order.recommendations && (
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Recommendations</div>
-                  <div className="p-3.5 rounded-xl bg-white border border-slate-200 text-slate-700 whitespace-pre-line leading-relaxed">
-                    {order.recommendations}
-                  </div>
+                  <RichText
+                    value={order.recommendations}
+                    className="p-3.5 rounded-xl bg-white border border-slate-200 text-slate-700 leading-relaxed [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                  />
                 </div>
               )}
             </>

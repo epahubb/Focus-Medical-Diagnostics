@@ -23,7 +23,14 @@ const DiagnosticDicomViewer = React.lazy(() =>
   import('../../dicom/DiagnosticDicomViewer').then((m) => ({ default: m.DiagnosticDicomViewer }))
 );
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { RichTextEditor } from '../../common/RichTextEditor';
+import { RichText } from '../../common/RichText';
 import { RowAction } from '../../common/RowAction';
+import {
+  appendTextToRichText,
+  hasNarrativeContent,
+  splitLegacyCombinedFindings
+} from '../../../utils/richText';
 import { ClinicalWorkspaceDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { RadiologistWorklist } from './RadiologistWorklist';
@@ -127,6 +134,8 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
     accessibleOrders[0] ||
     null;
 
+  const [clinicalIndication, setClinicalIndication] = useState('');
+  const [technique, setTechnique] = useState('');
   const [findings, setFindings] = useState('');
   const [impression, setImpression] = useState('');
   const [recommendations, setRecommendations] = useState('');
@@ -143,13 +152,22 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
 
   useEffect(() => {
     if (selectedOrder) {
-      setFindings(selectedOrder.findings || '');
+      const narrative = splitLegacyCombinedFindings(
+        selectedOrder.findings,
+        selectedOrder.clinicalHistory,
+        selectedOrder.technique
+      );
+      setClinicalIndication(narrative.clinicalHistory);
+      setTechnique(narrative.technique);
+      setFindings(narrative.findings);
       setImpression(selectedOrder.impression || '');
       setRecommendations(selectedOrder.recommendations || '');
       setIsCriticalFinding(Boolean(selectedOrder.isCriticalFinding));
       setIsAmending(false);
       setAmendmentReason('');
     } else {
+      setClinicalIndication('');
+      setTechnique('');
       setFindings('');
       setImpression('');
       setRecommendations('');
@@ -159,6 +177,8 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
     }
   }, [
     selectedOrder?.id,
+    selectedOrder?.clinicalHistory,
+    selectedOrder?.technique,
     selectedOrder?.findings,
     selectedOrder?.impression,
     selectedOrder?.recommendations,
@@ -204,10 +224,14 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
           .join(' ')
           .trim();
         if (!transcript) return;
+        const safeTranscript = transcript
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
         if (dictationTarget === 'findings') {
-          setFindings((prev) => (prev ? `${prev} ${transcript}` : transcript));
+          setFindings((prev) => (prev ? `${prev} ${safeTranscript}` : safeTranscript));
         } else {
-          setImpression((prev) => (prev ? `${prev} ${transcript}` : transcript));
+          setImpression((prev) => (prev ? `${prev} ${safeTranscript}` : safeTranscript));
         }
       };
       rec.onerror = () => setIsDictating(false);
@@ -309,13 +333,14 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                       studyInstanceUid: order.studyInstanceUid
                     }))}
                   onSendToReport={(summary) => appendMeasurementsToReport(selectedOrder.id, summary)}
-                  onSaveDraftReport={(findings, impression, recommendations) =>
+                  onSaveDraftReport={(findings, impression, recommendations, meta) =>
                     saveDraftReport(
                       selectedOrder.id,
                       findings,
                       impression,
                       recommendations || '',
-                      false
+                      false,
+                      meta
                     )
                   }
                   onSaveMeasurement={(measurement) =>
@@ -386,8 +411,8 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
       selectedOrder &&
         (selectedOrder.status === 'verified' ||
           selectedOrder.status === 'reported' ||
-          selectedOrder.findings?.trim() ||
-          selectedOrder.impression?.trim() ||
+          hasNarrativeContent(selectedOrder.findings) ||
+          hasNarrativeContent(selectedOrder.impression) ||
           selectedOrder.externalReport ||
           (selectedOrder.reportVersions && selectedOrder.reportVersions.length > 0))
     );
@@ -487,7 +512,11 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                 </div>
                 <div>
                   <div className="text-[11px] text-slate-400">Clinical History / Indication</div>
-                  <div className="text-slate-700 leading-relaxed mt-0.5">{selectedOrder.clinicalHistory}</div>
+                  <RichText
+                    value={selectedOrder.clinicalHistory}
+                    fallback="Not recorded."
+                    className="text-slate-700 leading-relaxed mt-0.5 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                  />
                 </div>
 
                 {selectedOrder.preliminaryNotes && (
@@ -617,7 +646,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                                 type="button"
                                 disabled={!canEdit}
                                 onClick={() => {
-                                  setFindings((prev) => (prev ? `${prev}\n${vn.transcript}` : vn.transcript || ''));
+                                  setFindings((prev) => appendTextToRichText(prev, vn.transcript || ''));
                                   pushToast('success', 'Inserted voice note transcript');
                                 }}
                                 className="text-[#2589FF] font-semibold shrink-0 hover:underline disabled:opacity-40 disabled:cursor-not-allowed"
@@ -722,38 +751,63 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
               </div>
 
               <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">Clinical Indication</label>
+                <RichTextEditor
+                  value={clinicalIndication}
+                  onChange={setClinicalIndication}
+                  rows={2}
+                  disabled={!canEdit}
+                  ariaLabel="Clinical indication"
+                  placeholder="Reason for the examination and relevant clinical history..."
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">Technique</label>
+                <RichTextEditor
+                  value={technique}
+                  onChange={setTechnique}
+                  rows={2}
+                  disabled={!canEdit}
+                  ariaLabel="Technique"
+                  placeholder="Sequence, contrast, positioning or acquisition technique..."
+                />
+              </div>
+
+              <div>
                 <label className="block text-xs font-bold text-slate-800 mb-1.5">Detailed Findings</label>
-                <textarea
+                <RichTextEditor
+                  value={findings}
+                  onChange={setFindings}
                   rows={7}
                   disabled={!canEdit}
-                  value={findings}
-                  onChange={(e) => setFindings(e.target.value)}
+                  ariaLabel="Detailed findings"
                   placeholder="Enter structured anatomical observations, measurements, and comparison with prior studies..."
-                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono leading-relaxed focus:outline-[#2589FF] disabled:bg-slate-50"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-800 mb-1.5">Impression (Diagnostic Conclusion)</label>
-                <textarea
+                <RichTextEditor
+                  value={impression}
+                  onChange={setImpression}
                   rows={3}
                   disabled={!canEdit}
-                  value={impression}
-                  onChange={(e) => setImpression(e.target.value)}
+                  ariaLabel="Impression"
                   placeholder="Primary radiological diagnosis / BI-RADS or critical conclusion..."
-                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:outline-[#2589FF] disabled:bg-slate-50"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1.5">Recommendations / Follow-Up</label>
-                  <input
-                    disabled={!canEdit}
+                  <RichTextEditor
                     value={recommendations}
-                    onChange={(e) => setRecommendations(e.target.value)}
+                    onChange={setRecommendations}
+                    rows={2}
+                    disabled={!canEdit}
+                    ariaLabel="Recommendations"
                     placeholder="Recommended clinical correlation or repeat interval..."
-                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-xs focus:outline-[#2589FF] disabled:bg-slate-50"
                   />
                 </div>
                 <div className="flex items-end pb-1">
@@ -838,7 +892,10 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                     <>
                       <button
                         onClick={() =>
-                          saveDraftReport(selectedOrder.id, findings, impression, recommendations, isCriticalFinding)
+                          saveDraftReport(selectedOrder.id, findings, impression, recommendations, isCriticalFinding, {
+                            clinicalIndication,
+                            technique
+                          })
                         }
                         className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold"
                       >
@@ -852,12 +909,13 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                               findings,
                               impression,
                               recommendations,
-                              isCriticalFinding
+                              isCriticalFinding,
+                              { clinicalIndication, technique }
                             );
                           }}
-                          disabled={!findings.trim() || !impression.trim()}
+                          disabled={!hasNarrativeContent(findings) || !hasNarrativeContent(impression)}
                           title={
-                            !findings.trim() || !impression.trim()
+                            !hasNarrativeContent(findings) || !hasNarrativeContent(impression)
                               ? 'Enter findings and impression before submitting for verification'
                               : 'Submit this draft for verification'
                           }
@@ -880,7 +938,9 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                             activeUser.name,
                             {
                               isCriticalFinding,
-                              amendmentReason: isAmending ? amendmentReason.trim() : undefined
+                              amendmentReason: isAmending ? amendmentReason.trim() : undefined,
+                              clinicalIndication,
+                              technique
                             }
                           );
                           setIsAmending(false);

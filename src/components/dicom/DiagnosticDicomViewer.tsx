@@ -50,6 +50,13 @@ import * as cornerstoneTools from '@cornerstonejs/tools';
 import dicomImageLoader from '@cornerstonejs/dicom-image-loader';
 import dicomParser from 'dicom-parser';
 import { unzipSync } from 'fflate';
+import { RichTextEditor } from '../common/RichTextEditor';
+import { RichText } from '../common/RichText';
+import {
+  appendTextToRichText,
+  hasNarrativeContent,
+  splitLegacyCombinedFindings
+} from '../../utils/richText';
 import type { DicomMeasurementRecord, RadiologyOrder } from '../../types';
 
 /**
@@ -196,7 +203,9 @@ function studyStatusLabel(order: RadiologyOrder): {
 } {
   if (order.verifiedAt) return { label: 'Signed', tone: 'emerald' };
   if (order.status === 'reported') return { label: 'Pending review', tone: 'amber' };
-  if (order.findings?.trim() || order.impression?.trim()) return { label: 'Draft', tone: 'sky' };
+  if (hasNarrativeContent(order.findings) || hasNarrativeContent(order.impression)) {
+    return { label: 'Draft', tone: 'sky' };
+  }
   if (order.status === 'acquired') return { label: 'Unreported', tone: 'rose' };
   if (order.status === 'checked_in') return { label: 'Checked in', tone: 'amber' };
   return { label: 'Scheduled', tone: 'slate' };
@@ -1365,11 +1374,16 @@ export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = ({
     setStatus('idle');
     setError('');
     setPlaying(false);
-    setDraftFindings(order.findings || '');
+    const narrative = splitLegacyCombinedFindings(
+      order.findings,
+      order.clinicalHistory,
+      order.technique
+    );
+    setDraftFindings(narrative.findings);
     setDraftImpression(order.impression || '');
     setDraftRecommendations(order.recommendations || '');
-    setDraftIndication(order.clinicalHistory || '');
-    setDraftTechnique('');
+    setDraftIndication(narrative.clinicalHistory);
+    setDraftTechnique(narrative.technique);
     setDraftNotice('');
     setSourceLabel('No source loaded');
     setMeasurementItems(
@@ -1948,13 +1962,17 @@ export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = ({
   };
 
   const attachMeasurements = () => {
+    if (order.status === 'verified') {
+      setError('This report is signed and locked. Use the structured report amendment workflow to add content.');
+      return;
+    }
     const lines = measurementsText();
     if (lines.length === 0) {
       setError('No measurements have been created yet.');
       return;
     }
     const block = `MEASUREMENTS\n${lines.join('\n')}`;
-    setDraftFindings((prev) => (prev.trim() ? `${prev.trim()}\n\n${block}` : block));
+    setDraftFindings((prev) => appendTextToRichText(prev, block));
     onSendToReport?.(block);
     setReportTab('report');
     setShowReportPanel(true);
@@ -1962,14 +1980,16 @@ export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = ({
   };
 
   const saveDraft = () => {
-    const combinedFindings = [
-      draftIndication.trim() ? `CLINICAL INDICATION\n${draftIndication.trim()}` : '',
-      draftTechnique.trim() ? `TECHNIQUE\n${draftTechnique.trim()}` : '',
-      draftFindings.trim() ? `FINDINGS\n${draftFindings.trim()}` : ''
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-    onSaveDraftReport?.(combinedFindings, draftImpression, draftRecommendations, {
+    if (order.status === 'verified') {
+      setDraftNotice(
+        'This report is signed and locked. Use the structured report amendment workflow to change it.'
+      );
+      return;
+    }
+    // Each narrative section is stored in its own field. Never merge the
+    // indication or technique into findings: that was the cause of clinical
+    // indication text appearing under "Findings" on printed reports.
+    onSaveDraftReport?.(draftFindings, draftImpression, draftRecommendations, {
       clinicalIndication: draftIndication,
       technique: draftTechnique
     });
@@ -3200,70 +3220,75 @@ export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = ({
                     </span>
                   </div>
 
-                  <label className="block space-y-1">
+                  <div className="space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
                       Clinical indication
                     </span>
-                    <textarea
+                    <RichTextEditor
                       value={draftIndication}
-                      onChange={(event) => setDraftIndication(event.target.value)}
+                      onChange={setDraftIndication}
                       rows={2}
-                      className="w-full resize-y rounded-lg border border-slate-700 bg-[#05080C] p-2 text-[12px] leading-relaxed text-slate-100 placeholder:text-slate-600 focus:border-teal-500 focus:outline-none"
+                      theme="dark"
+                      ariaLabel="Clinical indication"
                       placeholder="Indication for the examination."
                     />
-                  </label>
+                  </div>
 
-                  <label className="block space-y-1">
+                  <div className="space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
                       Technique
                     </span>
-                    <textarea
+                    <RichTextEditor
                       value={draftTechnique}
-                      onChange={(event) => setDraftTechnique(event.target.value)}
+                      onChange={setDraftTechnique}
                       rows={2}
-                      className="w-full resize-y rounded-lg border border-slate-700 bg-[#05080C] p-2 text-[12px] leading-relaxed text-slate-100 placeholder:text-slate-600 focus:border-teal-500 focus:outline-none"
+                      theme="dark"
+                      ariaLabel="Technique"
                       placeholder="Sequence, contrast, positioning or acquisition technique."
                     />
-                  </label>
+                  </div>
 
-                  <label className="block space-y-1">
+                  <div className="space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
                       Findings
                     </span>
-                    <textarea
+                    <RichTextEditor
                       value={draftFindings}
-                      onChange={(event) => setDraftFindings(event.target.value)}
+                      onChange={setDraftFindings}
                       rows={7}
-                      className="w-full resize-y rounded-lg border border-slate-700 bg-[#05080C] p-2 text-[12px] leading-relaxed text-slate-100 placeholder:text-slate-600 focus:border-teal-500 focus:outline-none"
+                      theme="dark"
+                      ariaLabel="Findings"
                       placeholder="Describe the imaging findings. Measurements attached from the viewer appear here."
                     />
-                  </label>
+                  </div>
 
-                  <label className="block space-y-1">
+                  <div className="space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
                       Impression
                     </span>
-                    <textarea
+                    <RichTextEditor
                       value={draftImpression}
-                      onChange={(event) => setDraftImpression(event.target.value)}
+                      onChange={setDraftImpression}
                       rows={3}
-                      className="w-full resize-y rounded-lg border border-slate-700 bg-[#05080C] p-2 text-[12px] leading-relaxed text-slate-100 placeholder:text-slate-600 focus:border-teal-500 focus:outline-none"
+                      theme="dark"
+                      ariaLabel="Impression"
                       placeholder="Clinical impression and conclusion."
                     />
-                  </label>
+                  </div>
 
-                  <label className="block space-y-1">
+                  <div className="space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
                       Recommendation
                     </span>
-                    <textarea
+                    <RichTextEditor
                       value={draftRecommendations}
-                      onChange={(event) => setDraftRecommendations(event.target.value)}
+                      onChange={setDraftRecommendations}
                       rows={2}
-                      className="w-full resize-y rounded-lg border border-slate-700 bg-[#05080C] p-2 text-[12px] leading-relaxed text-slate-100 placeholder:text-slate-600 focus:border-teal-500 focus:outline-none"
+                      theme="dark"
+                      ariaLabel="Recommendation"
                       placeholder="Further imaging, correlation or follow-up."
                     />
-                  </label>
+                  </div>
 
                   {draftNotice && (
                     <div className="flex items-start gap-1.5 rounded-lg border border-emerald-700/50 bg-emerald-950/30 p-2 text-[10px] text-emerald-200">
@@ -3395,8 +3420,7 @@ export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = ({
                       ['Modality', activeMeta?.modality || order.modality],
                       ['Accession', order.accessionNumber],
                       ['Description', order.examName],
-                      ['Referring', order.referringDoctor],
-                      ['Clinical history', order.clinicalHistory]
+                      ['Referring', order.referringDoctor]
                     ]
                       .filter(([, value]) => value !== undefined && value !== null && value !== '')
                       .map(([label, value]) => (
@@ -3408,6 +3432,15 @@ export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = ({
                           <span className="break-words text-right text-slate-300">{String(value)}</span>
                         </div>
                       ))}
+                    {order.clinicalHistory && (
+                      <div className="border-b border-slate-800/70 py-1">
+                        <div className="mb-0.5 text-slate-500">Clinical history</div>
+                        <RichText
+                          value={order.clinicalHistory}
+                          className="break-words text-slate-300 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                        />
+                      </div>
+                    )}
                     <div className="border-b border-slate-800/70 py-1">
                       <div className="mb-0.5 text-slate-500">Study UID</div>
                       <div className="break-all font-mono text-[10px] text-slate-300">

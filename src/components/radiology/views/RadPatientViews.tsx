@@ -16,6 +16,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { RichText } from '../../common/RichText';
 import { RowAction } from '../../common/RowAction';
 import { FinancialDocumentPrintModal } from '../../common/FinancialDocumentPrintModal';
 import { TableToolbar } from '../../common/TableToolbar';
@@ -436,7 +437,11 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
                 )}
                 <div className="text-xs space-y-1.5">
                   <div className="font-semibold text-slate-700">Impression:</div>
-                  <p className="text-slate-800 bg-[#F6F8FC] p-3 rounded-xl">{o.impression || 'Report pending verification.'}</p>
+                  <RichText
+                    value={o.impression}
+                    fallback="Report pending verification."
+                    className="text-slate-800 bg-[#F6F8FC] p-3 rounded-xl [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                  />
                 </div>
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
                   <span className="text-slate-500">{o.verifiedBy || 'Radiology Department'}</span>

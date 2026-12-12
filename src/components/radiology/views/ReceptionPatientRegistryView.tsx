@@ -27,6 +27,7 @@ import {
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { superAdminDelete } from '../../../utils/superAdminDelete';
 import { confirmMessage } from '../../../utils/confirmDialog';
+import { findSimilarPhoneMatches } from '../../../utils/phoneSimilarity';
 import type { Patient } from '../../../types';
 
 const GHANA_REGIONS = [
@@ -90,6 +91,9 @@ export const ReceptionPatientRegistryView: React.FC = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [duplicate, setDuplicate] = useState<Patient | null>(null);
+  const [duplicateKind, setDuplicateKind] = useState<'identity' | 'phone' | null>(null);
+  const [similarMatches, setSimilarMatches] = useState<Patient[]>([]);
+  const [saving, setSaving] = useState(false);
   const [viewing, setViewing] = useState<Patient | null>(null);
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
@@ -179,6 +183,8 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     setEmergencyPhone('');
     setError('');
     setDuplicate(null);
+    setDuplicateKind(null);
+    setSimilarMatches([]);
   };
 
   const openCreate = () => {
@@ -209,20 +215,27 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     setEmergencyPhone(patient.emergencyContact?.phone || '');
     setError('');
     setDuplicate(null);
+    setDuplicateKind(null);
+    setSimilarMatches([]);
     setSuccess('');
     setShowForm(true);
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const findDuplicate = (): Patient | null => {
-    const normalizedPhone = phone.replace(/[^0-9]/g, '');
+  /**
+   * Identity duplicates (Ghana Card or exact name + date of birth) are hard
+   * stops. Phone similarity is a soft stop: the receptionist can approve it
+   * after seeing which existing patient already uses the number.
+   */
+  const findIdentityDuplicate = (): Patient | null => {
     return (
       tenantPatients.find((patient) => {
         if (editing && patient.id === editing.id) return false;
-        if (nationalId.trim() && patient.nationalId && patient.nationalId.toLowerCase() === nationalId.trim().toLowerCase()) {
-          return true;
-        }
-        if (normalizedPhone && patient.phone && patient.phone.replace(/[^0-9]/g, '') === normalizedPhone) {
+        if (
+          nationalId.trim() &&
+          patient.nationalId &&
+          patient.nationalId.toLowerCase() === nationalId.trim().toLowerCase()
+        ) {
           return true;
         }
         if (
@@ -238,39 +251,15 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     );
   };
 
-  const submit = async (saveAndAnother: boolean) => {
+  const findPhoneDuplicates = (): Patient[] => {
+    if (!phone.trim()) return [];
+    return findSimilarPhoneMatches(phone, tenantPatients, editing?.id);
+  };
+
+  const persistPatient = async (allowSimilarPhone: boolean, saveAndAnother: boolean) => {
+    setSaving(true);
     setError('');
     setSuccess('');
-    setDuplicate(null);
-    if (!firstName.trim() || !lastName.trim()) {
-      setError('First name and last name are required.');
-      return;
-    }
-    if (!phone.trim()) {
-      setError('Phone number is required.');
-      return;
-    }
-    if (!city.trim()) {
-      setError('City is required.');
-      return;
-    }
-    if (!dateOfBirth && !manualAge.trim()) {
-      setError('Enter the date of birth or the patient’s age.');
-      return;
-    }
-    if (
-      !dateOfBirth &&
-      (!Number.isInteger(Number(manualAge)) || Number(manualAge) < 0 || Number(manualAge) > 120)
-    ) {
-      setError('Age must be a whole number between 0 and 120.');
-      return;
-    }
-
-    const duplicatePatient = findDuplicate();
-    if (duplicatePatient) {
-      setDuplicate(duplicatePatient);
-      return;
-    }
 
     const emergencyContact =
       emergencyName.trim() || emergencyPhone.trim()
@@ -299,7 +288,8 @@ export const ReceptionPatientRegistryView: React.FC = () => {
         region,
         address: address || editing.address,
         emergencyContact
-      });
+      }, { allowSimilarPhone });
+      setSaving(false);
       setSuccess(`Patient ${editing.mrn} updated successfully.`);
       setShowForm(false);
       resetForm();
@@ -307,29 +297,35 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     }
 
     try {
-      const created = await addPatient({
-        firstName: firstName.trim(),
-        middleName: middleName.trim() || undefined,
-        lastName: lastName.trim(),
-        dateOfBirth: dateOfBirth || 'Not Recorded',
-        age: effectiveAge,
-        gender,
-        phone: phone.trim(),
-        email:
-          email.trim() ||
-          `${firstName.trim().toLowerCase()}.${lastName.trim().toLowerCase()}.${Date.now()}@patient.invalid`,
-        nationalId: nationalId.trim(),
-        address,
-        city: city.trim(),
-        region,
-        bloodGroup: 'Unknown',
-        genotype: 'Not Recorded',
-        allergies: [],
-        emergencyContact,
-        identityVerificationStatus: 'unverified'
-      });
+      const created = await addPatient(
+        {
+          firstName: firstName.trim(),
+          middleName: middleName.trim() || undefined,
+          lastName: lastName.trim(),
+          dateOfBirth: dateOfBirth || 'Not Recorded',
+          age: effectiveAge,
+          gender,
+          phone: phone.trim(),
+          email:
+            email.trim() ||
+            `${firstName.trim().toLowerCase()}.${lastName.trim().toLowerCase()}.${Date.now()}@patient.invalid`,
+          nationalId: nationalId.trim(),
+          address,
+          city: city.trim(),
+          region,
+          bloodGroup: 'Unknown',
+          genotype: 'Not Recorded',
+          allergies: [],
+          emergencyContact,
+          identityVerificationStatus: 'unverified'
+        },
+        { allowSimilarPhone }
+      );
 
       setSuccess(`Patient registered successfully. Patient ID: ${created.mrn}`);
+      setDuplicate(null);
+      setDuplicateKind(null);
+      setSimilarMatches([]);
       if (saveAndAnother) {
         resetForm();
         setShowForm(true);
@@ -337,13 +333,87 @@ export const ReceptionPatientRegistryView: React.FC = () => {
         setShowForm(false);
         resetForm();
       }
-    } catch (error) {
-      setError(
-        error instanceof Error
-          ? error.message
-          : 'The patient could not be saved. No medical record number was issued.'
-      );
+    } catch (caught) {
+      const code = (caught as { code?: string } | null)?.code;
+      if (code === 'similar_phone_number') {
+        const serverMatches = (caught as { duplicates?: Patient[] } | null)?.duplicates;
+        const matches =
+          Array.isArray(serverMatches) && serverMatches.length > 0
+            ? serverMatches
+            : findPhoneDuplicates();
+        setDuplicate(matches[0] || null);
+        setDuplicateKind('phone');
+        setSimilarMatches(matches);
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : 'A similar phone number is already registered. Confirm before continuing.'
+        );
+      } else {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : 'The patient could not be saved. No medical record number was issued.'
+        );
+      }
+    } finally {
+      setSaving(false);
     }
+  };
+
+  const submit = async (saveAndAnother: boolean) => {
+    setError('');
+    setSuccess('');
+    setDuplicate(null);
+    setDuplicateKind(null);
+    setSimilarMatches([]);
+    if (!firstName.trim() || !lastName.trim()) {
+      setError('First name and last name are required.');
+      return;
+    }
+    if (!phone.trim()) {
+      setError('Phone number is required.');
+      return;
+    }
+    if (!city.trim()) {
+      setError('City is required.');
+      return;
+    }
+    if (!dateOfBirth && !manualAge.trim()) {
+      setError('Enter the date of birth or the patient’s age.');
+      return;
+    }
+    if (
+      !dateOfBirth &&
+      (!Number.isInteger(Number(manualAge)) || Number(manualAge) < 0 || Number(manualAge) > 120)
+    ) {
+      setError('Age must be a whole number between 0 and 120.');
+      return;
+    }
+
+    const identityDuplicate = findIdentityDuplicate();
+    if (identityDuplicate) {
+      setDuplicate(identityDuplicate);
+      setDuplicateKind('identity');
+      setSimilarMatches([]);
+      return;
+    }
+
+    const phoneMatches = findPhoneDuplicates();
+    if (phoneMatches.length > 0) {
+      setDuplicate(phoneMatches[0]);
+      setDuplicateKind('phone');
+      setSimilarMatches(phoneMatches);
+      return;
+    }
+
+    await persistPatient(false, saveAndAnother);
+  };
+
+  const approveSimilarPhoneAndRegister = async (saveAndAnother: boolean) => {
+    setError('');
+    setSuccess('');
+    await persistPatient(true, saveAndAnother);
   };
 
   const removePatient = async (patient: Patient) => {
@@ -496,19 +566,74 @@ export const ReceptionPatientRegistryView: React.FC = () => {
       )}
 
       {duplicate && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900">
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <div>
-              <div className="font-bold">Possible duplicate patient</div>
-              <div className="mt-1">
-                A matching patient already exists: <strong>{duplicate.firstName} {duplicate.middleName || ''} {duplicate.lastName}</strong> ({duplicate.mrn}, {duplicate.phone}).
+            <div className="min-w-0">
+              <div className="font-bold">
+                {duplicateKind === 'phone'
+                  ? 'Similar phone number already registered'
+                  : 'Possible duplicate patient'}
               </div>
+              <div className="mt-1">
+                {duplicateKind === 'phone' ? (
+                  <>
+                    This phone number is similar to an existing patient record. Confirm that this is a
+                    different person before registering. Existing record:{' '}
+                    <strong>
+                      {duplicate.firstName} {duplicate.middleName || ''} {duplicate.lastName}
+                    </strong>{' '}
+                    ({duplicate.mrn}, {duplicate.phone}).
+                  </>
+                ) : (
+                  <>
+                    A matching patient already exists:{' '}
+                    <strong>
+                      {duplicate.firstName} {duplicate.middleName || ''} {duplicate.lastName}
+                    </strong>{' '}
+                    ({duplicate.mrn}, {duplicate.phone}).
+                  </>
+                )}
+              </div>
+
+              {duplicateKind === 'phone' && similarMatches.length > 1 && (
+                <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px]">
+                  {similarMatches.slice(0, 5).map((match) => (
+                    <li key={match.id}>
+                      {match.firstName} {match.lastName} ({match.mrn}, {match.phone})
+                    </li>
+                  ))}
+                </ul>
+              )}
+
               <div className="mt-2 flex flex-wrap gap-2">
-                <button type="button" onClick={() => setViewing(duplicate)} className="rounded-lg bg-amber-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-800">
+                <button
+                  type="button"
+                  onClick={() => setViewing(duplicate)}
+                  className="rounded-lg bg-amber-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-800"
+                >
                   View existing patient
                 </button>
-                <button type="button" onClick={() => setDuplicate(null)} className="rounded-lg border border-amber-300 px-3 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100">
+                {duplicateKind === 'phone' && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void approveSimilarPhoneAndRegister(false)}
+                    className="rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {saving ? 'Registering…' : 'Approve & register anyway'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDuplicate(null);
+                    setDuplicateKind(null);
+                    setSimilarMatches([]);
+                    setError('');
+                  }}
+                  className="rounded-lg border border-amber-300 px-3 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                >
                   Change details
                 </button>
               </div>
@@ -620,12 +745,12 @@ export const ReceptionPatientRegistryView: React.FC = () => {
               Cancel
             </button>
             {!editing && (
-              <button type="button" onClick={() => submit(true)} className="rounded-xl border border-[#2589FF] bg-white px-4 py-2 text-xs font-bold text-[#2589FF] hover:bg-blue-50">
+              <button type="button" disabled={saving} onClick={() => submit(true)} className="rounded-xl border border-[#2589FF] bg-white px-4 py-2 text-xs font-bold text-[#2589FF] hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60">
                 Save &amp; Register Another
               </button>
             )}
-            <button type="button" onClick={() => submit(false)} className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600">
-              <CheckCircle2 className="h-3.5 w-3.5" /> {editing ? 'Save Changes' : 'Save Patient'}
+            <button type="button" disabled={saving} onClick={() => submit(false)} className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60">
+              <CheckCircle2 className="h-3.5 w-3.5" /> {saving ? 'Saving…' : editing ? 'Save Changes' : 'Save Patient'}
             </button>
           </div>
         </div>

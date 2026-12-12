@@ -7,6 +7,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { ClinicalWorkspaceDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
+import { richTextToPlainText } from '../../../utils/richText';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
@@ -370,7 +371,7 @@ export const SonographyTechnicianViews: React.FC<Props> = ({ menu }) => {
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-semibold text-slate-800">{o.examName}</div>
-                        <div className="text-[11px] text-slate-500 truncate max-w-xs">{o.clinicalHistory}</div>
+                        <div className="text-[11px] text-slate-500 truncate max-w-xs">{richTextToPlainText(o.clinicalHistory)}</div>
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-600">
                         {new Date(o.scheduledDate).toLocaleString()}

@@ -15,6 +15,8 @@ import {
 import { LabOrder, RadiologyOrder, Patient, Prescription, Tenant } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { QrCodeSvg } from './QrCodeSvg';
+import { RichText } from './RichText';
+import { splitLegacyCombinedFindings } from '../../utils/richText';
 import { ReportVerificationModal } from './ReportVerificationModal';
 import { ExternalDocumentPreview } from './ExternalDocumentPreview';
 import { downloadPrivateDocument } from '../../utils/documentDownload';
@@ -279,8 +281,16 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
         : 'Pending verification'
       : 'Official payment receipt';
 
+  const radiologyNarrative = splitLegacyCombinedFindings(
+    radiologyOrder?.findings,
+    radiologyOrder?.clinicalHistory,
+    radiologyOrder?.technique
+  );
+
   const clinicalSummary =
-    labOrder?.clinicalIndication || radiologyOrder?.clinicalHistory || prescription?.diagnosis;
+    labOrder?.clinicalIndication ||
+    (type === 'radiology' ? radiologyNarrative.clinicalHistory : '') ||
+    prescription?.diagnosis;
 
   const externalReport = type === 'radiology' ? radiologyOrder?.externalReport : undefined;
 
@@ -560,9 +570,10 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
                   Clinical indication
                 </div>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-slate-800">
-                  {clinicalSummary}
-                </p>
+                <RichText
+                  value={clinicalSummary}
+                  className="mt-0.5 text-[11px] leading-relaxed text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                />
               </section>
             )}
 
@@ -666,22 +677,38 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                   </h3>
                 </div>
 
+                {radiologyNarrative.technique && (
+                  <div>
+                    <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                      Technique
+                    </div>
+                    <RichText
+                      value={radiologyNarrative.technique}
+                      className="mt-1 text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                    />
+                  </div>
+                )}
+
                 <div>
                   <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
                     Findings
                   </div>
-                  <p className="mt-1 whitespace-pre-wrap text-slate-800">
-                    {radiologyOrder.findings || 'No findings recorded.'}
-                  </p>
+                  <RichText
+                    value={radiologyNarrative.findings}
+                    fallback="No findings recorded."
+                    className="mt-1 text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                  />
                 </div>
 
                 <div>
                   <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
                     Impression
                   </div>
-                  <p className="mt-1 whitespace-pre-wrap font-semibold text-slate-900">
-                    {radiologyOrder.impression || 'No impression recorded.'}
-                  </p>
+                  <RichText
+                    value={radiologyOrder.impression}
+                    fallback="No impression recorded."
+                    className="mt-1 font-semibold text-slate-900 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                  />
                 </div>
 
                 {radiologyOrder.recommendations && (
@@ -689,7 +716,10 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                     <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
                       Recommendation
                     </div>
-                    <p className="mt-1 text-slate-700">{radiologyOrder.recommendations}</p>
+                    <RichText
+                      value={radiologyOrder.recommendations}
+                      className="mt-1 text-slate-700 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                    />
                   </div>
                 )}
               </section>

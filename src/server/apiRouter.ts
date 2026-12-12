@@ -212,6 +212,7 @@ import type { StaffSalaryPayment } from '../types/staffCompensation.ts';
 import { parseAgeEvidence } from './age.ts';
 import { buildReportVerificationCode } from '../utils/reportSecurity.ts';
 import { isProtectedFromImpersonation } from '../utils/impersonation.ts';
+import { findSimilarPhoneMatches } from '../utils/phoneSimilarity.ts';
 import {
   closeAccountingPeriod,
   createLedgerAccount,
@@ -7853,7 +7854,7 @@ apiRouter.post('/tenants/:id/reset-admin-password', async (req: Request, res: Re
 apiRouter.post('/patients', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
-    const p = req.body as Patient;
+    const p = req.body as Patient & { allowSimilarPhone?: boolean };
     if (!p || !assertValidId(p.id) || !p.firstName || !p.phone) {
       res.status(400).json({ error: 'Invalid patient record' });
       return;
@@ -7879,6 +7880,34 @@ apiRouter.post('/patients', async (req: Request, res: Response) => {
       return;
     }
     const targetTenantId = authUser.role === 'super_admin' ? p.tenantId || authUser.tenantId : authUser.tenantId;
+
+    // Similar phone numbers are common when the same patient is re-registered
+    // or a family shares one line. Block silently creating a second record:
+    // staff must explicitly approve the similarity from the registration form.
+    if (!existing[0] && p.allowSimilarPhone !== true) {
+      const phoneCandidates = await db
+        .select({
+          id: patients.id,
+          firstName: patients.firstName,
+          middleName: patients.middleName,
+          lastName: patients.lastName,
+          mrn: patients.mrn,
+          phone: patients.phone
+        })
+        .from(patients)
+        .where(eq(patients.tenantId, targetTenantId));
+      const similarPatients = findSimilarPhoneMatches(p.phone, phoneCandidates);
+      if (similarPatients.length > 0) {
+        const first = similarPatients[0];
+        res.status(409).json({
+          error: `A similar phone number is already registered to ${first.firstName} ${first.lastName} (${first.mrn}, ${first.phone}). Confirm that this is a different patient before registering.`,
+          code: 'similar_phone_number',
+          duplicates: similarPatients.slice(0, 5)
+        });
+        return;
+      }
+    }
+
     const publicId = await resolvePatientPortalId(p.publicId);
 
     const year = new Date().getFullYear();
@@ -7971,6 +8000,19 @@ apiRouter.post('/patients', async (req: Request, res: Response) => {
       return;
     }
 
+    if (!existing[0] && p.allowSimilarPhone === true) {
+      await db.insert(auditLogs).values({
+        id: `log-patient-phone-override-${crypto.randomUUID()}`,
+        tenantId: targetTenantId,
+        userName: authUser.name,
+        role: authUser.designation || authUser.role,
+        module: 'Patient Registry',
+        action: 'Similar Phone Number Approved',
+        details: `Registration approved despite a similar existing phone number for ${asTrimmedString(p.firstName, 120)} ${asTrimmedString(p.lastName, 120)} (${storedMrn}).`,
+        timestamp: new Date().toISOString()
+      });
+    }
+
     let portalAccountCreated = false;
     let messageResults: NotificationDispatchResult[] = [];
     try {
@@ -8051,7 +8093,7 @@ apiRouter.put('/patients/:id', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
     const id = req.params.id;
-    const p = req.body as Patient;
+    const p = req.body as Patient & { allowSimilarPhone?: boolean };
     if (!assertValidId(id) || !p) {
       res.status(400).json({ error: 'Invalid patient update payload' });
       return;
@@ -8067,7 +8109,11 @@ apiRouter.put('/patients/:id', async (req: Request, res: Response) => {
     ]);
     if (!authUser) return;
 
-    const existing = await db.select({ tenantId: patients.tenantId }).from(patients).where(eq(patients.id, id)).limit(1);
+    const existing = await db
+      .select({ tenantId: patients.tenantId, phone: patients.phone })
+      .from(patients)
+      .where(eq(patients.id, id))
+      .limit(1);
     if (!existing[0]) {
       res.status(404).json({ error: 'Patient not found' });
       return;
@@ -8083,6 +8129,35 @@ apiRouter.put('/patients/:id', async (req: Request, res: Response) => {
       return;
     }
 
+    const nextPhone = asTrimmedString(p.phone, 40);
+    if (
+      nextPhone &&
+      nextPhone !== existing[0].phone &&
+      p.allowSimilarPhone !== true
+    ) {
+      const phoneCandidates = await db
+        .select({
+          id: patients.id,
+          firstName: patients.firstName,
+          middleName: patients.middleName,
+          lastName: patients.lastName,
+          mrn: patients.mrn,
+          phone: patients.phone
+        })
+        .from(patients)
+        .where(eq(patients.tenantId, existing[0].tenantId));
+      const similarPatients = findSimilarPhoneMatches(nextPhone, phoneCandidates, id);
+      if (similarPatients.length > 0) {
+        const first = similarPatients[0];
+        res.status(409).json({
+          error: `A similar phone number is already registered to ${first.firstName} ${first.lastName} (${first.mrn}, ${first.phone}). Confirm that this is the correct patient before saving.`,
+          code: 'similar_phone_number',
+          duplicates: similarPatients.slice(0, 5)
+        });
+        return;
+      }
+    }
+
     await db
       .update(patients)
       .set({
@@ -8092,7 +8167,7 @@ apiRouter.put('/patients/:id', async (req: Request, res: Response) => {
         dateOfBirth: p.dateOfBirth,
         age: Number(p.age),
         gender: p.gender,
-        phone: asTrimmedString(p.phone, 40),
+        phone: nextPhone,
         email: asTrimmedString(p.email, 160),
         nationalId: asTrimmedString(p.nationalId, 80),
         address: asTrimmedString(p.address, 300),
@@ -8666,6 +8741,8 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
         (o.findings || '') !== (existing[0].findings || '') ||
         (o.impression || '') !== (existing[0].impression || '') ||
         (o.recommendations || '') !== (existing[0].recommendations || '') ||
+        (o.clinicalHistory || '') !== (existing[0].clinicalHistory || '') ||
+        (o.technique || '') !== (existing[0].technique || '') ||
         ((o.status === 'reported' || o.status === 'verified') && existing[0].status !== o.status);
       const dicomInterpretationChanged =
         JSON.stringify(o.annotations || []) !== JSON.stringify(existing[0].annotations || []) ||
@@ -8687,6 +8764,8 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
         (o.findings || '') !== (existing[0].findings || '') ||
         (o.impression || '') !== (existing[0].impression || '') ||
         (o.recommendations || '') !== (existing[0].recommendations || '') ||
+        (o.clinicalHistory || '') !== (existing[0].clinicalHistory || '') ||
+        (o.technique || '') !== (existing[0].technique || '') ||
         o.status !== 'verified';
       const hasNewVersion =
         (o.reportVersions?.length || 0) > (existing[0].reportVersions?.length || 0);
@@ -8784,6 +8863,7 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
         modality: o.modality,
         referringDoctor: o.referringDoctor,
         clinicalHistory: o.clinicalHistory,
+        technique: o.technique,
         priority: o.priority,
         status: o.status,
         scheduledDate: o.scheduledDate,
@@ -8844,6 +8924,8 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
           sonographerName: o.sonographerName,
           assignedRadiologistId: nextAssignedId,
           assignedRadiologist: nextAssignedName,
+          clinicalHistory: o.clinicalHistory ?? existing[0]?.clinicalHistory,
+          technique: o.technique ?? existing[0]?.technique,
           dicomSeries: o.dicomSeries || [],
           findings: o.findings,
           impression: o.impression,
@@ -8981,6 +9063,8 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       (o.findings || '') !== (existing[0].findings || '') ||
       (o.impression || '') !== (existing[0].impression || '') ||
       (o.recommendations || '') !== (existing[0].recommendations || '') ||
+      (o.clinicalHistory || '') !== (existing[0].clinicalHistory || '') ||
+      (o.technique || '') !== (existing[0].technique || '') ||
       ((o.status === 'reported' || o.status === 'verified') && existing[0].status !== o.status);
     const dicomInterpretationChanged =
       JSON.stringify(o.annotations || []) !== JSON.stringify(existing[0].annotations || []) ||
@@ -9008,6 +9092,8 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
         (o.findings || '') !== (existing[0].findings || '') ||
         (o.impression || '') !== (existing[0].impression || '') ||
         (o.recommendations || '') !== (existing[0].recommendations || '') ||
+        (o.clinicalHistory || '') !== (existing[0].clinicalHistory || '') ||
+        (o.technique || '') !== (existing[0].technique || '') ||
         o.status !== 'verified';
       const hasNewVersion =
         (o.reportVersions?.length || 0) > (existing[0].reportVersions?.length || 0);
@@ -9124,6 +9210,8 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
         sonographerName: o.sonographerName,
         assignedRadiologistId: nextAssignedId,
         assignedRadiologist: nextAssignedName,
+        clinicalHistory: o.clinicalHistory ?? existing[0].clinicalHistory,
+        technique: o.technique ?? existing[0].technique,
         dicomSeries: o.dicomSeries || [],
         findings: o.findings,
         impression: o.impression,
@@ -12944,7 +13032,7 @@ apiRouter.post('/physician/patients', async (req: Request, res: Response) => {
     const mrn = `TPC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
 
     const newPatient: Patient = {
-      id: `pat-md-${Date.now()}`,
+      id: `pat-md-${crypto.randomUUID()}`,
       publicId: await resolvePatientPortalId(),
       tenantId: requestedTenantId,
       mrn,

@@ -32,6 +32,11 @@ import {
   PaymentMethod
 } from '../types';
 import { useApp } from './AppContext';
+import {
+  appendTextToRichText,
+  hasNarrativeContent,
+  splitLegacyCombinedFindings
+} from '../utils/richText';
 import { roleHasPermission } from '../config/rbacCatalog';
 import {
   RADIOLOGY_NAVIGATION,
@@ -217,6 +222,12 @@ export const RADIOLOGY_DEFAULT_MENU: Record<RadiologyPortalRole, RadiologyNavMen
   rad_management: 'mgmt_dashboard'
 };
 
+/** Narrative sections stored alongside findings when a clinician saves a report. */
+export interface ClinicalNarrativeMeta {
+  clinicalIndication?: string;
+  technique?: string;
+}
+
 interface RadiologyContextType {
   activeRole: RadiologyPortalRole;
   allowedRoles: RadiologyPortalRole[];
@@ -311,13 +322,21 @@ interface RadiologyContextType {
     }
   ) => void;
   assignStudyToRadiologist: (orderId: string, radiologistName: string, radiologistUserId?: string) => void;
-  saveDraftReport: (orderId: string, findings: string, impression: string, recommendations: string, isCritical: boolean) => void;
+  saveDraftReport: (
+    orderId: string,
+    findings: string,
+    impression: string,
+    recommendations: string,
+    isCritical: boolean,
+    narrative?: ClinicalNarrativeMeta
+  ) => void;
   submitReportForVerification: (
     orderId: string,
     findings: string,
     impression: string,
     recommendations: string,
-    isCritical: boolean
+    isCritical: boolean,
+    narrative?: ClinicalNarrativeMeta
   ) => boolean;
   releaseReport: (orderId: string) => boolean;
   saveViewerAnnotation: (orderId: string, annotation: Omit<DicomViewerAnnotation, 'id' | 'createdAt'>) => void;
@@ -1399,16 +1418,26 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     findings: string,
     impression: string,
     recommendations: string,
-    isCritical: boolean
+    isCritical: boolean,
+    narrative?: ClinicalNarrativeMeta
   ) => {
     const order = radiologyOrders.find((o) => o.id === orderId);
     if (!order || !assertStudyAssigned(order)) return;
     const now = new Date().toISOString();
     const existing = order.reportVersions || [];
+    const normalized = splitLegacyCombinedFindings(
+      findings,
+      narrative?.clinicalIndication ?? order.clinicalHistory,
+      narrative?.technique ?? order.technique
+    );
+    const clinicalIndication = normalized.clinicalHistory;
+    const technique = normalized.technique;
     updateRadiologyOrder({
       ...order,
       status: order.status === 'verified' ? 'verified' : 'reported',
-      findings,
+      clinicalHistory: clinicalIndication,
+      technique,
+      findings: normalized.findings,
       impression,
       recommendations,
       isCriticalFinding: isCritical,
@@ -1421,7 +1450,9 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ...existing,
         {
           version: existing.length + 1,
-          findings,
+          clinicalIndication,
+          technique,
+          findings: normalized.findings,
           impression,
           recommendations,
           author: activeUser.name,
@@ -1443,20 +1474,30 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     findings: string,
     impression: string,
     recommendations: string,
-    isCritical: boolean
+    isCritical: boolean,
+    narrative?: ClinicalNarrativeMeta
   ) => {
     const order = radiologyOrders.find((o) => o.id === orderId);
     if (!order || !assertStudyAssigned(order)) return false;
-    if (!findings.trim() || !impression.trim()) {
+    if (!hasNarrativeContent(findings) || !hasNarrativeContent(impression)) {
       pushToast('error', 'Findings and impression are required before submitting for verification.');
       return false;
     }
     const now = new Date().toISOString();
     const existing = order.reportVersions || [];
+    const normalized = splitLegacyCombinedFindings(
+      findings,
+      narrative?.clinicalIndication ?? order.clinicalHistory,
+      narrative?.technique ?? order.technique
+    );
+    const clinicalIndication = normalized.clinicalHistory;
+    const technique = normalized.technique;
     updateRadiologyOrder({
       ...order,
       status: 'reported',
-      findings,
+      clinicalHistory: clinicalIndication,
+      technique,
+      findings: normalized.findings,
       impression,
       recommendations,
       isCriticalFinding: isCritical,
@@ -1469,7 +1510,9 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ...existing,
         {
           version: existing.length + 1,
-          findings,
+          clinicalIndication,
+          technique,
+          findings: normalized.findings,
           impression,
           recommendations,
           author: activeUser.name,
@@ -1654,9 +1697,10 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const appendMeasurementsToReport = (orderId: string, summaryText: string) => {
     const order = radiologyOrders.find((o) => o.id === orderId);
     if (!order || !summaryText.trim() || !assertStudyAssigned(order)) return;
-    const combined = order.findings
-      ? `${order.findings}\n\n[DICOM Quantitative Measurements]\n${summaryText}`
-      : `[DICOM Quantitative Measurements]\n${summaryText}`;
+    const combined = appendTextToRichText(
+      order.findings || '',
+      `[DICOM Quantitative Measurements]\n${summaryText}`
+    );
     updateRadiologyOrder({
       ...order,
       findings: combined

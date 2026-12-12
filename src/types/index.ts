@@ -539,6 +539,8 @@ export interface RadiologyExternalReport {
 
 export interface RadiologyReportVersion {
   version: number;
+  clinicalIndication?: string;
+  technique?: string;
   findings: string;
   impression: string;
   recommendations: string;
@@ -676,6 +678,8 @@ export interface RadiologyOrder {
   assignedRadiologistId?: string;
   assignedRadiologist?: string;
   dicomSeries: DicomStudySeries[];
+  /** Acquisition / examination technique documented by the reporting clinician. */
+  technique?: string;
   findings?: string;
   impression?: string;
   recommendations?: string;

@@ -12,6 +12,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { ClinicalWorkspaceDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
+import { RichText } from '../../common/RichText';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
@@ -154,7 +155,10 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
 
               <div className="p-3 rounded-xl bg-[#F8FAFD] border border-slate-100 space-y-1">
                 <div className="font-bold text-slate-800 text-[11px]">Clinical Indication &amp; Safety</div>
-                <div className="text-slate-600 leading-relaxed">{selectedOrder.clinicalHistory}</div>
+                <RichText
+                  value={selectedOrder.clinicalHistory}
+                  className="text-slate-600 leading-relaxed [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">

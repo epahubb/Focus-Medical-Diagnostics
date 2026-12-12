@@ -27,6 +27,7 @@ import { assessRadiologyEligibility } from '../../../utils/radiologyEligibility'
 import { RowAction } from '../../common/RowAction';
 import { LeftDrawer } from '../../common/LeftDrawer';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { RichText } from '../../common/RichText';
 import { FinancialDocumentPrintModal } from '../../common/FinancialDocumentPrintModal';
 import { CombinedServiceRequestList } from '../../diagnostics/CombinedServiceRequestList';
 import { SearchableSelect } from '../../common/SearchableSelect';
@@ -2110,7 +2111,10 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                 <div className="text-[10px] font-bold uppercase text-slate-400">
                   Clinical history &amp; diagnostic question
                 </div>
-                <p className="mt-1 text-xs leading-relaxed text-slate-700">{viewing.clinicalHistory}</p>
+                <RichText
+                  value={viewing.clinicalHistory}
+                  className="mt-1 text-xs leading-relaxed text-slate-700 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                />
               </div>
 
               {viewing.eligibilityChecks && viewing.eligibilityChecks.length > 0 && (
