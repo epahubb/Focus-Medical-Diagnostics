@@ -17,7 +17,7 @@ import {
   Wallet
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
-import { useRadiology } from '../../../context/RadiologyContext';
+import { isStudyAssignedToClinician, useRadiology } from '../../../context/RadiologyContext';
 import { invoiceCreatedByUser } from '../../../utils/invoiceOwnership';
 
 const money = (currency: string, value: number) =>
@@ -612,8 +612,17 @@ export const ClinicalWorkspaceDashboardView: React.FC = () => {
   const today = new Date().toISOString().slice(0, 10);
 
   const orders = useMemo(
-    () => radiologyOrders.filter((order) => order.tenantId === currentTenant.id),
-    [radiologyOrders, currentTenant.id]
+    () => {
+      const canSeeAll = ['super_admin', 'org_admin'].includes(activeUser.role);
+      const restrictToAssigned =
+        !canSeeAll && ['radiologist', 'sonographer'].includes(activeRole);
+      return radiologyOrders.filter(
+        (order) =>
+          order.tenantId === currentTenant.id &&
+          (!restrictToAssigned || isStudyAssignedToClinician(order, activeUser))
+      );
+    },
+    [radiologyOrders, currentTenant.id, activeRole, activeUser]
   );
   const awaiting = orders.filter((order) => order.status === 'acquired' || order.status === 'reported').length;
   const verified = orders.filter((order) => order.status === 'verified').length;

@@ -28,6 +28,7 @@ import {
   buildReportVerificationCode,
   buildReportVerificationUrl,
   getFacilityReportHeader,
+  radiologyReporterRoleLabel,
   resolveStaffProfile
 } from '../../utils/reportSecurity';
 import QRCode from 'qrcode';
@@ -95,9 +96,15 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
 
   const radiologist = useMemo(() => {
     const hint = order.verifiedBy || order.reportedBy || 'Consultant Radiologist';
-    const prof = resolveStaffProfile(hint, staffPool, tenant?.id || order.tenantId, ['radiologist', 'org_admin']);
+    const prof = resolveStaffProfile(hint, staffPool, tenant?.id || order.tenantId, [
+      'radiologist',
+      'sonographer',
+      'org_admin'
+    ]);
     return {
       name: order.verifiedBy || order.reportedBy || prof.name,
+      roleLabel: radiologyReporterRoleLabel(prof.role, prof.designation),
+      designation: prof.designation || 'Consultant Radiologist',
       licenseNumber: order.verifiedByLicense || prof.licenseNumber,
       signatureDataUrl: order.verifiedBySignature || prof.signatureDataUrl
     };
@@ -287,10 +294,10 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
       <div style="font-family:monospace;font-size:8px;color:#64748b;">${verificationCode}</div>
     </div>
     <div class="sig">
-      <div class="sig-role">Reporting Radiologist</div>
+      <div class="sig-role">${radiologist.roleLabel}</div>
       <div class="sig-line">${radSigImg}</div>
       <div class="sig-name">${radiologist.name}</div>
-      <div class="sig-meta">${radiologist.licenseNumber ? `License / Reg: ${radiologist.licenseNumber}` : 'Consultant Radiologist'}</div>
+      <div class="sig-meta">${radiologist.licenseNumber ? `License / Reg: ${radiologist.licenseNumber}` : radiologist.designation}</div>
     </div>
   </div>
   ${footerBrandBlock}
@@ -683,7 +690,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
 
             <div className="order-1 text-left sm:order-2 sm:text-right">
               <div className="text-[9px] font-bold uppercase tracking-[0.16em] text-slate-500">
-                Reporting Radiologist
+                {radiologist.roleLabel}
               </div>
               <div className="mt-1 flex h-12 items-end justify-start sm:justify-end">
                 {radiologist.signatureDataUrl ? (
@@ -703,7 +710,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
                 <div className="text-[9px] text-slate-600">
                   {radiologist.licenseNumber
                     ? `License / Reg: ${radiologist.licenseNumber}`
-                    : 'Consultant Radiologist'}
+                    : radiologist.designation}
                 </div>
                 <div className="mt-1 text-[8px] font-bold uppercase tracking-wide text-slate-500">
                   Date delivered

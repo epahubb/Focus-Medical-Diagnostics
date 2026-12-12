@@ -171,6 +171,13 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
   const filteredCollected = filtered.reduce((sum, { payment }) => sum + payment.amount, 0);
   const filteredToday = filtered.filter(({ payment }) => payment.paidAt.slice(0, 10) === today);
   const filteredAverage = filtered.length ? filteredCollected / filtered.length : 0;
+  const filteredInvoiceMap = new Map(
+    filtered.map(({ invoice }) => [invoice.id, invoice] as const)
+  );
+  const filteredOutstanding = Array.from(filteredInvoiceMap.values()).reduce(
+    (sum, invoice) => sum + Number(invoice.balance || 0),
+    0
+  );
 
   const pagination = useTablePagination(filtered, 10);
   const maxChannel = byChannel[0]?.[1].value || 1;
@@ -223,7 +230,7 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {[
           {
             label: 'Receipts issued',
@@ -241,11 +248,26 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
             }
           },
           {
-            label: 'Total collected',
+            label: 'Total paid',
             value: money(currency, filteredCollected),
             hint: `${filtered.length} filtered receipt${filtered.length === 1 ? '' : 's'} · click to show all`,
             icon: Banknote,
             iconClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300',
+            onClick: () => {
+              setSearch('');
+              setChannel('all');
+              setCashierFilter('all');
+              setDateFilter('all');
+              setDateFrom('');
+              setDateTo('');
+            }
+          },
+          {
+            label: 'Total unpaid',
+            value: money(currency, filteredOutstanding),
+            hint: `Balance on ${filteredInvoiceMap.size} invoice(s) in view`,
+            icon: Wallet,
+            iconClass: 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
             onClick: () => {
               setSearch('');
               setChannel('all');
@@ -274,7 +296,7 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
             label: 'Average receipt',
             value: money(currency, filteredAverage),
             hint: 'Average of filtered receipts · click for this month',
-            icon: Wallet,
+            icon: Receipt,
             iconClass: 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300',
             onClick: () => {
               setSearch('');

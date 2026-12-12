@@ -22,6 +22,7 @@ import {
   buildReportVerificationCode,
   buildReportVerificationUrl,
   getFacilityReportHeader,
+  radiologyReporterRoleLabel,
   resolveStaffProfile
 } from '../../utils/reportSecurity';
 
@@ -191,9 +192,13 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     }
     if (type === 'radiology') {
       const hint = radiologyOrder?.verifiedBy || radiologyOrder?.reportedBy || 'Consultant Radiologist';
-      const profile = resolveStaffProfile(hint, staffPool, tenant.id, ['radiologist', 'org_admin']);
+      const profile = resolveStaffProfile(hint, staffPool, tenant.id, [
+        'radiologist',
+        'sonographer',
+        'org_admin'
+      ]);
       return {
-        roleLabel: 'Reporting Radiologist',
+        roleLabel: radiologyReporterRoleLabel(profile.role, profile.designation),
         fullName: radiologyOrder?.verifiedBy || radiologyOrder?.reportedBy || profile.name,
         designation: profile.designation || 'Consultant Radiologist',
         licenseNumber: radiologyOrder?.verifiedByLicense || profile.licenseNumber,

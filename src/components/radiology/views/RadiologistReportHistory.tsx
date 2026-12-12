@@ -362,7 +362,7 @@ export const RadiologistReportHistory: React.FC<RadiologistReportHistoryProps> =
                 <SortHeader label="Accession" sort="accession" />
                 <SortHeader label="Patient" sort="patient" />
                 <th className="py-3 px-4 font-semibold">Examination</th>
-                <SortHeader label="Reporting Radiologist" sort="radiologist" />
+                <SortHeader label="Reporting Clinician" sort="radiologist" />
                 <SortHeader label="Report Date" sort="reportDate" />
                 <th className="py-3 px-4 font-semibold">Report Status</th>
                 <th className="py-3 px-4 text-right font-semibold">Actions</th>

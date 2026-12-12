@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { FileText, MonitorPlay, Printer, ShieldCheck, X, Download } from 'lucide-react';
+import { useApp } from '../../../context/AppContext';
 import { downloadPrivateDocument } from '../../../utils/documentDownload';
 import { ExternalDocumentPreview } from '../../common/ExternalDocumentPreview';
+import { radiologyReporterRoleLabel, resolveStaffProfile } from '../../../utils/reportSecurity';
 import type { Patient, RadiologyOrder, Tenant } from '../../../types';
 import { getReportingStatus, REPORTING_STATUS_LABELS } from '../../../utils/radiologyReporting';
 
@@ -31,6 +33,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
   const status = getReportingStatus(order);
   const versions = order.reportVersions || [];
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
+  const { availableUsers, authenticatedUser, currentUser } = useApp();
   const selectedVersionRecord = selectedVersion
     ? versions.find((version) => version.version === selectedVersion)
     : undefined;
@@ -46,6 +49,16 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
     : order;
   const radiologist =
     displayOrder.verifiedBy || displayOrder.reportedBy || displayOrder.assignedRadiologist || 'Radiologist';
+  const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
+  const reporterProfile = resolveStaffProfile(radiologist, staffPool, tenant.id, [
+    'radiologist',
+    'sonographer',
+    'org_admin'
+  ]);
+  const reporterRoleLabel = radiologyReporterRoleLabel(
+    reporterProfile.role,
+    reporterProfile.designation
+  );
 
   return (
     <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
@@ -89,7 +102,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
             </div>
             <div>
               <div className="text-[9px] font-bold uppercase tracking-wide text-slate-400">
-                Reporting Radiologist
+                {reporterRoleLabel}
               </div>
               <div className="mt-0.5 font-bold text-slate-900">{radiologist}</div>
             </div>

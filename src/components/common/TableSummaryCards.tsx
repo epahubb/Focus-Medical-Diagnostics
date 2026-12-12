@@ -26,14 +26,19 @@ const toneStyles: Record<TableSummaryTone, string> = {
 /**
  * Compact meaning-first summary above a data table.
  *
- * Cards are deliberately limited to five so each table has a clear "what am I
+ * Cards are deliberately limited to six so each table has a clear "what am I
  * looking at?" header without turning every workspace into a dashboard.
  */
 export const TableSummaryCards: React.FC<TableSummaryCardsProps> = ({ cards, className = '' }) => {
-  const columnClass = cards.length >= 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4';
+  const columnClass =
+    cards.length >= 6
+      ? 'sm:grid-cols-3 lg:grid-cols-6'
+      : cards.length >= 5
+        ? 'lg:grid-cols-5'
+        : 'lg:grid-cols-4';
   return (
     <div className={`grid grid-cols-2 gap-3 ${columnClass} ${className}`}>
-      {cards.slice(0, 5).map((card) => (
+      {cards.slice(0, 6).map((card) => (
         <div
           key={card.label}
           className={`rounded-2xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${

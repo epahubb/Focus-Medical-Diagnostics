@@ -219,6 +219,10 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
     (sum, invoice) => sum + Number(invoice.balance || 0),
     0
   );
+  const filteredPaidTotal = filteredInvoices.reduce(
+    (sum, invoice) => sum + Number(invoice.amountPaid || 0),
+    0
+  );
   const filteredUnpaidCount = filteredInvoices.filter(
     (invoice) => invoice.status === 'unpaid'
   ).length;
@@ -511,7 +515,8 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
             },
             { label: 'Unpaid', value: filteredUnpaidCount, hint: `${filteredInvoices.length} invoice(s) in view`, tone: 'warning' },
             { label: 'Partially paid', value: filteredPartialCount, hint: `${filteredInvoices.length} invoice(s) in view`, tone: 'info' },
-            { label: 'Outstanding', value: `${currency} ${filteredOutstanding.toFixed(2)}`, hint: scopeToCurrentUser ? 'Across invoices you created in view' : 'Across invoices in view', tone: 'danger' },
+            { label: 'Total paid', value: `${currency} ${filteredPaidTotal.toFixed(2)}`, hint: 'Amount received on invoices in view', tone: 'success' },
+            { label: 'Total unpaid', value: `${currency} ${filteredOutstanding.toFixed(2)}`, hint: 'Balance still due on invoices in view', tone: 'danger' },
             ...(invoiceDateFilterActive && canViewCommission
               ? [
                   {

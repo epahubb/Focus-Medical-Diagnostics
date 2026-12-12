@@ -70,6 +70,7 @@ export function resolveStaffProfile(
 ): {
   name: string;
   designation: string;
+  role?: string;
   licenseNumber?: string;
   signatureDataUrl?: string;
 } {
@@ -93,9 +94,36 @@ export function resolveStaffProfile(
   return {
     name: clean || matched?.name || 'Authorized Clinical Specialist',
     designation: matched?.designation || 'Licensed Diagnostic Clinician',
+    role: matched?.role,
     licenseNumber: matched?.licenseNumber,
     signatureDataUrl: matched?.signatureDataUrl
   };
+}
+
+/**
+ * Display label for the clinician who signed/uploaded an imaging report.
+ * Custom reporting roles such as cardiologists are respected instead of being
+ * flattened into "Reporting Radiologist".
+ */
+export function radiologyReporterRoleLabel(
+  role?: string | null,
+  designation?: string | null
+): string {
+  const normalizedRole = (role || '').toLowerCase();
+  if (normalizedRole === 'sonographer' || normalizedRole === 'sonography_technician') {
+    return 'Reporting Sonographer';
+  }
+  if (normalizedRole === 'cardiologist') {
+    return 'Reporting Cardiologist';
+  }
+  if (normalizedRole === 'radiologist') {
+    return 'Reporting Radiologist';
+  }
+  const normalizedDesignation = (designation || '').toLowerCase();
+  if (normalizedDesignation.includes('sonograph')) return 'Reporting Sonographer';
+  if (normalizedDesignation.includes('cardiolog')) return 'Reporting Cardiologist';
+  if (normalizedDesignation.includes('radiolog')) return 'Reporting Radiologist';
+  return 'Reporting Clinician';
 }
 
 export function getFacilityReportHeader(tenant: Tenant | undefined) {

@@ -869,6 +869,24 @@ test('commission cards match the selected date range', async () => {
   assert.equal(all.lifetimeEarned, 140);
 });
 
+test('radiology report role labels follow the signer role', async () => {
+  const { radiologyReporterRoleLabel } = await import('../src/utils/reportSecurity.ts');
+  assert.equal(radiologyReporterRoleLabel('sonographer', 'Sonographer'), 'Reporting Sonographer');
+  assert.equal(
+    radiologyReporterRoleLabel('cardiologist', 'Consultant Cardiologist'),
+    'Reporting Cardiologist'
+  );
+  assert.equal(
+    radiologyReporterRoleLabel('radiologist', 'Consultant Radiologist'),
+    'Reporting Radiologist'
+  );
+  assert.equal(
+    radiologyReporterRoleLabel('custom_role', 'Consultant Cardiologist'),
+    'Reporting Cardiologist'
+  );
+  assert.equal(radiologyReporterRoleLabel('custom_role', 'Clinical Lead'), 'Reporting Clinician');
+});
+
 test('hubtel commission settlements post to the bank clearing account', async () => {
   const { paymentAccount } = await import('../src/server/accounting.ts');
   assert.equal(paymentAccount('hubtel'), '1010');
