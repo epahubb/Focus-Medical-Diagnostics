@@ -1595,6 +1595,11 @@ test('21b radiology assignment auto-creates, completes and cancels reading fees'
   };
   const created = await admin.post('/api/radiology-orders', order);
   assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.match(
+    created.body.verificationCode || '',
+    /^TCV-RAD-/,
+    'creating a study must return the server-issued verification code used by the QR'
+  );
 
   const assigned = await admin.put(`/api/radiology-orders/${orderId}`, {
     ...order,
@@ -1643,6 +1648,20 @@ test('21b radiology assignment auto-creates, completes and cancels reading fees'
     impression: 'Draft impression'
   });
   assert.equal(draft.status, 200, JSON.stringify(draft.body));
+  assert.equal(
+    draft.body.verificationCode,
+    created.body.verificationCode,
+    'updates must keep the same verification code so an already-printed QR stays valid'
+  );
+
+  const publicVerify = await fetch(
+    `${base}/api/public/verify-report?code=${encodeURIComponent(created.body.verificationCode)}`
+  );
+  const publicBody = await publicVerify.json();
+  assert.equal(publicVerify.status, 200, JSON.stringify(publicBody));
+  assert.equal(publicBody.referenceNumber, order.accessionNumber);
+  assert.equal(publicBody.integrityStatus, 'PRELIMINARY');
+
   overview = await admin.get('/api/staff-compensation');
   earning = overview.body.earnings.find((item: any) => item.assignmentId === autoAssignment.id);
   assert.equal(earning.status, 'accrued', 'saving a draft must not earn the reading fee');
@@ -1658,6 +1677,7 @@ test('21b radiology assignment auto-creates, completes and cancels reading fees'
     impression: 'Submitted impression'
   });
   assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  assert.equal(submitted.body.verificationCode, created.body.verificationCode);
   overview = await admin.get('/api/staff-compensation');
   earning = overview.body.earnings.find((item: any) => item.assignmentId === autoAssignment.id);
   assert.equal(earning.status, 'earned', 'submitting the report earns the fee');
