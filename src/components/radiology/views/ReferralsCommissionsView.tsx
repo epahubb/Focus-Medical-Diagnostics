@@ -199,32 +199,25 @@ export const ReferralsCommissionsView: React.FC = () => {
       string,
       { id: string; doctorName: string; commission: number; total: number; referrals: number }
     >();
-    tenantReferrals
-      .filter((referral) => {
-        const date = referral.createdAt.slice(0, 10);
-        if (dateFrom && date < dateFrom) return false;
-        if (dateTo && date > dateTo) return false;
-        return true;
-      })
-      .forEach((referral) => {
-        const key = referral.physicianUserId;
-        const current = byPhysician.get(key) || {
-          id: referral.licenseNumber || referral.physicianUserId,
-          doctorName: referral.physicianName,
-          commission: 0,
-          total: 0,
-          referrals: 0
-        };
-        const commission = referral.commissionAmount || 0;
-        current.commission += commission;
-        current.total += commission;
-        current.referrals += 1;
-        byPhysician.set(key, current);
-      });
+    filteredReferrals.forEach((referral) => {
+      const key = referral.physicianUserId;
+      const current = byPhysician.get(key) || {
+        id: referral.licenseNumber || referral.physicianUserId,
+        doctorName: referral.physicianName,
+        commission: 0,
+        total: 0,
+        referrals: 0
+      };
+      const commission = referral.commissionAmount || 0;
+      current.commission += commission;
+      current.total += commission;
+      current.referrals += 1;
+      byPhysician.set(key, current);
+    });
     return Array.from(byPhysician.values())
       .filter((row) => row.commission > 0)
       .sort((a, b) => b.commission - a.commission || a.doctorName.localeCompare(b.doctorName));
-  }, [tenantReferrals, dateFrom, dateTo]);
+  }, [filteredReferrals]);
   const clinicianPagination = useTablePagination(clinicianRows, 10);
   const selectedClinician = selectedClinicianId
     ? clinicianRows.find((clinician) => clinician.physicianUserId === selectedClinicianId) || null
@@ -258,40 +251,29 @@ export const ReferralsCommissionsView: React.FC = () => {
     };
   };
 
-  // The ledger summary is a facility-wide overview. The table below remains
-  // filterable by date/status/search, but the headline figures must not drop
-  // to zero just because a narrow date range is selected.
-  const procedureCount = tenantReferrals.reduce(
+  // Headline cards follow the same search, status and date filters as the
+  // referral table so a doctor search updates every figure on the page.
+  const procedureCount = filteredReferrals.reduce(
     (sum, referral) => sum + countReferralProcedures(referral),
     0
   );
-  const outstanding = tenantReferrals.reduce((sum, referral) => {
+  const outstanding = filteredReferrals.reduce((sum, referral) => {
     if (referral.commissionStatus !== 'earned') return sum;
     return sum + (referral.commissionAmount || 0);
   }, 0);
-  const paid = tenantReferrals
+  const paid = filteredReferrals
     .filter((referral) => referral.commissionStatus === 'paid')
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const commissionEarned = tenantReferrals
+  const commissionEarned = filteredReferrals
     .filter(
       (referral) =>
         referral.commissionStatus === 'earned' || referral.commissionStatus === 'paid'
     )
     .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const referredValue = tenantReferrals.reduce(
+  const referredValue = filteredReferrals.reduce(
     (sum, referral) => sum + (referral.totalCost || 0),
     0
   );
-  const hasDateFilter = Boolean(dateFrom || dateTo);
-  const commissionInRange = filteredReferrals
-    .filter(
-      (referral) =>
-        referral.commissionStatus === 'earned' || referral.commissionStatus === 'paid'
-    )
-    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
-  const pendingCommissionInRange = filteredReferrals
-    .filter((referral) => (referral.commissionStatus || 'pending') === 'pending')
-    .reduce((sum, referral) => sum + (referral.commissionAmount || 0), 0);
 
   const commissionStatusTotals = (['pending', 'earned', 'paid'] as const).map((status) => ({
     status,
@@ -488,37 +470,28 @@ export const ReferralsCommissionsView: React.FC = () => {
     {
       label: 'Procedures',
       value: String(procedureCount),
-      hint: `${tenantReferrals.length} referral${tenantReferrals.length === 1 ? '' : 's'} total · ${filteredReferrals.length} in filtered view`
+      hint: `${filteredReferrals.length} referral${filteredReferrals.length === 1 ? '' : 's'} in view · ${tenantReferrals.length} total`
     },
     ...(canViewReferredValue
       ? [
           {
             label: 'Referred value',
             value: `${currentTenant.currency} ${referredValue.toFixed(2)}`,
-            hint: 'All facility referrals'
+            hint: `${filteredReferrals.length} referral${filteredReferrals.length === 1 ? '' : 's'} in current view`
           }
         ]
       : []),
     {
       label: 'Commission earned',
       value: `${currentTenant.currency} ${commissionEarned.toFixed(2)}`,
-      hint: `Outstanding ${currentTenant.currency} ${outstanding.toFixed(2)} · earned after full payment`,
+      hint: `Outstanding ${currentTenant.currency} ${outstanding.toFixed(2)} · current view`,
       showDetail: true
     },
     {
       label: 'Commission paid',
       value: `${currentTenant.currency} ${paid.toFixed(2)}`,
-      hint: 'All time'
-    },
-    ...(hasDateFilter
-      ? [
-          {
-            label: 'Commission in range',
-            value: `${currentTenant.currency} ${commissionInRange.toFixed(2)}`,
-            hint: `${filteredReferrals.length} referral(s) in selected dates · Pending ${currentTenant.currency} ${pendingCommissionInRange.toFixed(2)}`
-          }
-        ]
-      : [])
+      hint: 'Current view'
+    }
   ];
 
   return (
@@ -1335,7 +1308,7 @@ export const ReferralsCommissionsView: React.FC = () => {
       )}
       {commissionDetailOpen && (
         <CommissionEarnedDetailModal
-          referrals={tenantReferrals}
+          referrals={filteredReferrals}
           currency={currentTenant.currency}
           canViewReferredValue={canViewReferredValue}
           onClose={() => setCommissionDetailOpen(false)}

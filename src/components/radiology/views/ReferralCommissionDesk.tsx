@@ -121,21 +121,6 @@ export const ReferralCommissionDesk: React.FC = () => {
     [physicianReferrals, currentTenant.id]
   );
 
-  const leaderboard = useMemo(() => {
-    const map = new Map<string, { name: string; count: number; value: number; paid: number }>();
-    referrals.forEach((referral) => {
-      const key = referral.physicianName || 'Unassigned clinician';
-      const current = map.get(key) || { name: key, count: 0, value: 0, paid: 0 };
-      current.count += 1;
-      current.value += referral.commissionAmount || 0;
-      if (referral.commissionStatus === 'paid') current.paid += referral.commissionAmount || 0;
-      map.set(key, current);
-    });
-    return Array.from(map.values())
-      .sort((a, b) => b.value - a.value)
-      .slice(0, 5);
-  }, [referrals]);
-
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return referrals.filter((referral) => {
@@ -175,38 +160,46 @@ export const ReferralCommissionDesk: React.FC = () => {
     };
   }, [filtered]);
 
+  const leaderboard = useMemo(() => {
+    const map = new Map<string, { name: string; count: number; value: number; paid: number }>();
+    filtered.forEach((referral) => {
+      const key = referral.physicianName || 'Unassigned clinician';
+      const current = map.get(key) || { name: key, count: 0, value: 0, paid: 0 };
+      current.count += 1;
+      current.value += referral.commissionAmount || 0;
+      if (referral.commissionStatus === 'paid') current.paid += referral.commissionAmount || 0;
+      map.set(key, current);
+    });
+    return Array.from(map.values())
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 5);
+  }, [filtered]);
+
   const pagination = useTablePagination(filtered, 10);
   const statementRows = useMemo(() => {
     const byPhysician = new Map<
       string,
       { id: string; doctorName: string; commission: number; total: number; referrals: number }
     >();
-    referrals
-      .filter((referral) => {
-        const date = referral.createdAt.slice(0, 10);
-        if (dateFrom && date < dateFrom) return false;
-        if (dateTo && date > dateTo) return false;
-        return true;
-      })
-      .forEach((referral) => {
-        const key = referral.physicianUserId;
-        const current = byPhysician.get(key) || {
-          id: referral.licenseNumber || referral.physicianUserId,
-          doctorName: referral.physicianName,
-          commission: 0,
-          total: 0,
-          referrals: 0
-        };
-        const commission = referral.commissionAmount || 0;
-        current.commission += commission;
-        current.total += commission;
-        current.referrals += 1;
-        byPhysician.set(key, current);
-      });
+    filtered.forEach((referral) => {
+      const key = referral.physicianUserId;
+      const current = byPhysician.get(key) || {
+        id: referral.licenseNumber || referral.physicianUserId,
+        doctorName: referral.physicianName,
+        commission: 0,
+        total: 0,
+        referrals: 0
+      };
+      const commission = referral.commissionAmount || 0;
+      current.commission += commission;
+      current.total += commission;
+      current.referrals += 1;
+      byPhysician.set(key, current);
+    });
     return Array.from(byPhysician.values())
       .filter((row) => row.commission > 0)
       .sort((a, b) => b.commission - a.commission || a.doctorName.localeCompare(b.doctorName));
-  }, [referrals, dateFrom, dateTo]);
+  }, [filtered]);
   const selected = referrals.find((referral) => referral.id === settleId) || null;
 
   const refresh = async () => {
@@ -376,7 +369,7 @@ export const ReferralCommissionDesk: React.FC = () => {
           {
             label: 'Referred service value',
             value: money(currency, totals.serviceValue),
-            hint: `${referrals.length} referral${referrals.length === 1 ? '' : 's'} on record`,
+            hint: `${filtered.length} referral${filtered.length === 1 ? '' : 's'} in view`,
             icon: Users,
             iconClass: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
           },
@@ -624,8 +617,8 @@ export const ReferralCommissionDesk: React.FC = () => {
                 {
                   label: 'Referral created',
                   detail: 'Commission accrues when the referral is logged.',
-                  value: `${referrals.length} referrals`,
-                  active: referrals.length > 0
+                  value: `${filtered.length} referral${filtered.length === 1 ? '' : 's'}`,
+                  active: filtered.length > 0
                 },
                 {
                   label: 'Invoice settled',
