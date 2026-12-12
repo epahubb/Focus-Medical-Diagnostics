@@ -380,7 +380,11 @@ export const ReportLogsView: React.FC = () => {
                     {selected.verificationCode || '—'}
                   </div>
                   <div className="truncate text-[10px] text-slate-500">
-                    {selected.securityHash ? `Hash ${selected.securityHash.slice(0, 16)}…` : 'Unsigned'}
+                    {selected.securityHash
+                      ? `Hash ${selected.securityHash.slice(0, 16)}…`
+                      : selected.status === 'verified'
+                      ? 'Signing…'
+                      : 'Unsigned'}
                   </div>
                 </div>
               </div>

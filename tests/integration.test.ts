@@ -2001,7 +2001,8 @@ test('24c duplicate MRNs are reallocated instead of silently dropping the patien
     id: `pat-dup-a-${stamp}`,
     mrn: requestedMrn,
     firstName: 'First',
-    lastName: 'Duplicate'
+    lastName: 'Duplicate',
+    allowSimilarPhone: true
   });
   assert.equal(first.status, 201, JSON.stringify(first.body));
   assert.equal(first.body.mrn, requestedMrn);
@@ -2011,7 +2012,8 @@ test('24c duplicate MRNs are reallocated instead of silently dropping the patien
     id: `pat-dup-b-${stamp}`,
     mrn: requestedMrn,
     firstName: 'Second',
-    lastName: 'Duplicate'
+    lastName: 'Duplicate',
+    allowSimilarPhone: true
   });
   assert.equal(second.status, 201, JSON.stringify(second.body));
   assert.notEqual(second.body.mrn, requestedMrn, 'a duplicate MRN must be reallocated');
@@ -2756,7 +2758,8 @@ test('30 administrator deletes are protected and audit friendly', async () => {
     genotype: 'Not Recorded',
     allergies: [],
     emergencyContact: { name: 'Delete Candidate', relationship: 'Self', phone: '+233240000111' },
-    identityVerificationStatus: 'unverified'
+    identityVerificationStatus: 'unverified',
+    allowSimilarPhone: true
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
 

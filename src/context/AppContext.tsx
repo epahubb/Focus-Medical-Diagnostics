@@ -41,10 +41,7 @@ import {
   MessagingSettingsView,
   MessagingSettingsInput
 } from '../types';
-import {
-  computeDeterministicHexDigest,
-  resolveStaffProfile
-} from '../utils/reportSecurity';
+import { resolveStaffProfile } from '../utils/reportSecurity';
 import {
   DEFAULT_SUBSCRIPTION_PLANS
 } from '../config/clinicalCatalogs';
@@ -572,7 +569,10 @@ interface AppContextType {
     data: Omit<Patient, 'id' | 'mrn' | 'tenantId' | 'createdAt'>,
     options?: { allowSimilarPhone?: boolean }
   ) => Promise<Patient>;
-  updatePatient: (patient: Patient, options?: { allowSimilarPhone?: boolean }) => void;
+  updatePatient: (
+    patient: Patient,
+    options?: { allowSimilarPhone?: boolean }
+  ) => Promise<{ ok: boolean; error?: string; code?: string; duplicates?: unknown }>;
   selectedPatientId: string | null;
   setSelectedPatientId: (id: string | null) => void;
 
@@ -3092,13 +3092,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newPatient;
   };
 
-  const updatePatient = (updated: Patient, options?: { allowSimilarPhone?: boolean }) => {
-    setPatients(prev => prev.map(p => p.id === updated.id ? updated : p));
-    void apiRequest(`/api/patients/${updated.id}`, 'PUT', {
+  const updatePatient: AppContextType['updatePatient'] = async (updated, options) => {
+    const result = await apiRequestWithResult(`/api/patients/${updated.id}`, 'PUT', {
       ...updated,
       allowSimilarPhone: options?.allowSimilarPhone === true
     });
+    if (!result.ok) {
+      return {
+        ok: false,
+        error: result.error || 'The patient could not be updated.',
+        code: result.code,
+        duplicates: (result.details as { duplicates?: unknown } | undefined)?.duplicates
+      };
+    }
+    setPatients(prev => prev.map(p => p.id === updated.id ? updated : p));
     logAudit('Update Patient Records', 'Shared Patient Registry', `Updated patient demographics for ${updated.mrn}`);
+    return { ok: true };
   };
 
   const addLabOrder = (data: {
@@ -3192,11 +3201,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const performerName = existingOrder?.performedBy || existingOrder?.collectedBy || verifier;
     const performerProfile = resolveStaffProfile(performerName, staffPool, tenant.id, ['lab_scientist']);
     const verificationCode = existingOrder?.verificationCode || '';
-    const securityHash =
-      existingOrder?.securityHash ||
-      computeDeterministicHexDigest(
-        `LAB|${tenant.id}|${existingOrder?.orderNumber || orderId}|${verifier}|${verifiedAt}`
-      );
+    // The server computes and returns the signed HMAC. Clear any previous
+    // hash so the UI never shows a stale or client-side value while signing.
+    const securityHash = '';
 
     if (existingOrder) {
       const updated: LabOrder = {
@@ -3505,11 +3512,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Never invent a verification code on the client: the server issues and
     // stores the authoritative code, and the QR must point at that exact code.
     const verificationCode = existingOrder?.verificationCode || '';
-    const securityHash =
-      existingOrder?.securityHash ||
-      computeDeterministicHexDigest(
-        `RAD|${tenant.id}|${existingOrder?.accessionNumber || orderId}|${radiologist}|${now}`
-      );
+    // The server computes and returns the signed HMAC. Clear any previous
+    // hash so the UI never shows a stale or client-side value while signing.
+    const securityHash = '';
 
     if (existingOrder) {
       const existingVersions = existingOrder.reportVersions || [];
@@ -3783,11 +3788,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
     const verifierProfile = resolveStaffProfile(verifierName, staffPool, tenant.id, ['pharmacist', 'org_admin']);
     const verificationCode = existingRx?.verificationCode || '';
-    const securityHash =
-      existingRx?.securityHash ||
-      computeDeterministicHexDigest(
-        `RX|${tenant.id}|${existingRx?.rxNumber || rxId}|${verifierName}|${verifiedAt}`
-      );
+    // The server computes and returns the signed HMAC.
+    const securityHash = '';
 
     if (existingRx) {
       void apiRequestWithResult<{ verificationCode?: string; securityHash?: string }>(
@@ -4392,12 +4394,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         (payload.customerEmail && p.email.toLowerCase() === payload.customerEmail.toLowerCase())
     );
 
+    const pendingMrnSuffix =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().slice(0, 8).toUpperCase()
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
+
     const newCustomerPatient: Patient | null = existingPatient
       ? null
       : {
-          id: `pat-${Date.now()}`,
+          id: `pat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           tenantId: currentTenant.id,
-          mrn: `TPC-${new Date().getFullYear()}-${(patients.length + 1).toString().padStart(4, '0')}`,
+          // Temporary local reference only. The server allocates the real MRN.
+          // A count-based MRN could collide when two checkouts run at once.
+          mrn: `TPC-${new Date().getFullYear()}-PENDING-${pendingMrnSuffix}`,
           firstName,
           lastName,
           dateOfBirth: 'Not Recorded',

@@ -273,7 +273,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
     const address = [city.trim(), region].filter(Boolean).join(', ');
 
     if (editing) {
-      updatePatient({
+      const result = await updatePatient({
         ...editing,
         firstName: firstName.trim(),
         middleName: middleName.trim() || undefined,
@@ -290,6 +290,19 @@ export const ReceptionPatientRegistryView: React.FC = () => {
         emergencyContact
       }, { allowSimilarPhone });
       setSaving(false);
+      if (!result.ok) {
+        if (result.code === 'similar_phone_number') {
+          const serverMatches = Array.isArray(result.duplicates)
+            ? (result.duplicates as Patient[])
+            : [];
+          const matches = serverMatches.length > 0 ? serverMatches : findPhoneDuplicates();
+          setDuplicate(matches[0] || null);
+          setDuplicateKind('phone');
+          setSimilarMatches(matches);
+        }
+        setError(result.error || 'The patient could not be updated.');
+        return;
+      }
       setSuccess(`Patient ${editing.mrn} updated successfully.`);
       setShowForm(false);
       resetForm();

@@ -13027,6 +13027,31 @@ apiRouter.post('/physician/patients', async (req: Request, res: Response) => {
       return;
     }
 
+    // Apply the same similar-phone safeguard used by facility registration.
+    if (req.body?.allowSimilarPhone !== true) {
+      const phoneCandidates = await db
+        .select({
+          id: patients.id,
+          firstName: patients.firstName,
+          middleName: patients.middleName,
+          lastName: patients.lastName,
+          mrn: patients.mrn,
+          phone: patients.phone
+        })
+        .from(patients)
+        .where(eq(patients.tenantId, requestedTenantId));
+      const similarPatients = findSimilarPhoneMatches(phone, phoneCandidates);
+      if (similarPatients.length > 0) {
+        const first = similarPatients[0];
+        res.status(409).json({
+          error: `A similar phone number is already registered to ${first.firstName} ${first.lastName} (${first.mrn}, ${first.phone}). Confirm that this is a different patient before registering.`,
+          code: 'similar_phone_number',
+          duplicates: similarPatients.slice(0, 5)
+        });
+        return;
+      }
+    }
+
     const computedAge = patientAge.age;
     const nowIso = new Date().toISOString();
     const mrn = `TPC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
