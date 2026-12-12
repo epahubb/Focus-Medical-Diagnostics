@@ -30,6 +30,7 @@ import {
   useTableSelection
 } from '../common/TableSelection';
 import { StaffWorkerDetailModal } from './StaffWorkerDetailModal';
+import { StaffPerformanceView } from './StaffPerformanceView';
 import type { User } from '../../types';
 import type {
   CompensationModule,
@@ -58,7 +59,7 @@ interface ProfileForm {
   notes: string;
 }
 
-type CompensationTab = 'workers' | 'work' | 'payroll';
+type CompensationTab = 'workers' | 'work' | 'payroll' | 'performance';
 type WorkerFilter = 'all' | 'active' | 'needs_setup' | 'ended';
 
 const emptyProfile = (userId = ''): ProfileForm => ({
@@ -943,7 +944,8 @@ export const StaffCompensationView: React.FC = () => {
           [
             { id: 'workers' as const, label: 'Workers', count: profiles.length },
             { id: 'work' as const, label: 'Work & Earnings', count: assignments.length },
-            { id: 'payroll' as const, label: 'Payroll', count: salaryPayments.length }
+            { id: 'payroll' as const, label: 'Payroll', count: salaryPayments.length },
+            { id: 'performance' as const, label: 'Performance', count: assignments.length }
           ]
         ).map((item) => (
           <button
@@ -966,6 +968,7 @@ export const StaffCompensationView: React.FC = () => {
         ))}
       </div>
 
+      {tab !== 'performance' && (
       <TableSummaryCards
         cards={
           tab === 'workers'
@@ -990,6 +993,7 @@ export const StaffCompensationView: React.FC = () => {
               ]
         }
       />
+      )}
 
       <div className={`${tab === 'payroll' ? 'flex' : 'hidden'} flex-wrap gap-2 text-[11px] font-semibold text-slate-600`}>
         {(['daily', 'weekly', 'monthly'] as const).map((frequency) => (
@@ -2025,6 +2029,10 @@ export const StaffCompensationView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <div className={tab === 'performance' ? '' : 'hidden'}>
+        <StaffPerformanceView />
+      </div>
     </div>
   );
 };
