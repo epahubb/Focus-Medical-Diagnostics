@@ -7,6 +7,7 @@ import {
   FileText,
   Lock,
   MonitorPlay,
+  Printer,
   RefreshCw
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
@@ -16,6 +17,7 @@ import type { RadiologyOrder } from '../../../types';
 import { TablePagination } from '../../common/TablePagination';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
+import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import {
   formatElapsed,
   getReportingStatus,
@@ -58,6 +60,7 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
   const [reportStatus, setReportStatus] = useState('all');
   const [radiologist, setRadiologist] = useState('all');
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
+  const [printOrder, setPrintOrder] = useState<RadiologyOrder | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -522,6 +525,20 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
                           >
                             {reportActionLabel(status)}
                           </RowAction>
+                          {(order.status === 'verified' ||
+                            order.status === 'reported' ||
+                            Boolean(order.findings?.trim()) ||
+                            Boolean(order.impression?.trim()) ||
+                            Boolean(order.externalReport)) && (
+                            <RowAction
+                              variant="secondary"
+                              title="Print or save the signed report as PDF"
+                              onClick={() => setPrintOrder(order)}
+                              icon={<Printer className="h-3 w-3" />}
+                            >
+                              PDF
+                            </RowAction>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -543,6 +560,16 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
           }}
         />
       </div>
+
+      {printOrder && (
+        <MedicalReportPrintModal
+          type="radiology"
+          tenant={currentTenant}
+          patient={patients.find((item) => item.id === printOrder.patientId)}
+          radiologyOrder={printOrder}
+          onClose={() => setPrintOrder(null)}
+        />
+      )}
     </div>
   );
 };

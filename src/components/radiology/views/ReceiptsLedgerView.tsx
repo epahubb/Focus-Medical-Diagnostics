@@ -105,6 +105,7 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
 
   const [search, setSearch] = useState('');
   const [channel, setChannel] = useState('all');
+  const [cashierFilter, setCashierFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -138,6 +139,9 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
   ];
 
   const query = search.trim().toLowerCase();
+  const cashierOptions = Array.from(
+    new Set(tenantPayments.map(({ payment }) => payment.cashierName || 'Unassigned'))
+  ).sort((a, b) => a.localeCompare(b));
   const filtered = tenantPayments.filter(({ payment, invoice }) => {
     const haystack = [
       payment.receiptNumber,
@@ -145,6 +149,7 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
       invoice.invoiceNumber,
       PAYMENT_LABELS[payment.method],
       payment.amount.toFixed(2),
+      payment.cashierName || '',
       new Date(payment.paidAt).toLocaleDateString()
     ]
       .join(' ')
@@ -157,6 +162,8 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
     return (
       (!query || haystack.includes(query)) &&
       (channel === 'all' || payment.method === channel) &&
+      (cashierFilter === 'all' ||
+        (payment.cashierName || 'Unassigned') === cashierFilter) &&
       matchDateRange
     );
   });
@@ -180,11 +187,12 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
 
   const exportReceipts = () => {
     downloadCsv(`receipts-${today}.csv`, [
-      ['Receipt', 'Invoice', 'Patient', 'Channel', 'Amount', 'Paid at'],
+      ['Receipt', 'Invoice', 'Patient', 'Recorded by', 'Channel', 'Amount', 'Paid at'],
       ...filtered.map(({ payment, invoice }) => [
         payment.receiptNumber,
         invoice.invoiceNumber,
         invoice.patientName,
+        payment.cashierName || 'Unassigned',
         PAYMENT_LABELS[payment.method],
         payment.amount.toFixed(2),
         new Date(payment.paidAt).toISOString()
@@ -226,6 +234,7 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
             onClick: () => {
               setSearch('');
               setChannel('all');
+              setCashierFilter('all');
               setDateFilter('all');
               setDateFrom('');
               setDateTo('');
@@ -240,6 +249,7 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
             onClick: () => {
               setSearch('');
               setChannel('all');
+              setCashierFilter('all');
               setDateFilter('all');
               setDateFrom('');
               setDateTo('');
@@ -254,6 +264,7 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
             onClick: () => {
               setSearch('');
               setChannel('all');
+              setCashierFilter('all');
               setDateFilter('all');
               setDateFrom(today);
               setDateTo(today);
@@ -268,6 +279,7 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
             onClick: () => {
               setSearch('');
               setChannel('all');
+              setCashierFilter('all');
               setDateFilter('month');
               setDateFrom('');
               setDateTo('');
@@ -320,6 +332,19 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
                 {channelOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={cashierFilter}
+                onChange={(event) => setCashierFilter(event.target.value)}
+                aria-label="Filter receipts by recorder"
+                className="rounded-xl border border-slate-200 px-2.5 py-2 text-[11px] font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <option value="all">All recorders</option>
+                {cashierOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
                   </option>
                 ))}
               </select>
@@ -384,11 +409,12 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#131924]">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-left text-xs">
+              <table className="w-full min-w-[920px] text-left text-xs">
                 <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/60 dark:text-slate-400">
                   <tr>
                     <th className="px-4 py-3 font-bold">Receipt</th>
                     <th className="px-4 py-3 font-bold">Patient</th>
+                    <th className="px-4 py-3 font-bold">Recorded by</th>
                     <th className="px-4 py-3 font-bold">Channel</th>
                     <th className="px-4 py-3 text-right font-bold">Amount</th>
                     <th className="px-4 py-3 text-right font-bold">Paid</th>
@@ -415,6 +441,14 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
                           </div>
                           <div className="text-[10px] text-slate-400">
                             {invoice.items.length} service line{invoice.items.length === 1 ? '' : 's'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-800 dark:text-slate-100">
+                            {payment.cashierName || 'Unassigned'}
+                          </div>
+                          <div className="font-mono text-[10px] text-slate-400">
+                            {payment.transactionRef || '—'}
                           </div>
                         </td>
                         <td className="px-4 py-3">
@@ -482,7 +516,7 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
                   })}
                   {filtered.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-12 text-center text-slate-400">
+                      <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
                         {tenantPayments.length === 0
                           ? 'No receipts recorded yet.'
                           : 'No receipts match the current search or filters.'}

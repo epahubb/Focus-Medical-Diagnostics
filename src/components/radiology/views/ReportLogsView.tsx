@@ -5,6 +5,7 @@ import {
   FileClock,
   FileText,
   FlaskConical,
+  Printer,
   ShieldCheck,
   X
 } from 'lucide-react';
@@ -13,6 +14,7 @@ import type { RadiologyOrder } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
+import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 
 type ReportFilter = 'all' | 'verified' | 'awaiting' | 'critical' | 'amended';
 
@@ -39,6 +41,7 @@ export const ReportLogsView: React.FC = () => {
   const [filter, setFilter] = useState<ReportFilter>('all');
   const [modalityFilter, setModalityFilter] = useState('all');
   const [selected, setSelected] = useState<RadiologyOrder | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
 
   const tenantOrders = useMemo(
     () => radiologyOrders.filter((order) => order.tenantId === currentTenant.id),
@@ -328,14 +331,23 @@ export const ReportLogsView: React.FC = () => {
                     {selected.examName} · {selected.modality} · {selectedPatient}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelected(null)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                  aria-label="Close"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPrintOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-xs font-bold text-white hover:bg-blue-600"
+                  >
+                    <Printer className="h-3.5 w-3.5" /> PDF / Print
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(null)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    aria-label="Close"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-1 gap-3 border-b border-slate-100 p-5 sm:grid-cols-3">
                 <div className="rounded-xl bg-slate-50 p-3">
@@ -459,6 +471,16 @@ export const ReportLogsView: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {printOpen && selected && (
+        <MedicalReportPrintModal
+          type="radiology"
+          tenant={currentTenant}
+          patient={patients.find((patient) => patient.id === selected.patientId)}
+          radiologyOrder={selected}
+          onClose={() => setPrintOpen(false)}
+        />
       )}
     </div>
   );
