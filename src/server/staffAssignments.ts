@@ -247,6 +247,120 @@ export async function createProcedureAssignment(
   return { ok: true, assignment };
 }
 
+/**
+ * Reprices procedure assignments that have not been completed yet. This keeps
+ * an open assignment in step when a staff rate, role rate or profile fallback
+ * is changed after the work was assigned.
+ */
+export async function repriceOpenProcedureAssignments(params: {
+  tenantId: string;
+  module?: 'lab' | 'radiology';
+  serviceCode?: string;
+  userId?: string | null;
+  role?: string | null;
+  actorName: string;
+}): Promise<number> {
+  const conditions = [
+    eq(procedureAssignments.tenantId, params.tenantId),
+    inArray(procedureAssignments.status, ['assigned', 'in_progress'])
+  ];
+  if (params.module) {
+    conditions.push(eq(procedureAssignments.module, params.module));
+  }
+  if (params.serviceCode) {
+    conditions.push(eq(procedureAssignments.serviceCode, params.serviceCode.trim().toUpperCase()));
+  }
+
+  const assignments = await db
+    .select()
+    .from(procedureAssignments)
+    .where(and(...conditions));
+  if (assignments.length === 0) return 0;
+
+  const staffIds = Array.from(new Set(assignments.map((assignment) => assignment.assignedUserId)));
+  const staffRows = await db.select().from(users).where(inArray(users.id, staffIds));
+  const staffById = new Map(staffRows.map((staff) => [staff.id, staff]));
+  let updated = 0;
+
+  for (const assignment of assignments) {
+    const staff = staffById.get(assignment.assignedUserId);
+    if (!staff) continue;
+    if (params.userId && assignment.assignedUserId !== params.userId) continue;
+    if (params.role && !params.userId && staff.role !== params.role) continue;
+
+    const profileRows = await db
+      .select()
+      .from(staffCompensationProfiles)
+      .where(
+        and(
+          eq(staffCompensationProfiles.tenantId, params.tenantId),
+          eq(staffCompensationProfiles.userId, assignment.assignedUserId),
+          eq(staffCompensationProfiles.active, true)
+        )
+      )
+      .limit(1);
+    const profile = profileRows[0];
+    if (!profile || profile.payBasis === 'salary') continue;
+
+    const rateRows = await db
+      .select()
+      .from(staffProcedureRates)
+      .where(
+        and(
+          eq(staffProcedureRates.tenantId, params.tenantId),
+          eq(staffProcedureRates.module, assignment.module),
+          eq(staffProcedureRates.serviceCode, assignment.serviceCode),
+          eq(staffProcedureRates.active, true)
+        )
+      );
+    const resolved = resolveProcedureFee({
+      module: assignment.module,
+      serviceCode: assignment.serviceCode,
+      userId: assignment.assignedUserId,
+      userRole: staff.role,
+      defaultProcedureFee: profile.defaultProcedureFee,
+      rates: rateRows
+    });
+    if (!Number.isFinite(resolved.feeAmount) || resolved.feeAmount <= 0) continue;
+    if (Math.abs(resolved.feeAmount - assignment.feeAmount) < 0.005) continue;
+
+    const now = new Date().toISOString();
+    await db
+      .update(procedureAssignments)
+      .set({
+        feeAmount: Number(resolved.feeAmount.toFixed(2)),
+        rateId: resolved.rateId,
+        updatedAt: now
+      })
+      .where(eq(procedureAssignments.id, assignment.id));
+
+    await db
+      .update(staffEarnings)
+      .set({ amount: Number(resolved.feeAmount.toFixed(2)) })
+      .where(
+        and(
+          eq(staffEarnings.assignmentId, assignment.id),
+          eq(staffEarnings.tenantId, params.tenantId),
+          eq(staffEarnings.status, 'accrued')
+        )
+      );
+
+    await db.insert(auditLogs).values({
+      id: `log-reprice-${crypto.randomUUID()}`,
+      tenantId: params.tenantId,
+      userName: params.actorName,
+      role: 'Staff Compensation',
+      module: 'Staff Compensation',
+      action: 'Procedure Fee Repriced',
+      details: `${assignment.serviceName} (${assignment.serviceCode}) for ${staff.name} updated from ${assignment.feeAmount.toFixed(2)} to ${resolved.feeAmount.toFixed(2)} after a compensation rate change.`,
+      timestamp: now
+    });
+    updated += 1;
+  }
+
+  return updated;
+}
+
 export async function cancelOpenAssignmentsForOrder(params: {
   tenantId: string;
   module: 'lab' | 'radiology';

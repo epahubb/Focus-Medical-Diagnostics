@@ -436,6 +436,7 @@ export const StaffCompensationView: React.FC = () => {
     setProfileForm(null);
     setProfileEditingUserId(null);
     setMessage('Staff compensation profile saved.');
+    void refresh();
   };
 
   const newRateRow = (module: CompensationModule = 'radiology') => ({
@@ -558,6 +559,7 @@ export const StaffCompensationView: React.FC = () => {
     }
     setRateForm(null);
     setMessage(`${result.data?.length || 0} procedure rate(s) saved.`);
+    void refresh();
   };
 
   const moduleOrders = useMemo(() => {
@@ -1059,7 +1061,7 @@ export const StaffCompensationView: React.FC = () => {
                 <th className="px-4 py-3">Employment</th>
                 <th className="px-4 py-3">Pay basis</th>
                 <th className="px-4 py-3">Base salary</th>
-                <th className="px-4 py-3">Default procedure fee</th>
+                <th className="px-4 py-3" title="Used only when no procedure-specific rate exists">Fallback fee</th>
                 <th className="px-4 py-3">Payout</th>
                 <th className="px-4 py-3">Contract</th>
                 <th className="px-4 py-3">Status</th>
@@ -1088,6 +1090,9 @@ export const StaffCompensationView: React.FC = () => {
                   </td>
                   <td className="px-4 py-3 font-mono text-slate-700">
                     {currentTenant.currency} {profile.defaultProcedureFee.toFixed(2)}
+                    <div className="font-sans text-[9px] font-medium text-slate-400">
+                      {rates.filter((rate) => rate.active && rate.userId === profile.userId).length} specific rate(s)
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-[10px] text-slate-500">
                     <span className="capitalize">{profile.payoutFrequency || 'monthly'}</span>
@@ -1145,9 +1150,14 @@ export const StaffCompensationView: React.FC = () => {
 
       <section className={`${tab === 'workers' ? '' : 'hidden'} overflow-hidden rounded-2xl border border-slate-200 bg-white`}>
         <div className="flex items-center justify-between border-b border-slate-100 p-4">
-          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Receipt className="h-4 w-4 text-teal-700" /> Procedure rate card
-          </h3>
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <Receipt className="h-4 w-4 text-teal-700" /> Procedure rate card
+            </h3>
+            <p className="mt-0.5 text-[10px] text-slate-500">
+              Procedure-specific rates take priority over the profile fallback fee.
+            </p>
+          </div>
           <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{rates.length} rate(s)</span>
         </div>
         {canDelete && rateSelection.selectedCount > 0 && (

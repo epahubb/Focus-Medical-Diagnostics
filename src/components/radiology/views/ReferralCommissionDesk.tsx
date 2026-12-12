@@ -7,6 +7,7 @@ import {
   Clock3,
   Loader2,
   Percent,
+  Printer,
   RefreshCw,
   Save,
   Search,
@@ -23,6 +24,7 @@ import { roleHasPermission } from '../../../config/rbacCatalog';
 import { LeftDrawer } from '../../common/LeftDrawer';
 import { RowAction } from '../../common/RowAction';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
+import { DoctorCommissionStatementModal } from './DoctorCommissionStatementModal';
 import type {
   PhysicianReferral,
   ProcedureCommissionRule,
@@ -89,6 +91,7 @@ export const ReferralCommissionDesk: React.FC = () => {
   const [reference, setReference] = useState('');
   const [settling, setSettling] = useState(false);
   const [error, setError] = useState('');
+  const [statementOpen, setStatementOpen] = useState(false);
 
   const [policyOpen, setPolicyOpen] = useState(false);
   const [policyMode, setPolicyMode] = useState<ReferralCommissionMode>(
@@ -117,21 +120,6 @@ export const ReferralCommissionDesk: React.FC = () => {
     () => physicianReferrals.filter((referral) => referral.tenantId === currentTenant.id),
     [physicianReferrals, currentTenant.id]
   );
-
-  const totals = useMemo(() => {
-    const pending = referrals.filter((r) => (r.commissionStatus || 'pending') === 'pending');
-    const earned = referrals.filter((r) => r.commissionStatus === 'earned');
-    const paid = referrals.filter((r) => r.commissionStatus === 'paid');
-    return {
-      pending,
-      earned,
-      paid,
-      awaitingValue: pending.reduce((sum, r) => sum + (r.commissionAmount || 0), 0),
-      earnedValue: earned.reduce((sum, r) => sum + (r.commissionAmount || 0), 0),
-      paidValue: paid.reduce((sum, r) => sum + (r.commissionAmount || 0), 0),
-      serviceValue: referrals.reduce((sum, r) => sum + (r.totalCost || 0), 0)
-    };
-  }, [referrals]);
 
   const leaderboard = useMemo(() => {
     const map = new Map<string, { name: string; count: number; value: number; paid: number }>();
@@ -172,7 +160,53 @@ export const ReferralCommissionDesk: React.FC = () => {
     });
   }, [referrals, search, statusFilter, dateFrom, dateTo]);
 
+  const totals = useMemo(() => {
+    const pending = filtered.filter((r) => (r.commissionStatus || 'pending') === 'pending');
+    const earned = filtered.filter((r) => r.commissionStatus === 'earned');
+    const paid = filtered.filter((r) => r.commissionStatus === 'paid');
+    return {
+      pending,
+      earned,
+      paid,
+      awaitingValue: pending.reduce((sum, r) => sum + (r.commissionAmount || 0), 0),
+      earnedValue: earned.reduce((sum, r) => sum + (r.commissionAmount || 0), 0),
+      paidValue: paid.reduce((sum, r) => sum + (r.commissionAmount || 0), 0),
+      serviceValue: filtered.reduce((sum, r) => sum + (r.totalCost || 0), 0)
+    };
+  }, [filtered]);
+
   const pagination = useTablePagination(filtered, 10);
+  const statementRows = useMemo(() => {
+    const byPhysician = new Map<
+      string,
+      { id: string; doctorName: string; commission: number; total: number; referrals: number }
+    >();
+    referrals
+      .filter((referral) => {
+        const date = referral.createdAt.slice(0, 10);
+        if (dateFrom && date < dateFrom) return false;
+        if (dateTo && date > dateTo) return false;
+        return true;
+      })
+      .forEach((referral) => {
+        const key = referral.physicianUserId;
+        const current = byPhysician.get(key) || {
+          id: referral.licenseNumber || referral.physicianUserId,
+          doctorName: referral.physicianName,
+          commission: 0,
+          total: 0,
+          referrals: 0
+        };
+        const commission = referral.commissionAmount || 0;
+        current.commission += commission;
+        current.total += commission;
+        current.referrals += 1;
+        byPhysician.set(key, current);
+      });
+    return Array.from(byPhysician.values())
+      .filter((row) => row.commission > 0)
+      .sort((a, b) => b.commission - a.commission || a.doctorName.localeCompare(b.doctorName));
+  }, [referrals, dateFrom, dateTo]);
   const selected = referrals.find((referral) => referral.id === settleId) || null;
 
   const refresh = async () => {
@@ -319,6 +353,13 @@ export const ReferralCommissionDesk: React.FC = () => {
             </p>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => setStatementOpen(true)}
+          className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF] dark:border-slate-700 dark:bg-[#131924] dark:text-slate-200"
+        >
+          <Printer className="h-3.5 w-3.5" /> Simplified statement
+        </button>
         <button
           type="button"
           onClick={() => void refresh()}
@@ -994,6 +1035,16 @@ export const ReferralCommissionDesk: React.FC = () => {
           </button>
         </div>
       </LeftDrawer>
+
+      {statementOpen && (
+        <DoctorCommissionStatementModal
+          tenant={currentTenant}
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          rows={statementRows}
+          onClose={() => setStatementOpen(false)}
+        />
+      )}
     </div>
   );
 };

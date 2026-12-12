@@ -6,6 +6,7 @@ import {
   HandCoins,
   Loader2,
   Plus,
+  Printer,
   Save,
   Trash2,
   TrendingUp,
@@ -31,6 +32,7 @@ import { countReferralProcedures, roleCanViewReferredValue } from '../../../util
 import { ClinicianCommissionDetailModal } from './ClinicianCommissionDetailModal';
 import type { ClinicianCommissionSummary } from './ClinicianCommissionDetailModal';
 import { CommissionEarnedDetailModal } from './CommissionEarnedDetailModal';
+import { DoctorCommissionStatementModal } from './DoctorCommissionStatementModal';
 
 type CommissionType = 'percentage' | 'fixed';
 
@@ -87,6 +89,7 @@ export const ReferralsCommissionsView: React.FC = () => {
   const [settleReference, setSettleReference] = useState('');
   const [settling, setSettling] = useState(false);
   const [commissionDetailOpen, setCommissionDetailOpen] = useState(false);
+  const [statementOpen, setStatementOpen] = useState(false);
   const [deletingReferral, setDeletingReferral] = useState<string | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [error, setError] = useState('');
@@ -191,6 +194,37 @@ export const ReferralsCommissionsView: React.FC = () => {
         b.referrals.length - a.referrals.length || a.physicianName.localeCompare(b.physicianName)
     );
   }, [filteredReferrals]);
+  const statementRows = useMemo(() => {
+    const byPhysician = new Map<
+      string,
+      { id: string; doctorName: string; commission: number; total: number; referrals: number }
+    >();
+    tenantReferrals
+      .filter((referral) => {
+        const date = referral.createdAt.slice(0, 10);
+        if (dateFrom && date < dateFrom) return false;
+        if (dateTo && date > dateTo) return false;
+        return true;
+      })
+      .forEach((referral) => {
+        const key = referral.physicianUserId;
+        const current = byPhysician.get(key) || {
+          id: referral.licenseNumber || referral.physicianUserId,
+          doctorName: referral.physicianName,
+          commission: 0,
+          total: 0,
+          referrals: 0
+        };
+        const commission = referral.commissionAmount || 0;
+        current.commission += commission;
+        current.total += commission;
+        current.referrals += 1;
+        byPhysician.set(key, current);
+      });
+    return Array.from(byPhysician.values())
+      .filter((row) => row.commission > 0)
+      .sort((a, b) => b.commission - a.commission || a.doctorName.localeCompare(b.doctorName));
+  }, [tenantReferrals, dateFrom, dateTo]);
   const clinicianPagination = useTablePagination(clinicianRows, 10);
   const selectedClinician = selectedClinicianId
     ? clinicianRows.find((clinician) => clinician.physicianUserId === selectedClinicianId) || null
@@ -498,6 +532,14 @@ export const ReferralsCommissionsView: React.FC = () => {
             Configure referring-clinician commissions and track quoted, earned and paid referral value.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setStatementOpen(true)}
+          className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF]"
+        >
+          <Printer className="h-3.5 w-3.5" />
+          Simplified statement
+        </button>
         <button
           type="button"
           onClick={() => void refreshCommissions()}
@@ -1297,6 +1339,15 @@ export const ReferralsCommissionsView: React.FC = () => {
           currency={currentTenant.currency}
           canViewReferredValue={canViewReferredValue}
           onClose={() => setCommissionDetailOpen(false)}
+        />
+      )}
+      {statementOpen && (
+        <DoctorCommissionStatementModal
+          tenant={currentTenant}
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          rows={statementRows}
+          onClose={() => setStatementOpen(false)}
         />
       )}
     </div>

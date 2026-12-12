@@ -205,6 +205,7 @@ import { checkContractWindow, completedSalaryPeriodFor, isPayoutDue } from './st
 import {
   cancelOpenAssignmentsForOrder,
   createProcedureAssignment,
+  repriceOpenProcedureAssignments,
   syncRadiologistCompensationAssignment
 } from './staffAssignments.ts';
 import type { StaffSalaryPayment } from '../types/staffCompensation.ts';
@@ -16849,6 +16850,11 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
       details: `${targetRows[0].name}: ${employmentType} · ${payBasis} · salary ${baseSalary} · default procedure fee ${defaultProcedureFee}.`,
       timestamp: now
     });
+    await repriceOpenProcedureAssignments({
+      tenantId: authUser.tenantId,
+      userId,
+      actorName: authUser.name
+    });
     res.json({ ok: true, profile: record });
   } catch (err) {
     handleRouteError(res, 'save staff compensation profile', err);
@@ -16922,6 +16928,14 @@ apiRouter.post('/staff-compensation/rates', async (req: Request, res: Response) 
           updatedAt: rate.updatedAt
         }
       });
+    await repriceOpenProcedureAssignments({
+      tenantId: authUser.tenantId,
+      module: rate.module === 'radiology' ? 'radiology' : 'lab',
+      serviceCode: rate.serviceCode,
+      userId: rate.userId,
+      role: rate.role,
+      actorName: authUser.name
+    });
     res.status(201).json({ ok: true, rate });
   } catch (err) {
     handleRouteError(res, 'save staff procedure rate', err);
@@ -17032,6 +17046,16 @@ apiRouter.post('/staff-compensation/rates/bulk', async (req: Request, res: Respo
       details: `${saved.length} procedure rate(s) saved.`,
       timestamp: now
     });
+    for (const rate of saved) {
+      await repriceOpenProcedureAssignments({
+        tenantId: authUser.tenantId,
+        module: rate.module === 'radiology' ? 'radiology' : 'lab',
+        serviceCode: rate.serviceCode,
+        userId: rate.userId,
+        role: rate.role,
+        actorName: authUser.name
+      });
+    }
     res.status(201).json({ ok: true, rates: saved });
   } catch (err) {
     handleRouteError(res, 'save staff procedure rates', err);

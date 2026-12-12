@@ -106,6 +106,8 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
   const [search, setSearch] = useState('');
   const [channel, setChannel] = useState('all');
   const [dateFilter, setDateFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [receiptModal, setReceiptModal] = useState<{ invoice: Invoice; receipt: PaymentReceipt } | null>(
     null
   );
@@ -116,10 +118,6 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
   } | null>(null);
 
   const today = new Date().toISOString().slice(0, 10);
-  const todaysPayments = tenantPayments.filter(({ payment }) => payment.paidAt.slice(0, 10) === today);
-  const totalCollected = tenantPayments.reduce((sum, { payment }) => sum + payment.amount, 0);
-  const averageReceipt = tenantPayments.length ? totalCollected / tenantPayments.length : 0;
-
   const byChannel = useMemo(() => {
     const map = new Map<PaymentMethod, { value: number; count: number }>();
     tenantPayments.forEach(({ payment }) => {
@@ -151,12 +149,21 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
     ]
       .join(' ')
       .toLowerCase();
+    const paymentDate = payment.paidAt.slice(0, 10);
+    const matchDateRange =
+      !dateFrom && !dateTo
+        ? matchesDateFilter(payment.paidAt, dateFilter)
+        : (!dateFrom || paymentDate >= dateFrom) && (!dateTo || paymentDate <= dateTo);
     return (
       (!query || haystack.includes(query)) &&
       (channel === 'all' || payment.method === channel) &&
-      matchesDateFilter(payment.paidAt, dateFilter)
+      matchDateRange
     );
   });
+
+  const filteredCollected = filtered.reduce((sum, { payment }) => sum + payment.amount, 0);
+  const filteredToday = filtered.filter(({ payment }) => payment.paidAt.slice(0, 10) === today);
+  const filteredAverage = filtered.length ? filteredCollected / filtered.length : 0;
 
   const pagination = useTablePagination(filtered, 10);
   const maxChannel = byChannel[0]?.[1].value || 1;
@@ -212,38 +219,68 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
         {[
           {
             label: 'Receipts issued',
-            value: String(tenantPayments.length),
-            hint: `${filtered.length} in current view`,
+            value: String(filtered.length),
+            hint: `${tenantPayments.length} total · click to show all`,
             icon: Receipt,
-            iconClass: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+            iconClass: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200',
+            onClick: () => {
+              setSearch('');
+              setChannel('all');
+              setDateFilter('all');
+              setDateFrom('');
+              setDateTo('');
+            }
           },
           {
             label: 'Total collected',
-            value: money(currency, totalCollected),
-            hint: 'All receipted payments',
+            value: money(currency, filteredCollected),
+            hint: `${filtered.length} filtered receipt${filtered.length === 1 ? '' : 's'} · click to show all`,
             icon: Banknote,
-            iconClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+            iconClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300',
+            onClick: () => {
+              setSearch('');
+              setChannel('all');
+              setDateFilter('all');
+              setDateFrom('');
+              setDateTo('');
+            }
           },
           {
             label: 'Collected today',
-            value: money(currency, todaysPayments.reduce((sum, { payment }) => sum + payment.amount, 0)),
-            hint: `${todaysPayments.length} receipt${todaysPayments.length === 1 ? '' : 's'} today`,
+            value: money(currency, filteredToday.reduce((sum, { payment }) => sum + payment.amount, 0)),
+            hint: `${filteredToday.length} shown today · click for today`,
             icon: BadgeCheck,
-            iconClass: 'bg-blue-50 text-[#2589FF] dark:bg-blue-950/50 dark:text-blue-300'
+            iconClass: 'bg-blue-50 text-[#2589FF] dark:bg-blue-950/50 dark:text-blue-300',
+            onClick: () => {
+              setSearch('');
+              setChannel('all');
+              setDateFilter('all');
+              setDateFrom(today);
+              setDateTo(today);
+            }
           },
           {
             label: 'Average receipt',
-            value: money(currency, averageReceipt),
-            hint: `${channelOptions.length - 1} active channel${channelOptions.length - 1 === 1 ? '' : 's'}`,
+            value: money(currency, filteredAverage),
+            hint: 'Average of filtered receipts · click for this month',
             icon: Wallet,
-            iconClass: 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+            iconClass: 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300',
+            onClick: () => {
+              setSearch('');
+              setChannel('all');
+              setDateFilter('month');
+              setDateFrom('');
+              setDateTo('');
+            }
           }
         ].map((card) => {
           const Icon = card.icon;
           return (
-            <div
+            <button
               key={card.label}
-              className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#131924]"
+              type="button"
+              onClick={card.onClick}
+              className="rounded-2xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-[#2589FF] dark:border-slate-800 dark:bg-[#131924]"
             >
               <div className="flex items-start justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
@@ -257,7 +294,7 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
                 {card.value}
               </div>
               <div className="mt-1 text-[10px] font-medium text-slate-400">{card.hint}</div>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -288,7 +325,11 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
               </select>
               <select
                 value={dateFilter}
-                onChange={(event) => setDateFilter(event.target.value)}
+                onChange={(event) => {
+                  setDateFilter(event.target.value);
+                  setDateFrom('');
+                  setDateTo('');
+                }}
                 className="rounded-xl border border-slate-200 px-2.5 py-2 text-[11px] font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
                 <option value="all">All dates</option>
@@ -296,6 +337,48 @@ export const ReceiptsLedgerView: React.FC<{ variant: ReceiptVariant }> = ({ vari
                 <option value="week">Last 7 days</option>
                 <option value="month">This month</option>
               </select>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                  From
+                  <input
+                    type="date"
+                    value={dateFrom}
+                    max={dateTo || undefined}
+                    onChange={(event) => {
+                      setDateFilter('all');
+                      setDateFrom(event.target.value);
+                    }}
+                    aria-label="Receipt date from"
+                    className="rounded-lg border border-slate-200 px-2 py-1.5 font-mono text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  />
+                </label>
+                <label className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                  To
+                  <input
+                    type="date"
+                    value={dateTo}
+                    min={dateFrom || undefined}
+                    onChange={(event) => {
+                      setDateFilter('all');
+                      setDateTo(event.target.value);
+                    }}
+                    aria-label="Receipt date to"
+                    className="rounded-lg border border-slate-200 px-2 py-1.5 font-mono text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  />
+                </label>
+                {(dateFrom || dateTo) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDateFrom('');
+                      setDateTo('');
+                    }}
+                    className="rounded-lg border border-slate-200 px-2 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                  >
+                    Clear range
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
