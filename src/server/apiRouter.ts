@@ -13367,14 +13367,14 @@ apiRouter.post('/physician/referrals/:id/commission-payout', async (req: Request
       return;
     }
     const method = asTrimmedString(req.body?.method, 40);
-    const allowedMethods = new Set(['paystack', 'bank_transfer', 'cash', 'momo_mtn', 'momo_telecel']);
+    const allowedMethods = new Set(['paystack', 'hubtel', 'bank_transfer', 'cash', 'momo_mtn', 'momo_telecel']);
     if (!allowedMethods.has(method)) {
-      sendError(res, 400, 'Choose cash, Paystack, mobile money or bank transfer.', 'invalid_payment_method');
+      sendError(res, 400, 'Choose cash, Hubtel, Paystack, mobile money or bank transfer.', 'invalid_payment_method');
       return;
     }
     const reference = asTrimmedString(req.body?.reference, 120);
-    if (method !== 'cash' && reference.length < 3) {
-      sendError(res, 400, 'A Paystack, mobile-money or bank reference is required for non-cash settlements.', 'reference_required');
+    if (method !== 'cash' && method !== 'hubtel' && reference.length < 3) {
+      sendError(res, 400, 'A Paystack, Hubtel, mobile-money or bank reference is required for non-cash settlements.', 'reference_required');
       return;
     }
     const amount = Number(referral.commissionAmount || 0);
@@ -13382,13 +13382,56 @@ apiRouter.post('/physician/referrals/:id/commission-payout', async (req: Request
       sendError(res, 400, 'This referral has no payable commission.', 'invalid_amount');
       return;
     }
+    let payoutReference = reference || undefined;
+    let providerReference: string | undefined;
+    let payoutStatus: 'paid' | 'pending' | undefined;
+
+    if (method === 'hubtel') {
+      const [hubtelTenantRows, hubtelPhysicianRows] = await Promise.all([
+        db.select().from(tenants).where(eq(tenants.id, referral.tenantId)).limit(1),
+        db.select().from(users).where(eq(users.id, referral.physicianUserId)).limit(1)
+      ]);
+      const hubtelTenant = hubtelTenantRows[0];
+      const hubtelPhysician = hubtelPhysicianRows[0];
+      if (!hubtelTenant || !hubtelTenant.hubtelEnabled || !hubtelTenant.hubtelApiId || !hubtelTenant.hubtelApiKey || !hubtelTenant.hubtelDisbursementAccount) {
+        sendError(res, 400, 'Hubtel payouts are not configured for this facility. Add the Hubtel API ID, API key and disbursement account in Facility Settings.', 'hubtel_not_configured');
+        return;
+      }
+      if (!hubtelPhysician || !hubtelPhysician.payoutNetwork || !hubtelPhysician.payoutAccount) {
+        sendError(res, 400, 'This clinician has no payout network and account. Add their payout details before using Hubtel.', 'payout_details_required');
+        return;
+      }
+      const gatewayReference = `REFCOM-${referral.referralNumber}-${crypto.randomUUID().slice(0, 8)}`;
+      const hubtelResult = await hubtelTransferPayout({
+        apiId: hubtelTenant.hubtelApiId,
+        apiKey: hubtelTenant.hubtelApiKey,
+        disbursementAccount: hubtelTenant.hubtelDisbursementAccount,
+        amount,
+        network: hubtelPhysician.payoutNetwork,
+        accountNumber: hubtelPhysician.payoutAccount,
+        recipientName: hubtelPhysician.name,
+        email: hubtelPhysician.email || undefined,
+        reference: gatewayReference,
+        callbackUrl: `${config.appUrl || ''}/api/payments/hubtel/payout-callback`
+      });
+      if (!hubtelResult.ok) {
+        sendError(res, 502, hubtelResult.message, 'hubtel_payout_failed');
+        return;
+      }
+      payoutReference = hubtelResult.reference;
+      providerReference = hubtelResult.reference;
+      payoutStatus = hubtelResult.pending ? 'pending' : 'paid';
+    }
+
     const payout: CommissionPayout = {
       id: `comm-pay-${crypto.randomUUID()}`,
       amount: Number(amount.toFixed(2)),
       method: method as CommissionPayout['method'],
-      reference: reference || undefined,
+      reference: payoutReference,
       paidAt: new Date().toISOString(),
-      paidBy: authUser.name
+      paidBy: authUser.name,
+      status: payoutStatus,
+      providerReference
     };
     const payouts = [...((referral.commissionPayouts as CommissionPayout[] | null) || []), payout];
     await db
@@ -13414,7 +13457,7 @@ apiRouter.post('/physician/referrals/:id/commission-payout', async (req: Request
       module: 'Referral Commissions',
       action: 'Commission Settled',
       details: `${referral.referralNumber}: ${formatCurrency(amount, 'GHS')} paid via ${method}${
-        reference ? ` (reference ${reference})` : ''
+        payout.reference ? ` (reference ${payout.reference})` : ''
       }.`,
       timestamp: new Date().toISOString()
     });

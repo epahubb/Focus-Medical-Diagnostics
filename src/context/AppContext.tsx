@@ -540,7 +540,7 @@ interface AppContextType {
   settleReferralCommission: (
     referralId: string,
     payload: {
-      method: 'paystack' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel';
+      method: 'paystack' | 'hubtel' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel';
       reference?: string;
     }
   ) => Promise<{ ok: boolean; error?: string; referral?: PhysicianReferral }>;

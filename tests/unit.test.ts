@@ -869,6 +869,13 @@ test('commission cards match the selected date range', async () => {
   assert.equal(all.lifetimeEarned, 140);
 });
 
+test('hubtel commission settlements post to the bank clearing account', async () => {
+  const { paymentAccount } = await import('../src/server/accounting.ts');
+  assert.equal(paymentAccount('hubtel'), '1010');
+  assert.equal(paymentAccount('paystack'), '1010');
+  assert.equal(paymentAccount('cash'), '1000');
+});
+
 test('uniform and per-procedure facility commissions calculate correctly', async () => {
   const { computeReferralCommission, sanitizeProcedureCommissions } = await import(
     '../src/server/commissions.ts'

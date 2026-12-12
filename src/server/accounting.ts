@@ -133,6 +133,7 @@ const CODE_BY_ROLE: Record<string, string> = {
   momo_telecel: '1020',
   bank_transfer: '1010',
   paystack: '1010',
+  hubtel: '1010',
   card: '1010',
   ussd: '1010',
   insurance: '1010',

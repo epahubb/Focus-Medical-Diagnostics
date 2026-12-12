@@ -84,7 +84,7 @@ export const ReferralsCommissionsView: React.FC = () => {
   const [busyReferral, setBusyReferral] = useState<string | null>(null);
   const [settleReferralId, setSettleReferralId] = useState<string | null>(null);
   const [settleMethod, setSettleMethod] = useState<
-    'paystack' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel'
+    'paystack' | 'hubtel' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel'
   >('cash');
   const [settleReference, setSettleReference] = useState('');
   const [settling, setSettling] = useState(false);
@@ -374,8 +374,8 @@ export const ReferralsCommissionsView: React.FC = () => {
   const submitSettlement = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!settleReferral) return;
-    if (settleMethod !== 'cash' && settleReference.trim().length < 3) {
-      setError('Enter the Paystack, mobile-money or bank transfer reference.');
+    if (!['cash', 'hubtel'].includes(settleMethod) && settleReference.trim().length < 3) {
+      setError('Enter the Paystack, Hubtel, mobile-money or bank transfer reference.');
       return;
     }
     setSettling(true);
@@ -1152,6 +1152,7 @@ export const ReferralsCommissionsView: React.FC = () => {
                   <option value="momo_telecel">Telecel Cash</option>
                   <option value="bank_transfer">Bank transfer</option>
                   <option value="paystack">Paystack transfer</option>
+                  <option value="hubtel">Hubtel</option>
                 </select>
               </div>
 
@@ -1159,6 +1160,8 @@ export const ReferralsCommissionsView: React.FC = () => {
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   {settleMethod === 'cash'
                     ? 'Reference (optional)'
+                    : settleMethod === 'hubtel'
+                    ? 'Client reference (optional)'
                     : 'Payment reference'}
                 </label>
                 <input
@@ -1167,13 +1170,22 @@ export const ReferralsCommissionsView: React.FC = () => {
                   placeholder={
                     settleMethod === 'cash'
                       ? 'Cash voucher / receipt number'
+                      : settleMethod === 'hubtel'
+                      ? 'Optional note; Hubtel reference is generated'
                       : 'Mobile-money, bank or Paystack reference'
                   }
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900"
                 />
-                {settleMethod !== 'cash' && (
+                {settleMethod !== 'cash' && settleMethod !== 'hubtel' && (
                   <p className="mt-1 text-[10px] text-slate-500">
                     The reference is stored with the commission payout for reconciliation.
+                  </p>
+                )}
+                {settleMethod === 'hubtel' && (
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    {currentTenant.hubtelConfigured
+                      ? "Hubtel disburses directly to the clinician's payout account. The gateway reference is stored automatically."
+                      : 'Hubtel is not configured for this facility. Add the Hubtel API ID, API key and disbursement account in Facility Settings first.'}
                   </p>
                 )}
               </div>

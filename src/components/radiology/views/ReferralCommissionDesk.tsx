@@ -85,7 +85,7 @@ export const ReferralCommissionDesk: React.FC = () => {
   const [dateTo, setDateTo] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [settleId, setSettleId] = useState<string | null>(null);
-  const [method, setMethod] = useState<'paystack' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel'>(
+  const [method, setMethod] = useState<'paystack' | 'hubtel' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel'>(
     'paystack'
   );
   const [reference, setReference] = useState('');
@@ -299,8 +299,8 @@ export const ReferralCommissionDesk: React.FC = () => {
   const submitSettlement = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selected) return;
-    if (method !== 'cash' && reference.trim().length < 3) {
-      setError('Enter the Paystack, bank or mobile-money transfer reference.');
+    if (method !== 'cash' && method !== 'hubtel' && reference.trim().length < 3) {
+      setError('Enter the Paystack, Hubtel, bank or mobile-money transfer reference.');
       return;
     }
     setSettling(true);
@@ -821,6 +821,7 @@ export const ReferralCommissionDesk: React.FC = () => {
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 <option value="paystack">Paystack transfer</option>
+                <option value="hubtel">Hubtel</option>
                 <option value="bank_transfer">Bank transfer</option>
                 <option value="momo_mtn">MTN Mobile Money</option>
                 <option value="momo_telecel">Telecel Cash</option>
@@ -830,17 +831,34 @@ export const ReferralCommissionDesk: React.FC = () => {
 
             <div>
               <label className="mb-1.5 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                {method === 'cash' ? 'Reference (optional)' : 'Transfer / payment reference'}
+                {method === 'cash'
+                  ? 'Reference (optional)'
+                  : method === 'hubtel'
+                  ? 'Client reference (optional)'
+                  : 'Transfer / payment reference'}
               </label>
               <input
                 value={reference}
                 onChange={(event) => setReference(event.target.value)}
-                placeholder={method === 'paystack' ? 'e.g. PSK-TRF-884210' : 'Enter transfer reference'}
+                placeholder={
+                  method === 'paystack'
+                    ? 'e.g. PSK-TRF-884210'
+                    : method === 'hubtel'
+                    ? 'Optional note; Hubtel reference is generated'
+                    : 'Enter transfer reference'
+                }
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               />
               {method === 'paystack' && (
                 <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
                   Initiate the transfer in Paystack, then record the transfer reference here for audit.
+                </p>
+              )}
+              {method === 'hubtel' && (
+                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                  {currentTenant.hubtelConfigured
+                    ? "Hubtel disburses directly to the clinician's payout account. The gateway reference is stored automatically."
+                    : 'Hubtel is not configured for this facility. Add the Hubtel API ID, API key and disbursement account in Facility Settings first.'}
                 </p>
               )}
             </div>
