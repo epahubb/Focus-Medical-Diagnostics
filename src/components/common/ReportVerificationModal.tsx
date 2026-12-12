@@ -79,7 +79,7 @@ export const ReportVerificationModal: React.FC<ReportVerificationModalProps> = (
   const runVerification = async (rawCode: string) => {
     const clean = rawCode.trim();
     if (!clean) {
-      setErrorMsg('Enter a Verification Code, Order #, Accession #, Sample Barcode, Rx #, or Receipt #.');
+      setErrorMsg('Enter the verification code printed on the document.');
       return;
     }
     setLoading(true);
@@ -146,7 +146,7 @@ export const ReportVerificationModal: React.FC<ReportVerificationModalProps> = (
         <div className="p-5 sm:p-6 space-y-5 text-xs">
           <form onSubmit={handleSubmit} className="space-y-2.5">
             <label className="block font-bold text-[#022759]">
-              Verification Code, Lab Order #, Radiology Accession #, Sample Barcode, Rx # or Receipt #
+              Verification code printed on the document
             </label>
             <div className="flex flex-col sm:flex-row gap-2">
               <div className="relative flex-1">
@@ -154,7 +154,7 @@ export const ReportVerificationModal: React.FC<ReportVerificationModalProps> = (
                 <input
                   value={codeInput}
                   onChange={(e) => setCodeInput(e.target.value)}
-                  placeholder="Enter the verification code shown on the report or receipt"
+                  placeholder="e.g. TCV-RAD-7H4K2M9Q1W8E5R3T6Y2U"
                   className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-300 font-mono text-xs text-slate-900 focus:outline-none focus:border-[#022759]"
                 />
               </div>
