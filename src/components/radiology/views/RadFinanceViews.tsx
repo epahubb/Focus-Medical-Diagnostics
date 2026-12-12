@@ -123,6 +123,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('all');
   const [invoiceDateFrom, setInvoiceDateFrom] = useState('');
   const [invoiceDateTo, setInvoiceDateTo] = useState('');
+  const [invoiceCreatorFilter, setInvoiceCreatorFilter] = useState('all');
   const [receiptSearch, setReceiptSearch] = useState('');
   const [receiptChannelFilter, setReceiptChannelFilter] = useState('all');
   const [receiptDateFrom, setReceiptDateFrom] = useState('');
@@ -166,11 +167,24 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
 
   const q = searchQuery.toLowerCase();
   const invoiceSearchText = invoiceSearch.trim().toLowerCase();
+  const invoiceCreatorOptions = Array.from(
+    diagnosticInvoices.reduce((map, invoice) => {
+      if (invoice.createdByUserId) {
+        map.set(invoice.createdByUserId, invoice.createdByName || invoice.createdByUserId);
+      } else {
+        map.set('__legacy__', 'Legacy / unassigned');
+      }
+      return map;
+    }, new Map<string, string>())
+  )
+    .map(([value, label]) => ({ value, label }))
+    .sort((a, b) => a.label.localeCompare(b.label));
   const filteredInvoices = diagnosticInvoices.filter((inv) => {
     const matchGlobal =
       !q ||
       inv.invoiceNumber.toLowerCase().includes(q) ||
       inv.patientName.toLowerCase().includes(q) ||
+      (inv.createdByName || '').toLowerCase().includes(q) ||
       inv.items.some((i) => i.description.toLowerCase().includes(q));
     const haystack = [
       inv.invoiceNumber,
@@ -179,28 +193,42 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
       inv.total.toFixed(2),
       inv.amountPaid.toFixed(2),
       inv.balance.toFixed(2),
+      inv.createdByName || '',
+      inv.createdByRole || '',
       ...inv.items.map((i) => i.description)
     ]
       .join(' ')
       .toLowerCase();
     const matchSearch = !invoiceSearchText || haystack.includes(invoiceSearchText);
     const matchStatus = invoiceStatusFilter === 'all' || inv.status === invoiceStatusFilter;
+    const matchCreator =
+      invoiceCreatorFilter === 'all' ||
+      (invoiceCreatorFilter === '__legacy__'
+        ? !inv.createdByUserId
+        : inv.createdByUserId === invoiceCreatorFilter);
     const createdMs = new Date(inv.createdAt).getTime();
     const fromMs = invoiceDateFrom ? new Date(`${invoiceDateFrom}T00:00:00`).getTime() : null;
     const toMs = invoiceDateTo ? new Date(`${invoiceDateTo}T23:59:59.999`).getTime() : null;
     const matchDate =
       (fromMs === null || createdMs >= fromMs) && (toMs === null || createdMs <= toMs);
-    return matchGlobal && matchSearch && matchStatus && matchDate;
+    return matchGlobal && matchSearch && matchStatus && matchCreator && matchDate;
   });
 
   const invoiceDateFilterActive = Boolean(invoiceDateFrom || invoiceDateTo);
+  const filteredOutstanding = filteredInvoices.reduce(
+    (sum, invoice) => sum + Number(invoice.balance || 0),
+    0
+  );
+  const filteredUnpaidCount = filteredInvoices.filter(
+    (invoice) => invoice.status === 'unpaid'
+  ).length;
+  const filteredPartialCount = filteredInvoices.filter(
+    (invoice) => invoice.status === 'partial'
+  ).length;
   const todayKey = new Date().toISOString().slice(0, 10);
   const invoicesToday = diagnosticInvoices.filter(
     (invoice) => invoice.createdAt.slice(0, 10) === todayKey
   ).length;
-  const receiptsToday = diagnosticInvoices
-    .flatMap((invoice) => invoice.payments || [])
-    .filter((payment) => payment.paidAt.slice(0, 10) === todayKey);
   const filteredInvoiceIds = new Set(filteredInvoices.map((invoice) => invoice.id));
   const linkedReferrals = physicianReferrals.filter(
     (referral) =>
@@ -477,13 +505,13 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
           cards={[
             {
               label: 'Invoices',
-              value: diagnosticInvoices.length,
-              hint: `${invoicesToday} created today · ${receiptsToday.length} receipt(s) today · ${filteredInvoices.length} in view`,
+              value: filteredInvoices.length,
+              hint: `${invoicesToday} created today · ${filteredInvoices.length} of ${diagnosticInvoices.length} in view`,
               tone: 'neutral'
             },
-            { label: 'Unpaid', value: diagnosticInvoices.filter((inv) => inv.status === 'unpaid').length, hint: 'No payment received', tone: 'warning' },
-            { label: 'Partially paid', value: diagnosticInvoices.filter((inv) => inv.status === 'partial').length, hint: 'Balance remaining', tone: 'info' },
-            { label: 'Outstanding', value: `${currency} ${totalOutstanding.toFixed(2)}`, hint: scopeToCurrentUser ? 'Across invoices you created' : 'Across all diagnostic invoices', tone: 'danger' },
+            { label: 'Unpaid', value: filteredUnpaidCount, hint: `${filteredInvoices.length} invoice(s) in view`, tone: 'warning' },
+            { label: 'Partially paid', value: filteredPartialCount, hint: `${filteredInvoices.length} invoice(s) in view`, tone: 'info' },
+            { label: 'Outstanding', value: `${currency} ${filteredOutstanding.toFixed(2)}`, hint: scopeToCurrentUser ? 'Across invoices you created in view' : 'Across invoices in view', tone: 'danger' },
             ...(invoiceDateFilterActive && canViewCommission
               ? [
                   {
@@ -513,14 +541,27 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
                 { value: 'paid', label: 'Paid' }
               ],
               onChange: setInvoiceStatusFilter
+            },
+            {
+              key: 'creator',
+              label: 'Recorded by',
+              value: invoiceCreatorFilter,
+              options: [
+                { value: 'all', label: 'All recorders' },
+                ...invoiceCreatorOptions
+              ],
+              onChange: setInvoiceCreatorFilter
             }
           ]}
           resultCount={filteredInvoices.length}
           resultLabel="invoice"
-          extraActive={Boolean(invoiceDateFrom || invoiceDateTo)}
+          extraActive={Boolean(
+            invoiceDateFrom || invoiceDateTo || invoiceCreatorFilter !== 'all'
+          )}
           onClear={() => {
             setInvoiceSearch('');
             setInvoiceStatusFilter('all');
+            setInvoiceCreatorFilter('all');
             setInvoiceDateFrom('');
             setInvoiceDateTo('');
           }}
@@ -558,6 +599,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
                 <tr>
                   <th className="py-2.5 px-4 font-semibold">Invoice #</th>
                   <th className="py-2.5 px-4 font-semibold">Patient</th>
+                  <th className="py-2.5 px-4 font-semibold">Recorded by</th>
                   <th className="py-2.5 px-4 font-semibold">Invoice date</th>
                   <th className="py-2.5 px-4 font-semibold">Service date/time</th>
                   <th className="py-2.5 px-4 font-semibold">Payment date/time</th>
@@ -572,7 +614,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
               <tbody className="divide-y divide-slate-100">
                 {filteredInvoices.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="py-10 text-center text-slate-400">
+                    <td colSpan={12} className="py-10 text-center text-slate-400">
                       {diagnosticInvoices.length === 0
                         ? scopeToCurrentUser
                           ? 'You have not created any invoices yet.'
@@ -585,6 +627,16 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
                     <tr key={inv.id} className="hover:bg-slate-50/60">
                       <td className="py-3 px-4 font-mono font-semibold text-slate-800">{inv.invoiceNumber}</td>
                       <td className="py-3 px-4 font-semibold text-slate-900">{inv.patientName}</td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-700">
+                          {inv.createdByName || 'Legacy record'}
+                        </div>
+                        {inv.createdByRole && (
+                          <div className="text-[10px] capitalize text-slate-400">
+                            {inv.createdByRole.replace(/_/g, ' ')}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-3 px-4 font-mono text-[11px] text-slate-600" title={new Date(inv.createdAt).toLocaleString()}>
                         {new Date(inv.createdAt).toLocaleDateString()}
                       </td>
