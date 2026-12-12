@@ -8516,7 +8516,7 @@ apiRouter.post('/lab-orders', async (req: Request, res: Response) => {
         }
       });
 
-    res.status(201).json({ ok: true });
+    res.status(201).json({ ok: true, verificationCode: vCode, securityHash: secHash });
   } catch (err) {
     handleRouteError(res, 'save lab order', err);
   }
@@ -8652,7 +8652,7 @@ apiRouter.put('/lab-orders/:id', async (req: Request, res: Response) => {
         actorName: authUser.name
       });
     }
-    res.json({ ok: true });
+    res.json({ ok: true, verificationCode: vCode, securityHash: secHash });
   } catch (err) {
     handleRouteError(res, 'update lab order', err);
   }
@@ -8983,7 +8983,7 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
       actorRole: authUser.designation || authUser.role
     });
 
-    res.status(201).json({ ok: true });
+    res.status(201).json({ ok: true, verificationCode: vCode, securityHash: secHash });
   } catch (err) {
     handleRouteError(res, 'save radiology order', err);
   }
@@ -9302,7 +9302,7 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
         completeUserIds: o.status === 'acquired' ? undefined : [authUser.id]
       });
     }
-    res.json({ ok: true });
+    res.json({ ok: true, verificationCode: vCode, securityHash: secHash });
   } catch (err) {
     handleRouteError(res, 'update radiology order', err);
   }
@@ -10006,7 +10006,7 @@ apiRouter.post('/prescriptions', async (req: Request, res: Response) => {
         }
       });
 
-    res.status(201).json({ ok: true });
+    res.status(201).json({ ok: true, verificationCode: vCode, securityHash: secHash });
   } catch (err) {
     handleRouteError(res, 'save prescription', err);
   }
@@ -10093,7 +10093,7 @@ apiRouter.put('/prescriptions/:id', async (req: Request, res: Response) => {
       })
       .where(and(eq(prescriptions.id, id), eq(prescriptions.tenantId, existing[0].tenantId)));
 
-    res.json({ ok: true });
+    res.json({ ok: true, verificationCode: vCode, securityHash: secHash });
   } catch (err) {
     handleRouteError(res, 'update prescription', err);
   }

@@ -32,34 +32,25 @@ export function buildReportVerificationCode(prefix: 'LAB' | 'RAD' | 'RX' | 'RCP'
   return `TCV-${prefix}-${cleanRef}-${check}`;
 }
 
-function encodeBase64Url(input: string): string {
-  const bytes = new TextEncoder().encode(input);
-  let binary = '';
-  bytes.forEach((byte) => {
-    binary += String.fromCharCode(byte);
-  });
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
+/**
+ * Builds the URL encoded in a report/receipt QR code.
+ *
+ * Only the verification code is placed in the QR. An earlier version appended
+ * a base64 copy of patient/encounter details, which made the printed QR very
+ * dense (hard to scan at A4 size) and exposed patient contact data to any QR
+ * reader. The verification endpoint already looks up the authoritative record,
+ * so the code alone is sufficient.
+ */
 export function buildReportVerificationUrl(
   verificationCode: string,
-  details?: Record<string, string | number | null | undefined>
+  _details?: Record<string, string | number | null | undefined>
 ): string {
   const safeCode = encodeURIComponent(verificationCode.trim());
-  let dataParam = '';
-  if (details) {
-    const compactEntries = Object.entries(details).filter(
-      ([, value]) => value !== undefined && value !== null && `${value}`.trim() !== ''
-    );
-    if (compactEntries.length > 0) {
-      dataParam = `&d=${encodeBase64Url(JSON.stringify(Object.fromEntries(compactEntries)))}`;
-    }
-  }
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
       : 'https://fmdghana.com';
-  return `${origin}/?verify=${safeCode}${dataParam}`;
+  return `${origin}/?verify=${safeCode}`;
 }
 
 export function resolveStaffProfile(

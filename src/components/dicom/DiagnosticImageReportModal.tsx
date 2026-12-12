@@ -33,7 +33,6 @@ import { ReportVerificationModal } from '../common/ReportVerificationModal';
 import { MedicalReportPrintModal } from '../common/MedicalReportPrintModal';
 import { ExternalDocumentPreview } from '../common/ExternalDocumentPreview';
 import {
-  buildReportVerificationCode,
   buildReportVerificationUrl,
   getFacilityReportHeader,
   radiologyReporterRoleLabel,
@@ -88,24 +87,14 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     [order.findings, order.clinicalHistory, order.technique]
   );
 
-  const verificationCode = useMemo(
-    () =>
-      order.verificationCode ||
-      buildReportVerificationCode('RAD', order.accessionNumber, header.code),
-    [order.verificationCode, order.accessionNumber, header.code]
-  );
+  // The server issues the authoritative verification code. Never fabricate a
+  // local code: the printed QR must resolve to the stored report.
+  const verificationCode = order.verificationCode || '';
 
-  const verificationUrl = useMemo(() => {
-    const details: Record<string, string> = {};
-    if (patient?.phone) details.phone = patient.phone;
-    const delivered = order.releasedAt || order.verifiedAt || order.reportedAt;
-    if (delivered) details.deliveredAt = delivered;
-    details.modality = order.modality;
-    details.examinationDate = order.acquiredAt || order.scheduledDate;
-    if (order.priority) details.priority = order.priority;
-    if (order.laterality) details.laterality = order.laterality;
-    return buildReportVerificationUrl(verificationCode, details);
-  }, [verificationCode, patient, order]);
+  const verificationUrl = useMemo(
+    () => (verificationCode ? buildReportVerificationUrl(verificationCode) : ''),
+    [verificationCode]
+  );
 
   const radiologist = useMemo(() => {
     const hint = order.verifiedBy || order.reportedBy || 'Consultant Radiologist';
@@ -239,10 +228,12 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
       : `<div class="foot">Confidential clinical record · authorised recipients only · electronically verified</div>`;
 
     let qrSvg = '';
-    try {
-      qrSvg = await QRCode.toString(verificationUrl, { type: 'svg', margin: 1, width: 96 });
-    } catch {
-      qrSvg = '';
+    if (verificationUrl) {
+      try {
+        qrSvg = await QRCode.toString(verificationUrl, { type: 'svg', margin: 4, width: 128 });
+      } catch {
+        qrSvg = '';
+      }
     }
 
     const html = `<!DOCTYPE html>
@@ -310,9 +301,13 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
 
   <div class="footer">
     <div class="qr">
-      ${qrSvg || `<div style="font-family:monospace;font-size:10px;">${verificationCode}</div>`}
-      <div class="qr-label">Scan to verify · details embedded</div>
-      <div style="font-family:monospace;font-size:8px;color:#64748b;">${verificationCode}</div>
+      ${
+        verificationCode
+          ? `${qrSvg}
+      <div class="qr-label">Scan to verify authenticity</div>
+      <div style="font-family:monospace;font-size:8px;color:#64748b;">${verificationCode}</div>`
+          : `<div class="qr-label">Verification QR is issued after the report is signed</div>`
+      }
     </div>
     <div class="sig">
       <div class="sig-role">${radiologist.roleLabel}</div>
@@ -718,13 +713,21 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
           {/* Reporting radiologist signature and QR verification */}
           <div className="mt-2 grid grid-cols-1 items-end gap-4 border-t-2 border-[#0f2744] pt-4 sm:grid-cols-[auto_1fr]">
             <div className="order-2 flex flex-col items-start sm:order-1">
-              <div className="rounded border border-slate-200 bg-white p-1">
-                <QrCodeSvg value={verificationUrl} size={84} />
-              </div>
-              <div className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
-                Scan to verify · details embedded
-              </div>
-              <div className="font-mono text-[8px] text-slate-500">{verificationCode}</div>
+              {verificationCode ? (
+                <>
+                  <div className="rounded border border-slate-200 bg-white p-1">
+                    <QrCodeSvg value={verificationUrl} size={108} />
+                  </div>
+                  <div className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                    Scan to verify authenticity
+                  </div>
+                  <div className="font-mono text-[8px] text-slate-500">{verificationCode}</div>
+                </>
+              ) : (
+                <div className="rounded border border-dashed border-slate-300 p-3 text-[8px] font-semibold uppercase tracking-[0.1em] text-slate-400">
+                  Verification QR is issued after the report is signed
+                </div>
+              )}
             </div>
 
             <div className="order-1 text-left sm:order-2 sm:text-right">

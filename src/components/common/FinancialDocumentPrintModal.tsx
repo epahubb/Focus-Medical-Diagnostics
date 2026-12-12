@@ -59,11 +59,14 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
     ? receipt?.receiptNumber || invoice.invoiceNumber
     : invoice.invoiceNumber;
   const issuedAt = isReceipt ? receipt?.paidAt || invoice.createdAt : invoice.createdAt;
+  // Receipt and invoice codes are supported by the public verification
+  // endpoint both as stored codes and as deterministic legacy codes derived
+  // from the document number. Prefer the stored code when it exists.
   const verificationCode = isReceipt
     ? receipt?.verificationCode ||
       buildReportVerificationCode('RCP', receipt?.receiptNumber || documentNumber, header.code)
     : buildReportVerificationCode('INV', invoice.invoiceNumber, header.code);
-  const verificationUrl = buildReportVerificationUrl(verificationCode);
+  const verificationUrl = verificationCode ? buildReportVerificationUrl(verificationCode) : '';
   const status = statusLabel(invoice.status);
   const paidAmount = isReceipt ? receipt?.amount || 0 : invoice.amountPaid;
   const patientName = fullName(patient) || invoice.patientName;
@@ -393,8 +396,9 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                       </div>
                     </section>
 
+                    {verificationCode && (
                     <section className="mt-2 flex items-center gap-2 rounded border border-slate-100 bg-white p-2">
-                      <QrCodeSvg value={qrPayload} size={52} errorCorrectionLevel="M" />
+                      <QrCodeSvg value={qrPayload} size={64} errorCorrectionLevel="M" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1 text-[7px] font-black uppercase tracking-wide text-slate-700">
                           <ShieldCheck className="h-2.5 w-2.5 shrink-0 text-[#1B6FD1]" />
@@ -408,6 +412,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                         </p>
                       </div>
                     </section>
+                    )}
 
                     <div className="mt-auto border-t border-slate-400 pt-1 text-right">
                       <div className="text-[7.5px] font-black text-slate-800">
@@ -588,8 +593,9 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                 )}
 
                 <footer className="mt-4 flex items-end justify-between gap-4 border-t border-slate-200 pt-3">
+                  {verificationCode && (
                   <div className="flex items-center gap-2.5 rounded border border-slate-100 bg-white p-2">
-                    <QrCodeSvg value={qrPayload} size={62} errorCorrectionLevel="M" />
+                    <QrCodeSvg value={qrPayload} size={72} errorCorrectionLevel="M" />
                     <div className="max-w-[54mm]">
                       <div className="flex items-center gap-1 text-[8px] font-black uppercase tracking-wide text-slate-700">
                         <ShieldCheck className="h-2.5 w-2.5 text-[#1B6FD1]" />
@@ -604,6 +610,7 @@ export const FinancialDocumentPrintModal: React.FC<FinancialDocumentPrintModalPr
                       </p>
                     </div>
                   </div>
+                  )}
                   <div className="min-w-[42mm] text-right">
                     <div className="border-t border-slate-400 pt-1">
                       <div className="text-[8px] font-black text-slate-800">Authorized Officer</div>

@@ -42,7 +42,6 @@ import {
   MessagingSettingsInput
 } from '../types';
 import {
-  buildReportVerificationCode,
   computeDeterministicHexDigest,
   resolveStaffProfile
 } from '../utils/reportSecurity';
@@ -3139,14 +3138,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString()
     };
     setLabOrders(prev => [newOrder, ...prev]);
-    void apiRequest('/api/lab-orders', 'POST', newOrder);
+    void apiRequestWithResult<{ verificationCode?: string; securityHash?: string }>(
+      '/api/lab-orders',
+      'POST',
+      newOrder
+    ).then((result) => {
+      if (!result.ok || !result.data?.verificationCode) return;
+      setLabOrders(prev =>
+        prev.map(order =>
+          order.id === newOrder.id
+            ? {
+                ...order,
+                verificationCode: result.data!.verificationCode,
+                securityHash: result.data!.securityHash ?? order.securityHash
+              }
+            : order
+        )
+      );
+    });
     logAudit('Create Laboratory Requisition', 'Laboratory', `Created lab order ${orderNum} with barcode ${barcode}`);
     return newOrder;
   };
 
   const updateLabOrder = (updated: LabOrder) => {
     setLabOrders(prev => prev.map(o => o.id === updated.id ? updated : o));
-    void apiRequest(`/api/lab-orders/${updated.id}`, 'PUT', updated);
+    void apiRequestWithResult<{ verificationCode?: string; securityHash?: string }>(
+      `/api/lab-orders/${updated.id}`,
+      'PUT',
+      updated
+    ).then((result) => {
+      if (!result.ok || !result.data?.verificationCode) return;
+      setLabOrders(prev =>
+        prev.map(order =>
+          order.id === updated.id
+            ? {
+                ...order,
+                verificationCode: result.data!.verificationCode,
+                securityHash: result.data!.securityHash ?? order.securityHash
+              }
+            : order
+        )
+      );
+    });
     logAudit('Update Lab Results', 'Laboratory', `Saved test results for ${updated.orderNumber}`);
   };
 
@@ -3158,12 +3191,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const verifierProfile = resolveStaffProfile(verifier, staffPool, tenant.id, ['lab_scientist', 'org_admin']);
     const performerName = existingOrder?.performedBy || existingOrder?.collectedBy || verifier;
     const performerProfile = resolveStaffProfile(performerName, staffPool, tenant.id, ['lab_scientist']);
-    const verificationCode =
-      existingOrder?.verificationCode ||
-      buildReportVerificationCode('LAB', existingOrder?.orderNumber || orderId, tenant.code);
-    const securityHash = computeDeterministicHexDigest(
-      `LAB|${tenant.id}|${existingOrder?.orderNumber || orderId}|${verifier}|${verifiedAt}`
-    );
+    const verificationCode = existingOrder?.verificationCode || '';
+    const securityHash =
+      existingOrder?.securityHash ||
+      computeDeterministicHexDigest(
+        `LAB|${tenant.id}|${existingOrder?.orderNumber || orderId}|${verifier}|${verifiedAt}`
+      );
 
     if (existingOrder) {
       const updated: LabOrder = {
@@ -3179,7 +3212,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         verificationCode,
         securityHash
       };
-      void apiRequest(`/api/lab-orders/${orderId}`, 'PUT', updated);
+      void apiRequestWithResult<{ verificationCode?: string; securityHash?: string }>(
+        `/api/lab-orders/${orderId}`,
+        'PUT',
+        updated
+      ).then((result) => {
+        if (!result.ok || !result.data?.verificationCode) return;
+        const serverCode = result.data.verificationCode;
+        setLabOrders(prev =>
+          prev.map(order =>
+            order.id === orderId
+              ? {
+                  ...order,
+                  verificationCode: serverCode,
+                  securityHash: result.data!.securityHash ?? order.securityHash
+                }
+              : order
+          )
+        );
+        if (!verificationCode && existingOrder) {
+          const patient = patients.find(p => p.id === existingOrder.patientId);
+          if (patient) {
+            sendNotification(
+              'sms',
+              patient.phone,
+              'Laboratory Results Ready',
+              `Dear ${patient.firstName}, your laboratory diagnostic report ${existingOrder.orderNumber} is certified and available. Verify code: ${serverCode}.`
+            );
+          }
+        }
+      });
     }
     setLabOrders(prev => prev.map(o => {
       if (o.id !== orderId) return o;
@@ -3197,7 +3259,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         securityHash
       };
       const patient = patients.find(p => p.id === o.patientId);
-      if (patient) {
+      if (patient && verificationCode) {
         sendNotification('sms', patient.phone, 'Laboratory Results Ready', `Dear ${patient.firstName}, your laboratory diagnostic report ${o.orderNumber} is certified and available. Verify code: ${verificationCode}.`);
       }
       return updated;
@@ -3304,14 +3366,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString()
     };
     setRadiologyOrders(prev => [newOrder, ...prev]);
-    void apiRequest('/api/radiology-orders', 'POST', newOrder);
+    void apiRequestWithResult<{ verificationCode?: string; securityHash?: string }>(
+      '/api/radiology-orders',
+      'POST',
+      newOrder
+    ).then((result) => {
+      if (!result.ok || !result.data?.verificationCode) return;
+      setRadiologyOrders(prev =>
+        prev.map(order =>
+          order.id === newOrder.id
+            ? {
+                ...order,
+                verificationCode: result.data!.verificationCode,
+                securityHash: result.data!.securityHash ?? order.securityHash
+              }
+            : order
+        )
+      );
+    });
     logAudit('Schedule Imaging Study', 'Radiology', `Created imaging requisition ${accNumber} (${data.examName})`);
     return newOrder;
   };
 
   const updateRadiologyOrder = (updated: RadiologyOrder) => {
     setRadiologyOrders(prev => prev.map(o => o.id === updated.id ? updated : o));
-    void apiRequest(`/api/radiology-orders/${updated.id}`, 'PUT', updated);
+    void apiRequestWithResult<{ verificationCode?: string; securityHash?: string }>(
+      `/api/radiology-orders/${updated.id}`,
+      'PUT',
+      updated
+    ).then((result) => {
+      if (!result.ok || !result.data?.verificationCode) return;
+      setRadiologyOrders(prev =>
+        prev.map(order =>
+          order.id === updated.id
+            ? {
+                ...order,
+                verificationCode: result.data!.verificationCode,
+                securityHash: result.data!.securityHash ?? order.securityHash
+              }
+            : order
+        )
+      );
+    });
     logAudit('Update Radiology Study', 'Radiology', `Updated examination report for ${updated.accessionNumber}`);
   };
 
@@ -3406,12 +3502,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       tenant.id,
       ['radiologist']
     );
-    const verificationCode =
-      existingOrder?.verificationCode ||
-      buildReportVerificationCode('RAD', existingOrder?.accessionNumber || orderId, tenant.code);
-    const securityHash = computeDeterministicHexDigest(
-      `RAD|${tenant.id}|${existingOrder?.accessionNumber || orderId}|${radiologist}|${now}`
-    );
+    // Never invent a verification code on the client: the server issues and
+    // stores the authoritative code, and the QR must point at that exact code.
+    const verificationCode = existingOrder?.verificationCode || '';
+    const securityHash =
+      existingOrder?.securityHash ||
+      computeDeterministicHexDigest(
+        `RAD|${tenant.id}|${existingOrder?.accessionNumber || orderId}|${radiologist}|${now}`
+      );
 
     if (existingOrder) {
       const existingVersions = existingOrder.reportVersions || [];
@@ -3457,7 +3555,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         ]
       };
-      void apiRequest(`/api/radiology-orders/${orderId}`, 'PUT', updatedOrder);
+      void apiRequestWithResult<{ verificationCode?: string; securityHash?: string }>(
+        `/api/radiology-orders/${orderId}`,
+        'PUT',
+        updatedOrder
+      ).then((result) => {
+        if (!result.ok || !result.data?.verificationCode) return;
+        const serverCode = result.data.verificationCode;
+        setRadiologyOrders(prev =>
+          prev.map(order =>
+            order.id === orderId
+              ? {
+                  ...order,
+                  verificationCode: serverCode,
+                  securityHash: result.data!.securityHash ?? order.securityHash
+                }
+              : order
+          )
+        );
+        if (!verificationCode && existingOrder) {
+          const patient = patients.find(p => p.id === existingOrder.patientId);
+          if (patient) {
+            sendNotification(
+              'sms',
+              patient.phone,
+              options?.isCriticalFinding ? 'URGENT Radiology Critical Alert' : 'Radiology Report Certified',
+              options?.isCriticalFinding
+                ? `CRITICAL FINDING ALERT: Study ${existingOrder.accessionNumber} for ${patient.firstName} ${patient.lastName} verified by ${radiologist}. Referring clinician ${existingOrder.referringDoctor} notified immediately.`
+                : `Dear ${patient.firstName}, your imaging study ${existingOrder.accessionNumber} has been verified by the radiologist. Verify code: ${serverCode}.`
+            );
+          }
+        }
+      });
     }
     setRadiologyOrders(prev => prev.map(o => {
       if (o.id !== orderId) return o;
@@ -3505,7 +3634,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ]
       };
       const patient = patients.find(p => p.id === o.patientId);
-      if (patient) {
+      if (patient && verificationCode) {
         sendNotification(
           'sms',
           patient.phone,
@@ -3599,8 +3728,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addPrescription = (data: { patientId: string; doctorName: string; diagnosis: string; items: any[]; notes?: string; attachmentName?: string; prescriptionFormDataUrl?: string }): Prescription => {
     const rxNumber = `RX-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const verificationCode = buildReportVerificationCode('RX', rxNumber, currentTenant.code);
-    const securityHash = computeDeterministicHexDigest(`RX|${currentTenant.id}|${rxNumber}|${data.patientId}`);
+    // The server issues the verification code and signs the prescription.
+    const verificationCode = '';
+    const securityHash = '';
     const newRx: Prescription = {
       id: `rx-${Date.now()}`,
       tenantId: currentTenant.id,
@@ -3624,7 +3754,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString()
     };
     setPrescriptions(prev => [newRx, ...prev]);
-    void apiRequest('/api/prescriptions', 'POST', newRx);
+    void apiRequestWithResult<{ verificationCode?: string; securityHash?: string }>(
+      '/api/prescriptions',
+      'POST',
+      newRx
+    ).then((result) => {
+      if (!result.ok || !result.data?.verificationCode) return;
+      setPrescriptions(prev =>
+        prev.map(rx =>
+          rx.id === newRx.id
+            ? {
+                ...rx,
+                verificationCode: result.data!.verificationCode,
+                securityHash: result.data!.securityHash ?? rx.securityHash
+              }
+            : rx
+        )
+      );
+    });
     logAudit('Register Prescription', 'Pharmacy', `Registered prescription ${rxNumber} for patient`);
     return newRx;
   };
@@ -3635,24 +3782,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const tenant = tenants.find((t) => t.id === (existingRx?.tenantId || currentTenant.id)) || currentTenant;
     const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
     const verifierProfile = resolveStaffProfile(verifierName, staffPool, tenant.id, ['pharmacist', 'org_admin']);
-    const verificationCode =
-      existingRx?.verificationCode ||
-      buildReportVerificationCode('RX', existingRx?.rxNumber || rxId, tenant.code);
-    const securityHash = computeDeterministicHexDigest(
-      `RX|${tenant.id}|${existingRx?.rxNumber || rxId}|${verifierName}|${verifiedAt}`
-    );
+    const verificationCode = existingRx?.verificationCode || '';
+    const securityHash =
+      existingRx?.securityHash ||
+      computeDeterministicHexDigest(
+        `RX|${tenant.id}|${existingRx?.rxNumber || rxId}|${verifierName}|${verifiedAt}`
+      );
 
     if (existingRx) {
-      void apiRequest(`/api/prescriptions/${rxId}`, 'PUT', {
-        ...existingRx,
-        validationStatus: 'verified',
-        verifiedBy: verifierName,
-        verifiedByLicense: verifierProfile.licenseNumber || authenticatedUser?.licenseNumber || currentUser.licenseNumber,
-        verifiedBySignature: verifierProfile.signatureDataUrl || authenticatedUser?.signatureDataUrl || currentUser.signatureDataUrl,
-        verifiedAt,
-        verificationCode,
-        securityHash,
-        notes: notes !== undefined ? notes : existingRx.notes
+      void apiRequestWithResult<{ verificationCode?: string; securityHash?: string }>(
+        `/api/prescriptions/${rxId}`,
+        'PUT',
+        {
+          ...existingRx,
+          validationStatus: 'verified',
+          verifiedBy: verifierName,
+          verifiedByLicense: verifierProfile.licenseNumber || authenticatedUser?.licenseNumber || currentUser.licenseNumber,
+          verifiedBySignature: verifierProfile.signatureDataUrl || authenticatedUser?.signatureDataUrl || currentUser.signatureDataUrl,
+          verifiedAt,
+          verificationCode,
+          securityHash,
+          notes: notes !== undefined ? notes : existingRx.notes
+        }
+      ).then((result) => {
+        if (!result.ok || !result.data?.verificationCode) return;
+        setPrescriptions(prev =>
+          prev.map(rx =>
+            rx.id === rxId
+              ? {
+                  ...rx,
+                  verificationCode: result.data!.verificationCode,
+                  securityHash: result.data!.securityHash ?? rx.securityHash
+                }
+              : rx
+          )
+        );
       });
     }
     setPrescriptions(prev => prev.map(r => {

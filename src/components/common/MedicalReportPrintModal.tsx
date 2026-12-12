@@ -127,15 +127,6 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     receiptData?.receiptNumber ||
     'DOC-0000';
 
-  const prefix =
-    type === 'lab'
-      ? 'LAB'
-      : type === 'radiology'
-      ? 'RAD'
-      : type === 'pharmacy'
-      ? 'RX'
-      : 'RCP';
-
   const verificationCode = useMemo(() => {
     if (type === 'lab' && labOrder?.verificationCode) return labOrder.verificationCode;
     if (type === 'radiology' && radiologyOrder?.verificationCode) {
@@ -144,40 +135,27 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     if (type === 'pharmacy' && prescription?.verificationCode) {
       return prescription.verificationCode;
     }
-    if (type === 'receipt' && receiptData?.verificationCode) {
-      return receiptData.verificationCode;
+    if (type === 'receipt') {
+      // Receipts support both stored codes and the deterministic legacy code
+      // derived from the receipt number.
+      return (
+        receiptData?.verificationCode ||
+        buildReportVerificationCode(
+          'RCP',
+          receiptData?.receiptNumber || refNumber,
+          header.code
+        )
+      );
     }
-    return buildReportVerificationCode(prefix, refNumber, header.code);
-  }, [type, labOrder, radiologyOrder, prescription, receiptData, prefix, refNumber, header.code]);
+    // Reports must use the server-issued code. Never fabricate one locally:
+    // a QR pointing at a locally invented report code would fail verification.
+    return '';
+  }, [type, labOrder, radiologyOrder, prescription, receiptData, refNumber, header.code]);
 
-  const deliveredAt =
-    type === 'radiology'
-      ? radiologyOrder?.releasedAt || radiologyOrder?.verifiedAt || radiologyOrder?.reportedAt
-      : type === 'lab'
-      ? labOrder?.verifiedAt
-      : type === 'pharmacy'
-      ? prescription?.verifiedAt
-      : receiptData?.paidAt;
-
-  const verificationUrl = useMemo(() => {
-    const details: Record<string, string> = {};
-    if (patient?.phone) details.phone = patient.phone;
-    if (deliveredAt) details.deliveredAt = deliveredAt;
-
-    if (type === 'radiology' && radiologyOrder) {
-      details.modality = radiologyOrder.modality;
-      details.examinationDate = radiologyOrder.acquiredAt || radiologyOrder.scheduledDate;
-      if (radiologyOrder.priority) details.priority = radiologyOrder.priority;
-      if (radiologyOrder.laterality) details.laterality = radiologyOrder.laterality;
-    }
-    if (type === 'lab' && labOrder) {
-      if (labOrder.priority) details.priority = labOrder.priority;
-      if (labOrder.specimenType) details.specimenType = labOrder.specimenType;
-      if (labOrder.collectedAt) details.collectedAt = labOrder.collectedAt;
-      if (labOrder.sampleBarcode) details.specimenBarcode = labOrder.sampleBarcode;
-    }
-    return buildReportVerificationUrl(verificationCode, details);
-  }, [verificationCode, type, patient, radiologyOrder, labOrder, deliveredAt]);
+  const verificationUrl = useMemo(
+    () => (verificationCode ? buildReportVerificationUrl(verificationCode) : ''),
+    [verificationCode]
+  );
 
   const signatory: Signatory = useMemo(() => {
     if (type === 'lab') {
@@ -853,11 +831,19 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             {/* QR verification and reporting clinician */}
             <footer className="mt-8 grid break-inside-avoid grid-cols-1 items-end gap-5 border-t-2 border-[#0f2744] pt-4 sm:grid-cols-[auto_1fr]">
               <div className="order-2 flex flex-col items-start sm:order-1">
-                <QrCodeSvg value={verificationUrl} size={92} />
-                <div className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
-                  Scan to verify · report details embedded
-                </div>
-                <div className="font-mono text-[8px] text-slate-500">{verificationCode}</div>
+                {verificationCode ? (
+                  <>
+                    <QrCodeSvg value={verificationUrl} size={108} />
+                    <div className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                      Scan to verify authenticity
+                    </div>
+                    <div className="font-mono text-[8px] text-slate-500">{verificationCode}</div>
+                  </>
+                ) : (
+                  <div className="rounded-lg border border-dashed border-slate-300 p-3 text-[8px] font-semibold uppercase tracking-[0.1em] text-slate-400">
+                    Verification QR is issued by the server after the document is saved
+                  </div>
+                )}
               </div>
               <div className="order-1 sm:order-2">
                 <SignatureBlock signatory={signatory} />
