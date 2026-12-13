@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Loader2, Wallet, X } from 'lucide-react';
+import { CheckCircle2, Download, Loader2, Search, Wallet, X } from 'lucide-react';
+import { downloadCsv, rowsToCsv } from '../../../utils/tableExport';
 import { PaginatedTableRows } from '../../common/TablePagination';
 import type { PhysicianReferral } from '../../../types';
 
@@ -55,6 +56,15 @@ export const PhysicianCommissionDetailModal: React.FC<
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [search, setSearch] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [moduleFilter, setModuleFilter] = useState<
+    'all' | 'Radiology' | 'Laboratory' | 'Referral'
+  >('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'earned' | 'paid'>(
+    'all'
+  );
 
   const rows = useMemo(
     () =>
@@ -94,6 +104,54 @@ export const PhysicianCommissionDetailModal: React.FC<
       }),
     [referrals]
   );
+
+  const filteredRows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return rows.filter((row) => {
+      const rowDate = row.date.slice(0, 10);
+      if (dateFrom && rowDate < dateFrom) return false;
+      if (dateTo && rowDate > dateTo) return false;
+      if (moduleFilter !== 'all' && row.module !== moduleFilter) return false;
+      if (statusFilter !== 'all' && row.status !== statusFilter) return false;
+      if (!term) return true;
+      return [row.referralNumber, row.procedure, row.patientName, row.module, row.status]
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
+    });
+  }, [rows, search, dateFrom, dateTo, moduleFilter, statusFilter]);
+
+  const filteredCommission = filteredRows.reduce(
+    (sum, row) => sum + row.commission,
+    0
+  );
+
+  const clearFilters = () => {
+    setSearch('');
+    setDateFrom('');
+    setDateTo('');
+    setModuleFilter('all');
+    setStatusFilter('all');
+  };
+
+  const exportRows = () => {
+    downloadCsv(
+      `physician-commission-detail-${physicianName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`,
+      rowsToCsv([
+        ['Date', 'Referral', 'Procedure', 'Patient', 'Module', 'Status', 'Base amount', 'Commission'],
+        ...filteredRows.map((row) => [
+          new Date(row.date).toISOString(),
+          row.referralNumber,
+          row.procedure,
+          row.patientName,
+          row.module,
+          row.status,
+          row.baseAmount.toFixed(2),
+          row.commission.toFixed(2)
+        ])
+      ])
+    );
+  };
 
   const totalCommission = rows.reduce((sum, row) => sum + row.commission, 0);
   const totalProcedures = rows.length;
@@ -222,6 +280,10 @@ export const PhysicianCommissionDetailModal: React.FC<
                     {earnedReferrals.length === 1 ? '' : 's'} ·{' '}
                     {money(currency, outstanding)}
                   </div>
+                  <div className="mt-0.5 text-[10px] text-emerald-700/80">
+                    Pays every outstanding referral for this physician. The table filters only
+                    affect the list below.
+                  </div>
                 </div>
                 <button
                   type="submit"
@@ -283,6 +345,80 @@ export const PhysicianCommissionDetailModal: React.FC<
             </form>
           )}
 
+          <div className="border-b border-slate-100 pb-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[220px] flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search procedure, patient, referral or status"
+                  className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-500">
+                <span>Referral date</span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  max={dateTo || undefined}
+                  onChange={(event) => setDateFrom(event.target.value)}
+                  className="rounded-lg border border-slate-200 px-2 py-1.5 font-mono text-[10px] text-slate-800"
+                />
+                <span>to</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={(event) => setDateTo(event.target.value)}
+                  className="rounded-lg border border-slate-200 px-2 py-1.5 font-mono text-[10px] text-slate-800"
+                />
+              </div>
+              <select
+                value={moduleFilter}
+                onChange={(event) =>
+                  setModuleFilter(event.target.value as typeof moduleFilter)
+                }
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700"
+              >
+                <option value="all">All modules</option>
+                <option value="Radiology">Radiology</option>
+                <option value="Laboratory">Laboratory</option>
+                <option value="Referral">Referral</option>
+              </select>
+              <select
+                value={statusFilter}
+                onChange={(event) =>
+                  setStatusFilter(event.target.value as typeof statusFilter)
+                }
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700"
+              >
+                <option value="all">All commission statuses</option>
+                <option value="pending">Awaiting invoice</option>
+                <option value="earned">Ready to settle</option>
+                <option value="paid">Paid</option>
+              </select>
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={exportRows}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10px] font-bold text-slate-700 hover:border-[#2589FF]"
+              >
+                <Download className="h-3 w-3" /> Export CSV
+              </button>
+            </div>
+            <div className="mt-2 text-[10px] font-semibold text-slate-400">
+              Showing {filteredRows.length} of {rows.length} procedure
+              {rows.length === 1 ? '' : 's'} · {money(currency, filteredCommission)} commission
+            </div>
+          </div>
+
           <div className="overflow-hidden rounded-2xl border border-slate-200">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[980px] text-left text-xs">
@@ -300,7 +436,7 @@ export const PhysicianCommissionDetailModal: React.FC<
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   <PaginatedTableRows
-                    items={rows}
+                    items={filteredRows}
                     colSpan={8}
                     renderRow={(row) => (
                       <tr key={row.id} className="hover:bg-slate-50/70">
@@ -331,14 +467,21 @@ export const PhysicianCommissionDetailModal: React.FC<
                       </tr>
                     )}
                   />
+                  {filteredRows.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="px-4 py-10 text-center text-slate-400">
+                        No procedures match the current filters.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
                 <tfoot className="bg-slate-50 font-bold text-slate-900">
                   <tr>
                     <td colSpan={7} className="px-4 py-3 text-right">
-                      Total commission
+                      Total commission · filtered view
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-emerald-700">
-                      {money(currency, totalCommission)}
+                      {money(currency, filteredCommission)}
                     </td>
                   </tr>
                 </tfoot>
