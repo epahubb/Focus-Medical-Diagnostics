@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock3,
+  Eye,
   Loader2,
   Percent,
   Printer,
@@ -24,7 +25,9 @@ import { roleHasPermission } from '../../../config/rbacCatalog';
 import { LeftDrawer } from '../../common/LeftDrawer';
 import { RowAction } from '../../common/RowAction';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
+import { countReferralProcedures } from '../../../utils/referralCommission';
 import { DoctorCommissionStatementModal } from './DoctorCommissionStatementModal';
+import { PhysicianCommissionDetailModal } from './PhysicianCommissionDetailModal';
 import type {
   PhysicianReferral,
   ProcedureCommissionRule,
@@ -33,6 +36,20 @@ import type {
 
 type CommissionStatus = 'pending' | 'earned' | 'paid';
 type CommissionType = 'percentage' | 'fixed';
+
+interface PhysicianCommissionRow {
+  key: string;
+  name: string;
+  designation: string;
+  licenseNumber: string;
+  procedures: number;
+  settledProcedures: number;
+  referrals: number;
+  commission: number;
+  paid: number;
+  outstanding: number;
+  lastActivity: string;
+}
 
 const statusMeta: Record<
   CommissionStatus,
@@ -69,7 +86,8 @@ export const ReferralCommissionDesk: React.FC = () => {
     refreshBootstrap,
     saveFacilityProfile,
     authenticatedUser,
-    currentUser
+    currentUser,
+    availableUsers
   } = useApp();
   const { pushToast, examCatalogue, setActiveMenu } = useRadiology();
   const { testCatalogue } = useLaboratory();
@@ -78,6 +96,9 @@ export const ReferralCommissionDesk: React.FC = () => {
   const canManagePolicy =
     roleHasPermission(activeUser.role, 'referral.manage', currentTenant.rolePermissions) ||
     roleHasPermission(activeUser.role, 'facility.settings.manage', currentTenant.rolePermissions);
+  const canSettleCommissions =
+    canManagePolicy ||
+    roleHasPermission(activeUser.role, 'staff.earnings.payout', currentTenant.rolePermissions);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | CommissionStatus>('all');
@@ -92,6 +113,7 @@ export const ReferralCommissionDesk: React.FC = () => {
   const [settling, setSettling] = useState(false);
   const [error, setError] = useState('');
   const [statementOpen, setStatementOpen] = useState(false);
+  const [detailPhysicianKey, setDetailPhysicianKey] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [selectedCommissionIds, setSelectedCommissionIds] = useState<string[]>([]);
   const [bulkMethod, setBulkMethod] = useState<
@@ -184,6 +206,127 @@ export const ReferralCommissionDesk: React.FC = () => {
   }, [filtered]);
 
   const pagination = useTablePagination(filtered, 10);
+
+  const userById = useMemo(
+    () => new Map(availableUsers.map((user) => [user.id, user])),
+    [availableUsers]
+  );
+
+  const physicianRows = useMemo(() => {
+    const map = new Map<string, PhysicianCommissionRow>();
+    filtered.forEach((referral) => {
+      const key = referral.physicianUserId || referral.physicianName || 'unassigned';
+      const user = userById.get(referral.physicianUserId);
+      const current = map.get(key) || {
+        key,
+        name: referral.physicianName || 'Unassigned clinician',
+        designation: user?.designation || user?.role || 'Referring Clinician',
+        licenseNumber: referral.licenseNumber || user?.licenseNumber || '',
+        procedures: 0,
+        settledProcedures: 0,
+        referrals: 0,
+        commission: 0,
+        paid: 0,
+        outstanding: 0,
+        lastActivity: ''
+      };
+      const procedures = countReferralProcedures(referral);
+      const commission = Number(referral.commissionAmount || 0);
+      const payouts = (referral.commissionPayouts || []).reduce(
+        (sum, payout) => sum + Number(payout.amount || 0),
+        0
+      );
+      current.procedures += procedures;
+      current.referrals += 1;
+      current.commission += commission;
+      if (referral.commissionStatus === 'paid') {
+        current.settledProcedures += procedures;
+        current.paid += payouts || commission;
+      } else if (referral.commissionStatus === 'earned') {
+        current.outstanding += commission;
+      }
+      const activityDates = [
+        referral.createdAt,
+        ...(referral.commissionPayouts || []).map((payout) => payout.paidAt)
+      ].filter(Boolean);
+      const latest = activityDates.sort().at(-1) || '';
+      if (!current.lastActivity || latest > current.lastActivity) {
+        current.lastActivity = latest;
+      }
+      map.set(key, current);
+    });
+    return Array.from(map.values()).sort(
+      (a, b) => b.commission - a.commission || a.name.localeCompare(b.name)
+    );
+  }, [filtered, userById]);
+
+  const physicianPagination = useTablePagination(physicianRows, 10);
+
+  const detailReferrals = useMemo(
+    () =>
+      detailPhysicianKey
+        ? referrals.filter(
+            (referral) =>
+              (referral.physicianUserId || referral.physicianName || 'unassigned') ===
+              detailPhysicianKey
+          )
+        : [],
+    [detailPhysicianKey, referrals]
+  );
+  const detailUser = detailPhysicianKey ? userById.get(detailPhysicianKey) : undefined;
+  const detailPhysicianName =
+    detailReferrals[0]?.physicianName || detailUser?.name || 'Referring clinician';
+  const detailLicenseNumber =
+    detailReferrals[0]?.licenseNumber || detailUser?.licenseNumber || '';
+
+  const payAllForPhysician = async (
+    method: 'paystack' | 'hubtel' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel',
+    reference?: string
+  ) => {
+    const earned = detailReferrals.filter(
+      (referral) => referral.commissionStatus === 'earned'
+    );
+    if (earned.length === 0) {
+      return {
+        ok: false,
+        settled: 0,
+        failed: 0,
+        error: 'There is no outstanding commission for this physician.'
+      };
+    }
+
+    let settled = 0;
+    const failures: string[] = [];
+    for (const referral of earned) {
+      const result = await settleReferralCommission(referral.id, {
+        method,
+        reference
+      });
+      if (result.ok) {
+        settled += 1;
+      } else {
+        failures.push(`${referral.referralNumber}: ${result.error || 'failed'}`);
+      }
+    }
+
+    if (settled > 0) {
+      pushToast(
+        'success',
+        `${settled} commission settlement${settled === 1 ? '' : 's'} recorded for ${detailPhysicianName}.`
+      );
+    }
+    if (failures.length > 0) {
+      pushToast('error', `${failures.length} commission settlement(s) could not be recorded.`);
+    }
+
+    return {
+      ok: failures.length === 0,
+      settled,
+      failed: failures.length,
+      error: failures.slice(0, 4).join(' · ')
+    };
+  };
+
   const statementRows = useMemo(() => {
     const byPhysician = new Map<
       string,
@@ -531,6 +674,94 @@ export const ReferralCommissionDesk: React.FC = () => {
             </div>
           );
         })}
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#131924]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+              <Users className="h-4 w-4 text-[#2589FF]" /> Physician commission performance
+            </h3>
+            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              Procedures, commission earned, paid and outstanding by referring physician.
+            </p>
+          </div>
+          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+            {physicianRows.length} physician{physicianRows.length === 1 ? '' : 's'}
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1000px] text-left text-xs">
+            <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/60 dark:text-slate-400">
+              <tr>
+                <th className="px-4 py-3 font-bold">Physician</th>
+                <th className="px-4 py-3 text-center font-bold">Procedures</th>
+                <th className="px-4 py-3 text-right font-bold">Commission</th>
+                <th className="px-4 py-3 text-right font-bold">Paid</th>
+                <th className="px-4 py-3 text-right font-bold">Outstanding</th>
+                <th className="px-4 py-3 font-bold">Last activity</th>
+                <th className="px-4 py-3 text-right font-bold">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {physicianPagination.paged.map((row) => (
+                <tr
+                  key={row.key}
+                  className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40"
+                >
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-900 dark:text-white">{row.name}</div>
+                    <div className="text-[10px] capitalize text-slate-500 dark:text-slate-400">
+                      {row.designation}
+                      {row.licenseNumber ? ` · ${row.licenseNumber}` : ''}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-center font-mono text-slate-700 dark:text-slate-300">
+                    {row.settledProcedures}/{row.procedures}
+                    <div className="text-[9px] text-slate-400">
+                      {row.referrals} referral{row.referrals === 1 ? '' : 's'}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                    {money(currency, row.commission)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-sky-700 dark:text-sky-300">
+                    {money(currency, row.paid)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-amber-700 dark:text-amber-300">
+                    {money(currency, row.outstanding)}
+                  </td>
+                  <td className="px-4 py-3 text-[11px] text-slate-500 dark:text-slate-400">
+                    {row.lastActivity ? new Date(row.lastActivity).toLocaleDateString() : '—'}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <RowAction
+                      variant="primary"
+                      icon={<Eye className="h-3 w-3" />}
+                      onClick={() => setDetailPhysicianKey(row.key)}
+                    >
+                      View
+                    </RowAction>
+                  </td>
+                </tr>
+              ))}
+              {physicianRows.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                    No referral commission performance matches the current filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <TablePagination
+          page={physicianPagination.page}
+          pageSize={physicianPagination.pageSize}
+          total={physicianRows.length}
+          onPageChange={physicianPagination.setPage}
+          onPageSizeChange={physicianPagination.setPageSize}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -1329,6 +1560,19 @@ export const ReferralCommissionDesk: React.FC = () => {
           </button>
         </div>
       </LeftDrawer>
+
+      {detailPhysicianKey && detailReferrals.length > 0 && (
+        <PhysicianCommissionDetailModal
+          physicianName={detailPhysicianName}
+          designation={detailUser?.designation || 'Referring Clinician'}
+          licenseNumber={detailLicenseNumber}
+          referrals={detailReferrals}
+          currency={currency}
+          canManage={canSettleCommissions}
+          onClose={() => setDetailPhysicianKey(null)}
+          onPayAll={payAllForPhysician}
+        />
+      )}
 
       {statementOpen && (
         <DoctorCommissionStatementModal
