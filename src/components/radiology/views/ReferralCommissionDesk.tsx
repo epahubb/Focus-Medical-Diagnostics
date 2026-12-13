@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock3,
+  Download,
   Eye,
   Loader2,
   Percent,
@@ -26,6 +27,7 @@ import { LeftDrawer } from '../../common/LeftDrawer';
 import { RowAction } from '../../common/RowAction';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { countReferralProcedures } from '../../../utils/referralCommission';
+import { downloadCsv, rowsToCsv } from '../../../utils/tableExport';
 import { DoctorCommissionStatementModal } from './DoctorCommissionStatementModal';
 import { PhysicianCommissionDetailModal } from './PhysicianCommissionDetailModal';
 import type {
@@ -45,6 +47,7 @@ interface PhysicianCommissionRow {
   procedures: number;
   settledProcedures: number;
   referrals: number;
+  pendingReferrals: number;
   commission: number;
   paid: number;
   outstanding: number;
@@ -116,6 +119,13 @@ export const ReferralCommissionDesk: React.FC = () => {
   const [error, setError] = useState('');
   const [statementOpen, setStatementOpen] = useState(false);
   const [detailPhysicianKey, setDetailPhysicianKey] = useState<string | null>(null);
+  const [physicianSearch, setPhysicianSearch] = useState('');
+  const [physicianDateFrom, setPhysicianDateFrom] = useState('');
+  const [physicianDateTo, setPhysicianDateTo] = useState('');
+  const [physicianStatus, setPhysicianStatus] = useState<
+    'all' | 'outstanding' | 'settled' | 'pending'
+  >('all');
+  const [physicianModule, setPhysicianModule] = useState<'all' | 'radiology' | 'lab'>('all');
   const [bulkOpen, setBulkOpen] = useState(false);
   const [selectedCommissionIds, setSelectedCommissionIds] = useState<string[]>([]);
   const [bulkMethod, setBulkMethod] = useState<
@@ -215,54 +225,140 @@ export const ReferralCommissionDesk: React.FC = () => {
   );
 
   const physicianRows = useMemo(() => {
+    const term = physicianSearch.trim().toLowerCase();
     const map = new Map<string, PhysicianCommissionRow>();
-    filtered.forEach((referral) => {
-      const key = referral.physicianUserId || referral.physicianName || 'unassigned';
-      const user = userById.get(referral.physicianUserId);
-      const current = map.get(key) || {
-        key,
-        name: referral.physicianName || 'Unassigned clinician',
-        designation: user?.designation || user?.role || 'Referring Clinician',
-        licenseNumber: referral.licenseNumber || user?.licenseNumber || '',
-        procedures: 0,
-        settledProcedures: 0,
-        referrals: 0,
-        commission: 0,
-        paid: 0,
-        outstanding: 0,
-        lastActivity: ''
-      };
-      const procedures = countReferralProcedures(referral);
-      const commission = Number(referral.commissionAmount || 0);
-      const payouts = (referral.commissionPayouts || []).reduce(
-        (sum, payout) => sum + Number(payout.amount || 0),
-        0
-      );
-      current.procedures += procedures;
-      current.referrals += 1;
-      current.commission += commission;
-      if (referral.commissionStatus === 'paid') {
-        current.settledProcedures += procedures;
-        current.paid += payouts || commission;
-      } else if (referral.commissionStatus === 'earned') {
-        current.outstanding += commission;
-      }
-      const activityDates = [
-        referral.createdAt,
-        ...(referral.commissionPayouts || []).map((payout) => payout.paidAt)
-      ].filter(Boolean);
-      const latest = activityDates.sort().at(-1) || '';
-      if (!current.lastActivity || latest > current.lastActivity) {
-        current.lastActivity = latest;
-      }
-      map.set(key, current);
-    });
-    return Array.from(map.values()).sort(
-      (a, b) => b.commission - a.commission || a.name.localeCompare(b.name)
-    );
-  }, [filtered, userById]);
+    referrals
+      .filter((referral) => {
+        const referralDate = referral.createdAt.slice(0, 10);
+        if (physicianDateFrom && referralDate < physicianDateFrom) return false;
+        if (physicianDateTo && referralDate > physicianDateTo) return false;
+        const module = referral.radiologyOrderId
+          ? 'radiology'
+          : referral.labOrderId
+            ? 'lab'
+            : 'other';
+        if (physicianModule !== 'all' && module !== physicianModule) return false;
+        if (!term) return true;
+        const procedureNames = (referral.commissionBreakdown || [])
+          .map((line) => line.serviceName)
+          .join(' ');
+        return [
+          referral.physicianName,
+          referral.licenseNumber,
+          referral.referralNumber,
+          referral.patientName,
+          referral.serviceSummary,
+          procedureNames,
+          referral.commissionStatus || 'pending'
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(term);
+      })
+      .forEach((referral) => {
+        const key = referral.physicianUserId || referral.physicianName || 'unassigned';
+        const user = userById.get(referral.physicianUserId);
+        const current = map.get(key) || {
+          key,
+          name: referral.physicianName || 'Unassigned clinician',
+          designation: user?.designation || user?.role || 'Referring Clinician',
+          licenseNumber: referral.licenseNumber || user?.licenseNumber || '',
+          procedures: 0,
+          settledProcedures: 0,
+          referrals: 0,
+          pendingReferrals: 0,
+          commission: 0,
+          paid: 0,
+          outstanding: 0,
+          lastActivity: ''
+        };
+        const procedures = countReferralProcedures(referral);
+        const commission = Number(referral.commissionAmount || 0);
+        const payouts = (referral.commissionPayouts || []).reduce(
+          (sum, payout) => sum + Number(payout.amount || 0),
+          0
+        );
+        current.procedures += procedures;
+        current.referrals += 1;
+        current.commission += commission;
+        if (referral.commissionStatus === 'paid') {
+          current.settledProcedures += procedures;
+          current.paid += payouts || commission;
+        } else if (referral.commissionStatus === 'earned') {
+          current.outstanding += commission;
+        } else {
+          current.pendingReferrals += 1;
+        }
+        const activityDates = [
+          referral.createdAt,
+          ...(referral.commissionPayouts || []).map((payout) => payout.paidAt)
+        ].filter(Boolean);
+        const latest = activityDates.sort().at(-1) || '';
+        if (!current.lastActivity || latest > current.lastActivity) {
+          current.lastActivity = latest;
+        }
+        map.set(key, current);
+      });
+
+    return Array.from(map.values())
+      .filter((row) => {
+        if (physicianStatus === 'outstanding') return row.outstanding > 0;
+        if (physicianStatus === 'settled') return row.outstanding === 0 && row.paid > 0;
+        if (physicianStatus === 'pending') return row.pendingReferrals > 0;
+        return true;
+      })
+      .sort((a, b) => b.commission - a.commission || a.name.localeCompare(b.name));
+  }, [
+    referrals,
+    userById,
+    physicianSearch,
+    physicianDateFrom,
+    physicianDateTo,
+    physicianStatus,
+    physicianModule
+  ]);
 
   const physicianPagination = useTablePagination(physicianRows, 10);
+
+  const clearPhysicianFilters = () => {
+    setPhysicianSearch('');
+    setPhysicianDateFrom('');
+    setPhysicianDateTo('');
+    setPhysicianStatus('all');
+    setPhysicianModule('all');
+  };
+
+  const exportPhysicianRows = () => {
+    downloadCsv(
+      `physician-commission-performance-${new Date().toISOString().slice(0, 10)}.csv`,
+      rowsToCsv([
+        [
+          'Physician',
+          'Designation',
+          'License',
+          'Procedures',
+          'Settled procedures',
+          'Referrals',
+          'Commission',
+          'Paid',
+          'Outstanding',
+          'Last activity'
+        ],
+        ...physicianRows.map((row) => [
+          row.name,
+          row.designation,
+          row.licenseNumber,
+          row.procedures,
+          row.settledProcedures,
+          row.referrals,
+          row.commission.toFixed(2),
+          row.paid.toFixed(2),
+          row.outstanding.toFixed(2),
+          row.lastActivity ? new Date(row.lastActivity).toISOString() : ''
+        ])
+      ])
+    );
+  };
 
   const detailReferrals = useMemo(
     () =>
@@ -692,6 +788,76 @@ export const ReferralCommissionDesk: React.FC = () => {
             {physicianRows.length} physician{physicianRows.length === 1 ? '' : 's'}
           </span>
         </div>
+
+        <div className="border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[240px] flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={physicianSearch}
+                onChange={(event) => setPhysicianSearch(event.target.value)}
+                placeholder="Search physician, patient, referral or procedure"
+                className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-500">
+              <span>Referral date</span>
+              <input
+                type="date"
+                value={physicianDateFrom}
+                max={physicianDateTo || undefined}
+                onChange={(event) => setPhysicianDateFrom(event.target.value)}
+                className="rounded-lg border border-slate-200 px-2 py-1.5 font-mono text-[10px] text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              />
+              <span>to</span>
+              <input
+                type="date"
+                value={physicianDateTo}
+                min={physicianDateFrom || undefined}
+                onChange={(event) => setPhysicianDateTo(event.target.value)}
+                className="rounded-lg border border-slate-200 px-2 py-1.5 font-mono text-[10px] text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
+            <select
+              value={physicianStatus}
+              onChange={(event) =>
+                setPhysicianStatus(event.target.value as typeof physicianStatus)
+              }
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            >
+              <option value="all">All commission statuses</option>
+              <option value="outstanding">Has outstanding commission</option>
+              <option value="settled">Fully settled</option>
+              <option value="pending">Awaiting invoice</option>
+            </select>
+            <select
+              value={physicianModule}
+              onChange={(event) =>
+                setPhysicianModule(event.target.value as typeof physicianModule)
+              }
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            >
+              <option value="all">All modules</option>
+              <option value="radiology">Radiology</option>
+              <option value="lab">Laboratory</option>
+            </select>
+            <button
+              type="button"
+              onClick={clearPhysicianFilters}
+              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              onClick={exportPhysicianRows}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10px] font-bold text-slate-700 hover:border-[#2589FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <Download className="h-3 w-3" /> Export CSV
+            </button>
+          </div>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1000px] text-left text-xs">
             <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/60 dark:text-slate-400">
