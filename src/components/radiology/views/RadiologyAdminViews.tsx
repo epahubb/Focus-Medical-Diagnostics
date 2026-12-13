@@ -66,7 +66,6 @@ const SUPER_ADMIN_ONLY_MENUS = new Set<RadiologyNavMenu>([
   'admin_website',
   'admin_maintenance',
   'admin_messages',
-  'admin_facility',
   'admin_compliance',
   'admin_workflows',
   'admin_branding',

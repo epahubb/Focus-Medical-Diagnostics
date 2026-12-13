@@ -1105,7 +1105,7 @@ function sanitizeStaffTenant(row: typeof tenants.$inferSelect, role: string) {
   } = row;
   return {
     ...rest,
-    ...(role === 'super_admin'
+    ...(['super_admin', 'org_admin'].includes(role)
       ? {
           paystackPublicKey: row.paystackPublicKey,
           paystackEnabled: Boolean(row.paystackEnabled && (row.paystackPublicKey || row.paystackSecretKey)),
@@ -1119,6 +1119,7 @@ function sanitizeStaffTenant(row: typeof tenants.$inferSelect, role: string) {
     hubtelConfigured: Boolean(
       row.hubtelEnabled && row.hubtelApiId && row.hubtelApiKey && row.hubtelDisbursementAccount
     ),
+    hubtelKeyOnFile: Boolean(row.hubtelApiKey),
     mnotifyEnabled: Boolean(row.mnotifyEnabled && row.mnotifyApiKey),
     whatsappConfigured: Boolean(
       row.whatsappEnabled && row.whatsappAccessToken && row.whatsappPhoneNumberId
@@ -7654,12 +7655,15 @@ apiRouter.put('/facility/messaging-settings', async (req: Request, res: Response
 apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
-    const authz = await requirePermission(req, res, 'facility.payments.manage', {
-      allowRoles: ['super_admin']
-    });
+    const authz = await requirePermission(req, res, 'facility.payments.manage');
     if (!authz) return;
 
-    const rows = await db.select().from(tenants).where(eq(tenants.id, authz.user.tenantId)).limit(1);
+    const requestedTenantId =
+      authz.user.role === 'super_admin'
+        ? asTrimmedString((req.body as { tenantId?: unknown } | undefined)?.tenantId, 120) ||
+          authz.user.tenantId
+        : authz.user.tenantId;
+    const rows = await db.select().from(tenants).where(eq(tenants.id, requestedTenantId)).limit(1);
     const tenant = rows[0];
     if (!tenant) {
       sendError(res, 404, 'Facility not found.', 'not_found');
@@ -7668,6 +7672,7 @@ apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) 
 
     const body = req.body as
       | {
+          tenantId?: unknown;
           paystackPublicKey?: unknown;
           paystackSecretKey?: unknown;
           paystackEnabled?: unknown;
@@ -7765,6 +7770,10 @@ apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) 
       paystackEnabled: nextEnabled,
       paystackPublicKey: nextPublicKey || '',
       hubtelEnabled: nextHubtelEnabled,
+      hubtelConfigured: Boolean(
+        nextHubtelEnabled && nextHubtelApiId && nextHubtelApiKey && nextHubtelAccount
+      ),
+      hubtelKeyOnFile: Boolean(nextHubtelApiKey),
       hubtelApiId: nextHubtelApiId || '',
       hubtelDisbursementAccount: nextHubtelAccount || ''
     });

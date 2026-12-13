@@ -55,6 +55,24 @@ export const FacilitySettingsView: React.FC = () => {
     setPaystackSaving(true);
     setPaystackError('');
     setPaystackMessage('');
+
+    const hubtelHasKey = Boolean(
+      hubtelApiKey.trim() || currentTenant.hubtelKeyOnFile || currentTenant.hubtelConfigured
+    );
+    const hubtelReady = Boolean(
+      hubtelApiId.trim() && hubtelDisbursementAccount.trim() && hubtelHasKey
+    );
+    const hadHubtelCredentials = Boolean(
+      currentTenant.hubtelApiId &&
+        currentTenant.hubtelDisbursementAccount &&
+        currentTenant.hubtelKeyOnFile
+    );
+    // Complete credentials enable Hubtel on first setup. This prevents a saved
+    // configuration from still blocking settlements because the enable box was
+    // overlooked. Once credentials exist, the checkbox remains authoritative.
+    const effectiveHubtelEnabled =
+      hubtelEnabled || (hubtelReady && !hadHubtelCredentials);
+
     const result = await savePaystackSettings({
       paystackPublicKey,
       ...(paystackSecretKey.trim() ? { paystackSecretKey: paystackSecretKey.trim() } : {}),
@@ -62,7 +80,7 @@ export const FacilitySettingsView: React.FC = () => {
       hubtelApiId,
       ...(hubtelApiKey.trim() ? { hubtelApiKey: hubtelApiKey.trim() } : {}),
       hubtelDisbursementAccount,
-      hubtelEnabled
+      hubtelEnabled: effectiveHubtelEnabled
     });
     setPaystackSaving(false);
     if (!result.ok) {
@@ -400,7 +418,7 @@ export const FacilitySettingsView: React.FC = () => {
             </div>
           </div>
 
-          {isSuperAdmin && (
+          {canManage && (
           <div className="space-y-3 rounded-2xl border border-sky-200 bg-white p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -499,7 +517,7 @@ export const FacilitySettingsView: React.FC = () => {
           </div>
           )}
 
-          {isSuperAdmin && (
+          {canManage && (
           <div className="space-y-3 rounded-2xl border border-amber-200 bg-white p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -536,7 +554,11 @@ export const FacilitySettingsView: React.FC = () => {
                 value={hubtelApiKey}
                 disabled={!canManage}
                 onChange={(e) => setHubtelApiKey(e.target.value)}
-                placeholder={currentTenant.hubtelEnabled ? 'Leave blank to keep existing key' : 'Hubtel Payments API key'}
+                placeholder={
+                  currentTenant.hubtelKeyOnFile || currentTenant.hubtelConfigured
+                    ? 'Leave blank to keep existing key'
+                    : 'Hubtel Payments API key'
+                }
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-[11px] font-semibold text-slate-900 disabled:bg-slate-50"
               />
               <p className="mt-1 text-[10px] text-slate-400">
@@ -563,6 +585,14 @@ export const FacilitySettingsView: React.FC = () => {
               />
               Enable Hubtel staff payouts
             </label>
+            {!hubtelEnabled &&
+              hubtelApiId.trim() &&
+              hubtelDisbursementAccount.trim() &&
+              (hubtelApiKey.trim() || currentTenant.hubtelKeyOnFile || currentTenant.hubtelConfigured) && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[10px] font-semibold text-amber-800">
+                  Complete Hubtel credentials detected. Saving will enable payouts automatically.
+                </p>
+              )}
             <button
               type="button"
               onClick={() => void savePaystack()}

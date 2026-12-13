@@ -47,7 +47,7 @@ export const ReferralsCommissionsView: React.FC = () => {
     settleReferralCommission,
     refreshBootstrap
   } = useApp();
-  const { examCatalogue, pushToast } = useRadiology();
+  const { examCatalogue, pushToast, setActiveMenu } = useRadiology();
   const { testCatalogue } = useLaboratory();
   const activeUser = authenticatedUser || currentUser;
   const canDelete = ['super_admin', 'org_admin'].includes(activeUser.role);
@@ -1182,11 +1182,25 @@ export const ReferralsCommissionsView: React.FC = () => {
                   </p>
                 )}
                 {settleMethod === 'hubtel' && (
-                  <p className="mt-1 text-[10px] text-slate-500">
-                    {currentTenant.hubtelConfigured
-                      ? "Hubtel disburses directly to the clinician's payout account. The gateway reference is stored automatically."
-                      : 'Hubtel is not configured for this facility. Add the Hubtel API ID, API key and disbursement account in Facility Settings first.'}
-                  </p>
+                  <div className="mt-1 space-y-1.5 text-[10px] text-slate-500">
+                    <p>
+                      {currentTenant.hubtelConfigured
+                        ? "Hubtel disburses directly to the clinician's payout account. The gateway reference is stored automatically."
+                        : 'Hubtel is not configured for this facility. Add the Hubtel API ID, API key and disbursement account in Facility Settings first.'}
+                    </p>
+                    {!currentTenant.hubtelConfigured && canManage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettleReferralId(null);
+                          setActiveMenu('admin_facility');
+                        }}
+                        className="font-bold text-[#2589FF] underline underline-offset-2 hover:text-blue-700"
+                      >
+                        Open Facility Settings
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 

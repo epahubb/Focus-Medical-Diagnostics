@@ -71,7 +71,7 @@ export const ReferralCommissionDesk: React.FC = () => {
     authenticatedUser,
     currentUser
   } = useApp();
-  const { pushToast, examCatalogue } = useRadiology();
+  const { pushToast, examCatalogue, setActiveMenu } = useRadiology();
   const { testCatalogue } = useLaboratory();
   const currency = currentTenant.currency || 'GHS';
   const activeUser = authenticatedUser || currentUser;
@@ -1015,11 +1015,25 @@ export const ReferralCommissionDesk: React.FC = () => {
                 </p>
               )}
               {method === 'hubtel' && (
-                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
-                  {currentTenant.hubtelConfigured
-                    ? "Hubtel disburses directly to the clinician's payout account. The gateway reference is stored automatically."
-                    : 'Hubtel is not configured for this facility. Add the Hubtel API ID, API key and disbursement account in Facility Settings first.'}
-                </p>
+                <div className="mt-1 space-y-1.5 text-[10px] text-slate-500 dark:text-slate-400">
+                  <p>
+                    {currentTenant.hubtelConfigured
+                      ? "Hubtel disburses directly to the clinician's payout account. The gateway reference is stored automatically."
+                      : 'Hubtel is not configured for this facility. Add the Hubtel API ID, API key and disbursement account in Facility Settings first.'}
+                  </p>
+                  {!currentTenant.hubtelConfigured && canManagePolicy && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettleId(null);
+                        setActiveMenu('admin_facility');
+                      }}
+                      className="font-bold text-[#2589FF] underline underline-offset-2 hover:text-blue-700"
+                    >
+                      Open Facility Settings
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 

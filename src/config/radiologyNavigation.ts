@@ -103,7 +103,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_website', label: 'Website Content', icon: Globe, permission: 'platform.branding.manage', superAdminOnly: true, group: 'Administration' },
     { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage', superAdminOnly: true, group: 'Administration' },
     { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare, superAdminOnly: true, group: 'Administration' },
-    { id: 'admin_facility', label: 'Facility Settings', icon: Building, superAdminOnly: true, group: 'Administration' },
+    { id: 'admin_facility', label: 'Facility Settings', icon: Building, group: 'Administration' },
     { id: 'admin_compliance', label: 'Compliance & License', icon: ShieldCheck, superAdminOnly: true, group: 'Administration' },
     { id: 'admin_workflows', label: 'Workflows', icon: GitBranch, superAdminOnly: true, group: 'Administration' },
     { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette, superAdminOnly: true, group: 'Administration' },

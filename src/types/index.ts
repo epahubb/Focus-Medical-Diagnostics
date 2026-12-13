@@ -127,6 +127,8 @@ export interface Tenant {
   hubtelDisbursementAccount?: string;
   hubtelEnabled?: boolean;
   hubtelConfigured?: boolean;
+  /** Whether a Hubtel API key is already stored server-side. */
+  hubtelKeyOnFile?: boolean;
   mnotifyApiKey?: string;
   mnotifySenderId?: string;
   mnotifyEnabled?: boolean;

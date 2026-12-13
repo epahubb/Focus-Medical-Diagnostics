@@ -2678,9 +2678,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       paystackEnabled: boolean;
       paystackPublicKey: string;
       hubtelEnabled?: boolean;
+      hubtelConfigured?: boolean;
+      hubtelKeyOnFile?: boolean;
       hubtelApiId?: string;
       hubtelDisbursementAccount?: string;
-    }>('/api/facility/payment-settings', 'PUT', payload);
+    }>('/api/facility/payment-settings', 'PUT', {
+      ...payload,
+      tenantId: currentTenant.id
+    });
     if (!result.ok && result.code === 'mfa_step_up_required') {
       const verified = await requestStepUp();
       if (!verified) return { ok: false, error: 'Payment settings change cancelled before MFA verification.' };
@@ -2689,9 +2694,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         paystackEnabled: boolean;
         paystackPublicKey: string;
         hubtelEnabled?: boolean;
+        hubtelConfigured?: boolean;
+        hubtelKeyOnFile?: boolean;
         hubtelApiId?: string;
         hubtelDisbursementAccount?: string;
-      }>('/api/facility/payment-settings', 'PUT', payload);
+      }>('/api/facility/payment-settings', 'PUT', {
+      ...payload,
+      tenantId: currentTenant.id
+    });
     }
     if (!result.ok || !result.data) {
       return { ok: false, error: result.error || 'Payment gateway settings could not be saved.' };
@@ -2704,6 +2714,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               paystackEnabled: result.data!.paystackEnabled,
               paystackPublicKey: result.data!.paystackPublicKey,
               hubtelEnabled: result.data!.hubtelEnabled ?? tenant.hubtelEnabled,
+              hubtelConfigured:
+                result.data!.hubtelConfigured ??
+                Boolean(
+                  result.data!.hubtelEnabled &&
+                    result.data!.hubtelApiId &&
+                    result.data!.hubtelDisbursementAccount &&
+                    (result.data!.hubtelKeyOnFile || tenant.hubtelKeyOnFile)
+                ),
+              hubtelKeyOnFile:
+                result.data!.hubtelKeyOnFile ?? tenant.hubtelKeyOnFile,
               hubtelApiId: result.data!.hubtelApiId ?? tenant.hubtelApiId,
               hubtelDisbursementAccount:
                 result.data!.hubtelDisbursementAccount ?? tenant.hubtelDisbursementAccount
