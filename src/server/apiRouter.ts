@@ -13518,7 +13518,7 @@ apiRouter.post('/physician/referrals/:id/commission-payout', async (req: Request
       const hubtelTenant = hubtelTenantRows[0];
       const hubtelPhysician = hubtelPhysicianRows[0];
       if (!hubtelTenant || !hubtelTenant.hubtelEnabled || !hubtelTenant.hubtelApiId || !hubtelTenant.hubtelApiKey || !hubtelTenant.hubtelDisbursementAccount) {
-        sendError(res, 400, 'Hubtel payouts are not configured for this facility. Add the Hubtel API ID, API key and disbursement account in Facility Settings.', 'hubtel_not_configured');
+        sendError(res, 400, 'Hubtel payouts are not configured for this facility. The platform super admin must add the Hubtel API ID, API key and disbursement account in Facility Settings, outside any impersonation session.', 'hubtel_not_configured');
         return;
       }
       if (!hubtelPhysician || !hubtelPhysician.payoutNetwork || !hubtelPhysician.payoutAccount) {

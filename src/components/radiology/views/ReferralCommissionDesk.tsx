@@ -87,7 +87,8 @@ export const ReferralCommissionDesk: React.FC = () => {
     saveFacilityProfile,
     authenticatedUser,
     currentUser,
-    availableUsers
+    availableUsers,
+    impersonatedBy
   } = useApp();
   const { pushToast, examCatalogue, setActiveMenu } = useRadiology();
   const { testCatalogue } = useLaboratory();
@@ -99,6 +100,7 @@ export const ReferralCommissionDesk: React.FC = () => {
   const canSettleCommissions =
     canManagePolicy ||
     roleHasPermission(activeUser.role, 'staff.earnings.payout', currentTenant.rolePermissions);
+  const canConfigurePaymentGateway = activeUser.role === 'super_admin' && !impersonatedBy;
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | CommissionStatus>('all');
@@ -1252,7 +1254,7 @@ export const ReferralCommissionDesk: React.FC = () => {
                       ? "Hubtel disburses directly to the clinician's payout account. The gateway reference is stored automatically."
                       : 'Hubtel is not configured for this facility. Add the Hubtel API ID, API key and disbursement account in Facility Settings first.'}
                   </p>
-                  {!currentTenant.hubtelConfigured && canManagePolicy && (
+                  {!currentTenant.hubtelConfigured && canConfigurePaymentGateway && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1263,6 +1265,11 @@ export const ReferralCommissionDesk: React.FC = () => {
                     >
                       Open Facility Settings
                     </button>
+                  )}
+                  {!currentTenant.hubtelConfigured && !canConfigurePaymentGateway && (
+                    <p className="font-semibold text-amber-700 dark:text-amber-300">
+                      The platform super admin must configure Hubtel in Facility Settings.
+                    </p>
                   )}
                 </div>
               )}

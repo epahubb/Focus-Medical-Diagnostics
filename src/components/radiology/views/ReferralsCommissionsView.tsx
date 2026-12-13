@@ -45,7 +45,8 @@ export const ReferralsCommissionsView: React.FC = () => {
     saveFacilityProfile,
     updateReferralQuotation,
     settleReferralCommission,
-    refreshBootstrap
+    refreshBootstrap,
+    impersonatedBy
   } = useApp();
   const { examCatalogue, pushToast, setActiveMenu } = useRadiology();
   const { testCatalogue } = useLaboratory();
@@ -54,6 +55,7 @@ export const ReferralsCommissionsView: React.FC = () => {
   const canManage =
     roleHasPermission(activeUser.role, 'referral.manage', currentTenant.rolePermissions) ||
     roleHasPermission(activeUser.role, 'facility.settings.manage', currentTenant.rolePermissions);
+  const canConfigurePaymentGateway = activeUser.role === 'super_admin' && !impersonatedBy;
   // Referred service value is commercially sensitive. Only platform owners,
   // facility administrators and the finance/reception desk may see it.
   const canViewReferredValue = roleCanViewReferredValue(activeUser.role);
@@ -1188,7 +1190,7 @@ export const ReferralsCommissionsView: React.FC = () => {
                         ? "Hubtel disburses directly to the clinician's payout account. The gateway reference is stored automatically."
                         : 'Hubtel is not configured for this facility. Add the Hubtel API ID, API key and disbursement account in Facility Settings first.'}
                     </p>
-                    {!currentTenant.hubtelConfigured && canManage && (
+                    {!currentTenant.hubtelConfigured && canConfigurePaymentGateway && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1199,6 +1201,11 @@ export const ReferralsCommissionsView: React.FC = () => {
                       >
                         Open Facility Settings
                       </button>
+                    )}
+                    {!currentTenant.hubtelConfigured && !canConfigurePaymentGateway && (
+                      <p className="font-semibold text-amber-700">
+                        The platform super admin must configure Hubtel in Facility Settings.
+                      </p>
                     )}
                   </div>
                 )}

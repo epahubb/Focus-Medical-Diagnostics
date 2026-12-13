@@ -21,11 +21,14 @@ export const FacilitySettingsView: React.FC = () => {
     authenticatedUser,
     currentUser,
     saveFacilityProfile,
-    savePaystackSettings
+    savePaystackSettings,
+    impersonatedBy,
+    stopImpersonation
   } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const canManage = ['super_admin', 'org_admin'].includes(activeUser.role);
   const isSuperAdmin = activeUser.role === 'super_admin';
+  const paymentGatewayAdmin = isSuperAdmin && !impersonatedBy;
 
   const [draft, setDraft] = useState<Tenant>(currentTenant);
   const [saving, setSaving] = useState(false);
@@ -155,6 +158,25 @@ export const FacilitySettingsView: React.FC = () => {
       {!canManage && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-800">
           {ACCESS_DENIED_MESSAGE}
+        </div>
+      )}
+
+      {impersonatedBy && (
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4 text-xs font-semibold text-indigo-900">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              You are impersonating {impersonatedBy.name}. Payment gateway API keys can only be
+              saved by the super admin account directly. Exit impersonation before configuring
+              Paystack or Hubtel.
+            </span>
+            <button
+              type="button"
+              onClick={() => void stopImpersonation()}
+              className="rounded-lg bg-indigo-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-800"
+            >
+              Exit impersonation
+            </button>
+          </div>
         </div>
       )}
 
@@ -420,7 +442,7 @@ export const FacilitySettingsView: React.FC = () => {
             </div>
           </div>
 
-          {isSuperAdmin && (
+          {paymentGatewayAdmin && (
           <div className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Payment gateway facility</h3>
@@ -442,7 +464,7 @@ export const FacilitySettingsView: React.FC = () => {
           </div>
           )}
 
-          {isSuperAdmin && (
+          {paymentGatewayAdmin && (
           <div className="space-y-3 rounded-2xl border border-sky-200 bg-white p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -541,7 +563,7 @@ export const FacilitySettingsView: React.FC = () => {
           </div>
           )}
 
-          {isSuperAdmin && (
+          {paymentGatewayAdmin && (
           <div className="space-y-3 rounded-2xl border border-amber-200 bg-white p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
