@@ -2,6 +2,7 @@ import React from 'react';
 import { Pencil, Plus, Receipt, UserCheck, X } from 'lucide-react';
 import { RowAction } from '../common/RowAction';
 import { PaginatedTableRows } from '../common/TablePagination';
+import { RightDrawer } from '../common/RightDrawer';
 import type {
   ProcedureAssignment,
   StaffCompensationProfile,
@@ -117,13 +118,7 @@ export const StaffWorkerDetailModal: React.FC<StaffWorkerDetailModalProps> = ({
   ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Contract worker details for ${staffName}`}
-    >
-      <div className="my-8 w-full max-w-5xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
+    <RightDrawer open onClose={onClose} widthClassName="max-w-5xl" zClassName="z-[80]">
         <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
@@ -161,7 +156,7 @@ export const StaffWorkerDetailModal: React.FC<StaffWorkerDetailModalProps> = ({
           </div>
         </div>
 
-        <div className="space-y-4 p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
               { label: 'Contract', value: contractActive ? 'In date' : 'Outside dates' },
@@ -338,7 +333,6 @@ export const StaffWorkerDetailModal: React.FC<StaffWorkerDetailModalProps> = ({
             Paid procedure earnings {currency} {paidEarnings.toFixed(2)}
           </div>
         </div>
-      </div>
-    </div>
+    </RightDrawer>
   );
 };

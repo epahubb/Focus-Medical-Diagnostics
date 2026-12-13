@@ -15,6 +15,7 @@ import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
+import { RightDrawer } from '../../common/RightDrawer';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RichText } from '../../common/RichText';
 import { splitLegacyCombinedFindings } from '../../../utils/richText';
@@ -334,8 +335,13 @@ export const ReportLogsView: React.FC = () => {
       </div>
 
       {selected && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
-          <div className="my-8 w-full max-w-3xl space-y-4">
+        <RightDrawer
+          open
+          onClose={() => setSelected(null)}
+          widthClassName="max-w-3xl"
+          zClassName="z-[80]"
+        >
+          <div className="flex-1 space-y-4 overflow-y-auto p-5">
             <div className="rounded-2xl border border-slate-200 bg-white shadow-2xl">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
                 <div>
@@ -512,7 +518,7 @@ export const ReportLogsView: React.FC = () => {
               verification code for audit.
             </div>
           </div>
-        </div>
+        </RightDrawer>
       )}
 
       {printOpen && selected && (

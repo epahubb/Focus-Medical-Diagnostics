@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Download, Loader2, Search, Wallet, X } from 'lucide-react';
 import { downloadCsv, rowsToCsv } from '../../../utils/tableExport';
 import { PaginatedTableRows } from '../../common/TablePagination';
+import { RightDrawer } from '../../common/RightDrawer';
 import type { PhysicianReferral } from '../../../types';
 
 type SettlementMethod =
@@ -202,8 +203,7 @@ export const PhysicianCommissionDetailModal: React.FC<
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
-      <div className="my-6 w-full max-w-6xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+    <RightDrawer open onClose={onClose} widthClassName="max-w-6xl" zClassName="z-[80]">
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 bg-slate-50 px-5 py-4">
           <div className="min-w-0">
             <h2 className="truncate text-base font-extrabold text-slate-900">
@@ -229,7 +229,7 @@ export const PhysicianCommissionDetailModal: React.FC<
           </button>
         </div>
 
-        <div className="space-y-4 p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
               <div className="text-[9px] font-bold uppercase tracking-wide text-slate-400">
@@ -489,7 +489,6 @@ export const PhysicianCommissionDetailModal: React.FC<
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </RightDrawer>
   );
 };

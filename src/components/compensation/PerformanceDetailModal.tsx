@@ -1,6 +1,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { PaginatedTableRows } from '../common/TablePagination';
+import { RightDrawer } from '../common/RightDrawer';
 
 export interface PerformanceDetailRow {
   id: string;
@@ -39,8 +40,7 @@ export const PerformanceDetailModal: React.FC<Props> = ({
   const totalCost = rows.reduce((sum, row) => sum + row.cost, 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-sm">
-      <div className="my-8 w-full max-w-5xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+    <RightDrawer open onClose={onClose} widthClassName="max-w-5xl" zClassName="z-[80]">
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
           <div>
             <h3 className="text-base font-bold text-slate-900">{title}</h3>
@@ -56,7 +56,7 @@ export const PerformanceDetailModal: React.FC<Props> = ({
           </button>
         </div>
 
-        <div className="max-h-[65vh] overflow-auto">
+        <div className="flex-1 overflow-auto">
           <table className="w-full min-w-[860px] text-left text-xs">
             <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
               <tr>
@@ -118,8 +118,7 @@ export const PerformanceDetailModal: React.FC<Props> = ({
             </tfoot>
           </table>
         </div>
-      </div>
-    </div>
+    </RightDrawer>
   );
 };
 

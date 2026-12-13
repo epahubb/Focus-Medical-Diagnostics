@@ -17,6 +17,7 @@ import { useLaboratory, LAB_DEPARTMENTS } from '../../context/LaboratoryContext'
 import { TableSummaryCards } from '../common/TableSummaryCards';
 import { TableToolbar } from '../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../common/TablePagination';
+import { LeftDrawer } from '../common/LeftDrawer';
 import { buildModalityOptions, modalityLabel } from '../../config/radiologyModalities';
 import { formatCurrency } from '../../utils/currency';
 import {
@@ -2031,26 +2032,17 @@ export const UnifiedProceduresPricingView: React.FC = () => {
       </div>
 
       {categoryModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/50 p-4">
-          <div className="mt-16 w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Add service category</h3>
-                <p className="text-[11px] text-slate-500">Shared by laboratory and imaging procedures.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setCategoryModalOpen(false);
-                  setCategoryInput('');
-                }}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                aria-label="Close category form"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <label className="mt-4 block text-[11px] font-semibold text-slate-600">
+        <LeftDrawer
+          open
+          title="Add service category"
+          subtitle="Shared by laboratory and imaging procedures."
+          onClose={() => {
+            setCategoryModalOpen(false);
+            setCategoryInput('');
+          }}
+          widthClassName="max-w-md"
+        >
+            <label className="block text-[11px] font-semibold text-slate-600">
               Category name
               <input
                 value={categoryInput}
@@ -2081,33 +2073,21 @@ export const UnifiedProceduresPricingView: React.FC = () => {
                 Add category
               </button>
             </div>
-          </div>
-        </div>
+        </LeftDrawer>
       )}
 
       {modalityModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/50 p-4">
-          <div className="mt-16 w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Add imaging modality</h3>
-                <p className="text-[11px] text-slate-500">
-                  Use a short DICOM style code, for example ECHO, DOPPLER or BONE.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setModalityModalOpen(false);
-                  setModalityInput('');
-                }}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                aria-label="Close modality form"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <label className="mt-4 block text-[11px] font-semibold text-slate-600">
+        <LeftDrawer
+          open
+          title="Add imaging modality"
+          subtitle="Use a short DICOM style code, for example ECHO, DOPPLER or BONE."
+          onClose={() => {
+            setModalityModalOpen(false);
+            setModalityInput('');
+          }}
+          widthClassName="max-w-md"
+        >
+            <label className="block text-[11px] font-semibold text-slate-600">
               Modality code
               <input
                 value={modalityInput}
@@ -2138,8 +2118,7 @@ export const UnifiedProceduresPricingView: React.FC = () => {
                 Add modality
               </button>
             </div>
-          </div>
-        </div>
+        </LeftDrawer>
       )}
     </div>
   );

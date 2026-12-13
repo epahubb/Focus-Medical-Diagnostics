@@ -3,6 +3,7 @@ import { Download, Eye, FileText, Search, X } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { downloadPrivateDocument } from '../../../utils/documentDownload';
 import { ExternalDocumentPreview } from '../../common/ExternalDocumentPreview';
+import { RightDrawer } from '../../common/RightDrawer';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 
 interface Props {
@@ -188,8 +189,12 @@ export const UploadedReportsView: React.FC<Props> = ({
       </div>
 
       {previewOrder?.externalReport && (
-        <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
-          <div className="my-8 w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <RightDrawer
+          open
+          onClose={() => setPreviewOrderId(null)}
+          widthClassName="max-w-4xl"
+          zClassName="z-[80]"
+        >
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
               <div>
                 <h2 className="text-sm font-extrabold text-slate-900">Uploaded signed report</h2>
@@ -213,7 +218,7 @@ export const UploadedReportsView: React.FC<Props> = ({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="p-4 sm:p-5">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5">
               <ExternalDocumentPreview
                 fileId={previewOrder.externalReport.fileId}
                 fileName={previewOrder.externalReport.originalName}
@@ -221,8 +226,7 @@ export const UploadedReportsView: React.FC<Props> = ({
                 heightClass="h-[65vh]"
               />
             </div>
-          </div>
-        </div>
+        </RightDrawer>
       )}
     </div>
   );

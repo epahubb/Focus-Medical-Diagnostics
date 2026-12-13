@@ -22,6 +22,7 @@ import { roleHasPermission } from '../../config/rbacCatalog';
 import { TableSummaryCards } from '../common/TableSummaryCards';
 import { TableToolbar } from '../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../common/TablePagination';
+import { LeftDrawer } from '../common/LeftDrawer';
 import { RowAction } from '../common/RowAction';
 import { SuperAdminDeleteButton } from '../common/SuperAdminDeleteButton';
 import {
@@ -1572,10 +1573,15 @@ export const StaffCompensationView: React.FC = () => {
       )}
 
       {profileForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
-            <h3 className="text-sm font-bold text-slate-900">Staff compensation profile</h3>
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <LeftDrawer
+          open
+          title="Staff compensation profile"
+          onClose={() => {
+            setProfileForm(null);
+            setProfileEditingUserId(null);
+          }}
+        >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Staff member
                 <select
@@ -1702,18 +1708,17 @@ export const StaffCompensationView: React.FC = () => {
                 {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save profile
               </button>
             </div>
-          </div>
-        </div>
+        </LeftDrawer>
       )}
 
       {rateForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
-            <h3 className="text-sm font-bold text-slate-900">Procedure rates</h3>
-            <p className="mt-1 text-[11px] text-slate-500">
-              Add one or more procedures for the same staff member or role. All rows share the effective dates.
-            </p>
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <LeftDrawer
+          open
+          title="Procedure rates"
+          subtitle="Add one or more procedures for the same staff member or role. All rows share the effective dates."
+          onClose={() => setRateForm(null)}
+        >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Staff member
                 <select value={rateForm.userId} onChange={(event) => setRateForm({ ...rateForm, userId: event.target.value, role: '' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
@@ -1814,19 +1819,18 @@ export const StaffCompensationView: React.FC = () => {
                 Save {rateForm.rows.length} rate{rateForm.rows.length === 1 ? '' : 's'}
               </button>
             </div>
-          </div>
-        </div>
+        </LeftDrawer>
       )}
 
       {assignmentForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
-            <h3 className="text-sm font-bold text-slate-900">Assign procedure to staff</h3>
-            <p className="mt-1 text-[11px] text-slate-500">
-              The same procedure can be assigned to more than one contract staff member; each assignment earns its
-              own procedure fee.
-            </p>
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <LeftDrawer
+          open
+          title="Assign procedure to staff"
+          subtitle="The same procedure can be assigned to more than one contract staff member; each assignment earns its own procedure fee."
+          onClose={() => setAssignmentForm(null)}
+          widthClassName="max-w-lg"
+        >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Module
                 <select value={assignmentForm.module} onChange={(event) => setAssignmentForm({ ...assignmentForm, module: event.target.value as CompensationModule, orderId: '', serviceCode: '', serviceName: '' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
@@ -1908,18 +1912,18 @@ export const StaffCompensationView: React.FC = () => {
               <button type="button" onClick={() => setAssignmentForm(null)} className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">Cancel</button>
               <button type="button" onClick={() => void saveAssignmentForm()} disabled={busy} className="rounded-xl bg-teal-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60">Assign procedure</button>
             </div>
-          </div>
-        </div>
+        </LeftDrawer>
       )}
 
       {adjustmentForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
-            <h3 className="text-sm font-bold text-slate-900">Salary adjustment</h3>
-            <p className="mt-1 text-[11px] text-slate-500">
-              Bonuses add to the next salary payout. Deductions reduce the salary payable immediately.
-            </p>
-            <div className="mt-4 grid grid-cols-1 gap-3">
+        <LeftDrawer
+          open
+          title="Salary adjustment"
+          subtitle="Bonuses add to the next salary payout. Deductions reduce the salary payable immediately."
+          onClose={() => setAdjustmentForm(null)}
+          widthClassName="max-w-md"
+        >
+            <div className="grid grid-cols-1 gap-3">
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Staff member
                 <select
@@ -1980,20 +1984,18 @@ export const StaffCompensationView: React.FC = () => {
                 Save adjustment
               </button>
             </div>
-          </div>
-        </div>
+        </LeftDrawer>
       )}
 
       {payoutTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
-            <h3 className="text-sm font-bold text-slate-900">
-              {payoutTarget.kind === 'salary' ? 'Pay salary payment' : 'Pay staff earning'}
-            </h3>
-            <p className="mt-1 text-xs text-slate-500">
-              Choose a gateway to disburse automatically, or record a manual payroll reference.
-            </p>
-            <div className="mt-3 grid grid-cols-1 gap-3">
+        <LeftDrawer
+          open
+          title={payoutTarget.kind === 'salary' ? 'Pay salary payment' : 'Pay staff earning'}
+          subtitle="Choose a gateway to disburse automatically, or record a manual payroll reference."
+          onClose={() => setPayoutTarget(null)}
+          widthClassName="max-w-md"
+        >
+            <div className="grid grid-cols-1 gap-3">
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Payout method
                 <select value={payoutProvider} onChange={(event) => setPayoutProvider(event.target.value as PayoutProvider)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
@@ -2026,8 +2028,7 @@ export const StaffCompensationView: React.FC = () => {
                 {payoutProvider === 'manual' ? 'Mark paid' : 'Send payout'}
               </button>
             </div>
-          </div>
-        </div>
+        </LeftDrawer>
       )}
 
       <div className={tab === 'performance' ? '' : 'hidden'}>

@@ -4,6 +4,7 @@ import { useApp } from '../../../context/AppContext';
 import { downloadPrivateDocument } from '../../../utils/documentDownload';
 import { ExternalDocumentPreview } from '../../common/ExternalDocumentPreview';
 import { RichText } from '../../common/RichText';
+import { RightDrawer } from '../../common/RightDrawer';
 import { splitLegacyCombinedFindings } from '../../../utils/richText';
 import { radiologyReporterRoleLabel, resolveStaffProfile } from '../../../utils/reportSecurity';
 import type { Patient, RadiologyOrder, Tenant } from '../../../types';
@@ -70,8 +71,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
-      <div className="my-8 w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+    <RightDrawer open onClose={onClose} widthClassName="max-w-4xl" zClassName="z-[80]">
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
           <div className="flex items-start gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-teal-200">
@@ -94,7 +94,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
           </button>
         </div>
 
-        <div className="space-y-5 p-5 sm:p-7">
+        <div className="flex-1 space-y-5 overflow-y-auto p-5 sm:p-7">
           <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-[11px] sm:grid-cols-3">
             <div>
               <div className="text-[9px] font-bold uppercase tracking-wide text-slate-400">Patient</div>
@@ -298,7 +298,6 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
             <MonitorPlay className="h-3.5 w-3.5" /> View Images
           </button>
         </div>
-      </div>
-    </div>
+    </RightDrawer>
   );
 };

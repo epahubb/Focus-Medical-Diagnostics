@@ -7903,8 +7903,19 @@ apiRouter.post('/facility/payment-settings/test', async (req: Request, res: Resp
           message = 'Hubtel rejected the API ID, API key or disbursement account.';
         }
         if (hubtelRes.status === 403) {
-          message = json?.your_ip
-            ? `Hubtel rejected this server IP (${json.your_ip}). Add it to the Hubtel IP allowlist.`
+          let egressIp = json?.your_ip || '';
+          if (!egressIp) {
+            try {
+              const ipRes = await fetch('https://api.ipify.org', {
+                signal: controller.signal
+              });
+              if (ipRes.ok) egressIp = (await ipRes.text()).trim().slice(0, 60);
+            } catch {
+              egressIp = '';
+            }
+          }
+          message = egressIp
+            ? `Hubtel rejected this server IP (${egressIp}). Add it to the Hubtel IP allowlist.`
             : 'Hubtel rejected this server IP. Add it to the Hubtel IP allowlist.';
         }
         res.status(400).json({ error: message });

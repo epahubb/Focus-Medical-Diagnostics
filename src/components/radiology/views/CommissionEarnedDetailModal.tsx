@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { HandCoins, X } from 'lucide-react';
 import { PaginatedTableRows } from '../../common/TablePagination';
+import { RightDrawer } from '../../common/RightDrawer';
 import type { PhysicianReferral } from '../../../types';
 
 interface CommissionEarnedDetailModalProps {
@@ -95,13 +96,7 @@ export const CommissionEarnedDetailModal: React.FC<CommissionEarnedDetailModalPr
   );
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Commission earned procedure detail"
-    >
-      <div className="my-8 w-full max-w-6xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
+    <RightDrawer open onClose={onClose} widthClassName="max-w-6xl" zClassName="z-[80]">
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
           <div>
             <h3 className="flex items-center gap-2 text-lg font-bold text-slate-900">
@@ -121,7 +116,7 @@ export const CommissionEarnedDetailModal: React.FC<CommissionEarnedDetailModalPr
           </button>
         </div>
 
-        <div className="space-y-4 p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
               <div className="text-[9px] font-bold uppercase tracking-wide text-emerald-700">
@@ -239,7 +234,6 @@ export const CommissionEarnedDetailModal: React.FC<CommissionEarnedDetailModalPr
             remain excluded until then.
           </p>
         </div>
-      </div>
-    </div>
+    </RightDrawer>
   );
 };
