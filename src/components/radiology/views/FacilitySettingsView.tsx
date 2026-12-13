@@ -22,6 +22,7 @@ export const FacilitySettingsView: React.FC = () => {
     currentUser,
     saveFacilityProfile,
     savePaystackSettings,
+    testPaymentGateway,
     impersonatedBy,
     stopImpersonation
   } = useApp();
@@ -38,6 +39,7 @@ export const FacilitySettingsView: React.FC = () => {
   const [paystackSecretKey, setPaystackSecretKey] = useState('');
   const [paystackEnabled, setPaystackEnabled] = useState(Boolean(currentTenant.paystackEnabled));
   const [paystackSaving, setPaystackSaving] = useState(false);
+  const [paystackTesting, setPaystackTesting] = useState(false);
   const [paystackMessage, setPaystackMessage] = useState('');
   const [paystackError, setPaystackError] = useState('');
   const [hubtelApiId, setHubtelApiId] = useState(currentTenant.hubtelApiId || '');
@@ -46,6 +48,9 @@ export const FacilitySettingsView: React.FC = () => {
     currentTenant.hubtelDisbursementAccount || ''
   );
   const [hubtelEnabled, setHubtelEnabled] = useState(Boolean(currentTenant.hubtelEnabled));
+  const [hubtelTesting, setHubtelTesting] = useState(false);
+  const [hubtelMessage, setHubtelMessage] = useState('');
+  const [hubtelError, setHubtelError] = useState('');
 
   useEffect(() => {
     setDraft(currentTenant);
@@ -56,10 +61,15 @@ export const FacilitySettingsView: React.FC = () => {
     setHubtelEnabled(Boolean(currentTenant.hubtelEnabled));
   }, [currentTenant]);
 
-  const savePaystack = async () => {
+  const saveGatewaySettings = async (target: 'paystack' | 'hubtel') => {
     setPaystackSaving(true);
-    setPaystackError('');
-    setPaystackMessage('');
+    if (target === 'hubtel') {
+      setHubtelError('');
+      setHubtelMessage('');
+    } else {
+      setPaystackError('');
+      setPaystackMessage('');
+    }
 
     const hubtelHasKey = Boolean(
       hubtelApiKey.trim() || currentTenant.hubtelKeyOnFile || currentTenant.hubtelConfigured
@@ -89,12 +99,59 @@ export const FacilitySettingsView: React.FC = () => {
     });
     setPaystackSaving(false);
     if (!result.ok) {
-      setPaystackError(result.error || 'Payment gateway settings could not be saved.');
+      if (target === 'hubtel') {
+        setHubtelError(result.error || 'Hubtel settings could not be saved.');
+      } else {
+        setPaystackError(result.error || 'Paystack settings could not be saved.');
+      }
       return;
     }
     setPaystackSecretKey('');
     setHubtelApiKey('');
-    setPaystackMessage('Payment gateway settings saved. Secret keys are stored server-side and never returned to the browser.');
+    if (target === 'hubtel') {
+      setHubtelMessage(
+        'Hubtel settings saved. Secret keys are stored server-side and never returned to the browser.'
+      );
+    } else {
+      setPaystackMessage(
+        'Paystack settings saved. Secret keys are stored server-side and never returned to the browser.'
+      );
+    }
+  };
+
+  const testPaystack = async () => {
+    setPaystackTesting(true);
+    setPaystackError('');
+    setPaystackMessage('');
+    const result = await testPaymentGateway({
+      provider: 'paystack',
+      paystackPublicKey,
+      ...(paystackSecretKey.trim() ? { paystackSecretKey: paystackSecretKey.trim() } : {})
+    });
+    setPaystackTesting(false);
+    if (!result.ok) {
+      setPaystackError(result.error || 'Paystack key test failed.');
+      return;
+    }
+    setPaystackMessage(result.message || 'Paystack keys accepted.');
+  };
+
+  const testHubtel = async () => {
+    setHubtelTesting(true);
+    setHubtelError('');
+    setHubtelMessage('');
+    const result = await testPaymentGateway({
+      provider: 'hubtel',
+      hubtelApiId,
+      ...(hubtelApiKey.trim() ? { hubtelApiKey: hubtelApiKey.trim() } : {}),
+      hubtelDisbursementAccount
+    });
+    setHubtelTesting(false);
+    if (!result.ok) {
+      setHubtelError(result.error || 'Hubtel connection test failed.');
+      return;
+    }
+    setHubtelMessage(result.message || 'Hubtel credentials accepted.');
   };
 
   const webhookUrl = typeof window !== 'undefined'
@@ -547,15 +604,30 @@ export const FacilitySettingsView: React.FC = () => {
                 </button>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => void savePaystack()}
-              disabled={!canManage || paystackSaving}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-50"
-            >
-              {paystackSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              {paystackSaving ? 'Saving…' : 'Save Paystack settings'}
-            </button>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => void testPaystack()}
+                disabled={!canManage || paystackTesting || paystackSaving}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF] disabled:opacity-50"
+              >
+                {paystackTesting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                )}
+                {paystackTesting ? 'Testing…' : 'Test Paystack keys'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void saveGatewaySettings('paystack')}
+                disabled={!canManage || paystackSaving || paystackTesting}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-50"
+              >
+                {paystackSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                {paystackSaving ? 'Saving…' : 'Save Paystack settings'}
+              </button>
+            </div>
             <p className="text-[10px] leading-relaxed text-slate-400">
               Get keys from Paystack Dashboard → Settings → API Keys &amp; Webhooks, then paste the webhook URL into
               Paystack so settlement confirmations are delivered automatically.
@@ -639,18 +711,47 @@ export const FacilitySettingsView: React.FC = () => {
                   Complete Hubtel credentials detected. Saving will enable payouts automatically.
                 </p>
               )}
-            <button
-              type="button"
-              onClick={() => void savePaystack()}
-              disabled={!canManage || paystackSaving}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-700 px-4 py-2 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50"
-            >
-              {paystackSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              {paystackSaving ? 'Saving…' : 'Save Hubtel settings'}
-            </button>
+            {hubtelError && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700">
+                {hubtelError}
+              </div>
+            )}
+            {hubtelMessage && (
+              <div className="flex items-start gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-700">
+                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {hubtelMessage}
+              </div>
+            )}
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => void testHubtel()}
+                disabled={!canManage || hubtelTesting || paystackSaving}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+              >
+                {hubtelTesting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                )}
+                {hubtelTesting ? 'Testing…' : 'Test Hubtel connection'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void saveGatewaySettings('hubtel')}
+                disabled={!canManage || paystackSaving || hubtelTesting}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-700 px-4 py-2 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50"
+              >
+                {paystackSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                {paystackSaving ? 'Saving…' : 'Save Hubtel settings'}
+              </button>
+            </div>
             <p className="text-[10px] leading-relaxed text-slate-400">
               Use Hubtel Payments API keys and the disbursement account. Payouts must be funded in your Hubtel
               disbursement wallet.
+            </p>
+            <p className="text-[10px] leading-relaxed text-slate-400">
+              Hubtel only accepts requests from allowlisted server IPs. If the test reports an IP, ask
+              Hubtel to allow that Railway egress IP.
             </p>
           </div>
           )}

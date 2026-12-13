@@ -7784,6 +7784,154 @@ apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) 
   }
 });
 
+apiRouter.post('/facility/payment-settings/test', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser || authUser.role !== 'super_admin') {
+      res.status(403).json({ error: 'Only the platform super admin can test payment gateway credentials.' });
+      return;
+    }
+
+    const provider = asTrimmedString(req.body?.provider, 20).toLowerCase();
+    if (!['paystack', 'hubtel'].includes(provider)) {
+      res.status(400).json({ error: 'Choose Paystack or Hubtel to test.' });
+      return;
+    }
+
+    const requestedTenantId = asTrimmedString(req.body?.tenantId, 120) || authUser.tenantId;
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, requestedTenantId)).limit(1);
+    const tenant = tenantRows[0];
+    if (!tenant) {
+      res.status(404).json({ error: 'Facility not found.' });
+      return;
+    }
+
+    if (provider === 'paystack') {
+      const secret =
+        asTrimmedString(req.body?.paystackSecretKey, 160) || tenant.paystackSecretKey || '';
+      const publicKey =
+        asTrimmedString(req.body?.paystackPublicKey, 160) || tenant.paystackPublicKey || '';
+      if (!secret) {
+        res.status(400).json({ error: 'Save a Paystack secret key before testing.' });
+        return;
+      }
+      const result = await paystackRequest<{
+        status?: boolean;
+        message?: string;
+        data?:
+          | Array<{ currency?: string; balance?: number }>
+          | { currency?: string; balance?: number };
+      }>('/balance', secret, { method: 'GET' });
+      if (!result.ok || !result.body?.status) {
+        res.status(400).json({
+          error:
+            result.body?.message ||
+            (result.error === 'timeout'
+              ? 'Paystack did not respond in time.'
+              : 'Paystack rejected the secret key or could not be reached.')
+        });
+        return;
+      }
+      const data = result.body.data;
+      const entry = Array.isArray(data) ? data[0] : data;
+      const currency = entry?.currency || 'GHS';
+      const balance = Number(entry?.balance || 0) / 100;
+      const secretMode = secret.startsWith('sk_live_') ? 'live' : 'test';
+      const publicMode =
+        publicKey.startsWith('pk_live_') ? 'live' : publicKey ? 'test' : '';
+      const mismatch = Boolean(publicKey && publicMode !== secretMode);
+      res.json({
+        ok: true,
+        message: `Paystack ${secretMode} key accepted. Available balance: ${currency} ${balance.toFixed(2)}.${
+          mismatch
+            ? ` Public key is ${publicMode} but secret key is ${secretMode}.`
+            : ''
+        }`,
+        balance,
+        currency
+      });
+      return;
+    }
+
+    const apiId =
+      asTrimmedString(req.body?.hubtelApiId, 160) || tenant.hubtelApiId || '';
+    const apiKey =
+      asTrimmedString(req.body?.hubtelApiKey, 200) || tenant.hubtelApiKey || '';
+    const account =
+      asTrimmedString(req.body?.hubtelDisbursementAccount, 80) ||
+      tenant.hubtelDisbursementAccount ||
+      '';
+    if (!apiId || !apiKey || !account) {
+      res.status(400).json({ error: 'Save the Hubtel API ID, API key and disbursement account before testing.' });
+      return;
+    }
+
+    const auth = Buffer.from(`${apiId}:${apiKey}`).toString('base64');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const hubtelRes = await fetch(
+        `https://trnf.hubtel.com/api/inter-transfers/prepaid/${encodeURIComponent(account)}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Basic ${auth}`,
+            Accept: 'application/json',
+            'Content-Type': 'application/json'
+          },
+          signal: controller.signal
+        }
+      );
+      const json = (await hubtelRes.json().catch(() => null)) as
+        | {
+            responseCode?: string;
+            ResponseCode?: string;
+            message?: string;
+            Message?: string;
+            your_ip?: string;
+            data?: { amount?: number };
+          }
+        | null;
+      const code = json?.responseCode || json?.ResponseCode;
+      if (!hubtelRes.ok || code !== '0000') {
+        let message =
+          json?.message ||
+          json?.Message ||
+          `Hubtel returned HTTP ${hubtelRes.status}.`;
+        if (hubtelRes.status === 401 || code === '4101') {
+          message = 'Hubtel rejected the API ID, API key or disbursement account.';
+        }
+        if (hubtelRes.status === 403) {
+          message = json?.your_ip
+            ? `Hubtel rejected this server IP (${json.your_ip}). Add it to the Hubtel IP allowlist.`
+            : 'Hubtel rejected this server IP. Add it to the Hubtel IP allowlist.';
+        }
+        res.status(400).json({ error: message });
+        return;
+      }
+      const balance = Number(json?.data?.amount || 0);
+      res.json({
+        ok: true,
+        message: `Hubtel credentials accepted. Disbursement balance: GHS ${balance.toFixed(2)}.`,
+        balance,
+        currency: 'GHS'
+      });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Hubtel did not respond in time.'
+            : 'Hubtel is unreachable from this server.'
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err) {
+    handleRouteError(res, 'test payment gateway settings', err);
+  }
+});
+
 apiRouter.post('/tenants/:id/reset-admin-password', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();

@@ -143,6 +143,20 @@ interface AppContextType {
     hubtelDisbursementAccount?: string;
     hubtelEnabled?: boolean;
   }) => Promise<{ ok: boolean; error?: string }>;
+  testPaymentGateway: (payload: {
+    provider: 'paystack' | 'hubtel';
+    paystackPublicKey?: string;
+    paystackSecretKey?: string;
+    hubtelApiId?: string;
+    hubtelApiKey?: string;
+    hubtelDisbursementAccount?: string;
+  }) => Promise<{
+    ok: boolean;
+    message?: string;
+    balance?: number;
+    currency?: string;
+    error?: string;
+  }>;
   setSystemOperatingMode: (
     mode: 'operational' | 'maintenance',
     message?: string
@@ -2735,6 +2749,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
+  const testPaymentGateway: AppContextType['testPaymentGateway'] = async (payload) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      message?: string;
+      balance?: number;
+      currency?: string;
+    }>('/api/facility/payment-settings/test', 'POST', {
+      ...payload,
+      tenantId: currentTenant.id
+    });
+    if (!result.ok || !result.data) {
+      return {
+        ok: false,
+        error: result.error || 'The payment gateway test could not be completed.'
+      };
+    }
+    return {
+      ok: true,
+      message: result.data.message,
+      balance: result.data.balance,
+      currency: result.data.currency
+    };
+  };
+
   const setSystemOperatingMode: AppContextType['setSystemOperatingMode'] = async (mode, message) => {
     const body = { mode, message: message || '' };
     let result = await apiRequestWithResult<{ ok: boolean }>(
@@ -4660,6 +4698,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateTenant,
         saveFacilityProfile,
         savePaystackSettings,
+        testPaymentGateway,
         setSystemOperatingMode,
         fetchFacilityRolePermissions,
         saveFacilityRolePermissions,
