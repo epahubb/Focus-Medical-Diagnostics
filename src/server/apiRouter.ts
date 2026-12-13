@@ -1105,7 +1105,7 @@ function sanitizeStaffTenant(row: typeof tenants.$inferSelect, role: string) {
   } = row;
   return {
     ...rest,
-    ...(['super_admin', 'org_admin'].includes(role)
+    ...(role === 'super_admin'
       ? {
           paystackPublicKey: row.paystackPublicKey,
           paystackEnabled: Boolean(row.paystackEnabled && (row.paystackPublicKey || row.paystackSecretKey)),
@@ -7655,7 +7655,9 @@ apiRouter.put('/facility/messaging-settings', async (req: Request, res: Response
 apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
-    const authz = await requirePermission(req, res, 'facility.payments.manage');
+    const authz = await requirePermission(req, res, 'facility.payments.manage', {
+      allowRoles: ['super_admin']
+    });
     if (!authz) return;
 
     const requestedTenantId =

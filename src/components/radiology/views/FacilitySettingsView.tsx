@@ -16,6 +16,8 @@ import type { Tenant } from '../../../types';
 export const FacilitySettingsView: React.FC = () => {
   const {
     currentTenant,
+    tenants,
+    setCurrentTenantId,
     authenticatedUser,
     currentUser,
     saveFacilityProfile,
@@ -418,7 +420,29 @@ export const FacilitySettingsView: React.FC = () => {
             </div>
           </div>
 
-          {canManage && (
+          {isSuperAdmin && (
+          <div className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Payment gateway facility</h3>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                API keys and Hubtel payout credentials are saved for the facility selected here.
+              </p>
+            </div>
+            <select
+              value={currentTenant.id}
+              onChange={(event) => setCurrentTenantId(event.target.value)}
+              className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+            >
+              {tenants.map((tenant) => (
+                <option key={tenant.id} value={tenant.id}>
+                  {tenant.name} ({tenant.code})
+                </option>
+              ))}
+            </select>
+          </div>
+          )}
+
+          {isSuperAdmin && (
           <div className="space-y-3 rounded-2xl border border-sky-200 bg-white p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -517,7 +541,7 @@ export const FacilitySettingsView: React.FC = () => {
           </div>
           )}
 
-          {canManage && (
+          {isSuperAdmin && (
           <div className="space-y-3 rounded-2xl border border-amber-200 bg-white p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
