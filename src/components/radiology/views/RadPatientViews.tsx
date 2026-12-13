@@ -17,6 +17,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RichText } from '../../common/RichText';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
 import { FinancialDocumentPrintModal } from '../../common/FinancialDocumentPrintModal';
 import { TableToolbar } from '../../common/TableToolbar';
@@ -101,6 +102,8 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
       .includes(term);
   });
 
+  const orderPagination = useTablePagination(filteredMyOrders, 10);
+
   const filteredMyInvoices = myInvoices.filter((invoice) => {
     if (paymentStatus !== 'all' && invoice.status !== paymentStatus) return false;
     const term = paymentSearch.trim().toLowerCase();
@@ -118,6 +121,8 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
       .toLowerCase()
       .includes(term);
   });
+
+  const invoicePagination = useTablePagination(filteredMyInvoices, 10);
 
   const patientSelectorHeader = (title: string, subtitle: string) => (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200/80 p-4">
@@ -378,7 +383,7 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
                     </td>
                   </tr>
                 ) : (
-                  filteredMyOrders.map((o) => (
+                  orderPagination.paged.map((o) => (
                     <tr key={o.id} className="hover:bg-slate-50/60">
                       <td className="py-3 px-4 font-mono font-semibold text-slate-800">{o.accessionNumber}</td>
                       <td className="py-3 px-4">
@@ -398,6 +403,13 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={orderPagination.page}
+            pageSize={orderPagination.pageSize}
+            total={filteredMyOrders.length}
+            onPageChange={orderPagination.setPage}
+            onPageSizeChange={orderPagination.setPageSize}
+          />
         </div>
       </div>
     );
@@ -611,7 +623,7 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
                   </td>
                 </tr>
               ) : (
-                filteredMyInvoices.map((inv) => (
+                invoicePagination.paged.map((inv) => (
                   <tr key={inv.id}>
                     <td className="py-3 px-4 font-mono font-semibold text-slate-800">{inv.invoiceNumber}</td>
                     <td className="py-3 px-4 text-slate-700">{inv.items.map((i) => i.description).join(', ')}</td>
@@ -644,6 +656,13 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={invoicePagination.page}
+          pageSize={invoicePagination.pageSize}
+          total={filteredMyInvoices.length}
+          onPageChange={invoicePagination.setPage}
+          onPageSizeChange={invoicePagination.setPageSize}
+        />
       </div>
 
       {paystackInvoice && (

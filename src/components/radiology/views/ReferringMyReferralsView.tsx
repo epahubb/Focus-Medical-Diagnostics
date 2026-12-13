@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { resolveReferralCommissionStatus, summarizeCommissionLines } from '../../../utils/referralCommission';
 import type { ReferralCommissionDisplayStatus } from '../../../utils/referralCommission';
 import type { PhysicianReferral } from '../../../types';
@@ -268,6 +269,10 @@ export const ReferringMyReferralsView: React.FC<{
       .includes(term);
   });
 
+  const referralPagination = useTablePagination(filtered, 10);
+  const payoutPagination = useTablePagination(payoutHistory, 10);
+  const commissionPagination = useTablePagination(filteredCommissionLines, 10);
+
   const commissionDateFilterActive = Boolean(commissionDateFrom || commissionDateTo);
   const commissionSummary = summarizeCommissionLines(
     commissionLines,
@@ -406,7 +411,7 @@ export const ReferringMyReferralsView: React.FC<{
                       </td>
                     </tr>
                   ) : (
-                    filtered.map((referral) => {
+                    referralPagination.paged.map((referral) => {
                       const progress = progressFor(referral);
                       const commissionStatus = commissionStatusFor(referral);
                       return (
@@ -452,6 +457,13 @@ export const ReferringMyReferralsView: React.FC<{
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={referralPagination.page}
+              pageSize={referralPagination.pageSize}
+              total={filtered.length}
+              onPageChange={referralPagination.setPage}
+              onPageSizeChange={referralPagination.setPageSize}
+            />
             <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-2 text-[10px] text-slate-500">
               Click a referral to open full progress and commission details. Referral status and commission status are tracked separately.
             </div>
@@ -574,7 +586,7 @@ export const ReferringMyReferralsView: React.FC<{
                   {payoutHistory.length === 0 ? (
                     <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">No payouts yet.</td></tr>
                   ) : (
-                    payoutHistory.map((payout) => (
+                    payoutPagination.paged.map((payout) => (
                       <tr key={payout.id}>
                         <td className="px-4 py-2.5 font-mono text-slate-600">{payout.referralNumber}</td>
                         <td className="px-4 py-2.5 capitalize text-slate-700">{payout.method.replace(/_/g, ' ')}</td>
@@ -587,6 +599,13 @@ export const ReferringMyReferralsView: React.FC<{
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={payoutPagination.page}
+              pageSize={payoutPagination.pageSize}
+              total={payoutHistory.length}
+              onPageChange={payoutPagination.setPage}
+              onPageSizeChange={payoutPagination.setPageSize}
+            />
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -688,7 +707,7 @@ export const ReferringMyReferralsView: React.FC<{
                       </td>
                     </tr>
                   ) : (
-                    filteredCommissionLines.map((line, index) => (
+                    commissionPagination.paged.map((line, index) => (
                       <tr key={`${line.referralId}-${index}`} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3 font-semibold text-slate-800">{line.procedure}</td>
                         <td className="px-4 py-3 font-mono text-[11px] text-slate-500">{line.referralId}</td>
@@ -711,6 +730,13 @@ export const ReferringMyReferralsView: React.FC<{
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={commissionPagination.page}
+              pageSize={commissionPagination.pageSize}
+              total={filteredCommissionLines.length}
+              onPageChange={commissionPagination.setPage}
+              onPageSizeChange={commissionPagination.setPageSize}
+            />
           </div>
         </>
       )}

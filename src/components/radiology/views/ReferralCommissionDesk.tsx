@@ -92,6 +92,14 @@ export const ReferralCommissionDesk: React.FC = () => {
   const [settling, setSettling] = useState(false);
   const [error, setError] = useState('');
   const [statementOpen, setStatementOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [selectedCommissionIds, setSelectedCommissionIds] = useState<string[]>([]);
+  const [bulkMethod, setBulkMethod] = useState<
+    'paystack' | 'hubtel' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel'
+  >('paystack');
+  const [bulkReference, setBulkReference] = useState('');
+  const [bulkSettling, setBulkSettling] = useState(false);
+  const [bulkError, setBulkError] = useState('');
 
   const [policyOpen, setPolicyOpen] = useState(false);
   const [policyMode, setPolicyMode] = useState<ReferralCommissionMode>(
@@ -201,6 +209,64 @@ export const ReferralCommissionDesk: React.FC = () => {
       .sort((a, b) => b.commission - a.commission || a.doctorName.localeCompare(b.doctorName));
   }, [filtered]);
   const selected = referrals.find((referral) => referral.id === settleId) || null;
+
+  const selectableReferrals = useMemo(
+    () => filtered.filter((referral) => referral.commissionStatus === 'earned'),
+    [filtered]
+  );
+  const selectedCommissionReferrals = useMemo(
+    () =>
+      referrals.filter(
+        (referral) =>
+          referral.commissionStatus === 'earned' &&
+          selectedCommissionIds.includes(referral.id)
+      ),
+    [referrals, selectedCommissionIds]
+  );
+  const selectedCommissionValue = selectedCommissionReferrals.reduce(
+    (sum, referral) => sum + (referral.commissionAmount || 0),
+    0
+  );
+  const allSelectableSelected =
+    selectableReferrals.length > 0 &&
+    selectableReferrals.every((referral) => selectedCommissionIds.includes(referral.id));
+
+  useEffect(() => {
+    setSelectedCommissionIds((prev) =>
+      prev.filter((id) =>
+        physicianReferrals.some(
+          (referral) => referral.id === id && referral.commissionStatus === 'earned'
+        )
+      )
+    );
+  }, [physicianReferrals]);
+
+  const toggleCommissionSelection = (referralId: string) => {
+    setSelectedCommissionIds((prev) =>
+      prev.includes(referralId)
+        ? prev.filter((id) => id !== referralId)
+        : [...prev, referralId]
+    );
+  };
+
+  const toggleSelectAllReady = () => {
+    const visibleIds = selectableReferrals.map((referral) => referral.id);
+    if (visibleIds.length === 0) return;
+    setSelectedCommissionIds((prev) => {
+      const allVisibleSelected = visibleIds.every((id) => prev.includes(id));
+      return allVisibleSelected
+        ? prev.filter((id) => !visibleIds.includes(id))
+        : Array.from(new Set([...prev, ...visibleIds]));
+    });
+  };
+
+  const openBulkSettlement = () => {
+    if (selectedCommissionReferrals.length === 0) return;
+    setBulkOpen(true);
+    setBulkMethod('paystack');
+    setBulkReference('');
+    setBulkError('');
+  };
 
   const refresh = async () => {
     setRefreshing(true);
@@ -316,7 +382,56 @@ export const ReferralCommissionDesk: React.FC = () => {
     }
     setSettleId(null);
     setReference('');
+    setSelectedCommissionIds((prev) => prev.filter((id) => id !== selected.id));
     pushToast('success', 'Commission settled');
+  };
+
+  const submitBulkSettlement = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (selectedCommissionReferrals.length === 0) return;
+    if (
+      bulkMethod !== 'cash' &&
+      bulkMethod !== 'hubtel' &&
+      bulkReference.trim().length < 3
+    ) {
+      setBulkError('Enter the Paystack, Hubtel, bank or mobile-money transfer reference.');
+      return;
+    }
+
+    setBulkSettling(true);
+    setBulkError('');
+    const settledIds: string[] = [];
+    const failures: string[] = [];
+
+    for (const referral of selectedCommissionReferrals) {
+      const result = await settleReferralCommission(referral.id, {
+        method: bulkMethod,
+        reference: bulkReference.trim() || undefined
+      });
+      if (result.ok) {
+        settledIds.push(referral.id);
+      } else {
+        failures.push(`${referral.referralNumber}: ${result.error || 'failed'}`);
+      }
+    }
+
+    setBulkSettling(false);
+    setSelectedCommissionIds((prev) => prev.filter((id) => !settledIds.includes(id)));
+
+    if (failures.length === 0) {
+      setBulkOpen(false);
+      setBulkReference('');
+      pushToast('success', `${settledIds.length} commission settlement${settledIds.length === 1 ? '' : 's'} recorded`);
+      return;
+    }
+
+    setBulkError(
+      `${settledIds.length} settled, ${failures.length} failed. ${failures.slice(0, 4).join(' · ')}`
+    );
+    pushToast(
+      settledIds.length > 0 ? 'info' : 'error',
+      `${settledIds.length} settled, ${failures.length} could not be settled`
+    );
   };
 
   const statusChip = (status: CommissionStatus) => (
@@ -514,11 +629,46 @@ export const ReferralCommissionDesk: React.FC = () => {
             </div>
           </div>
 
+          {selectedCommissionReferrals.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs dark:border-emerald-900 dark:bg-emerald-950/40">
+              <div className="font-semibold text-emerald-900 dark:text-emerald-100">
+                {selectedCommissionReferrals.length} selected ·{' '}
+                {money(currency, selectedCommissionValue)}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCommissionIds([])}
+                  className="rounded-lg border border-emerald-300 px-3 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:text-emerald-200 dark:hover:bg-emerald-900/40"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={openBulkSettlement}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Settle selected
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#131924]">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] text-left text-xs">
+              <table className="w-full min-w-[900px] text-left text-xs">
                 <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/60 dark:text-slate-400">
                   <tr>
+                    <th className="w-10 px-4 py-3">
+                      <input
+                        type="checkbox"
+                        checked={allSelectableSelected}
+                        onChange={toggleSelectAllReady}
+                        disabled={selectableReferrals.length === 0}
+                        aria-label="Select all ready commissions in view"
+                        className="h-3.5 w-3.5 accent-emerald-700"
+                      />
+                    </th>
                     <th className="px-4 py-3 font-bold">Referral</th>
                     <th className="px-4 py-3 font-bold">Clinician</th>
                     <th className="px-4 py-3 font-bold">Procedure</th>
@@ -536,6 +686,16 @@ export const ReferralCommissionDesk: React.FC = () => {
                         key={referral.id}
                         className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40"
                       >
+                        <td className="px-4 py-3">
+                          <input
+                            type="checkbox"
+                            checked={selectedCommissionIds.includes(referral.id)}
+                            onChange={() => toggleCommissionSelection(referral.id)}
+                            disabled={status !== 'earned'}
+                            aria-label={`Select ${referral.referralNumber} for bulk settlement`}
+                            className="h-3.5 w-3.5 accent-emerald-700 disabled:opacity-30"
+                          />
+                        </td>
                         <td className="px-4 py-3">
                           <div className="font-mono text-[11px] font-bold text-slate-900 dark:text-white">
                             {referral.referralNumber}
@@ -587,7 +747,7 @@ export const ReferralCommissionDesk: React.FC = () => {
                   })}
                   {filtered.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
+                      <td colSpan={8} className="px-4 py-12 text-center text-slate-400">
                         {referrals.length === 0
                           ? 'No referral commissions have been recorded yet.'
                           : 'No referral commissions match the current search or filters.'}
@@ -883,6 +1043,115 @@ export const ReferralCommissionDesk: React.FC = () => {
             </button>
           </form>
         )}
+      </LeftDrawer>
+
+      <LeftDrawer
+        open={bulkOpen}
+        title="Settle selected commissions"
+        subtitle={`${selectedCommissionReferrals.length} ready commission${
+          selectedCommissionReferrals.length === 1 ? '' : 's'
+        } · ${money(currency, selectedCommissionValue)}`}
+        onClose={() => {
+          if (bulkSettling) return;
+          setBulkOpen(false);
+          setBulkError('');
+        }}
+      >
+        <form onSubmit={submitBulkSettlement} className="space-y-4">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/40">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+              Bulk payout total
+            </div>
+            <div className="mt-1 font-mono text-2xl font-black text-emerald-900 dark:text-emerald-100">
+              {money(currency, selectedCommissionValue)}
+            </div>
+            <div className="mt-1 text-[10px] font-medium text-emerald-700/80 dark:text-emerald-300/80">
+              {selectedCommissionReferrals.length} clinician commission
+              {selectedCommissionReferrals.length === 1 ? '' : 's'}
+            </div>
+          </div>
+
+          <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-[11px] dark:border-slate-800 dark:bg-slate-900/40">
+            {selectedCommissionReferrals.map((referral) => (
+              <div key={referral.id} className="flex items-center justify-between gap-3 py-0.5">
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                    {referral.physicianName}
+                  </div>
+                  <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                    {referral.referralNumber} · {referral.serviceSummary}
+                  </div>
+                </div>
+                <span className="shrink-0 font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                  {money(currency, referral.commissionAmount || 0)}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+              Settlement method
+            </label>
+            <select
+              value={bulkMethod}
+              onChange={(event) => setBulkMethod(event.target.value as typeof bulkMethod)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            >
+              <option value="paystack">Paystack transfer</option>
+              <option value="hubtel">Hubtel</option>
+              <option value="bank_transfer">Bank transfer</option>
+              <option value="momo_mtn">MTN Mobile Money</option>
+              <option value="momo_telecel">Telecel Cash</option>
+              <option value="cash">Cash</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+              {bulkMethod === 'cash'
+                ? 'Reference (optional)'
+                : bulkMethod === 'hubtel'
+                ? 'Client reference (optional)'
+                : 'Transfer / payment reference'}
+            </label>
+            <input
+              value={bulkReference}
+              onChange={(event) => setBulkReference(event.target.value)}
+              placeholder={
+                bulkMethod === 'paystack'
+                  ? 'e.g. PSK-BULK-884210'
+                  : bulkMethod === 'hubtel'
+                  ? 'Optional note; Hubtel references are generated per payout'
+                  : 'Enter transfer reference'
+              }
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            />
+          </div>
+
+          {bulkError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+              {bulkError}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={bulkSettling || selectedCommissionReferrals.length === 0}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+          >
+            {bulkSettling ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5" />
+            )}
+            {bulkSettling
+              ? 'Recording settlements…'
+              : `Record ${selectedCommissionReferrals.length} settlement${
+                  selectedCommissionReferrals.length === 1 ? '' : 's'
+                }`}
+          </button>
+        </form>
       </LeftDrawer>
 
       <LeftDrawer

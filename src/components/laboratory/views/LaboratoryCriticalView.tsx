@@ -4,6 +4,7 @@ import { useApp } from '../../../context/AppContext';
 import { useLaboratory } from '../../../context/LaboratoryContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
 import { formatLabDate } from '../../../utils/laboratory';
@@ -50,6 +51,8 @@ export const LaboratoryCriticalView: React.FC<Props> = ({ searchQuery = '' }) =>
       })
       .sort((a, b) => new Date(b.detectedAt).getTime() - new Date(a.detectedAt).getTime());
   }, [criticalAlerts, search, statusFilter, isClinician, labOrders, activeUser.name]);
+
+  const pagination = useTablePagination(visibleAlerts, 10);
 
   const stats = {
     open: criticalAlerts.filter((alert) => !alert.acknowledged).length,
@@ -145,7 +148,7 @@ export const LaboratoryCriticalView: React.FC<Props> = ({ searchQuery = '' }) =>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {visibleAlerts.map((alert) => {
+              {pagination.paged.map((alert) => {
                 const order = labOrders.find((item) => item.id === alert.orderId);
                 const patient = patients.find((item) => item.id === alert.patientId);
                 return (
@@ -223,6 +226,13 @@ export const LaboratoryCriticalView: React.FC<Props> = ({ searchQuery = '' }) =>
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={visibleAlerts.length}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+        />
       </div>
 
       {ackTarget && (

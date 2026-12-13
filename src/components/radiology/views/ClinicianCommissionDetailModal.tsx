@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { RowAction } from '../../common/RowAction';
+import { PaginatedTableRows } from '../../common/TablePagination';
 import { countReferralProcedures } from '../../../utils/referralCommission';
 import type { PhysicianReferral } from '../../../types';
 
@@ -288,7 +289,10 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
                         </td>
                       </tr>
                     ) : (
-                      referrals.map((referral) => {
+                      <PaginatedTableRows
+                        items={referrals}
+                        colSpan={canViewReferredValue ? 8 : 7}
+                        renderRow={(referral) => {
                         const status = referral.commissionStatus || 'pending';
                         return (
                           <tr key={referral.id} className="hover:bg-slate-50/70">
@@ -345,7 +349,8 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
                             </td>
                           </tr>
                         );
-                      })
+                        }}
+                      />
                     )}
                   </tbody>
                 </table>
@@ -377,7 +382,10 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
                         </td>
                       </tr>
                     ) : (
-                      procedureLines.map((line) => (
+                      <PaginatedTableRows
+                        items={procedureLines}
+                        colSpan={canViewReferredValue ? 6 : 5}
+                        renderRow={(line) => (
                         <tr key={line.key} className="hover:bg-slate-50/70">
                           <td className="px-3 py-2.5">
                             <div className="font-semibold text-slate-800">{line.procedure}</div>
@@ -410,7 +418,8 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
                             </span>
                           </td>
                         </tr>
-                      ))
+                        )}
+                      />
                     )}
                   </tbody>
                 </table>
@@ -440,7 +449,10 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
                         </td>
                       </tr>
                     ) : (
-                      payouts.map((payout) => (
+                      <PaginatedTableRows
+                        items={payouts}
+                        colSpan={6}
+                        renderRow={(payout) => (
                         <tr key={payout.id} className="hover:bg-slate-50/70">
                           <td className="px-3 py-2.5 text-slate-500">
                             {new Date(payout.paidAt).toLocaleString()}
@@ -457,7 +469,8 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
                             {money(currency, payout.amount)}
                           </td>
                         </tr>
-                      ))
+                        )}
+                      />
                     )}
                   </tbody>
                 </table>

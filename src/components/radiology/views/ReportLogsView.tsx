@@ -14,6 +14,7 @@ import type { RadiologyOrder } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RichText } from '../../common/RichText';
 import { splitLegacyCombinedFindings } from '../../../utils/richText';
@@ -129,6 +130,8 @@ export const ReportLogsView: React.FC = () => {
     });
     downloadCsv(`report-logs-${currentTenant.code}-${new Date().toISOString().slice(0, 10)}.csv`, rows);
   };
+
+  const pagination = useTablePagination(filtered, 10);
 
   const selectedPatient = selected ? patientName(selected.patientId) : '';
   const selectedNarrative = selected
@@ -256,7 +259,7 @@ export const ReportLogsView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filtered.map((order) => (
+                pagination.paged.map((order) => (
                   <tr key={order.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
@@ -321,6 +324,13 @@ export const ReportLogsView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={filtered.length}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+        />
       </div>
 
       {selected && (

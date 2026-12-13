@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Pencil, Receipt, Trash2, Wallet } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
 import { FinanceCorrectionModal } from '../../common/FinanceCorrectionModal';
@@ -76,6 +77,9 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
     [diagnosticInvoices]
   );
 
+  const invoicePagination = useTablePagination(diagnosticInvoices, 10);
+  const paymentPagination = useTablePagination(diagnosticPayments, 10);
+
   const currency = currentTenant.currency;
 
   return (
@@ -142,7 +146,7 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {diagnosticInvoices.map((invoice) => {
+              {invoicePagination.paged.map((invoice) => {
                 const services = invoice.items;
                 return (
                   <tr key={invoice.id} className="hover:bg-slate-50/60">
@@ -202,6 +206,13 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={invoicePagination.page}
+          pageSize={invoicePagination.pageSize}
+          total={diagnosticInvoices.length}
+          onPageChange={invoicePagination.setPage}
+          onPageSizeChange={invoicePagination.setPageSize}
+        />
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -227,7 +238,7 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {diagnosticPayments.map(({ payment, invoice }) => (
+              {paymentPagination.paged.map(({ payment, invoice }) => (
                 <tr key={payment.id} className="hover:bg-slate-50/60">
                   <td className="px-4 py-3 font-mono text-[11px] font-bold text-slate-800">
                     {payment.receiptNumber}
@@ -283,6 +294,13 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={paymentPagination.page}
+          pageSize={paymentPagination.pageSize}
+          total={diagnosticPayments.length}
+          onPageChange={paymentPagination.setPage}
+          onPageSizeChange={paymentPagination.setPageSize}
+        />
       </div>
 
       <div className="flex items-start gap-2 rounded-2xl border border-sky-200 bg-sky-50 p-3 text-[11px] font-semibold text-sky-800">

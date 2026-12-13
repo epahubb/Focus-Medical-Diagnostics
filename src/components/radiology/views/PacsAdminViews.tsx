@@ -29,6 +29,7 @@ import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
 import { getAuthToken } from '../../../utils/authTokenStore';
 import { TableToolbar } from '../../common/TableToolbar';
+import { PaginatedTableRows } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { MachineConnectionGuide } from './MachineConnectionGuide';
@@ -335,7 +336,10 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                     </td>
                   </tr>
                 ) : (
-                  filteredStudies.map((o) => {
+                  <PaginatedTableRows
+                    items={filteredStudies}
+                    colSpan={6}
+                    renderRow={(o) => {
                   const p = patients.find((pt) => pt.id === o.patientId);
                   const br = currentTenant.branches.find((b) => b.id === o.branchId);
                   const totalInstances = (o.dicomSeries || []).reduce((s, ser) => s + ser.slicesCount, 0);
@@ -392,7 +396,8 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                       </td>
                     </tr>
                   );
-                })
+                }}
+                />
                 )}
               </tbody>
             </table>
@@ -1098,7 +1103,10 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                     </td>
                   </tr>
                 ) : (
-                  filteredQueueItems.map((item) => (
+                  <PaginatedTableRows
+                    items={filteredQueueItems}
+                    colSpan={6}
+                    renderRow={(item) => (
                     <tr key={item.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4 font-mono">
                         <div className="font-bold text-slate-900">{item.accessionNumber}</div>
@@ -1120,7 +1128,8 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                         </span>
                       </td>
                     </tr>
-                  ))
+                    )}
+                  />
                 )}
               </tbody>
             </table>
@@ -1260,7 +1269,10 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                     </td>
                   </tr>
                 ) : (
-                  filteredArchiveJobs.map((job) => (
+                  <PaginatedTableRows
+                    items={filteredArchiveJobs}
+                    colSpan={6}
+                    renderRow={(job) => (
                     <tr key={job.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4 font-mono font-bold text-slate-900">{job.jobCode}</td>
                       <td className="py-3 px-4 font-semibold text-slate-800">{job.type}</td>
@@ -1275,7 +1287,8 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                       </td>
                       <td className="py-3 px-4 text-right font-semibold text-emerald-700 capitalize">{job.status}</td>
                     </tr>
-                  ))
+                    )}
+                  />
                 )}
               </tbody>
             </table>
@@ -1394,7 +1407,10 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                     </td>
                   </tr>
                 ) : (
-                  filteredCompressionOrders.map((o) => (
+                  <PaginatedTableRows
+                    items={filteredCompressionOrders}
+                    colSpan={5}
+                    renderRow={(o) => (
                     <tr key={o.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4 font-mono font-bold text-slate-900">{o.accessionNumber}</td>
                       <td className="py-3 px-4 font-medium text-slate-800">
@@ -1418,7 +1434,8 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                         </RowAction>
                       </td>
                     </tr>
-                  ))
+                    )}
+                  />
                 )}
               </tbody>
             </table>
@@ -1937,7 +1954,10 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                   </td>
                 </tr>
               ) : (
-                filteredPacsLogs.map((l) => (
+                <PaginatedTableRows
+                  items={filteredPacsLogs}
+                  colSpan={5}
+                  renderRow={(l) => (
                   <tr key={l.id} className="hover:bg-slate-50/70">
                     <td className="py-2.5 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">
                       {new Date(l.timestamp).toLocaleString()}
@@ -1951,7 +1971,8 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                       <span className={l.status === 'success' ? 'text-emerald-700' : 'text-amber-700'}>{l.status}</span>
                     </td>
                   </tr>
-                ))
+                  )}
+                />
               )}
             </tbody>
           </table>

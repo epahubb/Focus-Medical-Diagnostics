@@ -211,17 +211,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
             ${order.status === 'verified' ? 'Verified final report' : 'Preliminary report'}
           </div>
         </div>`
-      : `<div class="plain-head">
-          <div>
-            <div class="plain-title">Radiology Report</div>
-            <div class="plain-sub">${order.examName}</div>
-          </div>
-          <div class="ref">
-            <div class="label">Report reference</div>
-            <strong>${order.accessionNumber}</strong><br/>
-            ${order.status === 'verified' ? 'Verified final report' : 'Preliminary report'}
-          </div>
-        </div>`;
+      : '';
 
     const footerBrandBlock = withLetterhead
       ? `<div class="foot">${header.name} · ${header.address} · ${header.phone} · ${header.email}</div>`
@@ -277,8 +267,8 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
 <body>
   ${headerBlock}
 
-  ${withLetterhead ? `<div class="title">Radiology Report</div>
-  <div class="subtitle">${order.examName}</div>` : ''}
+  <div class="title">Radiology Report</div>
+  <div class="subtitle">${order.examName}</div>
 
   <div class="meta">
     <div class="cell"><div class="label">Patient name</div><div class="value">${patName}</div></div>

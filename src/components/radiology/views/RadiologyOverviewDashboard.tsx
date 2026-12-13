@@ -12,6 +12,7 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
 import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
 import { PortalHero } from '../../ui/PortalHero';
@@ -126,6 +127,8 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
       .toLowerCase()
       .includes(term);
   });
+
+  const pagination = useTablePagination(filteredDisplayOrders, 10);
 
   return (
     <div className="space-y-6">
@@ -497,7 +500,7 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
                   </td>
                 </tr>
               ) : (
-                filteredDisplayOrders.map((o) => {
+                pagination.paged.map((o) => {
                 const pat = patients.find((p) => p.id === o.patientId);
                 return (
                   <tr key={o.id} className="hover:bg-slate-50/70 transition-colors">
@@ -574,6 +577,13 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={filteredDisplayOrders.length}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+        />
       </div>
     </div>
   );

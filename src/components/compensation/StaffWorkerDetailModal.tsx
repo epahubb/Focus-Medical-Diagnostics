@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pencil, Plus, Receipt, UserCheck, X } from 'lucide-react';
 import { RowAction } from '../common/RowAction';
+import { PaginatedTableRows } from '../common/TablePagination';
 import type {
   ProcedureAssignment,
   StaffCompensationProfile,
@@ -216,7 +217,10 @@ export const StaffWorkerDetailModal: React.FC<StaffWorkerDetailModalProps> = ({
                         </td>
                       </tr>
                     ) : (
-                      workerRates.map((rate) => (
+                      <PaginatedTableRows
+                        items={workerRates}
+                        colSpan={2}
+                        renderRow={(rate) => (
                         <tr key={rate.id}>
                           <td className="px-3 py-2">
                             <div className="font-semibold text-slate-700">{rate.serviceName}</div>
@@ -228,7 +232,8 @@ export const StaffWorkerDetailModal: React.FC<StaffWorkerDetailModalProps> = ({
                             {currency} {rate.feeAmount.toFixed(2)}
                           </td>
                         </tr>
-                      ))
+                        )}
+                      />
                     )}
                   </tbody>
                 </table>
@@ -306,7 +311,10 @@ export const StaffWorkerDetailModal: React.FC<StaffWorkerDetailModalProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    payoutRows.map((row) => (
+                    <PaginatedTableRows
+                      items={payoutRows}
+                      colSpan={5}
+                      renderRow={(row) => (
                       <tr key={row.id}>
                         <td className="px-3 py-2 text-slate-500">
                           {new Date(row.date).toLocaleDateString()}
@@ -318,7 +326,8 @@ export const StaffWorkerDetailModal: React.FC<StaffWorkerDetailModalProps> = ({
                           {currency} {row.amount.toFixed(2)}
                         </td>
                       </tr>
-                    ))
+                      )}
+                    />
                   )}
                 </tbody>
               </table>

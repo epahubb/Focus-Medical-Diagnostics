@@ -15,6 +15,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import type { ProcedureCommissionRule, RadiologyExamItem, RadiologyModality } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
 
 const MODALITIES: RadiologyModality[] = ['CT', 'MR', 'US', 'DX', 'DR', 'CR', 'MG', 'RF', 'DXA'];
@@ -116,6 +117,8 @@ export const ProceduresPricingView: React.FC = () => {
         .some((value) => String(value).toLowerCase().includes(term));
     });
   }, [examCatalogue, search, modalityFilter, statusFilter]);
+
+  const pagination = useTablePagination(filtered, 10);
 
   const activeCount = examCatalogue.filter((exam) => (exam.status || 'active') === 'active').length;
   const averagePrice =
@@ -406,7 +409,7 @@ export const ProceduresPricingView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filtered.map((exam) => (
+                pagination.paged.map((exam) => (
                   <tr key={exam.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3">
                       <div className="font-bold text-slate-900">{exam.name}</div>
@@ -471,6 +474,13 @@ export const ProceduresPricingView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={filtered.length}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+        />
       </div>
 
       <div className="flex items-start gap-2 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-[11px] leading-relaxed text-sky-900">

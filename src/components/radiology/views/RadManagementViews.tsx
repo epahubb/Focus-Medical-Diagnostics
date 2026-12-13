@@ -13,6 +13,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 
 interface Props {
@@ -331,6 +332,8 @@ export const RadManagementViews: React.FC<Props> = ({ menu }) => {
       .some((value) => String(value).toLowerCase().includes(equipmentTerm));
   });
 
+  const pagination = useTablePagination(filteredModalities, 10);
+
   return (
     <div className="space-y-6">
       <div>
@@ -424,7 +427,7 @@ export const RadManagementViews: React.FC<Props> = ({ menu }) => {
                     </td>
                   </tr>
                 ) : (
-                  filteredModalities.map((m) => (
+                  pagination.paged.map((m) => (
                     <tr key={m.id} className="hover:bg-slate-50/60">
                       <td className="py-3 px-4">
                         <div className="font-semibold text-slate-900">{m.name}</div>
@@ -455,6 +458,13 @@ export const RadManagementViews: React.FC<Props> = ({ menu }) => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            total={filteredModalities.length}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </div>
 
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4">

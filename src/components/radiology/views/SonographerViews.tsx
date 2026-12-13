@@ -9,6 +9,7 @@ import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { richTextToPlainText } from '../../../utils/richText';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
@@ -57,6 +58,8 @@ export const SonographyTechnicianViews: React.FC<Props> = ({ menu }) => {
       .toLowerCase()
       .includes(term);
   });
+
+  const pagination = useTablePagination(filteredUsOrders, 10);
 
   const [measurements, setMeasurements] = useState<UltrasoundMeasurement[]>(
     selectedOrder?.ultrasoundMeasurements || []
@@ -224,7 +227,7 @@ export const SonographyTechnicianViews: React.FC<Props> = ({ menu }) => {
                     </td>
                   </tr>
                 ) : (
-                  filteredUsOrders.map((order) => {
+                  pagination.paged.map((order) => {
                     const patient = patients.find((p) => p.id === order.patientId);
                     const images = (order.dicomSeries || []).reduce((sum, series) => sum + (series.slicesCount || 0), 0);
                     return (
@@ -259,6 +262,13 @@ export const SonographyTechnicianViews: React.FC<Props> = ({ menu }) => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            total={filteredUsOrders.length}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </div>
       </div>
     );
@@ -358,7 +368,7 @@ export const SonographyTechnicianViews: React.FC<Props> = ({ menu }) => {
                   </td>
                 </tr>
               ) : (
-                filteredUsOrders.map((o) => {
+                pagination.paged.map((o) => {
                   const pat = patients.find((p) => p.id === o.patientId);
                   return (
                     <tr key={o.id} className="hover:bg-slate-50/70">
@@ -421,6 +431,13 @@ export const SonographyTechnicianViews: React.FC<Props> = ({ menu }) => {
             </tbody>
             </table>
           </div>
+          <TablePagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            total={filteredUsOrders.length}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </div>
       </div>
     );

@@ -4,6 +4,7 @@ import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { getReportingStatus, isReportFinal, REPORTING_STATUS_LABELS, REPORTING_STATUS_STYLES } from '../../../utils/radiologyReporting';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import type { RadiologyOrder, User } from '../../../types';
 
 interface Props {
@@ -125,6 +126,8 @@ export const StudyAssignmentView: React.FC<Props> = ({
       });
   }, [activeOrders, assignmentFilter, patients, search]);
 
+  const pagination = useTablePagination(orders, 10);
+
   return (
     <div className="space-y-5">
       <div>
@@ -199,7 +202,7 @@ export const StudyAssignmentView: React.FC<Props> = ({
                   </td>
                 </tr>
               ) : (
-                orders.map((order) => {
+                pagination.paged.map((order) => {
                   const patient = patients.find((item) => item.id === order.patientId);
                   const status = getReportingStatus(order);
                   const assignment = assignmentStateFor(order);
@@ -284,6 +287,13 @@ export const StudyAssignmentView: React.FC<Props> = ({
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={orders.length}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+        />
       </div>
     </div>
   );

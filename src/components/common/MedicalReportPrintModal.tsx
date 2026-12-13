@@ -395,7 +395,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             className="clinical-report-sheet relative flex min-h-[260mm] flex-col bg-white px-6 py-7 text-slate-900 sm:px-10 sm:py-9"
           >
             {/* Professional facility letterhead */}
-            {includeLetterhead ? (
+            {includeLetterhead && (
             <header className="flex flex-col justify-between gap-4 border-b-2 border-[#0f2744] pb-4 sm:flex-row sm:items-start">
               <div className="flex min-w-0 items-start gap-4">
                 {header.logoUrl ? (
@@ -450,24 +450,6 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 </div>
               </div>
             </header>
-            ) : (
-              <div className="flex items-end justify-between gap-3 border-b border-slate-300 pb-3">
-                <div>
-                  <div className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
-                    Confidential clinical report
-                  </div>
-                  <div className="mt-1 text-[10px] font-medium text-slate-500">{reportSubtitle}</div>
-                </div>
-                <div className="text-right">
-                  <div className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
-                    Reference
-                  </div>
-                  <div className="font-mono text-[11px] font-bold text-slate-900">{refNumber}</div>
-                  <div className="text-[9px] text-slate-500">
-                    Printed {new Date().toLocaleDateString()}
-                  </div>
-                </div>
-              </div>
             )}
 
             <div className="mt-5 text-center">

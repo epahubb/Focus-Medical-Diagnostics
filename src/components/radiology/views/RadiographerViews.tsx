@@ -14,6 +14,7 @@ import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { RichText } from '../../common/RichText';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
@@ -384,6 +385,8 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
       .includes(term);
   });
 
+  const pagination = useTablePagination(filteredDisplayList, 10);
+
   return (
     <div className="space-y-5">
       <div>
@@ -484,7 +487,7 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
                 </td>
               </tr>
             ) : (
-              filteredDisplayList.map((o) => {
+              pagination.paged.map((o) => {
                 const p = patients.find((pt) => pt.id === o.patientId);
                 return (
                   <tr key={o.id} className="hover:bg-slate-50/70">
@@ -539,6 +542,13 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
           </tbody>
           </table>
         </div>
+        <TablePagination
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={filteredDisplayList.length}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+        />
       </div>
     </div>
   );

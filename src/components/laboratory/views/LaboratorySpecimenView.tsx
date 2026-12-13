@@ -13,6 +13,7 @@ import { useApp } from '../../../context/AppContext';
 import { useLaboratory } from '../../../context/LaboratoryContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
 import type { LisSpecimenRecord } from '../../../types/laboratory';
@@ -99,6 +100,8 @@ export const LaboratorySpecimenView: React.FC<Props> = ({ mode, searchQuery = ''
         return new Date(orderB?.createdAt || 0).getTime() - new Date(orderA?.createdAt || 0).getTime();
       });
   }, [tenantSpecimens, mode, search, statusFilter, labOrders, patients]);
+
+  const pagination = useTablePagination(modeSpecimens, 10);
 
   const ordersWithoutSpecimen = useMemo(() => {
     if (mode !== 'collection') return [];
@@ -269,7 +272,7 @@ export const LaboratorySpecimenView: React.FC<Props> = ({ mode, searchQuery = ''
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {modeSpecimens.map((specimen) => {
+              {pagination.paged.map((specimen) => {
                 const order = labOrders.find((item) => item.id === specimen.orderId);
                 const patient = patients.find((item) => item.id === order?.patientId);
                 return (
@@ -370,6 +373,13 @@ export const LaboratorySpecimenView: React.FC<Props> = ({ mode, searchQuery = ''
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={modeSpecimens.length}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+        />
       </div>
 
       {selected && (

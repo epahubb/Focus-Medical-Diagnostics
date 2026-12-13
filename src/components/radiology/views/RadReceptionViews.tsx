@@ -14,6 +14,7 @@ import { WebsiteCallbackRequestsView } from './WebsiteCallbackRequestsView';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { RadFinanceViews } from './RadFinanceViews';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
@@ -77,6 +78,8 @@ const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
         .includes(term);
     });
   }, [baseOrders, search, statusFilter, modalityFilter, patients]);
+
+  const pagination = useTablePagination(filtered, 10);
 
   const clearFilters = () => {
     setSearch('');
@@ -186,7 +189,7 @@ const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
                   </td>
                 </tr>
               ) : (
-                filtered.map((order) => {
+                pagination.paged.map((order) => {
                   const patient = patients.find((item) => item.id === order.patientId);
                   const exam = exams.find((item) => item.id === order.examId);
                   return (
@@ -262,6 +265,13 @@ const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={filtered.length}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+        />
       </div>
     </div>
   );

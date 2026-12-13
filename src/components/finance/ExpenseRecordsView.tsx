@@ -22,6 +22,7 @@ import { roleHasPermission } from '../../config/rbacCatalog';
 import { getAuthToken } from '../../utils/authTokenStore';
 import { fetchWithStepUp } from '../../utils/stepUpBridge';
 import { LeftDrawer } from '../common/LeftDrawer';
+import { PaginatedTableRows } from '../common/TablePagination';
 import type { ExpenseBreakdown, ExpenseRecord, LedgerAccount } from '../../types/accounting';
 
 const EXPENSE_CATEGORY_ACCOUNTS: Record<string, string> = {
@@ -723,7 +724,10 @@ export const ExpenseRecordsView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {(breakdown?.categories || []).map((row) => (
+                <PaginatedTableRows
+                  items={breakdown?.categories || []}
+                  colSpan={6}
+                  renderRow={(row) => (
                   <tr key={row.category} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40">
                     <td className="px-4 py-2.5 font-semibold text-slate-800 dark:text-slate-100">
                       {row.category}
@@ -740,7 +744,8 @@ export const ExpenseRecordsView: React.FC = () => {
                       {money(currency, row.cumulative)}
                     </td>
                   </tr>
-                ))}
+                  )}
+                />
                 {(breakdown?.categories || []).length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
@@ -851,7 +856,10 @@ export const ExpenseRecordsView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filtered.map((record) => (
+              <PaginatedTableRows
+                items={filtered}
+                colSpan={8}
+                renderRow={(record) => (
                 <tr key={record.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40">
                   <td className="px-4 py-3">
                     <div className="font-mono text-[11px] font-bold text-slate-900 dark:text-white">
@@ -929,7 +937,8 @@ export const ExpenseRecordsView: React.FC = () => {
                     </div>
                   </td>
                 </tr>
-              ))}
+                )}
+              />
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-12 text-center text-slate-400">

@@ -1,5 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import { PaginatedTableRows } from '../common/TablePagination';
 
 export interface PerformanceDetailRow {
   id: string;
@@ -70,7 +71,10 @@ export const PerformanceDetailModal: React.FC<Props> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.map((row) => (
+              <PaginatedTableRows
+                items={rows}
+                colSpan={8}
+                renderRow={(row) => (
                 <tr key={row.id} className="hover:bg-slate-50/70">
                   <td className="px-4 py-2.5 font-mono text-[10px] text-slate-500">
                     {new Date(row.date).toLocaleString()}
@@ -89,7 +93,8 @@ export const PerformanceDetailModal: React.FC<Props> = ({
                     {money(currency, row.cost)}
                   </td>
                 </tr>
-              ))}
+                )}
+              />
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-slate-400">

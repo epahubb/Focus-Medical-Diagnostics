@@ -77,6 +77,63 @@ export function TablePagination({
   );
 }
 
+/**
+ * Paginated table body rows for tables rendered inside conditional branches.
+ *
+ * It keeps its own page state, so it can be used inside a menu-specific JSX
+ * block without moving hooks into a conditional path. The pagination controls
+ * render as a full-width row at the bottom of the table.
+ */
+export interface PaginatedTableRowsProps<T> {
+  items: T[];
+  colSpan: number;
+  pageSize?: number;
+  renderRow: (item: T, index: number) => React.ReactNode;
+}
+
+export function PaginatedTableRows<T>({
+  items,
+  colSpan,
+  pageSize = 10,
+  renderRow
+}: PaginatedTableRowsProps<T>) {
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(pageSize);
+  const pageCount = Math.max(1, Math.ceil(items.length / size));
+
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [items.length, size]);
+
+  const paged = useMemo(
+    () => items.slice((page - 1) * size, page * size),
+    [items, page, size]
+  );
+
+  if (items.length === 0) return null;
+
+  return (
+    <>
+      {paged.map((item, index) => renderRow(item, index))}
+      <tr>
+        <td colSpan={colSpan} className="p-0">
+          <TablePagination
+            page={page}
+            pageSize={size}
+            total={items.length}
+            onPageChange={setPage}
+            onPageSizeChange={setSize}
+          />
+        </td>
+      </tr>
+    </>
+  );
+}
+
 export function useTablePagination<T>(items: T[], initialPageSize = 10) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(initialPageSize);

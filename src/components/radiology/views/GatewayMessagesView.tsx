@@ -16,6 +16,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import type { FacilityMessage, NotificationLog } from '../../../types';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { NotificationTemplatesPanel } from './NotificationTemplatesPanel';
 
 type Tab = 'outbound' | 'inbox' | 'templates';
@@ -92,6 +93,8 @@ export const GatewayMessagesView: React.FC = () => {
         .some((value) => String(value).toLowerCase().includes(term));
     });
   }, [tenantNotifications, channel, status, search]);
+
+  const notificationPagination = useTablePagination(filteredNotifications, 10);
 
   const filteredMessages = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -379,7 +382,7 @@ export const GatewayMessagesView: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  filteredNotifications.map((notification) => (
+                  notificationPagination.paged.map((notification) => (
                     <tr key={notification.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
                         <span className="rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-bold uppercase text-slate-600">
@@ -412,6 +415,13 @@ export const GatewayMessagesView: React.FC = () => {
                 )}
               </tbody>
             </table>
+            <TablePagination
+              page={notificationPagination.page}
+              pageSize={notificationPagination.pageSize}
+              total={filteredNotifications.length}
+              onPageChange={notificationPagination.setPage}
+              onPageSizeChange={notificationPagination.setPageSize}
+            />
           </div>
         ) : (
           <div className="divide-y divide-slate-100">

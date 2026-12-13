@@ -35,6 +35,7 @@ import { getAuthToken } from '../../utils/authTokenStore';
 import { fetchWithStepUp } from '../../utils/stepUpBridge';
 import { confirmMessage } from '../../utils/confirmDialog';
 import { LeftDrawer } from '../common/LeftDrawer';
+import { PaginatedTableRows } from '../common/TablePagination';
 import type {
   AccountCategory,
   AccountingOverview,
@@ -1092,7 +1093,10 @@ export const AccountingView: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {overview.trialBalance.map((row) => (
+                    <PaginatedTableRows
+                      items={overview.trialBalance}
+                      colSpan={7}
+                      renderRow={(row) => (
                       <tr key={row.accountCode} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40">
                         <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">{row.accountCode}</td>
                         <td className="px-4 py-2.5 font-semibold text-slate-800 dark:text-slate-100">
@@ -1114,7 +1118,8 @@ export const AccountingView: React.FC = () => {
                           {moneySigned(currency, row.closingBalance)}
                         </td>
                       </tr>
-                    ))}
+                      )}
+                    />
                     {overview.trialBalance.length === 0 && (
                       <tr>
                         <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
@@ -1412,7 +1417,10 @@ export const AccountingView: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {ledger.lines.map((line) => (
+                        <PaginatedTableRows
+                          items={ledger.lines}
+                          colSpan={6}
+                          renderRow={(line) => (
                           <tr key={line.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40">
                             <td className="px-4 py-2 font-mono text-[10px] text-slate-500">{line.entryDate}</td>
                             <td className="px-4 py-2 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-200">
@@ -1432,7 +1440,8 @@ export const AccountingView: React.FC = () => {
                               {moneySigned(currency, line.runningBalance)}
                             </td>
                           </tr>
-                        ))}
+                          )}
+                        />
                         {ledger.lines.length === 0 && (
                           <tr>
                             <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
@@ -1754,7 +1763,10 @@ export const AccountingView: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {overview.accounts.map((account) => (
+                    <PaginatedTableRows
+                      items={overview.accounts}
+                      colSpan={8}
+                      renderRow={(account) => (
                       <tr key={account.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40">
                         <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">{account.code}</td>
                         <td className="px-4 py-2.5">
@@ -1800,7 +1812,8 @@ export const AccountingView: React.FC = () => {
                           )}
                         </td>
                       </tr>
-                    ))}
+                      )}
+                    />
                   </tbody>
                 </table>
               </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Building2,
   Cpu,
@@ -47,6 +47,7 @@ import { PlatformAuditTrailView } from './PlatformAuditTrailView';
 import { RecycleBinView } from './RecycleBinView';
 import { ComplianceLicenseView } from './ComplianceLicenseView';
 import { TableToolbar } from '../../common/TableToolbar';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
@@ -145,6 +146,32 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   useEffect(() => {
     setSettingsDraft(settings);
   }, [settings]);
+
+  const filteredModalities = useMemo(() => {
+    if (menu !== 'admin_modalities') return [];
+    return modalities.filter((modality) => {
+      if (modalityStatusFilter !== 'all' && modality.status !== modalityStatusFilter) return false;
+      const term = modalitySearch.trim().toLowerCase();
+      if (!term) return true;
+      return [
+        modality.name,
+        modality.modality,
+        modality.manufacturer,
+        modality.model,
+        modality.roomLocation,
+        modality.aeTitle,
+        modality.ipAddress,
+        modality.status,
+        modality.qaStatus
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
+    });
+  }, [menu, modalities, modalityStatusFilter, modalitySearch]);
+
+  const modalityPagination = useTablePagination(filteredModalities, 10);
 
   if (SUPER_ADMIN_ONLY_MENUS.has(menu) && activeUser.role !== 'super_admin') {
     return (
@@ -343,26 +370,6 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   }
 
   if (menu === 'admin_modalities') {
-    const filteredModalities = modalities.filter((modality) => {
-      if (modalityStatusFilter !== 'all' && modality.status !== modalityStatusFilter) return false;
-      const term = modalitySearch.trim().toLowerCase();
-      if (!term) return true;
-      return [
-        modality.name,
-        modality.modality,
-        modality.manufacturer,
-        modality.model,
-        modality.roomLocation,
-        modality.aeTitle,
-        modality.ipAddress,
-        modality.status,
-        modality.qaStatus
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .includes(term);
-    });
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -539,7 +546,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                     </td>
                   </tr>
                 ) : (
-                  filteredModalities.map((m) => (
+                  modalityPagination.paged.map((m) => (
                   <tr key={m.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4">
                       <div className="font-bold text-slate-900">
@@ -616,6 +623,13 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={modalityPagination.page}
+            pageSize={modalityPagination.pageSize}
+            total={filteredModalities.length}
+            onPageChange={modalityPagination.setPage}
+            onPageSizeChange={modalityPagination.setPageSize}
+          />
         </div>
       </div>
     );

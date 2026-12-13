@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { HandCoins, X } from 'lucide-react';
+import { PaginatedTableRows } from '../../common/TablePagination';
 import type { PhysicianReferral } from '../../../types';
 
 interface CommissionEarnedDetailModalProps {
@@ -176,7 +177,10 @@ export const CommissionEarnedDetailModal: React.FC<CommissionEarnedDetailModalPr
                       </td>
                     </tr>
                   ) : (
-                    lines.map((line) => (
+                    <PaginatedTableRows
+                      items={lines}
+                      colSpan={canViewReferredValue ? 8 : 7}
+                      renderRow={(line) => (
                       <tr key={line.key} className="hover:bg-slate-50/70">
                         <td className="px-3 py-2.5">
                           <div className="font-mono font-semibold text-slate-800">
@@ -221,7 +225,8 @@ export const CommissionEarnedDetailModal: React.FC<CommissionEarnedDetailModalPr
                           </span>
                         </td>
                       </tr>
-                    ))
+                      )}
+                    />
                   )}
                 </tbody>
               </table>

@@ -3,6 +3,7 @@ import { Activity, Clock3, FileText, Printer } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useLaboratory } from '../../../context/LaboratoryContext';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
+import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
@@ -69,6 +70,8 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [baseOrders, menu, search, statusFilter, specimens, patients]);
+
+  const pagination = useTablePagination(records, 10);
 
   const pending = baseOrders.filter((order) => !['verified', 'delivered', 'cancelled'].includes(order.status));
   const released = baseOrders.filter((order) => ['verified', 'delivered'].includes(order.status));
@@ -213,7 +216,7 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {records.map((order) => {
+                {pagination.paged.map((order) => {
                   const stage = orderMetaMap[order.id]?.approvalStage;
                   return (
                     <tr key={order.id} className="hover:bg-slate-50/60">
@@ -258,6 +261,13 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            total={records.length}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </div>
       )}
 
