@@ -632,6 +632,16 @@ test('shared diagnostics menus are limited to views that exist for the role', as
   assert.ok(reception.includes('shared_requests'));
   assert.ok(reception.includes('shared_pending_payments'));
   assert.ok(reception.includes('shared_uploaded_reports'));
+  assert.ok(reception.includes('shared_reports'), 'reception can open report history to print reports');
+  assert.equal(
+    resolveSharedDiagnosticsMenu(
+      getVisibleSharedDiagnosticsNavigation('receptionist', null, 'rad_reception').find(
+        (item) => item.id === 'shared_reports'
+      )!,
+      'rad_reception'
+    ),
+    'rad_history'
+  );
   assert.ok(!reception.includes('shared_invoices'));
   assert.ok(!reception.includes('shared_accounting'));
   assert.ok(!reception.includes('shared_procedures'));

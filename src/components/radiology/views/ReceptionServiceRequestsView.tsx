@@ -10,6 +10,7 @@ import {
   FilePlus2,
   Link2,
   Loader2,
+  Printer,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -320,6 +321,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [labSearch, setLabSearch] = useState('');
   const [labStatusFilter, setLabStatusFilter] = useState<'all' | LabOrder['status']>('all');
   const [printLabOrder, setPrintLabOrder] = useState<LabOrder | null>(null);
+  const [printRadiologyOrder, setPrintRadiologyOrder] = useState<RadiologyOrder | null>(null);
   const [printInvoice, setPrintInvoice] = useState<Invoice | null>(null);
   const [referringPhysicianValue, setReferringPhysicianValue] = useState('');
   const [linkedReferralId, setLinkedReferralId] = useState<string | null>(null);
@@ -1996,6 +1998,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         specimens={specimens}
         onViewImaging={setViewing}
         onCheckInImaging={checkInRadiologyPatient}
+        onPrintImaging={setPrintRadiologyOrder}
         onPrintLab={setPrintLabOrder}
         onPrintInvoice={setPrintInvoice}
         onDeleteImaging={(order) => {
@@ -2144,6 +2147,18 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
               >
                 Close
               </button>
+              {viewing.status === 'verified' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPrintRadiologyOrder(viewing);
+                    setViewing(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                >
+                  <Printer className="h-3.5 w-3.5" /> Print report
+                </button>
+              )}
               {viewing.status === 'scheduled' && (
                 <button
                   type="button"
@@ -2168,6 +2183,15 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
           patient={patients.find((item) => item.id === printLabOrder.patientId)}
           labOrder={printLabOrder}
           onClose={() => setPrintLabOrder(null)}
+        />
+      )}
+      {printRadiologyOrder && (
+        <MedicalReportPrintModal
+          type="radiology"
+          tenant={currentTenant}
+          patient={patients.find((item) => item.id === printRadiologyOrder.patientId)}
+          radiologyOrder={printRadiologyOrder}
+          onClose={() => setPrintRadiologyOrder(null)}
         />
       )}
       {printInvoice && (

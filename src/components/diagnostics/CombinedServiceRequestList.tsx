@@ -18,6 +18,7 @@ interface Props {
   specimens: LisSpecimenRecord[];
   onViewImaging: (order: RadiologyOrder) => void;
   onCheckInImaging: (orderId: string) => void;
+  onPrintImaging?: (order: RadiologyOrder) => void;
   onPrintLab: (order: LabOrder) => void;
   onDeleteImaging?: (order: RadiologyOrder) => void;
   onDeleteLab?: (order: LabOrder) => void;
@@ -82,6 +83,7 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
   specimens,
   onViewImaging,
   onCheckInImaging,
+  onPrintImaging,
   onPrintLab,
   onDeleteImaging,
   onDeleteLab,
@@ -288,6 +290,15 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
                           {row.imagingOrder.status === 'scheduled' && (
                             <RowAction variant="primary" icon={<UserCheck className="h-3 w-3" />} onClick={() => onCheckInImaging(row.imagingOrder!.id)}>
                               Check in
+                            </RowAction>
+                          )}
+                          {row.imagingOrder.status === 'verified' && onPrintImaging && (
+                            <RowAction
+                              variant="success"
+                              icon={<Printer className="h-3 w-3" />}
+                              onClick={() => onPrintImaging(row.imagingOrder!)}
+                            >
+                              Print report
                             </RowAction>
                           )}
                         </>

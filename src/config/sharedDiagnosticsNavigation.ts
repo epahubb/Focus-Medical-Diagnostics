@@ -72,7 +72,7 @@ export const SHARED_DIAGNOSTICS_NAVIGATION: SharedDiagnosticsNavItem[] = [
     label: 'Report History',
     icon: History,
     section: 'clinical',
-    permissions: ['radiology.report.verify'],
+    permissions: ['radiology.report.verify', 'radiology.order.create'],
     workspace: 'radiology',
     menu: 'rad_history'
   },
@@ -179,7 +179,7 @@ const SHARED_MENU_ROLE_OVERRIDES: Record<string, Partial<Record<string, string>>
   shared_requests: { platform_admin: 'rec_requests' },
   shared_procedures: { platform_admin: 'admin_procedures' },
   shared_appointments: { platform_admin: 'rec_appointments', sonographer: 'rad_worklist' },
-  shared_reports: { platform_admin: 'admin_report_logs' },
+  shared_reports: { platform_admin: 'admin_report_logs', rad_reception: 'rad_history' },
   shared_uploaded_reports: {
     platform_admin: 'admin_uploaded_reports',
     rad_reception: 'rec_uploaded_reports'
@@ -201,7 +201,7 @@ const SHARED_ITEM_ROLES: Record<string, string[]> = {
   shared_requests: ['platform_admin', 'rad_admin', 'rad_reception'],
   shared_procedures: ['platform_admin', 'rad_admin'],
   shared_appointments: ['platform_admin', 'rad_admin', 'rad_reception', 'sonographer'],
-  shared_reports: ['platform_admin', 'rad_admin', 'radiologist', 'sonographer'],
+  shared_reports: ['platform_admin', 'rad_admin', 'radiologist', 'sonographer', 'rad_reception'],
   shared_uploaded_reports: ['platform_admin', 'rad_admin', 'rad_reception'],
   shared_pending_payments: ['platform_admin', 'rad_admin', 'rad_reception', 'rad_finance', 'rad_cashier'],
   shared_invoices: ['platform_admin', 'rad_admin', 'rad_finance', 'rad_cashier'],

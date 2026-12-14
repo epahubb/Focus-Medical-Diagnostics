@@ -10,6 +10,7 @@ import { ReceptionPatientRegistryView } from './ReceptionPatientRegistryView';
 import { ReceptionServiceRequestsView } from './ReceptionServiceRequestsView';
 import { StudyAssignmentView } from './StudyAssignmentView';
 import { UploadedReportsView } from './UploadedReportsView';
+import { RadiologistReportHistory } from './RadiologistReportHistory';
 import { WebsiteCallbackRequestsView } from './WebsiteCallbackRequestsView';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { RadFinanceViews } from './RadFinanceViews';
@@ -304,6 +305,14 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
       <UploadedReportsView
         title="Uploaded Reports"
         description="Download signed reports uploaded by reporting clinicians for your patients."
+      />
+    );
+  }
+  if (menu === 'rad_history') {
+    return (
+      <RadiologistReportHistory
+        title="Report History"
+        description="Signed radiology reports available for viewing and printing."
       />
     );
   }
