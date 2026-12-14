@@ -223,6 +223,17 @@ export const FacilityUserManagementView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
+  const [inviteSearch, setInviteSearch] = useState('');
+  const [inviteStatusFilter, setInviteStatusFilter] = useState<
+    'all' | 'pending' | 'accepted' | 'revoked' | 'expired'
+  >('all');
+  const [inviteRoleFilter, setInviteRoleFilter] = useState<'all' | 'patient' | 'physician'>('all');
+  const [inviteSort, setInviteSort] = useState<'newest' | 'oldest' | 'name_asc' | 'expiry_asc'>('newest');
+  const [affiliationSearch, setAffiliationSearch] = useState('');
+  const [affiliationStatusFilter, setAffiliationStatusFilter] = useState<
+    'all' | 'approved' | 'pending' | 'rejected' | 'suspended'
+  >('all');
+  const [affiliationSort, setAffiliationSort] = useState<'newest' | 'oldest' | 'name_asc'>('newest');
 
   const tenantById = useMemo(() => {
     const map = new Map<string, Tenant>();
@@ -292,6 +303,99 @@ export const FacilityUserManagementView: React.FC = () => {
   }, [staffUsers, roleFilter, statusFilter, search, tenantById]);
 
   const staffPagination = useTablePagination(filteredStaff, 10);
+
+  const invitationDisplayStatus = (invitation: (typeof facilityInvitations)[number]) =>
+    invitation.status === 'pending' && new Date(invitation.expiresAt).getTime() <= Date.now()
+      ? 'expired'
+      : invitation.status;
+
+  const tenantInvitations = useMemo(
+    () => facilityInvitations.filter((invitation) => invitation.tenantId === currentTenant.id),
+    [facilityInvitations, currentTenant.id]
+  );
+
+  const filteredInvitations = useMemo(() => {
+    const term = inviteSearch.trim().toLowerCase();
+    const rows = tenantInvitations.filter((invitation) => {
+      if (inviteRoleFilter !== 'all' && invitation.role !== inviteRoleFilter) return false;
+      if (
+        inviteStatusFilter !== 'all' &&
+        invitationDisplayStatus(invitation) !== inviteStatusFilter
+      ) {
+        return false;
+      }
+      if (!term) return true;
+      return [
+        invitation.inviteeName,
+        invitation.inviteeEmail,
+        invitation.inviteePhone,
+        invitation.role,
+        invitation.status,
+        invitation.invitedByName,
+        invitation.token
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
+    });
+    return [...rows].sort((a, b) => {
+      switch (inviteSort) {
+        case 'oldest':
+          return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        case 'name_asc':
+          return a.inviteeName.localeCompare(b.inviteeName);
+        case 'expiry_asc':
+          return new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime();
+        case 'newest':
+        default:
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantInvitations, inviteSearch, inviteRoleFilter, inviteStatusFilter, inviteSort]);
+
+  const invitationPagination = useTablePagination(filteredInvitations, 10);
+
+  const tenantAffiliations = useMemo(
+    () => physicianAffiliations.filter((affiliation) => affiliation.tenantId === currentTenant.id),
+    [physicianAffiliations, currentTenant.id]
+  );
+
+  const filteredAffiliations = useMemo(() => {
+    const term = affiliationSearch.trim().toLowerCase();
+    const rows = tenantAffiliations.filter((affiliation) => {
+      if (affiliationStatusFilter !== 'all' && affiliation.status !== affiliationStatusFilter) {
+        return false;
+      }
+      if (!term) return true;
+      return [
+        affiliation.physicianName,
+        affiliation.physicianEmail,
+        affiliation.licenseNumber,
+        affiliation.specialty,
+        affiliation.phone,
+        affiliation.status
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
+    });
+    return [...rows].sort((a, b) => {
+      switch (affiliationSort) {
+        case 'oldest':
+          return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        case 'name_asc':
+          return a.physicianName.localeCompare(b.physicianName);
+        case 'newest':
+        default:
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+    });
+  }, [tenantAffiliations, affiliationSearch, affiliationStatusFilter, affiliationSort]);
+
+  const affiliationPagination = useTablePagination(filteredAffiliations, 10);
   const selectableStaff = staffPagination.paged.filter(
     (user) =>
       user.id !== activeUser.id &&
@@ -959,14 +1063,71 @@ export const FacilityUserManagementView: React.FC = () => {
             </div>
           )}
 
-          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-            {facilityInvitations.filter((invitation) => invitation.tenantId === currentTenant.id).length === 0 ? (
-              <div className="p-4 text-center text-[11px] text-slate-400">No registration links generated yet.</div>
+          <TableToolbar
+            search={inviteSearch}
+            onSearchChange={setInviteSearch}
+            placeholder="Search invitee, email, phone, status, creator or token…"
+            resultCount={filteredInvitations.length}
+            resultLabel="registration link"
+            onClear={() => {
+              setInviteSearch('');
+              setInviteStatusFilter('all');
+              setInviteRoleFilter('all');
+              setInviteSort('newest');
+            }}
+            filters={[
+              {
+                key: 'invite-status',
+                label: 'Filter registration links by status',
+                value: inviteStatusFilter,
+                onChange: (value: string) =>
+                  setInviteStatusFilter(value as typeof inviteStatusFilter),
+                options: [
+                  { value: 'all', label: 'All statuses' },
+                  { value: 'pending', label: 'Pending' },
+                  { value: 'accepted', label: 'Accepted' },
+                  { value: 'revoked', label: 'Revoked' },
+                  { value: 'expired', label: 'Expired' }
+                ]
+              },
+              {
+                key: 'invite-role',
+                label: 'Filter registration links by role',
+                value: inviteRoleFilter,
+                onChange: (value: string) => setInviteRoleFilter(value as typeof inviteRoleFilter),
+                options: [
+                  { value: 'all', label: 'All roles' },
+                  { value: 'physician', label: 'Referring physician' },
+                  { value: 'patient', label: 'Patient' }
+                ]
+              },
+              {
+                key: 'invite-sort',
+                label: 'Sort registration links',
+                value: inviteSort,
+                onChange: (value: string) => setInviteSort(value as typeof inviteSort),
+                options: [
+                  { value: 'newest', label: 'Newest first' },
+                  { value: 'oldest', label: 'Oldest first' },
+                  { value: 'name_asc', label: 'Invitee name A–Z' },
+                  { value: 'expiry_asc', label: 'Expiring soon' }
+                ]
+              }
+            ]}
+          />
+
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            {filteredInvitations.length === 0 ? (
+              <div className="p-4 text-center text-[11px] text-slate-400">
+                {tenantInvitations.length === 0
+                  ? 'No registration links generated yet.'
+                  : 'No registration links match the current search or filters.'}
+              </div>
             ) : (
-              facilityInvitations
-                .filter((invitation) => invitation.tenantId === currentTenant.id)
-                .map((invitation) => {
+              <div className="divide-y divide-slate-100">
+                {invitationPagination.paged.map((invitation) => {
                   const url = `${window.location.origin}/?invite=${invitation.token}`;
+                  const displayStatus = invitationDisplayStatus(invitation);
                   return (
                     <div key={invitation.id} className="flex flex-col gap-2 px-3 py-2.5 text-[11px] sm:flex-row sm:items-center sm:justify-between">
                       <div>
@@ -974,7 +1135,7 @@ export const FacilityUserManagementView: React.FC = () => {
                           {invitation.role === 'physician' ? 'Referring physician' : 'Patient'} · {invitation.inviteeName}
                         </div>
                         <div className="text-[10px] text-slate-400">
-                          {invitation.status} · expires {new Date(invitation.expiresAt).toLocaleString()}
+                          {displayStatus} · expires {new Date(invitation.expiresAt).toLocaleString()}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -997,8 +1158,17 @@ export const FacilityUserManagementView: React.FC = () => {
                       </div>
                     </div>
                   );
-                })
+                })}
+              </div>
             )}
+            <TablePagination
+              page={invitationPagination.page}
+              pageSize={invitationPagination.pageSize}
+              total={filteredInvitations.length}
+              pageSizeOptions={[10, 25, 50, 100]}
+              onPageChange={invitationPagination.setPage}
+              onPageSizeChange={invitationPagination.setPageSize}
+            />
           </div>
         </div>
       )}
@@ -1019,15 +1189,55 @@ export const FacilityUserManagementView: React.FC = () => {
               {affiliationError}
             </div>
           )}
-          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-            {physicianAffiliations.filter((affiliation) => affiliation.tenantId === currentTenant.id).length === 0 ? (
+          <TableToolbar
+            search={affiliationSearch}
+            onSearchChange={setAffiliationSearch}
+            placeholder="Search physician, licence, specialty, email or phone…"
+            resultCount={filteredAffiliations.length}
+            resultLabel="referring physician"
+            onClear={() => {
+              setAffiliationSearch('');
+              setAffiliationStatusFilter('all');
+              setAffiliationSort('newest');
+            }}
+            filters={[
+              {
+                key: 'affiliation-status',
+                label: 'Filter physician network by status',
+                value: affiliationStatusFilter,
+                onChange: (value: string) =>
+                  setAffiliationStatusFilter(value as typeof affiliationStatusFilter),
+                options: [
+                  { value: 'all', label: 'All statuses' },
+                  { value: 'approved', label: 'Approved' },
+                  { value: 'pending', label: 'Pending' },
+                  { value: 'rejected', label: 'Rejected' },
+                  { value: 'suspended', label: 'Suspended' }
+                ]
+              },
+              {
+                key: 'affiliation-sort',
+                label: 'Sort referring physicians',
+                value: affiliationSort,
+                onChange: (value: string) => setAffiliationSort(value as typeof affiliationSort),
+                options: [
+                  { value: 'newest', label: 'Newest first' },
+                  { value: 'oldest', label: 'Oldest first' },
+                  { value: 'name_asc', label: 'Physician name A–Z' }
+                ]
+              }
+            ]}
+          />
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            {filteredAffiliations.length === 0 ? (
               <div className="p-4 text-center text-[11px] text-slate-400">
-                No referring physicians have requested affiliation yet.
+                {tenantAffiliations.length === 0
+                  ? 'No referring physicians have requested affiliation yet.'
+                  : 'No referring physicians match the current search or filters.'}
               </div>
             ) : (
-              physicianAffiliations
-                .filter((affiliation) => affiliation.tenantId === currentTenant.id)
-                .map((affiliation) => (
+              <div className="divide-y divide-slate-100">
+                {affiliationPagination.paged.map((affiliation) => (
                   <div key={affiliation.id} className="flex flex-col gap-2 px-3 py-2.5 text-[11px] sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <div className="font-bold text-slate-800">{affiliation.physicianName}</div>
@@ -1070,8 +1280,17 @@ export const FacilityUserManagementView: React.FC = () => {
                       )}
                     </div>
                   </div>
-                ))
+                ))}
+              </div>
             )}
+            <TablePagination
+              page={affiliationPagination.page}
+              pageSize={affiliationPagination.pageSize}
+              total={filteredAffiliations.length}
+              pageSizeOptions={[10, 25, 50, 100]}
+              onPageChange={affiliationPagination.setPage}
+              onPageSizeChange={affiliationPagination.setPageSize}
+            />
           </div>
         </div>
       )}
