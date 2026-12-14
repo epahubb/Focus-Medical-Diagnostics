@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Bell, ChevronDown, Plus, Scan, ScanLine, Search, X } from 'lucide-react';
 import type { RadiologyNavMenu } from '../../types/radiology';
 import { roleHasPermission } from '../../config/rbacCatalog';
+import { isCardiacStudy } from '../../utils/cardiology';
 import { useApp } from '../../context/AppContext';
 import { useRadiology } from '../../context/RadiologyContext';
 import { useStaffCompensation } from '../../context/StaffCompensationContext';
@@ -114,6 +115,15 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
               badgeTone: myCommissionProfile.employmentType === 'contract' ? 'amber' : 'emerald'
             }
           : { badge: 'Unset', badgeTone: 'slate' };
+      case 'rad_cardio_critical': {
+        const criticalOpen = tenantOrders.filter(
+          (order) =>
+            isCardiacStudy(order) &&
+            order.isCriticalFinding &&
+            order.cardiologyData?.criticalEscalation?.status !== 'resolved'
+        ).length;
+        return criticalOpen ? { badge: criticalOpen, badgeTone: 'rose' } : {};
+      }
       case 'tech_worklist':
         return scheduledCount ? { badge: scheduledCount, badgeTone: 'amber' } : {};
       case 'sono_worklist':

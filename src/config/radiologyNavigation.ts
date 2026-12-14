@@ -146,7 +146,11 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'rad_worklist', label: 'Cardiac Worklist', icon: ClipboardList, group: 'Cardiology' },
     { id: 'rad_viewer', label: 'DICOM Viewer', icon: MonitorPlay, group: 'Cardiology' },
     { id: 'rad_reporting', label: 'Cardiology Reporting', icon: FileText, group: 'Cardiology' },
+    { id: 'rad_cardio_critical', label: 'Critical Results', icon: ShieldAlert, group: 'Cardiology' },
     { id: 'rad_history', label: 'Report History', icon: History, group: 'Records' },
+    { id: 'rad_cardio_appointments', label: 'Cardiology Appointments', icon: CalendarClock, group: 'Operations' },
+    { id: 'rad_cardio_messages', label: 'Messages & Sharing', icon: MessageSquare, group: 'Operations' },
+    { id: 'rad_cardio_analytics', label: 'Analytics & TAT', icon: BarChart3, group: 'Commissions' },
     { id: 'rad_commissions', label: 'My Commissions', icon: HandCoins, group: 'Commissions' },
     { id: 'rad_notifications', label: 'Notifications', icon: Bell, group: 'Account' },
     { id: 'rad_profile', label: 'Profile', icon: Users, group: 'Account' }

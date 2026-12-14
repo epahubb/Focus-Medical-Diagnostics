@@ -538,6 +538,9 @@ interface AppContextType {
     body: string;
     patientId?: string;
     physicianUserId?: string;
+    recipientType?: 'patient' | 'physician' | 'facility';
+    recipientUserId?: string;
+    recipientName?: string;
     referralId?: string;
   }) => Promise<{ ok: boolean; error?: string; message?: FacilityMessage }>;
   markFacilityMessageRead: (messageId: string) => Promise<void>;
@@ -2477,9 +2480,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const markFacilityMessageRead: AppContextType['markFacilityMessageRead'] = async (messageId) => {
     setFacilityMessages((prev) =>
-      prev.map((m) => (m.id === messageId ? { ...m, isRead: true } : m))
+      prev.map((m) => (m.id === messageId ? { ...m, read: true } : m))
     );
-    await apiRequest(`/api/messages/${messageId}`, 'PATCH', { isRead: true });
+    await apiRequest(`/api/messages/${messageId}`, 'PATCH', { read: true, isRead: true });
   };
 
   const createPhysicianPatient: AppContextType['createPhysicianPatient'] = async (payload) => {

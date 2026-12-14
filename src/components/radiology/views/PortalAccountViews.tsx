@@ -51,6 +51,7 @@ export const PortalNotificationsView: React.FC<{ title?: string; subtitle?: stri
           (message) =>
             message.tenantId === currentTenant.id &&
             (message.senderUserId === activeUser.id ||
+              message.recipientUserId === activeUser.id ||
               message.patientId === activeUser.patientId ||
               message.senderRole === 'facility')
         )

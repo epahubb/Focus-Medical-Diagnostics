@@ -776,6 +776,17 @@ function computeServerReportSha256(canonicalPayload: Record<string, unknown>): s
   return signDocumentSync(canonicalPayload);
 }
 
+function cardiologyClinicalSignature(data: unknown): string {
+  if (!data || typeof data !== 'object') return '';
+  const {
+    criticalEscalation: _criticalEscalation,
+    updatedAt: _updatedAt,
+    updatedBy: _updatedBy,
+    ...clinical
+  } = data as Record<string, unknown>;
+  return JSON.stringify(clinical);
+}
+
 function makeVerificationCode(
   prefix: 'LAB' | 'RAD' | 'RX' | 'RCP',
   _referenceNumber: string,
@@ -2950,7 +2961,9 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         facilityMessages: allMessages.filter(
           (m) =>
             scopeMatch(m.tenantId) &&
-            (m.senderUserId === authUser.id || (m.patientId && ownPatientIds.has(m.patientId)))
+            (m.senderUserId === authUser.id ||
+              m.recipientUserId === authUser.id ||
+              (m.patientId && ownPatientIds.has(m.patientId)))
         ),
         facilityInvitations: [],
         impersonatedBy,
@@ -3081,6 +3094,7 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
           (m) =>
             (!authUser.invitedFacilityOnly || m.tenantId === tid) &&
             (m.senderUserId === authUser.id ||
+              m.recipientUserId === authUser.id ||
               (m.referralId && scopedReferrals.some((r) => r.id === m.referralId)))
         ),
         facilityInvitations: [],
@@ -3192,7 +3206,11 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         : appointmentRows;
     const scopedMessageRows =
       authUser.role === 'receptionist'
-        ? messageRows.filter((row) => row.patientId && receptionistPatientIds.has(row.patientId))
+        ? messageRows.filter(
+            (row) =>
+              row.recipientUserId === authUser.id ||
+              (row.patientId && receptionistPatientIds.has(row.patientId))
+          )
         : messageRows;
     const scopedAuditLogRows =
       authUser.role === 'receptionist'
@@ -8962,7 +8980,8 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
         (o.recommendations || '') !== (existing[0].recommendations || '') ||
         (o.clinicalHistory || '') !== (existing[0].clinicalHistory || '') ||
         (o.technique || '') !== (existing[0].technique || '') ||
-        JSON.stringify(o.cardiologyData || {}) !== JSON.stringify(existing[0].cardiologyData || {}) ||
+        cardiologyClinicalSignature(o.cardiologyData) !==
+          cardiologyClinicalSignature(existing[0].cardiologyData) ||
         o.status !== 'verified';
       const hasNewVersion =
         (o.reportVersions?.length || 0) > (existing[0].reportVersions?.length || 0);
@@ -9294,7 +9313,8 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
         (o.recommendations || '') !== (existing[0].recommendations || '') ||
         (o.clinicalHistory || '') !== (existing[0].clinicalHistory || '') ||
         (o.technique || '') !== (existing[0].technique || '') ||
-        JSON.stringify(o.cardiologyData || {}) !== JSON.stringify(existing[0].cardiologyData || {}) ||
+        cardiologyClinicalSignature(o.cardiologyData) !==
+          cardiologyClinicalSignature(existing[0].cardiologyData) ||
         o.status !== 'verified';
       const hasNewVersion =
         (o.reportVersions?.length || 0) > (existing[0].reportVersions?.length || 0);
@@ -13070,6 +13090,24 @@ apiRouter.post('/messages', async (req: Request, res: Response) => {
     const bodyText = asTrimmedString(req.body?.body, 1500);
     const patientId = asTrimmedString(req.body?.patientId || authUser.patientId || '', 120) || undefined;
     const referralId = asTrimmedString(req.body?.referralId, 120) || undefined;
+    const requestedRecipientType = asTrimmedString(req.body?.recipientType, 20).toLowerCase();
+    const recipientUserId =
+      asTrimmedString(req.body?.recipientUserId || req.body?.physicianUserId || '', 120) || undefined;
+    const recipientType: FacilityMessage['recipientType'] =
+      requestedRecipientType === 'patient' ||
+      requestedRecipientType === 'physician' ||
+      requestedRecipientType === 'facility'
+        ? requestedRecipientType
+        : recipientUserId
+        ? authUser.role === 'physician' &&
+          req.body?.recipientType === undefined &&
+          !req.body?.recipientUserId &&
+          !req.body?.physicianUserId
+          ? 'facility'
+          : 'physician'
+        : patientId
+        ? 'patient'
+        : undefined;
 
     if (!assertValidId(tenantId) || !subject || !bodyText) {
       res.status(400).json({ error: 'Facility, subject, and message text are required.' });
@@ -13085,6 +13123,25 @@ apiRouter.post('/messages', async (req: Request, res: Response) => {
     if (!targetTenant) {
       res.status(404).json({ error: 'Facility not found.' });
       return;
+    }
+
+    let recipientName: string | undefined;
+    if (recipientUserId) {
+      const recipientRows = await db.select().from(users).where(eq(users.id, recipientUserId)).limit(1);
+      const recipient = recipientRows[0];
+      if (!recipient || recipient.tenantId !== targetTenant.id) {
+        res.status(404).json({ error: 'The selected message recipient was not found in this facility.' });
+        return;
+      }
+      recipientName = recipient.name;
+    } else if (patientId) {
+      const patientRows = await db.select().from(patients).where(eq(patients.id, patientId)).limit(1);
+      const patient = patientRows[0];
+      if (patient && patient.tenantId !== targetTenant.id) {
+        res.status(404).json({ error: 'The selected patient was not found in this facility.' });
+        return;
+      }
+      if (patient) recipientName = `${patient.firstName} ${patient.lastName}`.trim();
     }
 
     const senderRole: FacilityMessage['senderRole'] =
@@ -13109,6 +13166,9 @@ apiRouter.post('/messages', async (req: Request, res: Response) => {
       senderName: senderRole === 'facility' ? `${authUser.name} (${targetTenant.name})` : authUser.name,
       patientId,
       referralId,
+      recipientType,
+      recipientUserId,
+      recipientName,
       subject,
       body: bodyText,
       read: false,

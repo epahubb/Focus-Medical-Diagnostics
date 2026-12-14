@@ -819,6 +819,8 @@ export const facilityMessages = pgTable(
     senderName: text('sender_name').notNull(),
     patientId: text('patient_id'),
     referralId: text('referral_id'),
+    recipientType: text('recipient_type'),
+    recipientUserId: text('recipient_user_id'),
     subject: text('subject').notNull(),
     body: text('body').notNull(),
     read: boolean('read').notNull().default(false),

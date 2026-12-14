@@ -54,6 +54,10 @@ export type RadiologyNavMenu =
   | 'rad_verified'
   | 'rad_history'
   | 'rad_commissions'
+  | 'rad_cardio_critical'
+  | 'rad_cardio_appointments'
+  | 'rad_cardio_messages'
+  | 'rad_cardio_analytics'
   | 'rad_notifications'
   | 'rad_profile'
   // Radiographer: Dashboard, Worklist, Patient Queue, Examination Workspace, DICOM Upload

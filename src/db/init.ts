@@ -408,6 +408,8 @@ async function createTablesIfMissing(): Promise<void> {
     `ALTER TABLE radiology_orders ADD COLUMN IF NOT EXISTS assigned_radiologist_id TEXT;`,
     `ALTER TABLE radiology_orders ADD COLUMN IF NOT EXISTS technique TEXT;`,
     `ALTER TABLE radiology_orders ADD COLUMN IF NOT EXISTS cardiology_data JSONB;`,
+    `ALTER TABLE facility_messages ADD COLUMN IF NOT EXISTS recipient_type TEXT;`,
+    `ALTER TABLE facility_messages ADD COLUMN IF NOT EXISTS recipient_user_id TEXT;`,
     `ALTER TABLE radiology_orders ADD COLUMN IF NOT EXISTS orthanc_study_id TEXT;`,
     `UPDATE radiology_orders SET raw_size_mb = NULL, compressed_size_mb = NULL, dicom_series = '[]'::jsonb WHERE pacs_archived = FALSE AND status IN ('ordered','scheduled','checked_in','cancelled');`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS invited_facility_only BOOLEAN NOT NULL DEFAULT FALSE;`,

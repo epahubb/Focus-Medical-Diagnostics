@@ -1323,7 +1323,17 @@ test('radiology navigation has one clear destination per menu', async () => {
   }
 
   const cardiologistMenus = RADIOLOGY_NAVIGATION.cardiologist.map((item) => item.id);
-  for (const menuId of ['rad_dashboard', 'rad_worklist', 'rad_reporting', 'rad_history', 'rad_commissions']) {
+  for (const menuId of [
+    'rad_dashboard',
+    'rad_worklist',
+    'rad_reporting',
+    'rad_history',
+    'rad_commissions',
+    'rad_cardio_critical',
+    'rad_cardio_appointments',
+    'rad_cardio_messages',
+    'rad_cardio_analytics'
+  ]) {
     assert.ok(cardiologistMenus.includes(menuId as never), `cardiologist portal must include ${menuId}`);
   }
   const { roleHasPermission } = await import('../src/config/rbacCatalog.ts');

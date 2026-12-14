@@ -8,7 +8,8 @@ import {
   Lock,
   MonitorPlay,
   Printer,
-  RefreshCw
+  RefreshCw,
+  UserCheck
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { isStudyAssignedToClinician, useRadiology } from '../../../context/RadiologyContext';
@@ -35,6 +36,7 @@ type SortKey = 'priority' | 'accession' | 'patient' | 'examination' | 'assigned'
 interface RadiologistWorklistProps {
   modalityScope?: string;
   cardiacOnly?: boolean;
+  allowSelfAssign?: boolean;
   title?: string;
   description?: string;
 }
@@ -42,6 +44,7 @@ interface RadiologistWorklistProps {
 export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
   modalityScope,
   cardiacOnly = false,
+  allowSelfAssign = false,
   title = 'Radiology Interpretation Worklist',
   description = 'Studies assigned to you, prioritised by clinical urgency and interpretation waiting time.'
 }) => {
@@ -53,7 +56,7 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
     radiologyOrders,
     refreshBootstrap
   } = useApp();
-  const { setSelectedViewerOrderId, setActiveMenu, pushToast, settings } = useRadiology();
+  const { setSelectedViewerOrderId, setActiveMenu, pushToast, settings, assignStudyToRadiologist } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
   const canReviewAll = ['super_admin', 'org_admin'].includes(activeUser.role);
 
@@ -82,9 +85,19 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
           order.tenantId === currentTenant.id &&
           (!modalityScope || order.modality === modalityScope) &&
           (!cardiacOnly || isCardiacStudy(order)) &&
-          (canReviewAll || isStudyAssignedToClinician(order, activeUser))
+          (canReviewAll ||
+            isStudyAssignedToClinician(order, activeUser) ||
+            (allowSelfAssign && !order.assignedRadiologistId && !order.assignedRadiologist))
       ),
-    [radiologyOrders, currentTenant.id, canReviewAll, activeUser, modalityScope, cardiacOnly]
+    [
+      radiologyOrders,
+      currentTenant.id,
+      canReviewAll,
+      activeUser,
+      modalityScope,
+      cardiacOnly,
+      allowSelfAssign
+    ]
   );
 
   const radiologistOptions = useMemo(
@@ -481,6 +494,20 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {allowSelfAssign &&
+                            !order.assignedRadiologistId &&
+                            !order.assignedRadiologist && (
+                              <RowAction
+                                variant="primary"
+                                title="Assign this unassigned cardiac study to yourself"
+                                onClick={() =>
+                                  assignStudyToRadiologist(order.id, activeUser.name, activeUser.id)
+                                }
+                                icon={<UserCheck className="h-3 w-3" />}
+                              >
+                                Assign to me
+                              </RowAction>
+                            )}
                           {(settings.pacsViewer || 'horos') === 'horos' && canOpen && (
                             <RowAction
                               variant="secondary"

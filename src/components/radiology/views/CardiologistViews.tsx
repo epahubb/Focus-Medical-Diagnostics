@@ -6,6 +6,10 @@ import { RadiologistReportHistory } from './RadiologistReportHistory';
 import { ClinicalWorkspaceDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { ReportingCommissionsView } from '../../compensation/ReportingCommissionsView';
+import { CardiologyCommunicationsView } from './CardiologyCommunicationsView';
+import { CardiologyAppointmentsView } from './CardiologyAppointmentsView';
+import { CardiologyCriticalResultsView } from './CardiologyCriticalResultsView';
+import { CardiologyAnalyticsView } from './CardiologyAnalyticsView';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -25,10 +29,23 @@ export const CardiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
     return (
       <RadiologistWorklist
         cardiacOnly
+        allowSelfAssign
         title="Cardiac Worklist"
         description="Cardiac and vascular studies assigned to you, prioritised by clinical urgency and reporting wait time."
       />
     );
+  }
+  if (menu === 'rad_cardio_critical') {
+    return <CardiologyCriticalResultsView />;
+  }
+  if (menu === 'rad_cardio_appointments') {
+    return <CardiologyAppointmentsView />;
+  }
+  if (menu === 'rad_cardio_messages') {
+    return <CardiologyCommunicationsView />;
+  }
+  if (menu === 'rad_cardio_analytics') {
+    return <CardiologyAnalyticsView />;
   }
   if (menu === 'rad_history') {
     return (

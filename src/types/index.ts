@@ -663,11 +663,25 @@ export interface DicomKeyImageRecord {
 
 export type CardiologyStudyType = 'echo' | 'ecg' | 'stress' | 'holter';
 
+export interface CardiologyCriticalEscalation {
+  status?: 'not_escalated' | 'notified' | 'acknowledged' | 'resolved';
+  recipientName?: string;
+  recipientUserId?: string;
+  notifiedAt?: string;
+  notifiedBy?: string;
+  acknowledgedAt?: string;
+  acknowledgedBy?: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  note?: string;
+}
+
 export interface CardiologyStudyData {
   studyType?: CardiologyStudyType | '';
   measurements?: Record<string, string>;
   priorStudyId?: string | null;
   priorStudyComparison?: string;
+  criticalEscalation?: CardiologyCriticalEscalation;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -1150,6 +1164,9 @@ export interface FacilityMessage {
   senderName: string;
   patientId?: string;
   referralId?: string;
+  recipientType?: 'patient' | 'physician' | 'facility';
+  recipientUserId?: string;
+  recipientName?: string;
   subject: string;
   body: string;
   read: boolean;
