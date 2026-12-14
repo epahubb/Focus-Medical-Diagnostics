@@ -155,6 +155,11 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
     'radiology.report.verify','radiology.report.amend','radiology.export','radiology.pacs.manage',
     'report.verify','message.send','staff.assignment.manage','staff.earnings.view'
   ],
+  cardiologist: [
+    'patient.view','patient.view.clinical','radiology.order.create','radiology.study.assign',
+    'radiology.report.draft','radiology.report.verify','radiology.report.amend','radiology.export',
+    'report.verify','message.send','staff.earnings.view'
+  ],
   pharmacist: [
     'patient.view','patient.view.clinical','pharmacy.dispense','pharmacy.prescription.verify',
     'pharmacy.stock.view','finance.invoice.create','finance.payment.record',
@@ -230,6 +235,7 @@ export const CONFIGURABLE_FACILITY_ROLES = [
   'sonographer',
   'sonography_technician',
   'radiologist',
+  'cardiologist',
   'pharmacist',
   'pharmacy_manager',
   'finance_officer',

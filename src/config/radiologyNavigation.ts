@@ -141,6 +141,16 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'rad_notifications', label: 'Notifications', icon: Bell, group: 'Account' },
     { id: 'rad_profile', label: 'Profile', icon: Users, group: 'Account' }
   ],
+  cardiologist: [
+    { id: 'rad_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Cardiology' },
+    { id: 'rad_worklist', label: 'Cardiac Worklist', icon: ClipboardList, group: 'Cardiology' },
+    { id: 'rad_viewer', label: 'DICOM Viewer', icon: MonitorPlay, group: 'Cardiology' },
+    { id: 'rad_reporting', label: 'Cardiology Reporting', icon: FileText, group: 'Cardiology' },
+    { id: 'rad_history', label: 'Report History', icon: History, group: 'Records' },
+    { id: 'rad_commissions', label: 'My Commissions', icon: HandCoins, group: 'Commissions' },
+    { id: 'rad_notifications', label: 'Notifications', icon: Bell, group: 'Account' },
+    { id: 'rad_profile', label: 'Profile', icon: Users, group: 'Account' }
+  ],
   radiographer: [
     { id: 'tech_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Worklist' },
     { id: 'tech_worklist', label: 'Modality Worklist', icon: ClipboardList, group: 'Worklist' },

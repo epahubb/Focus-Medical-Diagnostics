@@ -97,6 +97,37 @@ const STRUCTURED_TEMPLATES: Record<
   }
 };
 
+const CARDIOLOGY_TEMPLATES: typeof STRUCTURED_TEMPLATES = {
+  echo_normal: {
+    label: 'Echocardiography (Normal)',
+    findings:
+      'Left Ventricle: Normal chamber size and wall thickness. LVEF 62% by biplane Simpson method. No regional wall motion abnormality.\nRight Ventricle: Normal size and systolic function. TAPSE 22 mm.\nValves: Normal leaflet morphology and mobility. No significant stenosis or regurgitation.\nAtria: Normal left and right atrial dimensions.\nPericardium: No pericardial effusion or thickening.',
+    impression: 'Normal transthoracic echocardiogram with preserved biventricular function.',
+    recommendations: 'Clinical correlation; repeat echocardiography if symptoms change.'
+  },
+  ecg_normal: {
+    label: 'ECG (Normal Sinus Rhythm)',
+    findings:
+      'Rhythm: Sinus rhythm at 72 bpm.\nAxis: Normal electrical axis.\nIntervals: PR 160 ms, QRS 88 ms, QTc 420 ms.\nMorphology: Normal P waves and QRS complexes. No ST-segment elevation or depression. No T-wave inversion.\nR-wave progression: Normal precordial progression.',
+    impression: 'Normal 12-lead ECG in sinus rhythm. No acute ischaemic changes or arrhythmia.',
+    recommendations: 'Clinical correlation.'
+  },
+  stress_normal: {
+    label: 'Exercise Stress Test (Normal)',
+    findings:
+      'Protocol: Bruce treadmill protocol, 9.5 minutes achieved.\nHaemodynamics: Resting BP 124/78 mmHg, peak BP 178/86 mmHg. Resting HR 70 bpm, peak HR 158 bpm (92% predicted).\nECG Response: No significant ST-segment depression or elevation. No exercise-induced arrhythmia.\nSymptoms: No chest pain, dyspnoea or dizziness. Appropriate chronotropic response.',
+    impression: 'Negative exercise stress test for inducible myocardial ischaemia.',
+    recommendations: 'Risk-factor modification and clinical follow-up.'
+  },
+  holter_normal: {
+    label: 'Holter Monitor (Normal)',
+    findings:
+      'Recording: 24-hour ambulatory ECG, 22 hours 40 minutes analysable.\nRhythm: Predominantly sinus rhythm. Mean HR 74 bpm, minimum 52 bpm, maximum 132 bpm.\nArrhythmia: No significant pauses. Isolated atrial ectopics and rare ventricular ectopics (<1% burden).\nSymptom correlation: No correlated arrhythmia during reported symptoms.',
+    impression: 'Normal 24-hour Holter monitor. No clinically significant arrhythmia or conduction pause.',
+    recommendations: 'Clinical correlation; cardiology review if palpitations persist.'
+  }
+};
+
 export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   const {
     currentTenant,
@@ -425,6 +456,8 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
             <h2 className="text-lg font-bold text-slate-900">
               {activeUser.role === 'sonographer'
                 ? 'Structured Ultrasound Reporting Station'
+                : activeUser.role === 'cardiologist'
+                ? 'Structured Cardiology Reporting Station'
                 : 'Structured Radiology Reporting Station'}
             </h2>
             <p className="text-xs text-slate-500">
@@ -711,7 +744,11 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-bold text-slate-800">Templates:</span>
-                  {Object.entries(STRUCTURED_TEMPLATES).map(([key, tpl]) => (
+                  {Object.entries(
+                    activeUser.role === 'cardiologist'
+                      ? CARDIOLOGY_TEMPLATES
+                      : STRUCTURED_TEMPLATES
+                  ).map(([key, tpl]) => (
                     <button
                       key={key}
                       disabled={!canEdit}

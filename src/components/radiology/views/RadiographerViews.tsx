@@ -77,7 +77,7 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
       (user) =>
         user.tenantId === currentTenant.id &&
         user.status !== 'suspended' &&
-        (user.role === 'radiologist' || user.role === 'org_admin')
+        (user.role === 'radiologist' || user.role === 'cardiologist' || user.role === 'org_admin')
     )
     .sort((a, b) => a.name.localeCompare(b.name));
 

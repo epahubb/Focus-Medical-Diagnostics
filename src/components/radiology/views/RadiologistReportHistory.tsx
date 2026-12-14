@@ -20,6 +20,7 @@ import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RadiologyReportViewerModal } from './RadiologyReportViewerModal';
 import { getReportingStatus } from '../../../utils/radiologyReporting';
 import { downloadPrivateDocument } from '../../../utils/documentDownload';
+import { isCardiacStudy } from '../../../utils/cardiology';
 
 type HistoryStatus = 'signed' | 'released' | 'amended';
 type SortKey = 'accession' | 'patient' | 'reportDate' | 'radiologist';
@@ -54,12 +55,14 @@ const radiologistOf = (order: RadiologyOrder) =>
 
 interface RadiologistReportHistoryProps {
   modalityScope?: string;
+  cardiacOnly?: boolean;
   title?: string;
   description?: string;
 }
 
 export const RadiologistReportHistory: React.FC<RadiologistReportHistoryProps> = ({
   modalityScope,
+  cardiacOnly = false,
   title = 'Report History',
   description = 'Signed, released and amended radiology reports with complete version traceability.'
 }) => {
@@ -95,9 +98,10 @@ export const RadiologistReportHistory: React.FC<RadiologistReportHistoryProps> =
         (order) =>
           order.tenantId === currentTenant.id &&
           order.status === 'verified' &&
-          (!modalityScope || order.modality === modalityScope)
+          (!modalityScope || order.modality === modalityScope) &&
+          (!cardiacOnly || isCardiacStudy(order))
       ),
-    [radiologyOrders, currentTenant.id, modalityScope]
+    [radiologyOrders, currentTenant.id, modalityScope, cardiacOnly]
   );
 
   const radiologistOptions = useMemo(

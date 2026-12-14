@@ -8,6 +8,7 @@ export const FACILITY_ROLE_LABELS: Record<string, string> = {
   sonographer: 'Sonographer',
   sonography_technician: 'Sonography Technician',
   radiologist: 'Radiologist',
+  cardiologist: 'Cardiologist',
   pharmacist: 'Pharmacist',
   pharmacy_manager: 'Pharmacy Manager',
   finance_officer: 'Finance Officer',
@@ -250,6 +251,19 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'report.verify',
     'message.send',
     'staff.assignment.manage',
+    'staff.earnings.view'
+  ],
+  cardiologist: [
+    'patient.view',
+    'patient.view.clinical',
+    'radiology.order.create',
+    'radiology.study.assign',
+    'radiology.report.draft',
+    'radiology.report.verify',
+    'radiology.report.amend',
+    'radiology.export',
+    'report.verify',
+    'message.send',
     'staff.earnings.view'
   ],
   pharmacist: [

@@ -4,6 +4,7 @@ export type RadiologyPortalRole =
   | 'platform_admin'
   | 'rad_admin'
   | 'radiologist'
+  | 'cardiologist'
   | 'radiographer'
   | 'sonographer'
   | 'sono_technician'

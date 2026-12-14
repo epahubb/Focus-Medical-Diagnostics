@@ -99,6 +99,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
   const radiologist = useMemo(() => {
     const hint = order.verifiedBy || order.reportedBy || 'Consultant Radiologist';
     const prof = resolveStaffProfile(hint, staffPool, tenant?.id || order.tenantId, [
+      'cardiologist',
       'radiologist',
       'sonographer',
       'org_admin'

@@ -67,6 +67,7 @@ export const RADIOLOGY_ROLE_TABS: Array<{
 }> = [
   { id: 'platform_admin', label: 'Super Admin', shortDesc: 'Website, platform & facility controls' },
   { id: 'radiologist', label: 'Radiologist', shortDesc: 'DICOM Viewer & Reporting' },
+  { id: 'cardiologist', label: 'Cardiologist', shortDesc: 'Cardiac Reporting & Diagnostics' },
   { id: 'rad_admin', label: 'Radiology Admin', shortDesc: 'Departments, Modalities & RBAC' },
   { id: 'radiographer', label: 'Radiographer', shortDesc: 'Worklist & Image Acquisition' },
   { id: 'sonographer', label: 'Sonographer', shortDesc: 'Ultrasound Interpretation & Reporting' },
@@ -98,6 +99,8 @@ export function getPrimaryRadiologyRole(
       return 'rad_admin';
     case 'radiologist':
       return 'radiologist';
+    case 'cardiologist':
+      return 'cardiologist';
     case 'radiographer':
       return 'radiographer';
     case 'sonographer':
@@ -139,6 +142,7 @@ const KNOWN_RADIOLOGY_USER_ROLES = new Set<string>([
   'sonographer',
   'sonography_technician',
   'radiologist',
+  'cardiologist',
   'pharmacist',
   'pharmacy_manager',
   'cashier',
@@ -162,6 +166,7 @@ export function getAllowedRadiologyRoles(
       'rad_management',
       'rad_marketing',
       'radiologist',
+      'cardiologist',
       'sonographer',
       'sono_technician',
       'rad_reception',
@@ -177,12 +182,14 @@ export function getAllowedRadiologyRoles(
       'rad_management',
       'rad_marketing',
       'radiologist',
+      'cardiologist',
       'sonographer',
       'sono_technician',
       'rad_reception',
       'rad_cashier'
     ];
   }
+  if (userRole === 'cardiologist') return ['cardiologist'];
   if (userRole === 'sonographer') return ['sonographer', 'sono_technician'];
   if (userRole === 'sonography_technician') return ['sono_technician'];
   if (userRole === 'platform_support') return ['rad_management'];
@@ -213,6 +220,7 @@ export const RADIOLOGY_DEFAULT_MENU: Record<RadiologyPortalRole, RadiologyNavMen
   platform_admin: 'admin_website',
   rad_admin: 'admin_dashboard',
   radiologist: 'rad_dashboard',
+  cardiologist: 'rad_dashboard',
   radiographer: 'tech_dashboard',
   sonographer: 'rad_dashboard',
   sono_technician: 'sono_dashboard',
@@ -640,6 +648,7 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const wantsClinicalDicomViewer =
       switchRoleToRadiologist ||
       activeRole === 'radiologist' ||
+      activeRole === 'cardiologist' ||
       (activeRole !== 'pacs_admin' &&
         activeRole !== 'referring_clinician' &&
         activeRole !== 'rad_patient' &&
@@ -672,7 +681,7 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (switchRoleToRadiologist && allowedRoles.includes('radiologist')) {
       setActiveRoleState('radiologist');
       setActiveMenu('rad_viewer');
-    } else if (activeRole === 'radiologist') {
+    } else if (activeRole === 'radiologist' || activeRole === 'cardiologist') {
       setActiveMenu('rad_viewer');
     } else if (activeRole === 'pacs_admin') {
       setActiveMenu('pacs_studies');

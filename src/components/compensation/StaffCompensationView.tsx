@@ -1730,7 +1730,7 @@ export const StaffCompensationView: React.FC = () => {
                 Or role
                 <select value={rateForm.role} onChange={(event) => setRateForm({ ...rateForm, role: event.target.value, userId: '' })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
                   <option value="">Use staff member instead</option>
-                  {['lab_scientist','lab_manager','radiographer','sonographer','sonography_technician','radiologist','receptionist'].map((role) => <option key={role} value={role}>{role.replace(/_/g, ' ')}</option>)}
+                  {['lab_scientist','lab_manager','radiographer','sonographer','sonography_technician','radiologist','cardiologist','receptionist'].map((role) => <option key={role} value={role}>{role.replace(/_/g, ' ')}</option>)}
                 </select>
               </label>
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">

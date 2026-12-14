@@ -19,6 +19,7 @@ import {
 } from '../../config/sharedDiagnosticsNavigation';
 import { RadiologyAdminViews } from '../radiology/views/RadiologyAdminViews';
 import { RadiologistViews } from '../radiology/views/RadiologistViews';
+import { CardiologistViews } from '../radiology/views/CardiologistViews';
 import { RadiographerViews } from '../radiology/views/RadiographerViews';
 import { SonographyTechnicianViews } from '../radiology/views/SonographerViews';
 import { SonographerReportingViews } from '../radiology/views/SonographerReportingViews';
@@ -81,7 +82,7 @@ export const RadiologyWorkspace: React.FC<{
     getRadiologyMenuLabel(activeRole, activeMenu);
 
   const isReceptionWorkspace = activeRole === 'rad_reception';
-  const isClinicalWorkspace = ['radiographer', 'radiologist', 'sonographer', 'sono_technician'].includes(
+  const isClinicalWorkspace = ['radiographer', 'radiologist', 'cardiologist', 'sonographer', 'sono_technician'].includes(
     activeRole
   );
   const portalTheme: 'reception' | 'clinical' | 'default' = isReceptionWorkspace
@@ -276,6 +277,9 @@ export const RadiologyWorkspace: React.FC<{
                 activeRole === 'rad_marketing') && <RadiologyAdminViews menu={activeMenu} />}
               {activeRole === 'radiologist' && (
                 <RadiologistViews menu={activeMenu} searchQuery={globalSearch} />
+              )}
+              {activeRole === 'cardiologist' && (
+                <CardiologistViews menu={activeMenu} searchQuery={globalSearch} />
               )}
               {activeRole === 'radiographer' && <RadiographerViews menu={activeMenu} />}
               {activeRole === 'sonographer' && <SonographerReportingViews menu={activeMenu} />}

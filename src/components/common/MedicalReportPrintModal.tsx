@@ -174,6 +174,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     if (type === 'radiology') {
       const hint = radiologyOrder?.verifiedBy || radiologyOrder?.reportedBy || 'Consultant Radiologist';
       const profile = resolveStaffProfile(hint, staffPool, tenant.id, [
+        'cardiologist',
         'radiologist',
         'sonographer',
         'org_admin'

@@ -1237,6 +1237,7 @@ test('radiology workspace routing keeps PACS with the platform owner', async () 
     'rad_management',
     'rad_marketing',
     'radiologist',
+    'cardiologist',
     'sonographer',
     'sono_technician',
     'rad_reception',
@@ -1249,6 +1250,7 @@ test('radiology workspace routing keeps PACS with the platform owner', async () 
   );
   assert.equal(RADIOLOGY_DEFAULT_MENU.rad_marketing, 'admin_referrals');
   assert.deepEqual(getAllowedRadiologyRoles('receptionist'), ['rad_reception', 'rad_cashier']);
+  assert.deepEqual(getAllowedRadiologyRoles('cardiologist'), ['cardiologist']);
   assert.deepEqual(getAllowedRadiologyRoles('sonographer'), ['sonographer', 'sono_technician']);
   assert.deepEqual(getAllowedRadiologyRoles('sonography_technician'), ['sono_technician']);
   assert.deepEqual(getAllowedRadiologyRoles('lab_scientist'), []);
@@ -1292,6 +1294,25 @@ test('radiology navigation has one clear destination per menu', async () => {
       `${role} must have a reporting commissions page like referring clinicians`
     );
   }
+
+  const cardiologistMenus = RADIOLOGY_NAVIGATION.cardiologist.map((item) => item.id);
+  for (const menuId of ['rad_dashboard', 'rad_worklist', 'rad_reporting', 'rad_history', 'rad_commissions']) {
+    assert.ok(cardiologistMenus.includes(menuId as never), `cardiologist portal must include ${menuId}`);
+  }
+  const { roleHasPermission } = await import('../src/config/rbacCatalog.ts');
+  assert.equal(
+    roleHasPermission('cardiologist', 'radiology.report.verify'),
+    true,
+    'cardiologists can verify and sign cardiac reports'
+  );
+  assert.equal(
+    roleHasPermission('cardiologist', 'staff.earnings.view'),
+    true,
+    'cardiologists can view their own reporting commissions'
+  );
+  const { isCardiacStudy } = await import('../src/utils/cardiology.ts');
+  assert.equal(isCardiacStudy({ examName: 'Echocardiography', modality: 'US' }), true);
+  assert.equal(isCardiacStudy({ examName: 'Abdominopelvic Ultrasound', modality: 'US' }), false);
 
   const adminOnlyMenus = [
     'admin_modalities',

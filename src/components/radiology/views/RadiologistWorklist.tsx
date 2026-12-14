@@ -15,6 +15,7 @@ import { isStudyAssignedToClinician, useRadiology } from '../../../context/Radio
 import { openHorosStudy } from '../../../utils/horos';
 import type { RadiologyOrder } from '../../../types';
 import { TablePagination } from '../../common/TablePagination';
+import { isCardiacStudy } from '../../../utils/cardiology';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
@@ -33,12 +34,14 @@ type SortKey = 'priority' | 'accession' | 'patient' | 'examination' | 'assigned'
 
 interface RadiologistWorklistProps {
   modalityScope?: string;
+  cardiacOnly?: boolean;
   title?: string;
   description?: string;
 }
 
 export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
   modalityScope,
+  cardiacOnly = false,
   title = 'Radiology Interpretation Worklist',
   description = 'Studies assigned to you, prioritised by clinical urgency and interpretation waiting time.'
 }) => {
@@ -78,9 +81,10 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
         (order) =>
           order.tenantId === currentTenant.id &&
           (!modalityScope || order.modality === modalityScope) &&
+          (!cardiacOnly || isCardiacStudy(order)) &&
           (canReviewAll || isStudyAssignedToClinician(order, activeUser))
       ),
-    [radiologyOrders, currentTenant.id, canReviewAll, activeUser, modalityScope]
+    [radiologyOrders, currentTenant.id, canReviewAll, activeUser, modalityScope, cardiacOnly]
   );
 
   const radiologistOptions = useMemo(

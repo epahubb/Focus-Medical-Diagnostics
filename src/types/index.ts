@@ -252,6 +252,7 @@ export type UserRole =
   | 'sonographer'
   | 'sonography_technician'
   | 'radiologist'
+  | 'cardiologist'
   | 'pharmacist'
   | 'pharmacy_manager'
   | 'cashier'

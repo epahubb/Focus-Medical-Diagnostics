@@ -1047,7 +1047,7 @@ async function requireClinicalAuth(
  */
 async function hasRadiologyClinicalAccess(user: User, tenantId: string): Promise<boolean> {
   if (
-    ['super_admin', 'org_admin', 'radiologist', 'radiographer', 'sonographer', 'sonography_technician', 'receptionist'].includes(
+    ['super_admin', 'org_admin', 'radiologist', 'cardiologist', 'radiographer', 'sonographer', 'sonography_technician', 'receptionist'].includes(
       user.role
     )
   ) {
@@ -4787,7 +4787,7 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
 
     const STAFF_ROLES = new Set([
       'org_admin', 'branch_admin', 'receptionist', 'lab_scientist', 'lab_manager',
-      'lab_quality_officer', 'radiographer', 'sonographer', 'sonography_technician', 'radiologist', 'pharmacist',
+      'lab_quality_officer', 'radiographer', 'sonographer', 'sonography_technician', 'radiologist', 'cardiologist', 'pharmacist',
       'pharmacy_manager', 'cashier', 'finance_officer', 'physician'
     ]);
     const isCustomRole =
@@ -4871,6 +4871,7 @@ apiRouter.post('/users', async (req: Request, res: Response) => {
       org_admin: 'bg-teal-600',
       lab_scientist: 'bg-emerald-600',
       radiologist: 'bg-indigo-600',
+      cardiologist: 'bg-rose-600',
       pharmacist: 'bg-amber-600',
       receptionist: 'bg-sky-600',
       cashier: 'bg-violet-600',
@@ -5148,7 +5149,7 @@ apiRouter.patch('/users/:id', async (req: Request, res: Response) => {
     const validRoles = new Set([
       'super_admin', 'platform_support', 'org_admin', 'branch_admin', 'receptionist',
       'lab_scientist', 'lab_manager', 'lab_quality_officer', 'radiographer', 'sonographer',
-      'sonography_technician', 'radiologist', 'pharmacist', 'pharmacy_manager', 'cashier', 'finance_officer',
+      'sonography_technician', 'radiologist', 'cardiologist', 'pharmacist', 'pharmacy_manager', 'cashier', 'finance_officer',
       'physician', 'patient'
     ]);
     const isExistingCustomRole =
@@ -8058,6 +8059,7 @@ apiRouter.post('/patients', async (req: Request, res: Response) => {
       'receptionist',
       'lab_scientist',
       'radiologist',
+      'cardiologist',
       'pharmacist'
     ]);
     if (!authUser) return;
@@ -8297,6 +8299,7 @@ apiRouter.put('/patients/:id', async (req: Request, res: Response) => {
       'receptionist',
       'lab_scientist',
       'radiologist',
+      'cardiologist',
       'pharmacist'
     ]);
     if (!authUser) return;
@@ -12434,6 +12437,7 @@ apiRouter.put('/module-state/:key', async (req: Request, res: Response) => {
       'super_admin',
       'org_admin',
       'radiologist',
+      'cardiologist',
       'pharmacist',
       'receptionist',
       'cashier'
@@ -16238,6 +16242,7 @@ const DICOMWEB_CLINICAL_ROLES = [
   'org_admin',
   'branch_admin',
   'radiologist',
+  'cardiologist',
   'radiographer',
   'sonographer',
   'sonography_technician'
@@ -17482,6 +17487,7 @@ apiRouter.get('/documents/:id', async (req: Request, res: Response) => {
         'org_admin',
         'branch_admin',
         'radiologist',
+        'cardiologist',
         'sonographer',
         'receptionist',
         'physician'

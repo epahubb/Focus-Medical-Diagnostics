@@ -831,6 +831,7 @@ export function getDefaultPortalForRole(
     case 'lab_quality_officer':
       return 'laboratory';
     case 'radiologist':
+    case 'cardiologist':
     case 'radiographer':
     case 'sonographer':
     case 'sonography_technician':
@@ -3656,6 +3657,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const tenant = tenants.find((t) => t.id === (existingOrder?.tenantId || currentTenant.id)) || currentTenant;
     const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
     const radProfile = resolveStaffProfile(radiologist, staffPool, tenant.id, [
+      'cardiologist',
       'radiologist',
       'sonographer',
       'org_admin'

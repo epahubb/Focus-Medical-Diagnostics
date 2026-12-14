@@ -61,6 +61,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
     displayOrder.verifiedBy || displayOrder.reportedBy || displayOrder.assignedRadiologist || 'Radiologist';
   const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
   const reporterProfile = resolveStaffProfile(radiologist, staffPool, tenant.id, [
+    'cardiologist',
     'radiologist',
     'sonographer',
     'org_admin'

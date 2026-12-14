@@ -245,7 +245,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   ];
   const supportsSearch = isCustomRole
     ? navigationItems.some((item) => searchableMenus.includes(item.id))
-    : ['radiologist', 'rad_reception', 'pacs_admin', 'referring_clinician', 'rad_finance', 'rad_cashier'].includes(
+    : ['radiologist', 'cardiologist', 'rad_reception', 'pacs_admin', 'referring_clinician', 'rad_finance', 'rad_cashier'].includes(
         activeRole
       );
   const isReferringClinician = activeRole === 'referring_clinician';
