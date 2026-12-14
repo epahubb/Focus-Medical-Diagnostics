@@ -157,14 +157,38 @@ export function getVisibleSharedDiagnosticsNavigation(
 const SHARED_MENU_ALIASES: Record<string, string[]> = {
   shared_patients: ['rec_register', 'admin_users', 'admin_dashboard', 'rec_dashboard'],
   shared_requests: ['rec_requests', 'admin_dashboard', 'rec_dashboard'],
+  shared_procedures: ['admin_procedures', 'admin_dashboard'],
   shared_appointments: ['rec_appointments', 'sono_appointments', 'admin_dashboard', 'rec_dashboard'],
   shared_reports: ['rad_history', 'admin_report_logs', 'admin_dashboard', 'rec_dashboard'],
-  shared_uploaded_reports: ['admin_uploaded_reports', 'admin_dashboard', 'rec_dashboard'],
+  shared_uploaded_reports: ['admin_uploaded_reports', 'rec_uploaded_reports', 'admin_dashboard', 'rec_dashboard'],
   shared_pending_payments: ['cash_pending', 'fin_invoices', 'admin_accounting', 'admin_dashboard', 'fin_dashboard', 'cash_dashboard'],
   shared_invoices: ['fin_invoices', 'admin_accounting', 'admin_dashboard', 'fin_dashboard', 'cash_dashboard'],
   shared_expenses: ['admin_expenses', 'fin_expenses', 'admin_dashboard', 'fin_dashboard'],
   shared_commissions: ['admin_referrals', 'fin_referral_commissions', 'admin_dashboard', 'fin_dashboard'],
   shared_accounting: ['admin_accounting', 'fin_accounting', 'admin_dashboard', 'fin_dashboard']
+};
+
+/**
+ * The Super Admin console renders the facility administrator views, but its
+ * own navigation intentionally omits the shared destinations. Without an
+ * explicit target the alias lookup below would fall back to the dashboard and
+ * the click would appear to do nothing.
+ */
+const SHARED_MENU_ROLE_OVERRIDES: Record<string, Partial<Record<string, string>>> = {
+  shared_patients: { platform_admin: 'rec_register' },
+  shared_requests: { platform_admin: 'rec_requests' },
+  shared_procedures: { platform_admin: 'admin_procedures' },
+  shared_appointments: { platform_admin: 'rec_appointments', sonographer: 'rad_worklist' },
+  shared_reports: { platform_admin: 'admin_report_logs' },
+  shared_uploaded_reports: {
+    platform_admin: 'admin_uploaded_reports',
+    rad_reception: 'rec_uploaded_reports'
+  },
+  shared_pending_payments: { platform_admin: 'cash_pending' },
+  shared_invoices: { platform_admin: 'fin_invoices' },
+  shared_expenses: { platform_admin: 'admin_expenses' },
+  shared_commissions: { platform_admin: 'admin_referrals' },
+  shared_accounting: { platform_admin: 'admin_accounting' }
 };
 
 /**
@@ -218,6 +242,9 @@ export function resolveSharedDiagnosticsMenu(
   item: SharedDiagnosticsNavItem,
   radiologyRole: string
 ): string {
+  const roleOverride = SHARED_MENU_ROLE_OVERRIDES[item.id]?.[radiologyRole];
+  if (roleOverride) return roleOverride;
+
   // These views are handled directly by the reception, finance and administrator
   // workspaces, even where the menu is not shown in the role's own sidebar.
   const directMenus = new Set([

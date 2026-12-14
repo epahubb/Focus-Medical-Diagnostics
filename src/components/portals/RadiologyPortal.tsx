@@ -13,6 +13,10 @@ import { useApp } from '../../context/AppContext';
 import { RadiologyProvider, useRadiology, RADIOLOGY_ROLE_TABS } from '../../context/RadiologyContext';
 import { RadiologySidebar } from '../radiology/RadiologySidebar';
 import { getRadiologyMenuLabel } from '../../config/radiologyNavigation';
+import {
+  SHARED_DIAGNOSTICS_NAVIGATION,
+  resolveSharedDiagnosticsMenu
+} from '../../config/sharedDiagnosticsNavigation';
 import { RadiologyAdminViews } from '../radiology/views/RadiologyAdminViews';
 import { RadiologistViews } from '../radiology/views/RadiologistViews';
 import { RadiographerViews } from '../radiology/views/RadiographerViews';
@@ -69,6 +73,11 @@ export const RadiologyWorkspace: React.FC<{
     : RADIOLOGY_ROLE_TABS.find((r) => r.id === activeRole)?.label || 'Radiologist';
   const activeMenuLabel =
     navigationItems.find((item) => item.id === activeMenu)?.label ||
+    SHARED_DIAGNOSTICS_NAVIGATION.find(
+      (item) =>
+        item.workspace === 'radiology' &&
+        resolveSharedDiagnosticsMenu(item, activeRole) === activeMenu
+    )?.label ||
     getRadiologyMenuLabel(activeRole, activeMenu);
 
   const isReceptionWorkspace = activeRole === 'rad_reception';

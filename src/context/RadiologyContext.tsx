@@ -45,6 +45,10 @@ import {
   getMenuOwningRole,
   type RadiologyMenuItem
 } from '../config/radiologyNavigation';
+import {
+  getVisibleSharedDiagnosticsNavigation,
+  resolveSharedDiagnosticsMenu
+} from '../config/sharedDiagnosticsNavigation';
 import { buildPriceChange } from '../utils/catalog';
 import { getAuthToken } from '../utils/authTokenStore';
 import { Tenant, User, UserRole } from '../types';
@@ -560,7 +564,21 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const visibleNavigation = (custom ? navigation : RADIOLOGY_NAVIGATION[activeRole]).filter(
       (item) => !item.superAdminOnly || activeUser.role === 'super_admin'
     );
-    const allowedMenus = new Set(visibleNavigation.map((item) => item.id));
+    // Shared menus live outside the role's own navigation list. Their resolved
+    // destinations must stay selectable, otherwise clicking "Invoices",
+    // "Pending Payments" or another shared item immediately snaps back to the
+    // role's default menu.
+    const sharedMenuDestinations = getVisibleSharedDiagnosticsNavigation(
+      activeUser.role,
+      currentTenant.rolePermissions,
+      activeRole
+    )
+      .filter((item) => item.workspace === 'radiology')
+      .map((item) => resolveSharedDiagnosticsMenu(item, activeRole));
+    const allowedMenus = new Set<string>([
+      ...visibleNavigation.map((item) => item.id),
+      ...sharedMenuDestinations
+    ]);
 
     if (!allowed.includes(activeRole)) {
       const nextMenu = custom ? navigation[0]?.id : undefined;

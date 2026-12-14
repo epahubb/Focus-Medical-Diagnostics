@@ -618,9 +618,11 @@ test('report signing detects payload tampering and ignores client hashes', async
 });
 
 test('shared diagnostics menus are limited to views that exist for the role', async () => {
-  const { getVisibleSharedDiagnosticsNavigation, getVisibleSharedMenuAliases } = await import(
-    '../src/config/sharedDiagnosticsNavigation.ts'
-  );
+  const {
+    getVisibleSharedDiagnosticsNavigation,
+    getVisibleSharedMenuAliases,
+    resolveSharedDiagnosticsMenu
+  } = await import('../src/config/sharedDiagnosticsNavigation.ts');
   const reception = getVisibleSharedDiagnosticsNavigation(
     'receptionist',
     null,
@@ -652,6 +654,20 @@ test('shared diagnostics menus are limited to views that exist for the role', as
   assert.ok(aliases.has('admin_expenses'));
   assert.equal(aliases.has('admin_users'), false, 'Users & Impersonation must stay in the admin menu');
   assert.equal(aliases.has('admin_dashboard'), false, 'the dashboard must stay in the admin menu');
+
+  // The Super Admin console renders the administrator views, so shared items
+  // must resolve to those exact destinations instead of falling back to the
+  // dashboard (where a click would look like a no-op).
+  const platform = getVisibleSharedDiagnosticsNavigation('super_admin', null, 'platform_admin');
+  const targets = Object.fromEntries(
+    platform.map((item) => [item.id, resolveSharedDiagnosticsMenu(item, 'platform_admin')])
+  );
+  assert.equal(targets.shared_pending_payments, 'cash_pending');
+  assert.equal(targets.shared_invoices, 'fin_invoices');
+  assert.equal(targets.shared_procedures, 'admin_procedures');
+  assert.equal(targets.shared_expenses, 'admin_expenses');
+  assert.equal(targets.shared_reports, 'admin_report_logs');
+  assert.equal(targets.shared_uploaded_reports, 'admin_uploaded_reports');
 });
 
 test('the platform super administrator can never be impersonated', async () => {
