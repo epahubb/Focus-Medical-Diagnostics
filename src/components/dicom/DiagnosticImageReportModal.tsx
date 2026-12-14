@@ -29,6 +29,10 @@ import {
   sanitizeRichText,
   splitLegacyCombinedFindings
 } from '../../utils/richText';
+import {
+  formatCardiologyMeasurementLabel,
+  formatCardiologyMeasurementValue
+} from '../../utils/cardiology';
 import { ReportVerificationModal } from '../common/ReportVerificationModal';
 import { MedicalReportPrintModal } from '../common/MedicalReportPrintModal';
 import { ExternalDocumentPreview } from '../common/ExternalDocumentPreview';
@@ -227,6 +231,22 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
       }
     }
 
+    const cardiacMeasurementEntries = Object.entries(
+      order.cardiologyData?.measurements || {}
+    ).filter(([, value]) => String(value || '').trim().length > 0);
+    const cardiacMeasurementsHtml =
+      cardiacMeasurementEntries.length > 0
+        ? `<div class="section"><h3>Cardiac measurements</h3><div class="box">${cardiacMeasurementEntries
+            .map(
+              ([key, value]) =>
+                `<strong>${formatCardiologyMeasurementLabel(key)}:</strong> ${formatCardiologyMeasurementValue(
+                  key,
+                  String(value)
+                )}`
+            )
+            .join('<br/>')}</div></div>`
+        : '';
+
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -287,6 +307,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
       ? `<div class="section"><h3>External signed report</h3><div class="box">This report was uploaded as a signed external document by <strong>${externalReport.uploadedBy}</strong> on ${new Date(externalReport.uploadedAt).toLocaleString()}.<br/>File: ${externalReport.originalName}</div></div>`
       : `<div class="section"><h3>Findings</h3><div class="box">${findingsText}</div></div>
   <div class="section"><h3>Impression</h3><div class="box">${impressionText}</div></div>
+  ${cardiacMeasurementsHtml}
   ${order.recommendations ? `<div class="section"><h3>Recommendations</h3><div class="box">${recommendationsText}</div></div>` : ''}`
   }
 

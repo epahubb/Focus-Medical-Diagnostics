@@ -18,6 +18,10 @@ import { useApp } from '../../context/AppContext';
 import { QrCodeSvg } from './QrCodeSvg';
 import { RichText } from './RichText';
 import { splitLegacyCombinedFindings } from '../../utils/richText';
+import {
+  formatCardiologyMeasurementLabel,
+  formatCardiologyMeasurementValue
+} from '../../utils/cardiology';
 import { ReportVerificationModal } from './ReportVerificationModal';
 import { ExternalDocumentPreview } from './ExternalDocumentPreview';
 import { downloadPrivateDocument } from '../../utils/documentDownload';
@@ -684,6 +688,25 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                     />
                   </div>
                 )}
+
+                {radiologyOrder.cardiologyData?.measurements &&
+                  Object.entries(radiologyOrder.cardiologyData.measurements).filter(([, value]) => value).length > 0 && (
+                    <div>
+                      <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                        Cardiac measurements
+                      </div>
+                      <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-[10px] text-slate-800 sm:grid-cols-3">
+                        {Object.entries(radiologyOrder.cardiologyData.measurements)
+                          .filter(([, value]) => value)
+                          .map(([key, value]) => (
+                            <div key={key}>
+                              <span className="font-semibold">{formatCardiologyMeasurementLabel(key)}:</span>{' '}
+                              {formatCardiologyMeasurementValue(key, value)}
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  )}
               </section>
             )}
 

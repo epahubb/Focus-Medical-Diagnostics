@@ -661,6 +661,17 @@ export interface DicomKeyImageRecord {
   createdAt: string;
 }
 
+export type CardiologyStudyType = 'echo' | 'ecg' | 'stress' | 'holter';
+
+export interface CardiologyStudyData {
+  studyType?: CardiologyStudyType | '';
+  measurements?: Record<string, string>;
+  priorStudyId?: string | null;
+  priorStudyComparison?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export interface RadiologyOrder {
   id: string;
   tenantId: string;
@@ -693,6 +704,7 @@ export interface RadiologyOrder {
   ultrasoundMeasurements?: UltrasoundMeasurement[];
   isCriticalFinding?: boolean;
   criticalNotifiedAt?: string;
+  cardiologyData?: CardiologyStudyData;
   reportedBy?: string;
   reportedAt?: string;
   reportStatus?: RadiologyReportingStatus;

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   FlaskConical,
+  HeartPulse,
   Pencil,
   Plus,
   Receipt,
@@ -25,6 +26,7 @@ import {
   LAB_TEST_PROFILE_TEMPLATES
 } from '../../data/laboratoryParameterLibrary';
 import { LAB_SERVICE_CATEGORIES } from '../../data/laboratoryCategories';
+import { CARDIOLOGY_STARTER_EXAMS } from '../../data/cardiologyCatalogue';
 import { RowAction } from '../common/RowAction';
 import { SuperAdminDeleteButton } from '../common/SuperAdminDeleteButton';
 import {
@@ -1078,6 +1080,33 @@ export const UnifiedProceduresPricingView: React.FC = () => {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {canManageCategories && (
+              <button
+                type="button"
+                onClick={() => {
+                  const existingCodes = new Set(
+                    examCatalogue.map((exam) => exam.code.trim().toUpperCase())
+                  );
+                  const missing = CARDIOLOGY_STARTER_EXAMS.filter(
+                    (exam) => !existingCodes.has(exam.code.trim().toUpperCase())
+                  );
+                  if (missing.length === 0) {
+                    setSuccess('Cardiology starter examinations already exist in the catalogue.');
+                    setError('');
+                    return;
+                  }
+                  missing.forEach((exam) => addExamItem(exam));
+                  setDirty(true);
+                  setError('');
+                  setSuccess(
+                    `Added ${missing.length} cardiology starter examination(s) with report templates and referral commission rules.`
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200/50 bg-rose-500/15 px-3.5 py-2 text-[11px] font-bold text-white transition hover:bg-rose-500/25"
+              >
+                <HeartPulse className="h-3.5 w-3.5" /> Cardiology starter
+              </button>
+            )}
             {canManageCategories && (
               <button
                 type="button"

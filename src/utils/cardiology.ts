@@ -25,3 +25,82 @@ export const CARDIOLOGY_EXAM_KEYWORDS = [
   'Cardiac CT / MRI',
   'Carotid / vascular Doppler'
 ] as const;
+
+const CARDIOLOGY_MEASUREMENT_LABELS: Record<string, string> = {
+  lvef: 'LVEF',
+  lvEdd: 'LVEDD',
+  lvEsd: 'LVESD',
+  ivs: 'IVSd',
+  lvpw: 'LVPWd',
+  laDiameter: 'LA diameter',
+  tapse: 'TAPSE',
+  eaRatio: 'E/A ratio',
+  bsa: 'BSA',
+  wallMotion: 'Wall motion',
+  valves: 'Valves',
+  pericardium: 'Pericardium',
+  rhythm: 'Rhythm',
+  rate: 'Ventricular rate',
+  axis: 'Axis',
+  pr: 'PR interval',
+  qrs: 'QRS duration',
+  qtc: 'QTc',
+  stT: 'ST / T changes',
+  rWave: 'R-wave progression',
+  stage: 'Workflow stage',
+  protocol: 'Protocol',
+  durationMin: 'Exercise duration',
+  restHr: 'Resting HR',
+  peakHr: 'Peak HR',
+  targetHrPct: 'Target HR achieved',
+  restBp: 'Resting BP',
+  peakBp: 'Peak BP',
+  symptoms: 'Symptoms',
+  ecgResponse: 'ECG response',
+  arrhythmia: 'Arrhythmia',
+  durationHours: 'Recording duration',
+  meanHr: 'Mean HR',
+  minHr: 'Minimum HR',
+  maxHr: 'Maximum HR',
+  pauses: 'Pauses > 3s',
+  ectopicBurdenPct: 'Ectopic burden',
+  symptomCorrelation: 'Symptom correlation'
+};
+
+const CARDIOLOGY_MEASUREMENT_UNITS: Record<string, string> = {
+  lvef: '%',
+  lvEdd: 'mm',
+  lvEsd: 'mm',
+  ivs: 'mm',
+  lvpw: 'mm',
+  laDiameter: 'mm',
+  tapse: 'mm',
+  bsa: 'm²',
+  rate: 'bpm',
+  pr: 'ms',
+  qrs: 'ms',
+  qtc: 'ms',
+  durationMin: 'min',
+  restHr: 'bpm',
+  peakHr: 'bpm',
+  targetHrPct: '%',
+  restBp: 'mmHg',
+  peakBp: 'mmHg',
+  durationHours: 'h',
+  meanHr: 'bpm',
+  minHr: 'bpm',
+  maxHr: 'bpm',
+  ectopicBurdenPct: '%'
+};
+
+export function formatCardiologyMeasurementLabel(key: string): string {
+  return (
+    CARDIOLOGY_MEASUREMENT_LABELS[key] ||
+    key.replace(/([A-Z])/g, ' $1').replace(/^./, (character) => character.toUpperCase())
+  );
+}
+
+export function formatCardiologyMeasurementValue(key: string, value: string): string {
+  const unit = CARDIOLOGY_MEASUREMENT_UNITS[key];
+  return unit ? `${value} ${unit}` : value;
+}

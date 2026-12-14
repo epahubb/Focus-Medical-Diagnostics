@@ -24,6 +24,8 @@ const DiagnosticDicomViewer = React.lazy(() =>
 );
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { ReportingCommissionsView } from '../../compensation/ReportingCommissionsView';
+import { CardiologyStudyTools } from './CardiologyStudyTools';
+import type { CardiologyStudyData } from '../../../types';
 import { RichTextEditor } from '../../common/RichTextEditor';
 import { RichText } from '../../common/RichText';
 import { RowAction } from '../../common/RowAction';
@@ -136,6 +138,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
     patients,
     radiologyOrders,
     verifyRadiologyOrder,
+    updateRadiologyOrder,
     refreshBootstrap
   } = useApp();
   const activeUser = authenticatedUser || currentUser;
@@ -811,6 +814,32 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                   placeholder="Sequence, contrast, positioning or acquisition technique..."
                 />
               </div>
+
+              {activeUser.role === 'cardiologist' && (
+                <CardiologyStudyTools
+                  order={selectedOrder}
+                  canEdit={canEdit && selectedOrder.status !== 'verified'}
+                  priorOrders={tenantOrders
+                    .filter(
+                      (order) =>
+                        order.patientId === selectedOrder.patientId &&
+                        order.id !== selectedOrder.id &&
+                        (order.status === 'verified' || order.status === 'reported')
+                    )
+                    .sort(
+                      (a, b) =>
+                        new Date(b.verifiedAt || b.reportedAt || b.createdAt).getTime() -
+                        new Date(a.verifiedAt || a.reportedAt || a.createdAt).getTime()
+                    )}
+                  onSave={(data: CardiologyStudyData) => {
+                    updateRadiologyOrder({ ...selectedOrder, cardiologyData: data });
+                    pushToast('success', 'Cardiac measurements saved.');
+                  }}
+                  onAppendFindings={(section) => {
+                    setFindings((prev) => appendTextToRichText(prev, section));
+                  }}
+                />
+              )}
 
               <div>
                 <label className="block text-xs font-bold text-slate-800 mb-1.5">Detailed Findings</label>

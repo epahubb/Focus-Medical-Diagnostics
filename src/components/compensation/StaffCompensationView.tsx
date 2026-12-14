@@ -19,6 +19,7 @@ import { useRadiology } from '../../context/RadiologyContext';
 import { useLaboratory } from '../../context/LaboratoryContext';
 import { useStaffCompensation } from '../../context/StaffCompensationContext';
 import { roleHasPermission } from '../../config/rbacCatalog';
+import { CARDIOLOGY_STARTER_RATES } from '../../data/cardiologyCatalogue';
 import { TableSummaryCards } from '../common/TableSummaryCards';
 import { TableToolbar } from '../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../common/TablePagination';
@@ -868,6 +869,36 @@ export const StaffCompensationView: React.FC = () => {
     setMessage('Salary payment voided.');
   };
 
+  const loadCardiologyStarterRates = async () => {
+    setBusy(true);
+    setMessage('');
+    setFormError('');
+    const existing = new Set(
+      rates.map(
+        (rate) =>
+          `${(rate.role || '').toLowerCase()}|${rate.module}|${String(rate.serviceCode || '').toUpperCase()}`
+      )
+    );
+    const missing = CARDIOLOGY_STARTER_RATES.filter(
+      (rate) =>
+        !existing.has(
+          `${(rate.role || '').toLowerCase()}|${rate.module}|${String(rate.serviceCode || '').toUpperCase()}`
+        )
+    );
+    if (missing.length === 0) {
+      setBusy(false);
+      setMessage('Cardiology starter reporting rates already exist.');
+      return;
+    }
+    const result = await saveRates(missing);
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Cardiology reporting rates could not be saved.');
+      return;
+    }
+    setMessage(`${result.data?.length || 0} cardiology reporting rate(s) added.`);
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -897,6 +928,16 @@ export const StaffCompensationView: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF]"
             >
               <Receipt className="h-3.5 w-3.5" /> Add pay rate
+            </button>
+          )}
+          {tab === 'workers' && canManageProfiles && (
+            <button
+              type="button"
+              onClick={() => void loadCardiologyStarterRates()}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-60"
+            >
+              <HandCoins className="h-3.5 w-3.5" /> Cardiology rates
             </button>
           )}
           {tab === 'work' && canAssign && (

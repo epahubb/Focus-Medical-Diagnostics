@@ -3212,6 +3212,7 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
                   impression: null,
                   recommendations: null,
                   preliminaryNotes: null,
+                  cardiologyData: null,
                   annotations: [],
                   measurements: [],
                   presentationStates: [],
@@ -8961,6 +8962,7 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
         (o.recommendations || '') !== (existing[0].recommendations || '') ||
         (o.clinicalHistory || '') !== (existing[0].clinicalHistory || '') ||
         (o.technique || '') !== (existing[0].technique || '') ||
+        JSON.stringify(o.cardiologyData || {}) !== JSON.stringify(existing[0].cardiologyData || {}) ||
         o.status !== 'verified';
       const hasNewVersion =
         (o.reportVersions?.length || 0) > (existing[0].reportVersions?.length || 0);
@@ -9077,6 +9079,7 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
         ultrasoundMeasurements: o.ultrasoundMeasurements,
         isCriticalFinding: o.isCriticalFinding,
         criticalNotifiedAt: o.criticalNotifiedAt,
+        cardiologyData: o.cardiologyData,
         reportedBy,
         reportedAt: newlyReported ? new Date().toISOString() : o.reportedAt,
         verifiedBy,
@@ -9129,6 +9132,7 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
           ultrasoundMeasurements: o.ultrasoundMeasurements,
           isCriticalFinding: o.isCriticalFinding,
           criticalNotifiedAt: o.criticalNotifiedAt,
+          cardiologyData: o.cardiologyData ?? existing[0]?.cardiologyData,
           reportedBy,
           reportedAt: newlyReported ? new Date().toISOString() : existing[0]?.reportedAt ?? o.reportedAt,
           verifiedBy,
@@ -9260,6 +9264,7 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
       (o.recommendations || '') !== (existing[0].recommendations || '') ||
       (o.clinicalHistory || '') !== (existing[0].clinicalHistory || '') ||
       (o.technique || '') !== (existing[0].technique || '') ||
+      JSON.stringify(o.cardiologyData || {}) !== JSON.stringify(existing[0].cardiologyData || {}) ||
       ((o.status === 'reported' || o.status === 'verified') && existing[0].status !== o.status);
     const dicomInterpretationChanged =
       JSON.stringify(o.annotations || []) !== JSON.stringify(existing[0].annotations || []) ||
@@ -9289,6 +9294,7 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
         (o.recommendations || '') !== (existing[0].recommendations || '') ||
         (o.clinicalHistory || '') !== (existing[0].clinicalHistory || '') ||
         (o.technique || '') !== (existing[0].technique || '') ||
+        JSON.stringify(o.cardiologyData || {}) !== JSON.stringify(existing[0].cardiologyData || {}) ||
         o.status !== 'verified';
       const hasNewVersion =
         (o.reportVersions?.length || 0) > (existing[0].reportVersions?.length || 0);
@@ -9415,6 +9421,7 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
         ultrasoundMeasurements: o.ultrasoundMeasurements,
         isCriticalFinding: o.isCriticalFinding,
         criticalNotifiedAt: o.criticalNotifiedAt,
+        cardiologyData: o.cardiologyData ?? existing[0]?.cardiologyData,
         reportedBy,
         reportedAt: newlyReported ? new Date().toISOString() : existing[0].reportedAt ?? o.reportedAt,
         reportStatus: o.reportStatus ?? existing[0].reportStatus,

@@ -680,6 +680,33 @@ test('shared diagnostics menus are limited to views that exist for the role', as
   assert.equal(targets.shared_uploaded_reports, 'admin_uploaded_reports');
 });
 
+test('cardiology starter catalogue and reporting measurements are configured', async () => {
+  const { CARDIOLOGY_STARTER_EXAMS, CARDIOLOGY_STARTER_RATES } = await import(
+    '../src/data/cardiologyCatalogue.ts'
+  );
+  const { formatCardiologyMeasurementLabel, isCardiacStudy } = await import(
+    '../src/utils/cardiology.ts'
+  );
+  assert.equal(CARDIOLOGY_STARTER_EXAMS.length, 4);
+  const examCodes = new Set(CARDIOLOGY_STARTER_EXAMS.map((exam) => exam.code));
+  for (const code of ['CARD-ECHO', 'CARD-ECG', 'CARD-STRESS', 'CARD-HOLTER']) {
+    assert.ok(examCodes.has(code), `missing cardiology catalogue entry ${code}`);
+  }
+  for (const exam of CARDIOLOGY_STARTER_EXAMS) {
+    assert.equal(exam.reportRequired, true);
+    assert.equal(exam.referralCommissionEnabled, true);
+    assert.ok((exam.referralCommissionValue || 0) > 0, `${exam.code} needs a referral commission rule`);
+  }
+  assert.ok(CARDIOLOGY_STARTER_RATES.length >= 4);
+  for (const rate of CARDIOLOGY_STARTER_RATES) {
+    assert.equal(rate.role, 'cardiologist');
+    assert.ok(examCodes.has(String(rate.serviceCode || '')));
+  }
+  assert.equal(formatCardiologyMeasurementLabel('lvef'), 'LVEF');
+  assert.equal(isCardiacStudy({ examName: '12-Lead ECG', modality: 'DX' }), true);
+  assert.equal(isCardiacStudy({ examName: 'Chest X-Ray', modality: 'DX' }), false);
+});
+
 test('the platform super administrator can never be impersonated', async () => {
   const { isProtectedFromImpersonation } = await import('../src/utils/impersonation.ts');
   assert.equal(isProtectedFromImpersonation({ role: 'super_admin' }), true);

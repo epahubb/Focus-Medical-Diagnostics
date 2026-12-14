@@ -11,6 +11,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type {
   Branch,
+  CardiologyStudyData,
   CommissionBreakdownLine,
   CommissionPayout,
   DicomKeyImageRecord,
@@ -281,6 +282,7 @@ export const radiologyOrders = pgTable(
     ultrasoundMeasurements: jsonb('ultrasound_measurements').$type<UltrasoundMeasurement[]>(),
     isCriticalFinding: boolean('is_critical_finding'),
     criticalNotifiedAt: text('critical_notified_at'),
+    cardiologyData: jsonb('cardiology_data').$type<CardiologyStudyData>(),
     reportedBy: text('reported_by'),
     reportedAt: text('reported_at'),
     reportStatus: text('report_status'),
