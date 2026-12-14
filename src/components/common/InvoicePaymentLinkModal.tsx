@@ -47,7 +47,10 @@ export const InvoicePaymentLinkModal: React.FC<InvoicePaymentLinkModalProps> = (
     return () => {
       active = false;
     };
-  }, [open, invoice?.id, createInvoicePaymentLink]);
+    // The link is created once per opened invoice; context functions may change
+    // identity on unrelated state updates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, invoice?.id]);
 
   if (!open || !invoice) return null;
 
