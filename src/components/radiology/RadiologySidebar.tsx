@@ -4,6 +4,7 @@ import type { RadiologyNavMenu } from '../../types/radiology';
 import { roleHasPermission } from '../../config/rbacCatalog';
 import { useApp } from '../../context/AppContext';
 import { useRadiology } from '../../context/RadiologyContext';
+import { useStaffCompensation } from '../../context/StaffCompensationContext';
 import { SidebarSessionControls } from '../navigation/SidebarSessionControls';
 import { SharedDiagnosticsNav } from '../navigation/SharedDiagnosticsNav';
 import {
@@ -53,6 +54,9 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
   } = useRadiology();
 
   const activeUser = authenticatedUser || currentUser;
+  const { profiles: compensationProfiles } = useStaffCompensation();
+  const myCommissionProfile =
+    compensationProfiles.find((profile) => profile.userId === activeUser.id) || null;
   const sidebarBg =
     theme === 'reception'
       ? 'bg-[#FFFBF6] border-orange-100'
@@ -103,6 +107,13 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
         return reportingQueueCount ? { badge: reportingQueueCount, badgeTone: 'amber' } : {};
       case 'rad_history':
         return verifiedCount ? { badge: verifiedCount, badgeTone: 'emerald' } : {};
+      case 'rad_commissions':
+        return myCommissionProfile
+          ? {
+              badge: myCommissionProfile.employmentType === 'contract' ? 'Contract' : 'Permanent',
+              badgeTone: myCommissionProfile.employmentType === 'contract' ? 'amber' : 'emerald'
+            }
+          : { badge: 'Unset', badgeTone: 'slate' };
       case 'tech_worklist':
         return scheduledCount ? { badge: scheduledCount, badgeTone: 'amber' } : {};
       case 'sono_worklist':

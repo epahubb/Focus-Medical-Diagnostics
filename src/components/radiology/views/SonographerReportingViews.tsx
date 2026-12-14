@@ -5,6 +5,7 @@ import { RadiologistWorklist } from './RadiologistWorklist';
 import { RadiologistReportHistory } from './RadiologistReportHistory';
 import { ClinicalWorkspaceDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
+import { ReportingCommissionsView } from '../../compensation/ReportingCommissionsView';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -36,6 +37,9 @@ export const SonographerReportingViews: React.FC<Props> = ({ menu }) => {
         description="Signed, released and amended ultrasound reports with complete version traceability."
       />
     );
+  }
+  if (menu === 'rad_commissions') {
+    return <ReportingCommissionsView title="My Reporting Commissions" />;
   }
   if (menu === 'rad_notifications') {
     return <PortalNotificationsView title="Sonographer Notifications" />;

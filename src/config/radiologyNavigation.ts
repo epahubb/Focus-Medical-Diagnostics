@@ -137,6 +137,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'rad_viewer', label: 'DICOM Viewer', icon: MonitorPlay, group: 'Workspace' },
     { id: 'rad_reporting', label: 'Reporting', icon: FileText, group: 'Workspace' },
     { id: 'rad_history', label: 'Report History', icon: History, group: 'Records' },
+    { id: 'rad_commissions', label: 'My Commissions', icon: HandCoins, group: 'Commissions' },
     { id: 'rad_notifications', label: 'Notifications', icon: Bell, group: 'Account' },
     { id: 'rad_profile', label: 'Profile', icon: Users, group: 'Account' }
   ],
@@ -154,6 +155,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'rad_viewer', label: 'DICOM Viewer', icon: MonitorPlay, group: 'Workspace' },
     { id: 'rad_reporting', label: 'Ultrasound Reporting', icon: FileText, group: 'Workspace' },
     { id: 'rad_history', label: 'Report History', icon: History, group: 'Records' },
+    { id: 'rad_commissions', label: 'My Commissions', icon: HandCoins, group: 'Commissions' },
     { id: 'rad_notifications', label: 'Notifications', icon: Bell, group: 'Account' },
     { id: 'rad_profile', label: 'My Profile', icon: Users, group: 'Account' }
   ],

@@ -23,6 +23,7 @@ const DiagnosticDicomViewer = React.lazy(() =>
   import('../../dicom/DiagnosticDicomViewer').then((m) => ({ default: m.DiagnosticDicomViewer }))
 );
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { ReportingCommissionsView } from '../../compensation/ReportingCommissionsView';
 import { RichTextEditor } from '../../common/RichTextEditor';
 import { RichText } from '../../common/RichText';
 import { RowAction } from '../../common/RowAction';
@@ -1017,6 +1018,9 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
     );
   }
 
+  if (menu === 'rad_commissions') {
+    return <ReportingCommissionsView title="My Reporting Commissions" />;
+  }
   if (menu === 'rad_notifications') {
     return <PortalNotificationsView title="Radiologist Notifications" />;
   }

@@ -62,7 +62,6 @@ interface Props {
 
 const SUPER_ADMIN_ONLY_MENUS = new Set<RadiologyNavMenu>([
   'admin_modalities',
-  'admin_rbac',
   'admin_website',
   'admin_maintenance',
   'admin_messages',

@@ -1285,6 +1285,14 @@ test('radiology navigation has one clear destination per menu', async () => {
   assert.ok(!clinicianMenus.includes('ref_images'), 'images are reached from the reports workspace');
   assert.ok(!clinicianMenus.includes('ref_analytics'), 'analytics is removed from the primary navigation');
 
+  for (const role of ['radiologist', 'sonographer'] as const) {
+    const reportingMenus = RADIOLOGY_NAVIGATION[role].map((item) => item.id);
+    assert.ok(
+      reportingMenus.includes('rad_commissions'),
+      `${role} must have a reporting commissions page like referring clinicians`
+    );
+  }
+
   const adminOnlyMenus = [
     'admin_modalities',
     'admin_website',
