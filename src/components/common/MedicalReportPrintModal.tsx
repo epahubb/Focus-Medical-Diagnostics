@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { flushSync } from 'react-dom';
 import {
   Download,
@@ -298,7 +299,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     );
   }
 
-  return (
+  return createPortal(
     <>
       <div className="report-print-root fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/75 p-2 backdrop-blur-sm sm:p-4">
         <div className="report-print-card my-4 w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:my-8">
@@ -853,6 +854,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
           onClose={() => setShowVerifyTool(false)}
         />
       )}
-    </>
+    </>,
+    document.body
   );
 };
