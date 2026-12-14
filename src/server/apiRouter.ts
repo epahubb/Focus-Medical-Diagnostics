@@ -3158,45 +3158,17 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
             .map((patient) => patient.id)
         : []
     );
-    // Signed reports are shared clinical records: every receptionist must be
-    // able to find and print any verified report regardless of which front
-    // desk registered the patient. Active/incomplete work stays scoped to the
-    // owning receptionist desk so desk isolation remains intact for editing.
-    const receptionistSharedReportPatientIds = new Set(
-      authUser.role === 'receptionist'
-        ? [
-            ...radOrderRows
-              .filter((order) => order.status === 'verified')
-              .map((order) => order.patientId),
-            ...labOrderRows
-              .filter((order) => order.status === 'verified' || order.status === 'delivered')
-              .map((order) => order.patientId)
-          ]
-        : []
-    );
     const scopedPatientRows =
       authUser.role === 'receptionist'
-        ? patientRows.filter(
-            (patient) =>
-              receptionistPatientIds.has(patient.id) ||
-              receptionistSharedReportPatientIds.has(patient.id)
-          )
+        ? patientRows.filter((patient) => receptionistPatientIds.has(patient.id))
         : patientRows;
     const scopedLabOrderRows =
       authUser.role === 'receptionist'
-        ? labOrderRows.filter(
-            (order) =>
-              receptionistPatientIds.has(order.patientId) ||
-              order.status === 'verified' ||
-              order.status === 'delivered'
-          )
+        ? labOrderRows.filter((order) => receptionistPatientIds.has(order.patientId))
         : labOrderRows;
     const scopedRadOrderRows =
       authUser.role === 'receptionist'
-        ? radOrderRows.filter(
-            (order) =>
-              receptionistPatientIds.has(order.patientId) || order.status === 'verified'
-          )
+        ? radOrderRows.filter((order) => receptionistPatientIds.has(order.patientId))
         : radOrderRows;
     const scopedPrescriptionRows =
       authUser.role === 'receptionist'
