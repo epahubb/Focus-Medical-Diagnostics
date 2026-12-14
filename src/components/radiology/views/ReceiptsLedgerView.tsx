@@ -25,6 +25,7 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   momo_telecel: 'Telecel Cash',
   card: 'Visa / Mastercard POS',
   paystack: 'Paystack online',
+  hubtel: 'Hubtel Online Checkout',
   ussd: 'Paystack USSD',
   bank_transfer: 'Bank transfer / Insurance',
   insurance: 'Insurance / HMO'
@@ -33,7 +34,7 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
 const channelIcon = (method: PaymentMethod) => {
   if (method.startsWith('momo')) return Smartphone;
   if (method === 'cash') return Banknote;
-  if (method === 'paystack' || method === 'ussd' || method === 'card') return CreditCard;
+  if (method === 'paystack' || method === 'hubtel' || method === 'ussd' || method === 'card') return CreditCard;
   return Wallet;
 };
 

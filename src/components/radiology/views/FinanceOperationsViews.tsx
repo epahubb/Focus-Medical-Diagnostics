@@ -6,6 +6,7 @@ import {
   Clock,
   CreditCard,
   History,
+  Link2,
   Loader2,
   Pencil,
   Plus,
@@ -25,6 +26,8 @@ import { roleHasPermission } from '../../../config/rbacCatalog';
 import { FinancialDocumentPrintModal } from '../../common/FinancialDocumentPrintModal';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
+import { HubtelCheckoutModal } from '../../common/HubtelCheckoutModal';
+import { InvoicePaymentLinkModal } from '../../common/InvoicePaymentLinkModal';
 import { FinanceCorrectionModal } from '../../common/FinanceCorrectionModal';
 import { RowAction } from '../../common/RowAction';
 import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
@@ -44,6 +47,7 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   momo_telecel: 'Telecel Cash',
   card: 'Visa / Mastercard POS',
   paystack: 'Paystack online',
+  hubtel: 'Hubtel Online Checkout',
   ussd: 'Paystack USSD',
   bank_transfer: 'Bank transfer / Insurance',
   insurance: 'Insurance / HMO'
@@ -148,6 +152,8 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
 
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [paystackInvoice, setPaystackInvoice] = useState<Invoice | null>(null);
+  const [hubtelInvoice, setHubtelInvoice] = useState<Invoice | null>(null);
+  const [paymentLinkInvoice, setPaymentLinkInvoice] = useState<Invoice | null>(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [momoPhone, setMomoPhone] = useState('');
@@ -777,6 +783,16 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                         {canRecordPayment ? (
                           <RowAction variant="primary" icon={<CreditCard className="h-3 w-3" />} onClick={() => openPayment(invoice)}>Collect</RowAction>
                         ) : null}
+                        {(canRecordPayment || canAdministerFinance) && (
+                          <RowAction
+                            variant="secondary"
+                            icon={<Link2 className="h-3 w-3" />}
+                            onClick={() => setPaymentLinkInvoice(invoice)}
+                            title="Create a shareable Hubtel payment link"
+                          >
+                            Link
+                          </RowAction>
+                        )}
                         {canAdministerFinance ? (
                           <>
                             <RowAction
@@ -924,18 +940,38 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                   {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Receipt className="h-3.5 w-3.5" />}
                   Confirm payment
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPaystackInvoice(selectedInvoice);
-                    setSelectedInvoice(null);
-                  }}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs font-bold text-sky-800 hover:bg-sky-100"
-                >
-                  <CreditCard className="h-3.5 w-3.5" /> Pay with Paystack
-                </button>
+                {currentTenant.paystackEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaystackInvoice(selectedInvoice);
+                      setSelectedInvoice(null);
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs font-bold text-sky-800 hover:bg-sky-100"
+                  >
+                    <CreditCard className="h-3.5 w-3.5" /> Pay with Paystack
+                  </button>
+                )}
+                {currentTenant.hubtelCollectionConfigured && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHubtelInvoice(selectedInvoice);
+                      setSelectedInvoice(null);
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    <CreditCard className="h-3.5 w-3.5" /> Pay with Hubtel
+                  </button>
+                )}
+                {!currentTenant.paystackEnabled && !currentTenant.hubtelCollectionConfigured && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-semibold text-amber-800">
+                    Online payment is not configured. Record the payment manually or ask the administrator to
+                    configure Hubtel Online Checkout.
+                  </div>
+                )}
                 <p className="text-center text-[10px] font-medium text-slate-400">
-                  Card, mobile money, bank transfer or USSD via Paystack. A verified receipt is issued automatically.
+                  Online payments are verified with the gateway before a receipt is issued.
                 </p>
               </div>
             </form>
@@ -966,10 +1002,26 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
             }}
           />
         )}
+        {hubtelInvoice && (
+          <HubtelCheckoutModal
+            open={Boolean(hubtelInvoice)}
+            invoice={hubtelInvoice}
+            payerEmail={
+              patients.find((patient) => patient.id === hubtelInvoice.patientId)?.email || currentTenant.email
+            }
+            onClose={() => setHubtelInvoice(null)}
+          />
+        )}
+        {paymentLinkInvoice && (
+          <InvoicePaymentLinkModal
+            open={Boolean(paymentLinkInvoice)}
+            invoice={paymentLinkInvoice}
+            onClose={() => setPaymentLinkInvoice(null)}
+          />
+        )}
       </div>
     );
   }
-
   if (menu === 'cash_received' || menu === 'cash_history' || menu === 'cash_receipts') {
     return (
       <ReceiptsLedgerView

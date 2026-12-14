@@ -141,6 +141,7 @@ interface AppContextType {
     hubtelApiId?: string;
     hubtelApiKey?: string;
     hubtelDisbursementAccount?: string;
+    hubtelCollectionAccount?: string;
     hubtelEnabled?: boolean;
   }) => Promise<{ ok: boolean; error?: string }>;
   testPaymentGateway: (payload: {
@@ -497,6 +498,39 @@ interface AppContextType {
     receipt?: PaymentReceipt;
     invoice?: Invoice;
     referral?: PhysicianReferral | null;
+  }>;
+  initializeHubtelPayment: (payload: {
+    invoiceId: string;
+    amount?: number;
+    email?: string;
+  }) => Promise<{
+    ok: boolean;
+    error?: string;
+    data?: {
+      reference: string;
+      checkoutUrl: string;
+      amount: number;
+      currency: string;
+      invoiceId: string;
+      provider: 'hubtel';
+    };
+  }>;
+  verifyHubtelPayment: (payload: {
+    invoiceId: string;
+    reference: string;
+  }) => Promise<{
+    ok: boolean;
+    error?: string;
+    receipt?: PaymentReceipt;
+    invoice?: Invoice;
+    referral?: PhysicianReferral | null;
+  }>;
+  createInvoicePaymentLink: (invoiceId: string) => Promise<{
+    ok: boolean;
+    error?: string;
+    url?: string;
+    token?: string;
+    expiresAt?: string;
   }>;
   sendFacilityMessage: (payload: {
     tenantId: string;
@@ -2375,6 +2409,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, receipt: d.receipt, invoice: d.invoice, referral: d.referral };
   };
 
+  const initializeHubtelPayment: AppContextType['initializeHubtelPayment'] = async (payload) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      provider: 'hubtel';
+      reference: string;
+      checkoutUrl: string;
+      amount: number;
+      currency: string;
+      invoiceId: string;
+    }>('/api/payments/hubtel/initialize', 'POST', payload);
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Could not initialize Hubtel checkout.' };
+    }
+    return { ok: true, data: result.data };
+  };
+
+  const verifyHubtelPayment: AppContextType['verifyHubtelPayment'] = async (payload) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      receipt: PaymentReceipt;
+      invoice: Invoice;
+      referral?: PhysicianReferral | null;
+    }>('/api/payments/hubtel/verify', 'POST', payload);
+    if (!result.ok || !result.data?.invoice) {
+      return { ok: false, error: result.error || 'Hubtel payment verification failed.' };
+    }
+    const d = result.data;
+    setInvoices((prev) => prev.map((inv) => (inv.id === d.invoice.id ? d.invoice : inv)));
+    if (d.referral) {
+      setPhysicianReferrals((prev) => prev.map((r) => (r.id === d.referral!.id ? d.referral! : r)));
+    }
+    return { ok: true, receipt: d.receipt, invoice: d.invoice, referral: d.referral };
+  };
+
+  const createInvoicePaymentLink: AppContextType['createInvoicePaymentLink'] = async (invoiceId) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      url: string;
+      token: string;
+      expiresAt: string;
+    }>(`/api/invoices/${encodeURIComponent(invoiceId)}/payment-link`, 'POST', {});
+    if (!result.ok || !result.data?.url) {
+      return { ok: false, error: result.error || 'Could not create the payment link.' };
+    }
+    return {
+      ok: true,
+      url: result.data.url,
+      token: result.data.token,
+      expiresAt: result.data.expiresAt
+    };
+  };
+
   const sendFacilityMessage: AppContextType['sendFacilityMessage'] = async (payload) => {
     const result = await apiRequestWithResult<{ ok: boolean; message: FacilityMessage }>(
       '/api/messages',
@@ -2696,6 +2782,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hubtelKeyOnFile?: boolean;
       hubtelApiId?: string;
       hubtelDisbursementAccount?: string;
+      hubtelCollectionAccount?: string;
+      hubtelCollectionConfigured?: boolean;
     }>('/api/facility/payment-settings', 'PUT', {
       ...payload,
       tenantId: currentTenant.id
@@ -2712,6 +2800,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         hubtelKeyOnFile?: boolean;
         hubtelApiId?: string;
         hubtelDisbursementAccount?: string;
+        hubtelCollectionAccount?: string;
+        hubtelCollectionConfigured?: boolean;
       }>('/api/facility/payment-settings', 'PUT', {
       ...payload,
       tenantId: currentTenant.id
@@ -2740,7 +2830,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 result.data!.hubtelKeyOnFile ?? tenant.hubtelKeyOnFile,
               hubtelApiId: result.data!.hubtelApiId ?? tenant.hubtelApiId,
               hubtelDisbursementAccount:
-                result.data!.hubtelDisbursementAccount ?? tenant.hubtelDisbursementAccount
+                result.data!.hubtelDisbursementAccount ?? tenant.hubtelDisbursementAccount,
+              hubtelCollectionAccount:
+                result.data!.hubtelCollectionAccount ?? tenant.hubtelCollectionAccount,
+              hubtelCollectionConfigured:
+                result.data!.hubtelCollectionConfigured ??
+                Boolean(
+                  (result.data!.hubtelCollectionAccount ?? tenant.hubtelCollectionAccount) &&
+                    result.data!.hubtelApiId &&
+                    (result.data!.hubtelKeyOnFile || tenant.hubtelKeyOnFile)
+                )
             }
           : tenant
       )
@@ -4787,6 +4886,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateAppointmentStatus,
         initializePaystackPayment,
         verifyPaystackPayment,
+        initializeHubtelPayment,
+        verifyHubtelPayment,
+        createInvoicePaymentLink,
         sendFacilityMessage,
         markFacilityMessageRead,
         createPhysicianPatient,

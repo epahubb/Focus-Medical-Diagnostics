@@ -125,10 +125,13 @@ export interface Tenant {
   hubtelApiId?: string;
   hubtelApiKey?: string;
   hubtelDisbursementAccount?: string;
+  hubtelCollectionAccount?: string;
   hubtelEnabled?: boolean;
   hubtelConfigured?: boolean;
   /** Whether a Hubtel API key is already stored server-side. */
   hubtelKeyOnFile?: boolean;
+  /** Whether Hubtel Online Checkout is ready to receive client payments. */
+  hubtelCollectionConfigured?: boolean;
   mnotifyApiKey?: string;
   mnotifySenderId?: string;
   mnotifyEnabled?: boolean;
@@ -857,6 +860,7 @@ export type PaymentMethod =
   | 'momo_mtn'
   | 'momo_telecel'
   | 'paystack'
+  | 'hubtel'
   | 'ussd'
   | 'bank_transfer'
   | 'insurance';

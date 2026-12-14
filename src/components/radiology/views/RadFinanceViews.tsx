@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Receipt,
   CreditCard,
+  Link2,
   RotateCcw,
   BarChart3,
   CheckCircle2,
@@ -23,6 +24,7 @@ import { ExpenseRecordsView } from '../../finance/ExpenseRecordsView';
 import { ReceiptsLedgerView } from './ReceiptsLedgerView';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
+import { InvoicePaymentLinkModal } from '../../common/InvoicePaymentLinkModal';
 import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TablePagination } from '../../common/TablePagination';
@@ -45,6 +47,7 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   momo_telecel: 'Telecel Cash',
   card: 'Visa / Mastercard POS',
   paystack: 'Paystack Online',
+  hubtel: 'Hubtel Online Checkout',
   ussd: 'Paystack USSD',
   bank_transfer: 'Bank Transfer / Insurance Remittance',
   insurance: 'Insurance / HMO'
@@ -95,6 +98,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
   const [momoPhone, setMomoPhone] = useState('');
   const [receiptModal, setReceiptModal] = useState<{ invoice: Invoice; receipt: PaymentReceipt } | null>(null);
   const [printInvoice, setPrintInvoice] = useState<Invoice | null>(null);
+  const [paymentLinkInvoice, setPaymentLinkInvoice] = useState<Invoice | null>(null);
   const [correction, setCorrection] = useState<{
     mode: 'invoice-edit' | 'invoice-delete' | 'receipt-edit' | 'receipt-delete';
     invoice: Invoice;
@@ -691,6 +695,16 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
                           >
                             Print
                           </RowAction>
+                          {inv.balance > 0 && (canRecordPayment || canAdministerFinance) && (
+                            <RowAction
+                              variant="secondary"
+                              icon={<Link2 className="h-3 w-3" />}
+                              onClick={() => setPaymentLinkInvoice(inv)}
+                              title="Create a shareable Hubtel payment link"
+                            >
+                              Link
+                            </RowAction>
+                          )}
                           {canAdministerFinance && (
                             <>
                               <RowAction
@@ -725,6 +739,13 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
             invoice={printInvoice}
             patient={patients.find((patient) => patient.id === printInvoice.patientId)}
             onClose={() => setPrintInvoice(null)}
+          />
+        )}
+        {paymentLinkInvoice && (
+          <InvoicePaymentLinkModal
+            open={Boolean(paymentLinkInvoice)}
+            invoice={paymentLinkInvoice}
+            onClose={() => setPaymentLinkInvoice(null)}
           />
         )}
         {correction && (

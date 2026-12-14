@@ -47,6 +47,9 @@ export const FacilitySettingsView: React.FC = () => {
   const [hubtelDisbursementAccount, setHubtelDisbursementAccount] = useState(
     currentTenant.hubtelDisbursementAccount || ''
   );
+  const [hubtelCollectionAccount, setHubtelCollectionAccount] = useState(
+    currentTenant.hubtelCollectionAccount || ''
+  );
   const [hubtelEnabled, setHubtelEnabled] = useState(Boolean(currentTenant.hubtelEnabled));
   const [hubtelTesting, setHubtelTesting] = useState(false);
   const [hubtelMessage, setHubtelMessage] = useState('');
@@ -58,6 +61,7 @@ export const FacilitySettingsView: React.FC = () => {
     setPaystackEnabled(Boolean(currentTenant.paystackEnabled));
     setHubtelApiId(currentTenant.hubtelApiId || '');
     setHubtelDisbursementAccount(currentTenant.hubtelDisbursementAccount || '');
+    setHubtelCollectionAccount(currentTenant.hubtelCollectionAccount || '');
     setHubtelEnabled(Boolean(currentTenant.hubtelEnabled));
   }, [currentTenant]);
 
@@ -95,6 +99,7 @@ export const FacilitySettingsView: React.FC = () => {
       hubtelApiId,
       ...(hubtelApiKey.trim() ? { hubtelApiKey: hubtelApiKey.trim() } : {}),
       hubtelDisbursementAccount,
+      hubtelCollectionAccount,
       hubtelEnabled: effectiveHubtelEnabled
     });
     setPaystackSaving(false);
@@ -640,10 +645,11 @@ export const FacilitySettingsView: React.FC = () => {
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-                  <CreditCard className="h-4 w-4 text-amber-600" /> Hubtel payouts
+                  <CreditCard className="h-4 w-4 text-amber-600" /> Hubtel payouts &amp; Online Checkout
                 </h3>
                 <p className="mt-0.5 text-[11px] text-slate-500">
-                  Disburse staff commission to mobile money wallets or Ghanaian bank accounts.
+                  Receive client payments via Hubtel Online Checkout and disburse staff commissions to mobile money
+                  wallets or Ghanaian bank accounts.
                 </p>
               </div>
               <span
@@ -692,6 +698,25 @@ export const FacilitySettingsView: React.FC = () => {
                 placeholder="Hubtel disbursement account number"
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-[11px] font-semibold text-slate-900 disabled:bg-slate-50"
               />
+              <p className="mt-1 text-[10px] text-slate-400">
+                Prepaid account used to fund staff payouts. It cannot receive customer payments.
+              </p>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                Collection account (POS sales)
+              </label>
+              <input
+                value={hubtelCollectionAccount}
+                disabled={!canManage}
+                onChange={(e) => setHubtelCollectionAccount(e.target.value)}
+                placeholder="Hubtel collection account number"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-[11px] font-semibold text-slate-900 disabled:bg-slate-50"
+              />
+              <p className="mt-1 text-[10px] text-slate-400">
+                Used by Hubtel Online Checkout to receive client payments into your facility. Find it in Hubtel
+                Dashboard → Account IDs.
+              </p>
             </div>
             <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
               <input
@@ -746,12 +771,13 @@ export const FacilitySettingsView: React.FC = () => {
               </button>
             </div>
             <p className="text-[10px] leading-relaxed text-slate-400">
-              Use Hubtel Payments API keys and the disbursement account. Payouts must be funded in your Hubtel
-              disbursement wallet.
+              Use Hubtel Payments API keys, the collection account for incoming client payments and the disbursement
+              account for staff payouts. Payouts must be funded in your Hubtel disbursement wallet.
             </p>
             <p className="text-[10px] leading-relaxed text-slate-400">
-              Hubtel only accepts requests from allowlisted server IPs. If the test reports an IP, ask
-              Hubtel to allow that Railway egress IP.
+              Hubtel Online Checkout initiation does not require IP whitelisting, but the Transaction Status Check
+              API (<span className="font-mono">api-txnstatus.hubtel.com</span>) does. Ask Hubtel to allowlist your
+              server IP for status checks and payouts.
             </p>
           </div>
           )}

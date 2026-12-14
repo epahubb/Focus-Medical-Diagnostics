@@ -24,6 +24,7 @@ import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
+import { HubtelCheckoutModal } from '../../common/HubtelCheckoutModal';
 
 interface Props {
   menu: RadiologyNavMenu;
@@ -78,6 +79,7 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
 
   const [printOrder, setPrintOrder] = useState<RadiologyOrder | null>(null);
   const [paystackInvoice, setPaystackInvoice] = useState<Invoice | null>(null);
+  const [hubtelInvoice, setHubtelInvoice] = useState<Invoice | null>(null);
   const [printInvoice, setPrintInvoice] = useState<Invoice | null>(null);
   const [historySearch, setHistorySearch] = useState('');
   const [historyStatus, setHistoryStatus] = useState('all');
@@ -546,8 +548,9 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
       )}
 
       <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-[11px] leading-relaxed text-sky-900">
-        Online payments are processed securely by Paystack. Cash, insurance and other counter payments are recorded by the
-        facility cashier. You can pay online at any time; a receipt is issued immediately after verification.
+        Online payments are processed securely by Hubtel Online Checkout or Paystack. Cash, insurance and other
+        counter payments are recorded by the facility cashier. You can pay online at any time; a receipt is issued
+        immediately after verification.
       </div>
 
       <TableSummaryCards
@@ -637,13 +640,37 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
                         </RowAction>
                         {inv.balance > 0 ? (
                           <>
-                            <RowAction
-                              variant="primary"
-                              onClick={() => setPaystackInvoice(inv)}
-                            >
-                              Pay online
-                            </RowAction>
-                            <span className="text-[9px] text-slate-400">Card, MoMo, bank or USSD via Paystack</span>
+                            {currentTenant.hubtelCollectionConfigured && (
+                              <>
+                                <RowAction
+                                  variant="primary"
+                                  onClick={() => setHubtelInvoice(inv)}
+                                >
+                                  Pay with Hubtel
+                                </RowAction>
+                                <span className="text-[9px] text-slate-400">
+                                  Mobile money, card or Hubtel wallet
+                                </span>
+                              </>
+                            )}
+                            {currentTenant.paystackEnabled && (
+                              <>
+                                <RowAction
+                                  variant={currentTenant.hubtelCollectionConfigured ? 'ghost' : 'primary'}
+                                  onClick={() => setPaystackInvoice(inv)}
+                                >
+                                  Pay with Paystack
+                                </RowAction>
+                                <span className="text-[9px] text-slate-400">
+                                  Card, MoMo, bank or USSD via Paystack
+                                </span>
+                              </>
+                            )}
+                            {!currentTenant.hubtelCollectionConfigured && !currentTenant.paystackEnabled && (
+                              <span className="text-[9px] font-semibold text-amber-700">
+                                Online payment is not configured. Pay at the cashier.
+                              </span>
+                            )}
                           </>
                         ) : (
                           <span className="text-emerald-700 font-semibold">Paid in Full</span>
@@ -665,6 +692,14 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
         />
       </div>
 
+      {hubtelInvoice && (
+        <HubtelCheckoutModal
+          open={Boolean(hubtelInvoice)}
+          invoice={hubtelInvoice}
+          payerEmail={activePatient?.email || authenticatedUser?.email}
+          onClose={() => setHubtelInvoice(null)}
+        />
+      )}
       {paystackInvoice && (
         <PaystackCheckoutModal
           open={Boolean(paystackInvoice)}

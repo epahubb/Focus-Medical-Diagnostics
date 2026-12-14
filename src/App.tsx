@@ -9,6 +9,8 @@ import { StepUpModal } from './components/common/StepUpModal';
 import { GlobalActionGuard } from './components/common/GlobalActionGuard';
 import { GlobalTableExport } from './components/common/GlobalTableExport';
 import { FacilityInviteModal } from './components/common/FacilityInviteModal';
+import { HubtelPaymentReturnVerifier } from './components/common/HubtelPaymentReturnVerifier';
+import { PublicInvoicePaymentPage } from './components/public/PublicInvoicePaymentPage';
 import { MarketingSite } from './components/marketing/MarketingSite';
 
 const DiagnosticsPortal = React.lazy(() =>
@@ -58,6 +60,10 @@ const AppContent: React.FC = () => {
   const brandName = systemBranding.systemName?.trim() || 'Focus Medical Diagnostics';
   const [verifyCodeParam, setVerifyCodeParam] = useState<string | null>(null);
   const [inviteTokenParam, setInviteTokenParam] = useState<string | null>(null);
+  const [payTokenParam, setPayTokenParam] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('pay')?.trim() || null;
+  });
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine
   );
@@ -80,6 +86,8 @@ const AppContent: React.FC = () => {
     if (code?.trim()) setVerifyCodeParam(code.trim());
     const invite = params.get('invite');
     if (invite?.trim()) setInviteTokenParam(invite.trim());
+    const pay = params.get('pay');
+    if (pay?.trim()) setPayTokenParam(pay.trim());
   }, []);
 
   const closeInviteModal = () => {
@@ -103,7 +111,7 @@ const AppContent: React.FC = () => {
 
   const hasPortalIntent =
     typeof window !== 'undefined' &&
-    ['verify', 'invite', 'facility'].some((key) =>
+    ['verify', 'invite', 'facility', 'pay'].some((key) =>
       new URLSearchParams(window.location.search).has(key)
     );
 
@@ -189,6 +197,10 @@ const AppContent: React.FC = () => {
     );
   }
 
+  if (payTokenParam) {
+    return <PublicInvoicePaymentPage token={payTokenParam} />;
+  }
+
   if (!authenticatedUser && currentPortal === 'website' && !hasPortalIntent) {
     return <MarketingSite onStaffLogin={openStaffLogin} />;
   }
@@ -244,6 +256,7 @@ const AppContent: React.FC = () => {
         <ReportVerificationModal initialCode={verifyCodeParam} onClose={handleCloseVerifyModal} />
       )}
       {inviteModal}
+      <HubtelPaymentReturnVerifier />
       <GlobalActionGuard />
       <MessageBoxHost />
       <GlobalTableExport />

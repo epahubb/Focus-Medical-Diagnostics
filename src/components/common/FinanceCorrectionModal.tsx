@@ -19,6 +19,7 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   momo_telecel: 'Telecel Cash',
   card: 'Visa / Mastercard POS',
   paystack: 'Paystack online',
+  hubtel: 'Hubtel Online Checkout',
   ussd: 'Paystack USSD',
   bank_transfer: 'Bank transfer / Insurance',
   insurance: 'Insurance / HMO'

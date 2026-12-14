@@ -127,6 +127,7 @@ async function createTablesIfMissing(): Promise<void> {
     `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS hubtel_api_id TEXT;`,
     `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS hubtel_api_key TEXT;`,
     `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS hubtel_disbursement_account TEXT;`,
+    `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS hubtel_collection_account TEXT;`,
     `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS hubtel_enabled BOOLEAN NOT NULL DEFAULT FALSE;`,
     `CREATE TABLE IF NOT EXISTS patients (
       id TEXT PRIMARY KEY,

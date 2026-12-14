@@ -86,6 +86,7 @@ export const tenants = pgTable('tenants', {
   hubtelApiId: text('hubtel_api_id'),
   hubtelApiKey: text('hubtel_api_key'),
   hubtelDisbursementAccount: text('hubtel_disbursement_account'),
+  hubtelCollectionAccount: text('hubtel_collection_account'),
   hubtelEnabled: boolean('hubtel_enabled').notNull().default(false),
   mnotifyApiKey: text('mnotify_api_key'),
   mnotifySenderId: text('mnotify_sender_id'),

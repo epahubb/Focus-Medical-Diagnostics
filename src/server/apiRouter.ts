@@ -271,7 +271,7 @@ apiRouter.use((req, res, next) => {
   next();
 });
 
-const CSRF_EXEMPT_PREFIXES = ['/auth/login', '/auth/register', '/auth/claim-admin', '/public/'];
+const CSRF_EXEMPT_PREFIXES = ['/auth/login', '/auth/register', '/auth/claim-admin', '/public/', '/payments/hubtel/callback'];
 
 /**
  * Defence in depth: every API route is authenticated unless it is explicitly
@@ -293,6 +293,7 @@ const PUBLIC_API_PREFIXES = [
   '/public/',
   '/documents/',
   '/payments/paystack/webhook',
+  '/payments/hubtel/callback',
   '/health',
   '/ready',
   '/system-status',
@@ -337,6 +338,7 @@ const MAINTENANCE_ALLOWED_PREFIXES = [
   '/public/',
   '/documents/',
   '/payments/paystack/webhook',
+  '/payments/hubtel/callback',
   '/health',
   '/ready',
   '/system-status',
@@ -1072,6 +1074,7 @@ function sanitizePublicTenant(row: typeof tenants.$inferSelect) {
     hubtelApiId: _hai,
     hubtelApiKey: _hak,
     hubtelDisbursementAccount: _hda,
+    hubtelCollectionAccount: _hca,
     hubtelEnabled: _he,
     mnotifyApiKey: _mnk,
     whatsappAccessToken: _wat,
@@ -1097,6 +1100,7 @@ function sanitizeStaffTenant(row: typeof tenants.$inferSelect, role: string) {
     hubtelApiId: _hai,
     hubtelApiKey: _hak,
     hubtelDisbursementAccount: _hda,
+    hubtelCollectionAccount: _hca,
     hubtelEnabled: _he,
     mnotifyApiKey: _mnk,
     whatsappAccessToken: _wat,
@@ -1111,6 +1115,7 @@ function sanitizeStaffTenant(row: typeof tenants.$inferSelect, role: string) {
           paystackEnabled: Boolean(row.paystackEnabled && (row.paystackPublicKey || row.paystackSecretKey)),
           hubtelApiId: row.hubtelApiId,
           hubtelDisbursementAccount: row.hubtelDisbursementAccount,
+          hubtelCollectionAccount: row.hubtelCollectionAccount,
           hubtelEnabled: Boolean(
             row.hubtelEnabled && row.hubtelApiId && row.hubtelApiKey && row.hubtelDisbursementAccount
           )
@@ -1120,6 +1125,9 @@ function sanitizeStaffTenant(row: typeof tenants.$inferSelect, role: string) {
       row.hubtelEnabled && row.hubtelApiId && row.hubtelApiKey && row.hubtelDisbursementAccount
     ),
     hubtelKeyOnFile: Boolean(row.hubtelApiKey),
+    hubtelCollectionConfigured: Boolean(
+      row.hubtelApiId && row.hubtelApiKey && row.hubtelCollectionAccount
+    ),
     mnotifyEnabled: Boolean(row.mnotifyEnabled && row.mnotifyApiKey),
     whatsappConfigured: Boolean(
       row.whatsappEnabled && row.whatsappAccessToken && row.whatsappPhoneNumberId
@@ -2008,7 +2016,7 @@ apiRouter.put('/system-branding', async (req: Request, res: Response) => {
       role: authUser.role,
       module: 'White-Label Branding',
       action: 'Updated System Branding',
-      details: `Updated system name to "${systemName}"${logoUrl ? ' · Custom logo' : ''}${faviconUrl ? ' · Custom favicon' : ''}${loginBgUrl ? ' · Custom login backdrop' : ''}${websiteMediaCount > 0 ? ` · ${websiteMediaCount} custom website picture(s)` : ''}.`,
+      details: `Updated system name to "${systemName}"${logoUrl ? ' ï¿½ Custom logo' : ''}${faviconUrl ? ' ï¿½ Custom favicon' : ''}${loginBgUrl ? ' ï¿½ Custom login backdrop' : ''}${websiteMediaCount > 0 ? ` ï¿½ ${websiteMediaCount} custom website picture(s)` : ''}.`,
       timestamp: nowIso
     });
 
@@ -2138,7 +2146,7 @@ apiRouter.post('/public/callback-request', async (req: Request, res: Response) =
       role: 'Website Visitor',
       module: 'Website Requests',
       action: 'Callback Request Received',
-      details: `${name} · ${phone}${service ? ` · ${service}` : ''}`,
+      details: `${name} ï¿½ ${phone}${service ? ` ï¿½ ${service}` : ''}`,
       timestamp: nowIso
     });
     res.status(201).json({ ok: true, request });
@@ -2618,7 +2626,7 @@ apiRouter.put('/subscription-plans', async (req: Request, res: Response) => {
       role: 'Platform Super Admin',
       module: 'SaaS Pricing & Plans',
       action: 'Updated Subscription Plan Pricing',
-      details: normalized.map((p) => `${p.name}: GHS ${p.monthlyGHS}/mo (GHS ${p.annualGHS}/yr)`).join(' · '),
+      details: normalized.map((p) => `${p.name}: GHS ${p.monthlyGHS}/mo (GHS ${p.annualGHS}/yr)`).join(' ï¿½ '),
       timestamp: new Date().toISOString()
     });
 
@@ -5547,7 +5555,7 @@ apiRouter.post('/tenants', async (req: Request, res: Response) => {
       id,
       name,
       code,
-      tagline: asTrimmedString(body.tagline || `${facilityType} · Precision Care & Diagnostics`, 300),
+      tagline: asTrimmedString(body.tagline || `${facilityType} ï¿½ Precision Care & Diagnostics`, 300),
       phone,
       email,
       address,
@@ -5651,7 +5659,7 @@ apiRouter.post('/tenants', async (req: Request, res: Response) => {
         role: 'Platform Super Admin',
         module: 'Super Admin Governance',
         action: 'Secure Facility Registration',
-        details: `Onboarded ${name} (${code}) · ${licensingBody} ${accreditationNumber} · Org Admin ${adminEmail} · MFA ${mfaEnforced ? 'Enforced' : 'Optional'}`,
+        details: `Onboarded ${name} (${code}) ï¿½ ${licensingBody} ${accreditationNumber} ï¿½ Org Admin ${adminEmail} ï¿½ MFA ${mfaEnforced ? 'Enforced' : 'Optional'}`,
         timestamp: nowIso
       });
     });
@@ -5727,7 +5735,7 @@ apiRouter.post('/public/register-facility', async (req: Request, res: Response) 
       return;
     }
     if (!TENANT_CODE_RE.test(code)) {
-      res.status(400).json({ error: 'Facility code must be 2–20 uppercase letters, numbers, or hyphens.' });
+      res.status(400).json({ error: 'Facility code must be 2ï¿½20 uppercase letters, numbers, or hyphens.' });
       return;
     }
     if (phone.length < 7 || !EMAIL_RE.test(email)) {
@@ -5837,7 +5845,7 @@ apiRouter.post('/public/register-facility', async (req: Request, res: Response) 
       id,
       name,
       code,
-      tagline: `${facilityType} · Integrated Diagnostic Operations`,
+      tagline: `${facilityType} ï¿½ Integrated Diagnostic Operations`,
       phone,
       email,
       address,
@@ -5941,7 +5949,7 @@ apiRouter.post('/public/register-facility', async (req: Request, res: Response) 
         role: 'Facility Director',
         module: 'Self-Serve Facility Onboarding',
         action: 'Facility Application Submitted (Pending Review)',
-        details: `Submitted ${name} (${code}) on ${plan} plan for Super Admin verification · Modules: ${subscribedModules.join(', ')}`,
+        details: `Submitted ${name} (${code}) on ${plan} plan for Super Admin verification ï¿½ Modules: ${subscribedModules.join(', ')}`,
         timestamp: nowIso
       });
     });
@@ -6001,7 +6009,7 @@ apiRouter.post('/public/sales-inquiry', async (req: Request, res: Response) => {
       type: 'email',
       recipient: workEmail,
       title: `fmdghana ${inquiryType === 'sales' ? 'Sales Enquiry' : 'Product Demo Request'} (${ref})`,
-      message: `${contactName} (${facilityName}) · Modules: ${modules.join(', ')} · Phone: ${phone}${message ? ` · Notes: ${message}` : ''}`,
+      message: `${contactName} (${facilityName}) ï¿½ Modules: ${modules.join(', ')} ï¿½ Phone: ${phone}${message ? ` ï¿½ Notes: ${message}` : ''}`,
       timestamp: nowIso,
       status: 'logged'
     });
@@ -7681,6 +7689,7 @@ apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) 
           hubtelApiId?: unknown;
           hubtelApiKey?: unknown;
           hubtelDisbursementAccount?: unknown;
+          hubtelCollectionAccount?: unknown;
           hubtelEnabled?: unknown;
         }
       | undefined;
@@ -7723,6 +7732,14 @@ apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) 
       body?.hubtelDisbursementAccount !== undefined
         ? asTrimmedString(body.hubtelDisbursementAccount, 80) || null
         : tenant.hubtelDisbursementAccount;
+    const nextHubtelCollection =
+      body?.hubtelCollectionAccount !== undefined
+        ? asTrimmedString(body.hubtelCollectionAccount, 80) || null
+        : tenant.hubtelCollectionAccount;
+    if (nextHubtelCollection && !/^[A-Za-z0-9_-]{3,40}$/.test(nextHubtelCollection)) {
+      sendError(res, 400, "Enter a valid Hubtel collection account number.", "invalid_collection_account");
+      return;
+    }
     const nextHubtelEnabled =
       typeof body?.hubtelEnabled === 'boolean' ? body.hubtelEnabled : Boolean(tenant.hubtelEnabled);
     if (nextHubtelEnabled && (!nextHubtelApiId || !nextHubtelApiKey || !nextHubtelAccount)) {
@@ -7744,6 +7761,7 @@ apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) 
         hubtelApiId: nextHubtelApiId,
         hubtelApiKey: nextHubtelApiKey,
         hubtelDisbursementAccount: nextHubtelAccount,
+        hubtelCollectionAccount: nextHubtelCollection,
         hubtelEnabled: nextHubtelEnabled,
         updatedAt: new Date()
       })
@@ -7762,7 +7780,7 @@ apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) 
         nextHubtelEnabled ? 'enabled' : 'disabled'
       }; API key ${suppliedHubtelKey ? 'rotated' : 'unchanged'}; disbursement account ${
         nextHubtelAccount ? 'present' : 'missing'
-      }.`,
+      }; collection account ${nextHubtelCollection ? 'present' : 'missing'}.`,
       timestamp: new Date().toISOString()
     });
 
@@ -7777,7 +7795,11 @@ apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) 
       ),
       hubtelKeyOnFile: Boolean(nextHubtelApiKey),
       hubtelApiId: nextHubtelApiId || '',
-      hubtelDisbursementAccount: nextHubtelAccount || ''
+      hubtelDisbursementAccount: nextHubtelAccount || '',
+      hubtelCollectionAccount: nextHubtelCollection || '',
+      hubtelCollectionConfigured: Boolean(
+        nextHubtelApiId && nextHubtelApiKey && nextHubtelCollection
+      )
     });
   } catch (err) {
     handleRouteError(res, 'update payment gateway settings', err);
@@ -8485,7 +8507,7 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Patient Registry',
       action: 'Deleted Patient Record',
-      details: `Deleted patient ${patient.firstName} ${patient.lastName} (${patient.mrn}, ID ${patient.publicId || '—'}) and their portal account${
+      details: `Deleted patient ${patient.firstName} ${patient.lastName} (${patient.mrn}, ID ${patient.publicId || 'ï¿½'}) and their portal account${
         linkedTotal > 0
           ? ` together with ${linkedTotal} linked record${linkedTotal === 1 ? '' : 's'} (${linkedRecords
               .map((record) => `${record.count} ${record.label}`)
@@ -9525,7 +9547,7 @@ apiRouter.delete('/lab-orders/:id', async (req: Request, res: Response) => {
       tenantId: order.tenantId,
       recordType: 'lab_order',
       recordId: order.id,
-      label: `${order.orderNumber} — ${order.testNames.join(', ')}`,
+      label: `${order.orderNumber} ï¿½ ${order.testNames.join(', ')}`,
       reason,
       deletedBy: authz.user.name,
       payload: order as unknown as Record<string, unknown>
@@ -9662,7 +9684,7 @@ apiRouter.delete('/radiology-orders/:id', async (req: Request, res: Response) =>
       tenantId: order.tenantId,
       recordType: 'radiology_order',
       recordId: order.id,
-      label: `${order.accessionNumber} — ${order.examName}`,
+      label: `${order.accessionNumber} ï¿½ ${order.examName}`,
       reason,
       deletedBy: authz.user.name,
       payload: order as unknown as Record<string, unknown>,
@@ -10625,7 +10647,7 @@ apiRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
       tenantId: invoice.tenantId,
       recordType: 'invoice',
       recordId: invoice.id,
-      label: `${invoice.invoiceNumber} — ${invoice.patientName}`,
+      label: `${invoice.invoiceNumber} ï¿½ ${invoice.patientName}`,
       reason,
       deletedBy: authz.user.name,
       payload: invoice as unknown as Record<string, unknown>,
@@ -10973,7 +10995,7 @@ apiRouter.delete('/invoices/:id/payments/:receiptId', async (req: Request, res: 
       tenantId: invoice.tenantId,
       recordType: 'receipt',
       recordId: receipt.id,
-      label: `${receipt.receiptNumber} — ${invoice.invoiceNumber} (${receipt.amount.toFixed(2)})`,
+      label: `${receipt.receiptNumber} ï¿½ ${invoice.invoiceNumber} (${receipt.amount.toFixed(2)})`,
       reason,
       deletedBy: authUser.name,
       payload: receipt as unknown as Record<string, unknown>,
@@ -11363,7 +11385,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
       }
       const qty = Number(rawItem.quantity);
       if (!Number.isInteger(qty) || qty <= 0 || qty > 100) {
-        res.status(400).json({ error: 'Item quantity must be a positive whole number (1–100).' });
+        res.status(400).json({ error: 'Item quantity must be a positive whole number (1ï¿½100).' });
         return;
       }
 
@@ -11451,7 +11473,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
       if (payload.fulfilmentMode === 'delivery') {
         res.status(400).json({
           error:
-            'Regulatory restriction: Prescription (Rx) medications cannot be delivered. Only Over-the-Counter (OTC) medications qualify for courier delivery — please select Facility Pickup.'
+            'Regulatory restriction: Prescription (Rx) medications cannot be delivered. Only Over-the-Counter (OTC) medications qualify for courier delivery ï¿½ please select Facility Pickup.'
         });
         return;
       }
@@ -11652,7 +11674,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
             rxNumber: rxNum,
             patientId: customerPatientId,
             doctorName: 'Uploaded Client Prescription Form',
-            diagnosis: 'Online Rx Pickup — Pharmacist Verification Required',
+            diagnosis: 'Online Rx Pickup ï¿½ Pharmacist Verification Required',
             items: tenantMedItems.map((it) => {
               const medMeta = catalogMedById.get(it.catalogId);
               return {
@@ -11690,7 +11712,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
         if (labItems.length > 0) {
           const matchedTest = MASTER_LAB_CATALOGUE.find((t) => t.id === labItems[0].catalogId);
           const scheduledSlot = labItems.find((it) => it.scheduledDate)?.scheduledDate;
-          const slotNote = scheduledSlot ? ` · Appt: ${scheduledSlot.replace('T', ' ')}` : '';
+          const slotNote = scheduledSlot ? ` ï¿½ Appt: ${scheduledSlot.replace('T', ' ')}` : '';
           const orderNum = `LIS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
           const labOrder: LabOrder = {
             id: `lo-mkt-${Date.now()}-${idx}`,
@@ -11755,7 +11777,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
                   {
                     sliceIndex: 1,
                     thickness: '1.0 mm',
-                    description: `Image 1 · ${it.name}`,
+                    description: `Image 1 ï¿½ ${it.name}`,
                     kvp: 120,
                     mas: 3.2,
                     renderPreset: modality === 'US' ? 'abdomen_us' : modality === 'CT' ? 'brain_ct' : 'chest_xray'
@@ -11815,11 +11837,11 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
           estimatedEta:
             payload.fulfilmentMode === 'pickup'
               ? tenantHasRx
-                ? 'Pharmacist Verification & Pickup in 15–20 mins'
-                : 'Ready in 15–20 mins'
+                ? 'Pharmacist Verification & Pickup in 15ï¿½20 mins'
+                : 'Ready in 15ï¿½20 mins'
               : hasOnlyServices
               ? 'Phlebotomist / Appointment within 2 hrs'
-              : '35–50 mins Express Dispatch',
+              : '35ï¿½50 mins Express Dispatch',
           riderName: payload.fulfilmentMode === 'delivery' ? assignedRider.name : undefined,
           riderPhone: payload.fulfilmentMode === 'delivery' ? assignedRider.phone : undefined,
           createdAt: nowIso,
@@ -11957,7 +11979,7 @@ apiRouter.post('/delivery-orders/:id/advance', async (req: Request, res: Respons
       nextStep.status === 'delivered'
         ? 'Delivered'
         : nextStep.status === 'in_transit'
-        ? '10–15 mins away'
+        ? '10ï¿½15 mins away'
         : existing.estimatedEta;
     const nextTimeline = [
       ...existing.statusTimeline,
@@ -12843,7 +12865,7 @@ apiRouter.post('/appointments', async (req: Request, res: Response) => {
                   {
                     sliceIndex: 1,
                     thickness: '1.0 mm',
-                    description: `Image 1 · ${exam.name}`,
+                    description: `Image 1 ï¿½ ${exam.name}`,
                     kvp: 120,
                     mas: 3.2,
                     renderPreset:
@@ -13380,7 +13402,7 @@ apiRouter.delete('/physician/referrals/:id', async (req: Request, res: Response)
       tenantId: existing.tenantId,
       recordType: 'referral',
       recordId: existing.id,
-      label: `${existing.referralNumber} — ${existing.patientName}`,
+      label: `${existing.referralNumber} ï¿½ ${existing.patientName}`,
       reason,
       deletedBy: authz.user.name,
       payload: existing as unknown as Record<string, unknown>
@@ -14127,7 +14149,7 @@ async function autoPayoutReferralCommission(
       role: 'System',
       module: 'Referral Commissions',
       action: 'Automatic Commission Payout Failed',
-      details: `${referral.referralNumber} · ${physician.name} · ${provider} could not pay ${formatCurrency(amount, tenant.currency)}: ${result.message}. The commission remains earned for manual settlement.`,
+      details: `${referral.referralNumber} ï¿½ ${physician.name} ï¿½ ${provider} could not pay ${formatCurrency(amount, tenant.currency)}: ${result.message}. The commission remains earned for manual settlement.`,
       timestamp: nowIso
     });
     return;
@@ -14528,12 +14550,14 @@ async function applyVerifiedPaystackPayment(params: {
   actorName: string;
   actorUserId: string;
   verifiedViaGateway: boolean;
+  provider?: 'paystack' | 'hubtel';
   providerMetadata?: Record<string, unknown>;
 }): Promise<
   | { ok: true; receipt: PaymentReceipt; invoice: typeof invoices.$inferSelect; duplicate: boolean }
   | { ok: false; code: string; message: string; status: number }
 > {
   const { invoice, facility, reference, amount, currency, channelLabel, actorName, actorUserId } = params;
+  const provider = params.provider || 'paystack';
   if (!Number.isFinite(amount) || amount <= 0) {
     return { ok: false, code: 'invalid_amount', message: 'Invalid payment amount.', status: 400 };
   }
@@ -14558,7 +14582,7 @@ async function applyVerifiedPaystackPayment(params: {
     const duplicate = await tx
       .select({ id: paymentEvents.id })
       .from(paymentEvents)
-      .where(eq(paymentEvents.providerReference, `paystack:${reference}`))
+      .where(eq(paymentEvents.providerReference, `${provider}:${reference}`))
       .limit(1);
     if (duplicate[0]) {
       const prior = (current.payments || []).find((p) => p.transactionRef === reference);
@@ -14574,15 +14598,15 @@ async function applyVerifiedPaystackPayment(params: {
     const nowIso = new Date().toISOString();
     const receiptNumber = `RCP-${new Date().getFullYear()}-${crypto.randomInt(100000, 999999)}`;
     const receipt: PaymentReceipt = {
-      id: `rcp-psk-${crypto.randomUUID()}`,
+      id: `rcp-${provider === 'hubtel' ? 'hbt' : 'psk'}-${crypto.randomUUID()}`,
       receiptNumber,
       invoiceId: current.id,
       tenantId: current.tenantId,
       amount: appliedAmount,
-      method: /ussd/i.test(channelLabel) ? 'ussd' : 'paystack',
+      method: provider === 'hubtel' ? 'hubtel' : /ussd/i.test(channelLabel) ? 'ussd' : 'paystack',
       transactionRef: reference,
       momoNetwork: channelLabel,
-      cashierName: `Paystack (${actorName})`,
+      cashierName: `${provider === 'hubtel' ? 'Hubtel' : 'Paystack'} (${actorName})`,
       paidAt: nowIso,
       verificationCode: buildVerificationCode('RCP'),
       securityHash: computeServerReportSha256({
@@ -14614,8 +14638,8 @@ async function applyVerifiedPaystackPayment(params: {
       id: `pmt-${crypto.randomUUID()}`,
       tenantId: current.tenantId,
       invoiceId: current.id,
-      provider: 'paystack',
-      providerReference: `paystack:${reference}`,
+      provider,
+      providerReference: `${provider}:${reference}`,
       amount: appliedAmount,
       currency,
       status: 'success',
@@ -14635,6 +14659,482 @@ async function applyVerifiedPaystackPayment(params: {
       duplicate: false
     };
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Hubtel Online Checkout: receive client payments                      */
+/* ------------------------------------------------------------------ */
+
+interface PendingHubtelTx {
+  invoiceId: string;
+  tenantId: string;
+  amount: number;
+  currency: string;
+  createdByUserId?: string;
+  status: 'pending' | 'used' | 'failed';
+  createdAt: string;
+  usedAt?: string;
+  paymentLinkToken?: string;
+}
+
+interface HubtelCheckoutConfig {
+  apiId: string;
+  apiKey: string;
+  collectionAccount: string;
+}
+
+interface HubtelStatusData {
+  status?: string;
+  amount?: number;
+  currencyCode?: string | null;
+  transactionId?: string;
+  externalTransactionId?: string | null;
+  paymentMethod?: string;
+  clientReference?: string;
+  date?: string;
+}
+
+interface InvoicePaymentLinkRecord {
+  invoiceId: string;
+  tenantId: string;
+  createdByUserId: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+function getHubtelCheckoutConfig(
+  tenant: typeof tenants.$inferSelect | undefined | null
+): HubtelCheckoutConfig | null {
+  const apiId =
+    asTrimmedString(tenant?.hubtelApiId, 160) || asTrimmedString(process.env.HUBTEL_API_ID, 160);
+  const apiKey =
+    asTrimmedString(tenant?.hubtelApiKey, 200) || asTrimmedString(process.env.HUBTEL_API_KEY, 200);
+  const collectionAccount =
+    asTrimmedString(tenant?.hubtelCollectionAccount, 80) ||
+    asTrimmedString(process.env.HUBTEL_COLLECTION_ACCOUNT, 80);
+  if (!apiId || !apiKey || !collectionAccount) return null;
+  return { apiId, apiKey, collectionAccount };
+}
+
+function paymentPublicBaseUrl(): string {
+  return (config.publicUrl || config.appUrl || 'https://fmdghana.com').replace(/\/+$/, '');
+}
+
+function hubtelAuthorization(config: HubtelCheckoutConfig): string {
+  return Buffer.from(`${config.apiId}:${config.apiKey}`).toString('base64');
+}
+
+function makeHubtelReference(tenantCode?: string): string {
+  const code =
+    (tenantCode || 'FMD').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'FMD';
+  return `HBT${code}${Date.now().toString(36).toUpperCase()}${crypto
+    .randomBytes(3)
+    .toString('hex')
+    .toUpperCase()}`;
+}
+
+function extractHubtelClientReference(value: unknown, depth = 0): string {
+  if (depth > 4 || value === null || value === undefined) return '';
+  if (typeof value === 'string') return '';
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = extractHubtelClientReference(item, depth + 1);
+      if (found) return found;
+    }
+    return '';
+  }
+  if (typeof value !== 'object') return '';
+  const record = value as Record<string, unknown>;
+  for (const [key, child] of Object.entries(record)) {
+    if (/^clientreference$/i.test(key) && typeof child === 'string' && child.trim()) {
+      return child.trim().slice(0, 140);
+    }
+  }
+  for (const child of Object.values(record)) {
+    const found = extractHubtelClientReference(child, depth + 1);
+    if (found) return found;
+  }
+  return '';
+}
+
+async function initiateHubtelOnlineCheckout(params: {
+  config: HubtelCheckoutConfig;
+  amount: number;
+  currency: string;
+  description: string;
+  reference: string;
+  returnUrl: string;
+  callbackUrl: string;
+  payeeName?: string;
+  payeeEmail?: string;
+  payeeMobileNumber?: string;
+}): Promise<{ ok: true; checkoutUrl: string; checkoutId: string } | { ok: false; message: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const res = await fetch('https://payproxyapi.hubtel.com/items/initiate', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${hubtelAuthorization(params.config)}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({
+        totalAmount: Number(params.amount.toFixed(2)),
+        description: params.description,
+        callbackUrl: params.callbackUrl,
+        returnUrl: params.returnUrl,
+        merchantAccountNumber: params.config.collectionAccount,
+        cancellationUrl: params.returnUrl,
+        clientReference: params.reference,
+        ...(params.payeeName ? { payeeName: params.payeeName } : {}),
+        ...(params.payeeEmail ? { payeeEmail: params.payeeEmail } : {}),
+        ...(params.payeeMobileNumber ? { payeeMobileNumber: params.payeeMobileNumber } : {}),
+        currency: params.currency
+      }),
+      signal: controller.signal
+    });
+    const json = (await res.json().catch(() => null)) as
+      | {
+          responseCode?: string;
+          ResponseCode?: string;
+          status?: string;
+          message?: string;
+          data?: { checkoutUrl?: string; checkoutId?: string; clientReference?: string; message?: string };
+        }
+      | null;
+    const code = json?.responseCode || json?.ResponseCode;
+    const checkoutUrl = json?.data?.checkoutUrl || '';
+    const checkoutId = json?.data?.checkoutId || '';
+    if (!res.ok || code !== '0000' || !checkoutUrl) {
+      return {
+        ok: false,
+        message:
+          json?.data?.message ||
+          json?.message ||
+          `Hubtel returned HTTP ${res.status} while creating the checkout.`
+      };
+    }
+    return { ok: true, checkoutUrl, checkoutId };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Hubtel did not respond in time.'
+          : 'Hubtel could not be reached.'
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getHubtelTransactionStatus(
+  config: HubtelCheckoutConfig,
+  reference: string
+): Promise<{
+  ok: boolean;
+  httpStatus: number;
+  responseCode?: string;
+  data?: HubtelStatusData;
+  message?: string;
+  error?: 'timeout' | 'unreachable';
+}> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const url = `https://api-txnstatus.hubtel.com/transactions/${encodeURIComponent(
+      config.collectionAccount
+    )}/status?clientReference=${encodeURIComponent(reference)}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Basic ${hubtelAuthorization(config)}`,
+        Accept: 'application/json'
+      },
+      signal: controller.signal
+    });
+    const json = (await res.json().catch(() => null)) as
+      | {
+          responseCode?: string;
+          ResponseCode?: string;
+          message?: string;
+          data?: HubtelStatusData;
+          Data?: HubtelStatusData;
+        }
+      | null;
+    return {
+      ok: Boolean(res.ok && (json?.responseCode || json?.ResponseCode) === '0000'),
+      httpStatus: res.status,
+      responseCode: json?.responseCode || json?.ResponseCode,
+      data: json?.data || json?.Data,
+      message: json?.message
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      httpStatus: 0,
+      error: err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'unreachable'
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function settleHubtelPayment(params: {
+  reference: string;
+  actorName: string;
+  actorUserId: string;
+  actorRole: string;
+  source: 'client_verify' | 'public_verify' | 'callback';
+}): Promise<
+  | {
+      ok: true;
+      receipt: PaymentReceipt;
+      invoice: typeof invoices.$inferSelect;
+      duplicate: boolean;
+      referral?: PhysicianReferral | null;
+    }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const txRows = await db
+    .select()
+    .from(moduleState)
+    .where(eq(moduleState.key, `hubtel_tx__${params.reference}`))
+    .limit(1);
+  const pendingTx = txRows[0]?.payload as PendingHubtelTx | undefined;
+  if (!pendingTx || !pendingTx.invoiceId || !pendingTx.tenantId) {
+    return { ok: false, status: 404, code: 'invalid_reference', message: 'Unknown payment reference.' };
+  }
+
+  await setTenantRlsContext(pendingTx.tenantId);
+  const [tenantRows, invoiceRows] = await Promise.all([
+    db.select().from(tenants).where(eq(tenants.id, pendingTx.tenantId)).limit(1),
+    db.select().from(invoices).where(eq(invoices.id, pendingTx.invoiceId)).limit(1)
+  ]);
+  const tenant = tenantRows[0];
+  const invoice = invoiceRows[0];
+  if (!tenant || !invoice || invoice.tenantId !== pendingTx.tenantId) {
+    return { ok: false, status: 404, code: 'invoice_not_found', message: 'The invoice for this payment was not found.' };
+  }
+
+  if (pendingTx.status !== 'pending') {
+    const prior = (invoice.payments || []).find((payment) => payment.transactionRef === params.reference);
+    if (prior) {
+      return { ok: true, receipt: prior, invoice, duplicate: true, referral: null };
+    }
+    return { ok: false, status: 409, code: 'reference_used', message: 'This payment reference has already been used.' };
+  }
+
+  const checkoutConfig = getHubtelCheckoutConfig(tenant);
+  if (!checkoutConfig) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'payment_provider_unavailable',
+      message: 'Hubtel Online Checkout is not configured for this facility. Add the Hubtel collection account in Facility Settings.'
+    };
+  }
+
+  const verification = await getHubtelTransactionStatus(checkoutConfig, params.reference);
+  if (!verification.ok || !verification.data) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'payment_verification_failed',
+      message:
+        verification.error === 'timeout'
+          ? 'Hubtel did not respond while checking this payment. Try again shortly.'
+          : 'Hubtel could not confirm this payment. No invoice balance was changed.'
+    };
+  }
+
+  const providerStatus = String(verification.data.status || '').toLowerCase();
+  if (providerStatus !== 'paid') {
+    return {
+      ok: false,
+      status: 402,
+      code: providerStatus === 'refunded' ? 'payment_refunded' : 'payment_not_completed',
+      message:
+        providerStatus === 'refunded'
+          ? 'Hubtel reports that this payment was refunded.'
+          : 'Hubtel has not confirmed this payment yet. Complete the payment or check again shortly.'
+    };
+  }
+
+  const paidAmount = Number(verification.data.amount);
+  if (!Number.isFinite(paidAmount) || Math.abs(paidAmount - pendingTx.amount) > 0.01) {
+    return {
+      ok: false,
+      status: 402,
+      code: 'amount_mismatch',
+      message: 'Hubtel confirmed a different amount from the invoice balance. The invoice was not changed.'
+    };
+  }
+  const paidCurrency = String(verification.data.currencyCode || pendingTx.currency || 'GHS').toUpperCase();
+  if (paidCurrency !== String(pendingTx.currency || 'GHS').toUpperCase()) {
+    return {
+      ok: false,
+      status: 402,
+      code: 'currency_mismatch',
+      message: 'Hubtel confirmed a different currency from the invoice. The invoice was not changed.'
+    };
+  }
+
+  const applied = await applyVerifiedPaystackPayment({
+    invoice,
+    facility: tenant,
+    reference: params.reference,
+    amount: pendingTx.amount,
+    currency: pendingTx.currency,
+    channelLabel: `Hubtel Online Checkout${
+      verification.data.paymentMethod ? ` ï¿½ ${String(verification.data.paymentMethod).replace(/_/g, ' ')}` : ''
+    }`,
+    actorName: params.actorName,
+    actorUserId: params.actorUserId,
+    verifiedViaGateway: true,
+    provider: 'hubtel',
+    providerMetadata: {
+      source: params.source,
+      hubtelTransactionId: verification.data.transactionId,
+      paymentMethod: verification.data.paymentMethod,
+      providerStatus: verification.data.status,
+      publicLinkToken: pendingTx.paymentLinkToken
+    }
+  });
+  if (!applied.ok) {
+    return { ok: false, status: applied.status, code: applied.code, message: applied.message };
+  }
+
+  await db
+    .update(moduleState)
+    .set({
+      payload: { ...pendingTx, status: 'used', usedAt: new Date().toISOString() },
+      updatedAt: new Date()
+    })
+    .where(eq(moduleState.key, `hubtel_tx__${params.reference}`));
+
+  await db.insert(auditLogs).values({
+    id: `log-hbt-${crypto.randomUUID()}`,
+    tenantId: invoice.tenantId,
+    userName: params.actorName,
+    role: params.actorRole,
+    module: 'Hubtel Billing',
+    action: applied.duplicate ? 'Duplicate Hubtel Settlement Ignored' : 'Hubtel Payment Verified',
+    details: `Receipt ${applied.receipt.receiptNumber} for ${invoice.invoiceNumber} (Ref: ${params.reference}). Gateway verified: true.`,
+    timestamp: new Date().toISOString()
+  });
+
+  if (!applied.duplicate && applied.invoice.patientId) {
+    const patRows = await db
+      .select()
+      .from(patients)
+      .where(eq(patients.id, applied.invoice.patientId))
+      .limit(1);
+    if (patRows[0]?.phone) {
+      await dispatchTenantNotification({
+        tenant,
+        key: 'payment.receipt',
+        phone: patRows[0].phone,
+        email: patRows[0].email,
+        variables: {
+          recipientName: `${patRows[0].firstName} ${patRows[0].lastName}`.trim(),
+          receiptNumber: applied.receipt.receiptNumber,
+          invoiceNumber: invoice.invoiceNumber,
+          amount: formatCurrency(applied.receipt.amount, tenant.currency)
+        }
+      });
+    }
+  }
+
+  await emitSecurityEvent('payment.verified', 'info', {
+    tenantId: invoice.tenantId,
+    invoiceId: invoice.id,
+    receiptId: applied.receipt.id,
+    amount: applied.receipt.amount,
+    verifiedViaGateway: true,
+    duplicate: applied.duplicate,
+    provider: 'hubtel',
+    outcome: 'success'
+  });
+
+  await syncReferralCommissionForInvoice(invoice.id);
+  if (!applied.duplicate) {
+    await postPaymentReceived({
+      tenantId: applied.receipt.tenantId,
+      receiptId: applied.receipt.id,
+      receiptNumber: applied.receipt.receiptNumber,
+      invoiceNumber: applied.invoice.invoiceNumber,
+      amount: applied.receipt.amount,
+      method: applied.receipt.method,
+      receivedBy: applied.receipt.cashierName
+    });
+  }
+  const referralRows = await db
+    .select()
+    .from(physicianReferrals)
+    .where(eq(physicianReferrals.invoiceId, invoice.id))
+    .limit(1);
+  return {
+    ok: true,
+    receipt: applied.receipt,
+    invoice: applied.invoice,
+    duplicate: applied.duplicate,
+    referral: (referralRows[0] as PhysicianReferral | undefined) || null
+  };
+}
+
+async function resolveInvoicePaymentLink(token: string): Promise<
+  | {
+      ok: true;
+      token: string;
+      link: InvoicePaymentLinkRecord;
+      tenant: typeof tenants.$inferSelect;
+      invoice: typeof invoices.$inferSelect;
+      patient?: typeof patients.$inferSelect;
+    }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const cleanToken = asTrimmedString(token, 200);
+  if (!/^[A-Za-z0-9_-]{16,200}$/.test(cleanToken)) {
+    return { ok: false, status: 404, code: 'invalid_link', message: 'This payment link is invalid.' };
+  }
+  const linkRows = await db
+    .select()
+    .from(moduleState)
+    .where(eq(moduleState.key, `payment_link__${cleanToken}`))
+    .limit(1);
+  const link = linkRows[0]?.payload as InvoicePaymentLinkRecord | undefined;
+  if (!link?.invoiceId || !link.tenantId) {
+    return { ok: false, status: 404, code: 'invalid_link', message: 'This payment link is invalid.' };
+  }
+  if (link.expiresAt && new Date(link.expiresAt).getTime() < Date.now()) {
+    return { ok: false, status: 410, code: 'expired_link', message: 'This payment link has expired. Ask the facility for a new link.' };
+  }
+
+  await setTenantRlsContext(link.tenantId);
+  const [tenantRows, invoiceRows] = await Promise.all([
+    db.select().from(tenants).where(eq(tenants.id, link.tenantId)).limit(1),
+    db.select().from(invoices).where(eq(invoices.id, link.invoiceId)).limit(1)
+  ]);
+  const tenant = tenantRows[0];
+  const invoice = invoiceRows[0];
+  if (!tenant || !invoice || invoice.tenantId !== link.tenantId) {
+    return { ok: false, status: 404, code: 'invoice_not_found', message: 'The invoice for this link was not found.' };
+  }
+  const patientRows = await db
+    .select()
+    .from(patients)
+    .where(eq(patients.id, invoice.patientId))
+    .limit(1);
+  return {
+    ok: true,
+    token: cleanToken,
+    link,
+    tenant,
+    invoice,
+    patient: patientRows[0]
+  };
 }
 
 apiRouter.post('/payments/paystack/initialize', async (req: Request, res: Response) => {
@@ -14907,7 +15407,7 @@ apiRouter.post('/payments/paystack/verify', async (req: Request, res: Response) 
       role: authUser.designation || authUser.role,
       module: 'Paystack Billing',
       action: 'Paystack Settlement Verified',
-      details: `Receipt ${applied.receipt.receiptNumber} · ${formatCurrency(applied.receipt.amount, facility?.currency)} for ${invoice.invoiceNumber} (Ref: ${reference}). Gateway verified: ${verifiedViaGateway}.`,
+      details: `Receipt ${applied.receipt.receiptNumber} ï¿½ ${formatCurrency(applied.receipt.amount, facility?.currency)} for ${invoice.invoiceNumber} (Ref: ${reference}). Gateway verified: ${verifiedViaGateway}.`,
       timestamp: new Date().toISOString()
     });
 
@@ -15085,6 +15585,485 @@ apiRouter.post('/payments/paystack/webhook', async (req: Request, res: Response)
     res.status(200).json({ ok: true });
   } catch (err) {
     logEvent('error', 'paystack.webhook_processing_error', {
+      message: err instanceof Error ? err.message : 'unknown'
+    });
+    res.status(200).json({ ok: true });
+  }
+});
+
+apiRouter.post('/payments/hubtel/initialize', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+
+    const invoiceId = asTrimmedString(req.body?.invoiceId, 120);
+    if (!assertValidId(invoiceId)) {
+      sendError(res, 400, 'A valid invoice ID is required.', 'invalid_request');
+      return;
+    }
+    const invRows = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+    const invoice = invRows[0];
+    if (!invoice) {
+      sendError(res, 404, 'Invoice not found.', 'not_found');
+      return;
+    }
+
+    const isOwnerPatient = authUser.role === 'patient' && authUser.patientId === invoice.patientId;
+    if (!isOwnerPatient && !isTenantAllowed(authUser, invoice.tenantId)) {
+      sendError(res, 403, 'Access denied to this invoice.', 'forbidden');
+      return;
+    }
+    if (!isOwnerPatient && !(await hasTenantPermission(authUser.role, authUser.tenantId, 'finance.payment.record'))) {
+      sendError(res, 403, 'You do not have permission to initiate payments.', 'permission_denied');
+      return;
+    }
+
+    if (invoice.balance <= 0) {
+      sendError(res, 400, 'This invoice has already been paid in full.', 'already_paid');
+      return;
+    }
+    const requestedAmount = Number(req.body?.amount);
+    const payableAmount =
+      Number.isFinite(requestedAmount) && requestedAmount > 0
+        ? Number(Math.min(invoice.balance, requestedAmount).toFixed(2))
+        : invoice.balance;
+    if (payableAmount <= 0) {
+      sendError(res, 400, 'This invoice has already been paid in full.', 'already_paid');
+      return;
+    }
+
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, invoice.tenantId)).limit(1);
+    const tenant = tenantRows[0];
+    const checkoutConfig = getHubtelCheckoutConfig(tenant);
+    if (!checkoutConfig) {
+      sendError(
+        res,
+        503,
+        'Hubtel Online Checkout is not configured for this facility. The platform super admin must add the Hubtel collection account in Facility Settings.',
+        'payment_provider_unavailable'
+      );
+      return;
+    }
+
+    const patientRows = await db.select().from(patients).where(eq(patients.id, invoice.patientId)).limit(1);
+    const patient = patientRows[0];
+    const reference = makeHubtelReference(tenant?.code);
+    const publicBase = paymentPublicBaseUrl();
+    const returnUrl = `${publicBase}/?hubtelReturn=${encodeURIComponent(reference)}&invoiceId=${encodeURIComponent(
+      invoice.id
+    )}`;
+    const pending: PendingHubtelTx = {
+      invoiceId: invoice.id,
+      tenantId: invoice.tenantId,
+      amount: payableAmount,
+      currency: tenant?.currency || 'GHS',
+      createdByUserId: authUser.id,
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    };
+    await db
+      .insert(moduleState)
+      .values({
+        key: `hubtel_tx__${reference}`,
+        payload: pending,
+        updatedAt: new Date()
+      })
+      .onConflictDoNothing();
+
+    const checkout = await initiateHubtelOnlineCheckout({
+      config: checkoutConfig,
+      amount: payableAmount,
+      currency: pending.currency,
+      description: `Invoice ${invoice.invoiceNumber} - ${tenant?.name || 'Diagnostic facility'}`,
+      reference,
+      returnUrl,
+      callbackUrl: `${publicBase}/api/payments/hubtel/callback`,
+      payeeName: invoice.patientName || (patient ? `${patient.firstName} ${patient.lastName}` : ''),
+      payeeEmail: patient?.email,
+      payeeMobileNumber: patient?.phone
+    });
+    if (!checkout.ok) {
+      await db
+        .update(moduleState)
+        .set({ payload: { ...pending, status: 'failed' }, updatedAt: new Date() })
+        .where(eq(moduleState.key, `hubtel_tx__${reference}`));
+      sendError(res, 502, checkout.message, 'payment_provider_error');
+      return;
+    }
+    res.json({
+      ok: true,
+      provider: 'hubtel',
+      reference,
+      checkoutUrl: checkout.checkoutUrl,
+      amount: payableAmount,
+      currency: pending.currency,
+      invoiceId: invoice.id
+    });
+  } catch (err) {
+    handleRouteError(res, 'initialize Hubtel payment', err);
+  }
+});
+
+apiRouter.post('/payments/hubtel/verify', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const invoiceId = asTrimmedString(req.body?.invoiceId, 120);
+    const reference = asTrimmedString(req.body?.reference, 140);
+    if (!assertValidId(invoiceId) || !reference) {
+      sendError(res, 400, 'Invoice ID and transaction reference are required.', 'invalid_request');
+      return;
+    }
+    const invRows = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+    const invoice = invRows[0];
+    if (!invoice) {
+      sendError(res, 404, 'Invoice not found.', 'not_found');
+      return;
+    }
+    const isOwnerPatient = authUser.role === 'patient' && authUser.patientId === invoice.patientId;
+    if (!isOwnerPatient && !isTenantAllowed(authUser, invoice.tenantId)) {
+      sendError(res, 403, 'Access denied to this invoice.', 'forbidden');
+      return;
+    }
+
+    const result = await settleHubtelPayment({
+      reference,
+      actorName: authUser.name,
+      actorUserId: authUser.id,
+      actorRole: authUser.designation || authUser.role,
+      source: 'client_verify'
+    });
+    if (!result.ok) {
+      sendError(res, result.status, result.message, result.code);
+      return;
+    }
+    if (result.invoice.id !== invoiceId) {
+      sendError(res, 409, 'This payment belongs to a different invoice.', 'invoice_mismatch');
+      return;
+    }
+    res.json({
+      ok: true,
+      verifiedViaGateway: true,
+      duplicate: result.duplicate,
+      receipt: result.receipt,
+      invoice: result.invoice,
+      referral: result.referral || null
+    });
+  } catch (err) {
+    handleRouteError(res, 'verify Hubtel payment', err);
+  }
+});
+
+apiRouter.post('/invoices/:id/payment-link', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const invoiceId = asTrimmedString(req.params.id, 120);
+    if (!assertValidId(invoiceId)) {
+      sendError(res, 400, 'A valid invoice ID is required.', 'invalid_request');
+      return;
+    }
+    const invRows = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+    const invoice = invRows[0];
+    if (!invoice) {
+      sendError(res, 404, 'Invoice not found.', 'not_found');
+      return;
+    }
+    if (!isTenantAllowed(authUser, invoice.tenantId)) {
+      sendError(res, 403, 'Access denied to this invoice.', 'forbidden');
+      return;
+    }
+    const canShare =
+      (await hasTenantPermission(authUser.role, invoice.tenantId, 'finance.payment.record')) ||
+      (await hasTenantPermission(authUser.role, invoice.tenantId, 'finance.invoice.create'));
+    if (!canShare) {
+      sendError(res, 403, 'You do not have permission to share invoice payment links.', 'permission_denied');
+      return;
+    }
+    if (invoice.balance <= 0) {
+      sendError(res, 400, 'This invoice has already been paid in full.', 'already_paid');
+      return;
+    }
+
+    await setTenantRlsContext(invoice.tenantId);
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, invoice.tenantId)).limit(1);
+    if (!getHubtelCheckoutConfig(tenantRows[0])) {
+      sendError(
+        res,
+        503,
+        'Hubtel Online Checkout is not configured. Add the Hubtel collection account in Facility Settings first.',
+        'payment_provider_unavailable'
+      );
+      return;
+    }
+
+    const token = crypto.randomBytes(24).toString('base64url');
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const record: InvoicePaymentLinkRecord = {
+      invoiceId: invoice.id,
+      tenantId: invoice.tenantId,
+      createdByUserId: authUser.id,
+      createdAt: new Date().toISOString(),
+      expiresAt
+    };
+    await db
+      .insert(moduleState)
+      .values({
+        key: `payment_link__${token}`,
+        payload: record,
+        updatedAt: new Date()
+      })
+      .onConflictDoNothing();
+    await db.insert(auditLogs).values({
+      id: `log-paylink-${crypto.randomUUID()}`,
+      tenantId: invoice.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Payment Links',
+      action: 'Created Invoice Payment Link',
+      details: `${invoice.invoiceNumber} payment link created, expires ${expiresAt}.`,
+      timestamp: new Date().toISOString()
+    });
+    res.json({
+      ok: true,
+      token,
+      url: `${paymentPublicBaseUrl()}/?pay=${encodeURIComponent(token)}`,
+      expiresAt
+    });
+  } catch (err) {
+    handleRouteError(res, 'create invoice payment link', err);
+  }
+});
+
+apiRouter.get('/public/invoice-payment/:token', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const context = await resolveInvoicePaymentLink(String(req.params.token || ''));
+    if (!context.ok) {
+      sendError(res, context.status, context.message, context.code);
+      return;
+    }
+    const { invoice, tenant, patient, link } = context;
+    res.json({
+      ok: true,
+      invoice: {
+        id: invoice.id,
+        invoiceNumber: invoice.invoiceNumber,
+        patientName:
+          invoice.patientName ||
+          (patient ? `${patient.firstName} ${patient.lastName}`.trim() : 'Patient'),
+        items: invoice.items,
+        subtotal: invoice.subtotal,
+        discount: invoice.discount,
+        tax: invoice.tax,
+        total: invoice.total,
+        amountPaid: invoice.amountPaid,
+        balance: invoice.balance,
+        status: invoice.status,
+        createdAt: invoice.createdAt,
+        payments: (invoice.payments || []).map((payment) => ({
+          receiptNumber: payment.receiptNumber,
+          amount: payment.amount,
+          method: payment.method,
+          paidAt: payment.paidAt,
+          transactionRef: payment.transactionRef
+        }))
+      },
+      tenant: {
+        name: tenant.name,
+        currency: tenant.currency || 'GHS',
+        phone: tenant.phone,
+        email: tenant.email,
+        address: tenant.address,
+        logoUrl: tenant.logoUrl || ''
+      },
+      payment: {
+        provider: 'hubtel',
+        configured: Boolean(getHubtelCheckoutConfig(tenant))
+      },
+      expiresAt: link.expiresAt
+    });
+  } catch (err) {
+    handleRouteError(res, 'load public invoice payment link', err);
+  }
+});
+
+apiRouter.post('/public/invoice-payment/:token/hubtel/initialize', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const context = await resolveInvoicePaymentLink(String(req.params.token || ''));
+    if (!context.ok) {
+      sendError(res, context.status, context.message, context.code);
+      return;
+    }
+    const { invoice, tenant, patient, token } = context;
+    if (invoice.balance <= 0) {
+      sendError(res, 400, 'This invoice has already been paid in full.', 'already_paid');
+      return;
+    }
+    const checkoutConfig = getHubtelCheckoutConfig(tenant);
+    if (!checkoutConfig) {
+      sendError(
+        res,
+        503,
+        'Hubtel Online Checkout is not configured for this facility.',
+        'payment_provider_unavailable'
+      );
+      return;
+    }
+
+    const reference = makeHubtelReference(tenant.code);
+    const publicBase = paymentPublicBaseUrl();
+    const returnUrl = `${publicBase}/?pay=${encodeURIComponent(token)}&hubtelRef=${encodeURIComponent(
+      reference
+    )}`;
+    const pending: PendingHubtelTx = {
+      invoiceId: invoice.id,
+      tenantId: invoice.tenantId,
+      amount: invoice.balance,
+      currency: tenant.currency || 'GHS',
+      createdByUserId: 'public-link',
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      paymentLinkToken: token
+    };
+    await db
+      .insert(moduleState)
+      .values({
+        key: `hubtel_tx__${reference}`,
+        payload: pending,
+        updatedAt: new Date()
+      })
+      .onConflictDoNothing();
+    const checkout = await initiateHubtelOnlineCheckout({
+      config: checkoutConfig,
+      amount: pending.amount,
+      currency: pending.currency,
+      description: `Invoice ${invoice.invoiceNumber} - ${tenant.name}`,
+      reference,
+      returnUrl,
+      callbackUrl: `${publicBase}/api/payments/hubtel/callback`,
+      payeeName:
+        invoice.patientName ||
+        (patient ? `${patient.firstName} ${patient.lastName}`.trim() : ''),
+      payeeEmail: patient?.email,
+      payeeMobileNumber: patient?.phone
+    });
+    if (!checkout.ok) {
+      await db
+        .update(moduleState)
+        .set({ payload: { ...pending, status: 'failed' }, updatedAt: new Date() })
+        .where(eq(moduleState.key, `hubtel_tx__${reference}`));
+      sendError(res, 502, checkout.message, 'payment_provider_error');
+      return;
+    }
+    res.json({
+      ok: true,
+      reference,
+      checkoutUrl: checkout.checkoutUrl,
+      amount: pending.amount,
+      currency: pending.currency
+    });
+  } catch (err) {
+    handleRouteError(res, 'initialize public Hubtel payment', err);
+  }
+});
+
+apiRouter.post('/public/invoice-payment/:token/hubtel/verify', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const context = await resolveInvoicePaymentLink(String(req.params.token || ''));
+    if (!context.ok) {
+      sendError(res, context.status, context.message, context.code);
+      return;
+    }
+    const reference = asTrimmedString(req.body?.reference, 140);
+    if (!reference) {
+      sendError(res, 400, 'A transaction reference is required.', 'invalid_request');
+      return;
+    }
+    const txRows = await db
+      .select()
+      .from(moduleState)
+      .where(eq(moduleState.key, `hubtel_tx__${reference}`))
+      .limit(1);
+    const pendingTx = txRows[0]?.payload as PendingHubtelTx | undefined;
+    if (
+      !pendingTx ||
+      pendingTx.invoiceId !== context.invoice.id ||
+      pendingTx.tenantId !== context.invoice.tenantId ||
+      (pendingTx.paymentLinkToken && pendingTx.paymentLinkToken !== context.token)
+    ) {
+      sendError(res, 404, 'Unknown payment reference for this link.', 'invalid_reference');
+      return;
+    }
+    const result = await settleHubtelPayment({
+      reference,
+      actorName: 'Hubtel Online Checkout',
+      actorUserId: 'public-link',
+      actorRole: 'Patient',
+      source: 'public_verify'
+    });
+    if (!result.ok) {
+      sendError(res, result.status, result.message, result.code);
+      return;
+    }
+    res.json({
+      ok: true,
+      duplicate: result.duplicate,
+      receipt: result.receipt,
+      invoice: result.invoice,
+      referral: result.referral || null
+    });
+  } catch (err) {
+    handleRouteError(res, 'verify public Hubtel payment', err);
+  }
+});
+
+apiRouter.post('/payments/hubtel/callback', async (req: Request, res: Response) => {
+  try {
+    const reference = extractHubtelClientReference(req.body);
+    if (!reference) {
+      res.status(200).json({ ok: true, ignored: true });
+      return;
+    }
+    const txRows = await db
+      .select()
+      .from(moduleState)
+      .where(eq(moduleState.key, `hubtel_tx__${reference}`))
+      .limit(1);
+    if (!txRows[0]) {
+      res.status(200).json({ ok: true, ignored: true });
+      return;
+    }
+    const result = await settleHubtelPayment({
+      reference,
+      actorName: 'Hubtel Callback',
+      actorUserId: 'hubtel',
+      actorRole: 'Payment Provider',
+      source: 'callback'
+    });
+    if (!result.ok) {
+      logEvent('warn', 'hubtel.callback_settlement_failed', {
+        reference,
+        code: result.code
+      });
+    }
+    res.status(200).json({ ok: true });
+  } catch (err) {
+    logEvent('error', 'hubtel.callback_error', {
       message: err instanceof Error ? err.message : 'unknown'
     });
     res.status(200).json({ ok: true });
@@ -16259,7 +17238,7 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
           phone,
           email,
           nationalId: '',
-          address: `Invited Patient · ${facility.name}`,
+          address: `Invited Patient ï¿½ ${facility.name}`,
           bloodGroup: 'Unknown',
           genotype: 'Not Recorded',
           allergies: [],
@@ -17173,7 +18152,7 @@ apiRouter.put('/staff-compensation/profiles/:userId', async (req: Request, res: 
       role: authUser.designation || authUser.role,
       module: 'Staff Compensation',
       action: 'Compensation Profile Saved',
-      details: `${targetRows[0].name}: ${employmentType} · ${payBasis} · salary ${baseSalary} · default procedure fee ${defaultProcedureFee}.`,
+      details: `${targetRows[0].name}: ${employmentType} ï¿½ ${payBasis} ï¿½ salary ${baseSalary} ï¿½ default procedure fee ${defaultProcedureFee}.`,
       timestamp: now
     });
     await repriceOpenProcedureAssignments({
@@ -17690,7 +18669,7 @@ apiRouter.post('/staff-compensation/earnings/:id/payout', async (req: Request, r
         sendError(
           res,
           400,
-          'Add the staff member’s payout network and account number before using Paystack.',
+          'Add the staff memberï¿½s payout network and account number before using Paystack.',
           'payout_details_required'
         );
         return;
@@ -17726,7 +18705,7 @@ apiRouter.post('/staff-compensation/earnings/:id/payout', async (req: Request, r
         sendError(
           res,
           400,
-          'Add the staff member’s payout network and account number before using Hubtel.',
+          'Add the staff memberï¿½s payout network and account number before using Hubtel.',
           'payout_details_required'
         );
         return;
@@ -18128,7 +19107,7 @@ apiRouter.post('/staff-compensation/salary-payments/:id/payout', async (req: Req
         return;
       }
       if (!payoutNetwork || !payoutAccount) {
-        sendError(res, 400, 'Add the staff member’s payout network and account before using Paystack.', 'payout_details_required');
+        sendError(res, 400, 'Add the staff memberï¿½s payout network and account before using Paystack.', 'payout_details_required');
         return;
       }
       const result = await paystackTransferPayout({
@@ -18159,7 +19138,7 @@ apiRouter.post('/staff-compensation/salary-payments/:id/payout', async (req: Req
         return;
       }
       if (!payoutNetwork || !payoutAccount) {
-        sendError(res, 400, 'Add the staff member’s payout network and account before using Hubtel.', 'payout_details_required');
+        sendError(res, 400, 'Add the staff memberï¿½s payout network and account before using Hubtel.', 'payout_details_required');
         return;
       }
       const result = await hubtelTransferPayout({
@@ -18449,7 +19428,7 @@ apiRouter.post('/accounting/accounts', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Accounting',
       action: 'Created Ledger Account',
-      details: `Created account ${account.code} — ${account.name} (${account.type}, ${account.category}).`,
+      details: `Created account ${account.code} ï¿½ ${account.name} (${account.type}, ${account.category}).`,
       timestamp: new Date().toISOString()
     });
     res.status(201).json({ ok: true, account });
@@ -18480,7 +19459,7 @@ apiRouter.patch('/accounting/accounts/:id', async (req: Request, res: Response) 
       role: authz.user.designation || authz.user.role,
       module: 'Accounting',
       action: 'Updated Ledger Account',
-      details: `Updated account ${account.code} — ${account.name}. Active: ${account.active}.`,
+      details: `Updated account ${account.code} ï¿½ ${account.name}. Active: ${account.active}.`,
       timestamp: new Date().toISOString()
     });
     res.json({ ok: true, account });
@@ -18621,7 +19600,7 @@ apiRouter.post('/accounting/journal-entries', async (req: Request, res: Response
       role: authz.user.designation || authz.user.role,
       module: 'Accounting',
       action: 'Posted Manual Journal',
-      details: `${entry.entryNumber} — ${entry.description} (${entry.lines.length} lines).`,
+      details: `${entry.entryNumber} ï¿½ ${entry.description} (${entry.lines.length} lines).`,
       timestamp: new Date().toISOString()
     });
     res.status(201).json({ ok: true, entry });
@@ -18736,7 +19715,7 @@ apiRouter.post('/expenses', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Expenses',
       action: 'Recorded Expense',
-      details: `${record.expenseNumber} — ${record.description} for ${record.amount.toFixed(2)} ${record.category} (${record.paymentMethod}).`,
+      details: `${record.expenseNumber} ï¿½ ${record.description} for ${record.amount.toFixed(2)} ${record.category} (${record.paymentMethod}).`,
       timestamp: new Date().toISOString()
     });
     res.status(201).json({ ok: true, record });
@@ -18783,7 +19762,7 @@ apiRouter.patch('/expenses/:id', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Expenses',
       action: 'Edited Expense',
-      details: `${record.expenseNumber} — ${record.description}. Amount: ${record.amount.toFixed(2)} ${record.category}. Reason: ${reason}.`,
+      details: `${record.expenseNumber} ï¿½ ${record.description}. Amount: ${record.amount.toFixed(2)} ${record.category}. Reason: ${reason}.`,
       timestamp: new Date().toISOString()
     });
     res.json({ ok: true, record });
@@ -18815,7 +19794,7 @@ apiRouter.post('/expenses/:id/reverse', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Expenses',
       action: 'Reversed Expense',
-      details: `Reversed ${record.expenseNumber} — ${record.description}. Reason: ${reason}.`,
+      details: `Reversed ${record.expenseNumber} ï¿½ ${record.description}. Reason: ${reason}.`,
       timestamp: new Date().toISOString()
     });
     res.status(201).json({ ok: true, record });
