@@ -29,7 +29,6 @@ export const CardiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
     return (
       <RadiologistWorklist
         cardiacOnly
-        allowSelfAssign
         title="Cardiac Worklist"
         description="Cardiac and vascular studies assigned to you, prioritised by clinical urgency and reporting wait time."
       />

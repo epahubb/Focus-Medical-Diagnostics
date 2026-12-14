@@ -156,9 +156,8 @@ const ROLE_PERMISSIONS: Record<string, Permission[] | '*'> = {
     'report.verify','message.send','staff.assignment.manage','staff.earnings.view'
   ],
   cardiologist: [
-    'patient.view','patient.view.clinical','radiology.order.create','radiology.study.assign',
-    'radiology.report.draft','radiology.report.verify','radiology.report.amend','radiology.export',
-    'report.verify','message.send','staff.earnings.view'
+    'patient.view','patient.view.clinical','radiology.report.draft','radiology.report.verify',
+    'radiology.report.amend','radiology.export','report.verify','message.send'
   ],
   pharmacist: [
     'patient.view','patient.view.clinical','pharmacy.dispense','pharmacy.prescription.verify',

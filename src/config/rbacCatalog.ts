@@ -256,15 +256,12 @@ const BASE_ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
   cardiologist: [
     'patient.view',
     'patient.view.clinical',
-    'radiology.order.create',
-    'radiology.study.assign',
     'radiology.report.draft',
     'radiology.report.verify',
     'radiology.report.amend',
     'radiology.export',
     'report.verify',
-    'message.send',
-    'staff.earnings.view'
+    'message.send'
   ],
   pharmacist: [
     'patient.view',

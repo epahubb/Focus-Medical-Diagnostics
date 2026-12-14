@@ -1344,9 +1344,12 @@ test('radiology navigation has one clear destination per menu', async () => {
   );
   assert.equal(
     roleHasPermission('cardiologist', 'staff.earnings.view'),
-    true,
-    'cardiologists can view their own reporting commissions'
+    false,
+    'cardiologists view only their own commissions, not facility-wide staff earnings'
   );
+  assert.equal(roleHasPermission('cardiologist', 'facility.user.manage'), false);
+  assert.equal(roleHasPermission('cardiologist', 'radiology.study.assign'), false);
+  assert.equal(roleHasPermission('cardiologist', 'radiology.order.create'), false);
   const { isCardiacStudy } = await import('../src/utils/cardiology.ts');
   assert.equal(isCardiacStudy({ examName: 'Echocardiography', modality: 'US' }), true);
   assert.equal(isCardiacStudy({ examName: 'Abdominopelvic Ultrasound', modality: 'US' }), false);
