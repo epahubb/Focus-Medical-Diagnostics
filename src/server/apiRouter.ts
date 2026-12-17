@@ -7730,7 +7730,7 @@ apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) 
     const suppliedSecret = secretKeyProvided ? asTrimmedString(body?.paystackSecretKey, 160) : '';
     const nextSecretKey = suppliedSecret || tenant.paystackSecretKey;
 
-    if (nextPublicKey && !nextPublicKey.startsWith('pk_')) {
+    if (publicKeyProvided && nextPublicKey && !nextPublicKey.startsWith('pk_')) {
       sendError(res, 400, 'The Paystack public key must start with pk_test_ or pk_live_.', 'invalid_public_key');
       return;
     }

@@ -92,16 +92,21 @@ export const FacilitySettingsView: React.FC = () => {
     const effectiveHubtelEnabled =
       hubtelEnabled || (hubtelReady && !hadHubtelCredentials);
 
-    const result = await savePaystackSettings({
-      paystackPublicKey,
-      ...(paystackSecretKey.trim() ? { paystackSecretKey: paystackSecretKey.trim() } : {}),
-      paystackEnabled,
-      hubtelApiId,
-      ...(hubtelApiKey.trim() ? { hubtelApiKey: hubtelApiKey.trim() } : {}),
-      hubtelDisbursementAccount,
-      hubtelCollectionAccount,
-      hubtelEnabled: effectiveHubtelEnabled
-    });
+    const result = await savePaystackSettings(
+      target === 'hubtel'
+        ? {
+            hubtelApiId,
+            ...(hubtelApiKey.trim() ? { hubtelApiKey: hubtelApiKey.trim() } : {}),
+            hubtelDisbursementAccount,
+            hubtelCollectionAccount,
+            hubtelEnabled: effectiveHubtelEnabled
+          }
+        : {
+            paystackPublicKey,
+            ...(paystackSecretKey.trim() ? { paystackSecretKey: paystackSecretKey.trim() } : {}),
+            paystackEnabled
+          }
+    );
     setPaystackSaving(false);
     if (!result.ok) {
       if (target === 'hubtel') {
