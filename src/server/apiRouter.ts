@@ -7241,6 +7241,14 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
       body.hubtelDisbursementAccount !== undefined
         ? asTrimmedString(body.hubtelDisbursementAccount, 80) || null
         : existingTenant?.hubtelDisbursementAccount ?? null;
+    const nextHubtelCollectionAccount =
+      body.hubtelCollectionAccount !== undefined
+        ? asTrimmedString(body.hubtelCollectionAccount, 80) || null
+        : existingTenant?.hubtelCollectionAccount ?? null;
+    if (nextHubtelCollectionAccount && !/^[A-Za-z0-9_-]{3,40}$/.test(nextHubtelCollectionAccount)) {
+      res.status(400).json({ error: 'Enter a valid Hubtel collection account number.' });
+      return;
+    }
     const nextHubtelEnabled =
       typeof body.hubtelEnabled === 'boolean'
         ? body.hubtelEnabled
@@ -7388,6 +7396,7 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
         hubtelApiId: nextHubtelApiId,
         hubtelApiKey: nextHubtelApiKey,
         hubtelDisbursementAccount: nextHubtelDisbursementAccount,
+        hubtelCollectionAccount: nextHubtelCollectionAccount,
         hubtelEnabled: nextHubtelEnabled,
         mnotifyApiKey: nextMnotifyApiKey,
         mnotifySenderId: nextMnotifySenderId,
