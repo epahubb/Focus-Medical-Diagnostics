@@ -194,12 +194,12 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     const deliveredAt = order.releasedAt || order.verifiedAt || order.reportedAt;
 
     const logoBlock = header.logoUrl
-      ? `<img src="${header.logoUrl}" alt="${header.name}" style="width:60px;height:60px;object-fit:contain;border:1px solid #cbd5e1;border-radius:8px;padding:3px;background:#fff;" />`
-      : `<div style="width:60px;height:60px;border-radius:8px;background:#0f2744;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:20px;">${header.logoText}</div>`;
+      ? `<img src="${header.logoUrl}" alt="${header.name}" style="width:46px;height:46px;object-fit:contain;border:1px solid #cbd5e1;border-radius:8px;padding:2px;background:#fff;" />`
+      : `<div style="width:46px;height:46px;border-radius:8px;background:#0f2744;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:16px;">${header.logoText}</div>`;
 
     const radSigImg = radiologist.signatureDataUrl
-      ? `<img src="${radiologist.signatureDataUrl}" alt="${radiologist.name}" style="max-height:52px;max-width:210px;object-fit:contain;" />`
-      : `<div style="font-family:Georgia,serif;font-style:italic;font-size:18px;font-weight:700;color:#0f2744;">${radiologist.name}</div>`;
+      ? `<img src="${radiologist.signatureDataUrl}" alt="${radiologist.name}" style="max-height:44px;max-width:200px;object-fit:contain;" />`
+      : `<div style="font-family:Georgia,serif;font-style:italic;font-size:16px;font-weight:700;color:#0f2744;">${radiologist.name}</div>`;
 
     const headerBlock = withLetterhead
       ? `<div class="header">
@@ -207,7 +207,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
             ${logoBlock}
             <div>
               <div class="brand">${header.name}</div>
-              <div class="contact">${header.address}${header.ghanaPostGps ? ` · GPS: ${header.ghanaPostGps}` : ''}<br/>Tel: ${header.phone} · Email: ${header.email}<br/>Accreditation: ${header.accreditationNumber}</div>
+              <div class="contact">${header.address}${header.ghanaPostGps ? ` Â· GPS: ${header.ghanaPostGps}` : ''}<br/>Tel: ${header.phone} Â· Email: ${header.email}<br/>Accreditation: ${header.accreditationNumber}</div>
             </div>
           </div>
           <div class="ref">
@@ -219,13 +219,13 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
       : '';
 
     const footerBrandBlock = withLetterhead
-      ? `<div class="foot">${header.name} · ${header.address} · ${header.phone} · ${header.email}</div>`
-      : `<div class="foot">Confidential clinical record · authorised recipients only · electronically verified</div>`;
+      ? `<div class="foot">${header.name} Â· ${header.address} Â· ${header.phone} Â· ${header.email}</div>`
+      : `<div class="foot">Confidential clinical record Â· authorised recipients only Â· electronically verified</div>`;
 
     let qrSvg = '';
     if (verificationUrl) {
       try {
-        qrSvg = await QRCode.toString(verificationUrl, { type: 'svg', margin: 4, width: 128 });
+        qrSvg = await QRCode.toString(verificationUrl, { type: 'svg', margin: 4, width: 96 });
       } catch {
         qrSvg = '';
       }
@@ -253,39 +253,58 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
 <meta charset="utf-8" />
 <title>Radiology Report ${order.accessionNumber}</title>
 <style>
-  @page { size: A4; margin: 14mm; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; line-height: 1.5; }
-  .header { display: flex; justify-content: space-between; gap: 18px; border-bottom: 2px solid #0f2744; padding-bottom: 12px; }
-  .brand-row { display: flex; align-items: flex-start; gap: 14px; }
-  .brand { font-size: 20px; font-weight: 800; color: #0f2744; text-transform: uppercase; line-height: 1.15; }
-  .contact { font-size: 10px; color: #475569; margin-top: 4px; line-height: 1.5; }
-  .ref { text-align: right; font-size: 10px; color: #475569; white-space: nowrap; }
-  .ref strong { color: #0f2744; }
-  .plain-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 18px; border-bottom: 1px solid #94a3b8; padding-bottom: 10px; }
-  .plain-title { font-size: 14px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; color: #0f2744; }
-  .plain-sub { font-size: 10px; color: #64748b; margin-top: 3px; }
-  .title { text-align: center; margin: 18px 0 4px; font-size: 13px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase; color: #0f2744; }
-  .subtitle { text-align: center; font-size: 10px; color: #64748b; margin-bottom: 14px; }
-  .meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid #cbd5e1; margin-bottom: 14px; }
-  .cell { padding: 6px 8px; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
-  .label { font-size: 8px; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b; font-weight: 700; }
-  .value { font-size: 11px; font-weight: 600; margin-top: 2px; }
-  .section { margin-bottom: 12px; }
-  .section h3 { font-size: 9px; text-transform: uppercase; letter-spacing: 0.12em; color: #64748b; margin: 0 0 4px; }
-  .box { font-size: 11px; line-height: 1.6; white-space: pre-line; }
-  .footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; border-top: 2px solid #0f2744; padding-top: 12px; margin-top: 22px; }
-  .sig { text-align: right; min-width: 240px; }
-  .sig-role { font-size: 8px; text-transform: uppercase; letter-spacing: 0.14em; color: #64748b; font-weight: 700; }
-  .sig-line { min-height: 56px; display: flex; align-items: flex-end; justify-content: flex-end; border-bottom: 1px solid #94a3b8; padding-bottom: 4px; margin-top: 4px; }
-  .sig-name { font-size: 11px; font-weight: 700; margin-top: 4px; }
-  .sig-meta { font-size: 9px; color: #64748b; }
+  @page { size: A4 portrait; margin: 10mm 11mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; }
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    color: #0f172a;
+    width: 188mm;
+    margin: 0 auto;
+    line-height: 1.55;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  @media print {
+    body { width: auto; margin: 0; }
+  }
+  #report-doc { transform-origin: top left; }
+  .header { display: flex; justify-content: space-between; gap: 12px; border-bottom: 2px solid #0f2744; padding-bottom: 8px; }
+  .brand-row { display: flex; align-items: flex-start; gap: 10px; }
+  .brand { font-size: 18px; font-weight: 800; color: #0f2744; text-transform: uppercase; line-height: 1.15; }
+  .contact { font-size: 8.5px; color: #475569; margin-top: 2px; line-height: 1.4; }
+  .ref { text-align: right; font-size: 8.5px; color: #475569; white-space: nowrap; }
+  .ref strong { color: #0f2744; font-size: 12px; }
+  .plain-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; border-bottom: 1px solid #94a3b8; padding-bottom: 8px; }
+  .plain-title { font-size: 12.5px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; color: #0f2744; }
+  .plain-sub { font-size: 9px; color: #64748b; margin-top: 2px; }
+  .title { text-align: center; margin: 10px 0 2px; font-size: 12.5px; font-weight: 800; letter-spacing: 0.18em; text-transform: uppercase; color: #0f2744; }
+  .subtitle { text-align: center; font-size: 9.5px; color: #64748b; margin-bottom: 8px; }
+  .meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid #cbd5e1; margin-bottom: 9px; }
+  .cell { padding: 4px 6px; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+  .label { font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b; font-weight: 700; }
+  .value { font-size: 12px; font-weight: 600; line-height: 1.35; margin-top: 1px; }
+  .section { margin-bottom: 7px; }
+  .section h3 { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.12em; color: #64748b; margin: 0 0 2px; }
+  .box { font-size: 13px; line-height: 1.5; white-space: pre-line; }
+  .footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; border-top: 2px solid #0f2744; padding-top: 8px; margin-top: 10px; }
+  .sig { text-align: right; min-width: 220px; }
+  .sig-role { font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.14em; color: #64748b; font-weight: 700; }
+  .sig-line { min-height: 44px; display: flex; align-items: flex-end; justify-content: flex-end; border-bottom: 1px solid #94a3b8; padding-bottom: 3px; margin-top: 2px; }
+  .sig-name { font-size: 12px; font-weight: 700; margin-top: 3px; }
+  .sig-meta { font-size: 8.5px; color: #64748b; }
   .qr { text-align: left; }
-  .qr-label { font-size: 8px; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b; margin-top: 3px; font-weight: 700; }
-  .foot { text-align: center; font-size: 8px; color: #94a3b8; margin-top: 12px; }
-  .credit { text-align: center; font-size: 7px; color: #94a3b8; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700; }
+  .qr svg { width: 96px; height: 96px; display: block; }
+  .qr-label { font-size: 8px; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b; margin-top: 2px; font-weight: 700; }
+  .foot { text-align: center; font-size: 7.5px; color: #94a3b8; margin-top: 8px; }
+  .credit { text-align: center; font-size: 7px; color: #94a3b8; margin-top: 2px; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700; }
+  @media print {
+    #report-doc { break-inside: avoid; page-break-inside: avoid; }
+  }
 </style>
 </head>
 <body>
+<div id="report-doc">
   ${headerBlock}
 
   <div class="title">Radiology Report</div>
@@ -293,11 +312,11 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
 
   <div class="meta">
     <div class="cell"><div class="label">Patient name</div><div class="value">${patName}</div></div>
-    <div class="cell"><div class="label">Patient ID</div><div class="value">${patient?.publicId || '—'}</div></div>
-    <div class="cell"><div class="label">Medical record no.</div><div class="value">${patient?.mrn || '—'}</div></div>
-    <div class="cell"><div class="label">Age / sex</div><div class="value">${patient?.age ?? '—'} yrs · ${patient?.gender || '—'}</div></div>
-    <div class="cell"><div class="label">Date of birth</div><div class="value">${patient?.dateOfBirth || '—'}</div></div>
-    <div class="cell"><div class="label">Referred by</div><div class="value">${order.referringDoctor || '—'}</div></div>
+    <div class="cell"><div class="label">Patient ID</div><div class="value">${patient?.publicId || 'â€”'}</div></div>
+    <div class="cell"><div class="label">Medical record no.</div><div class="value">${patient?.mrn || 'â€”'}</div></div>
+    <div class="cell"><div class="label">Age / sex</div><div class="value">${patient?.age ?? 'â€”'} yrs Â· ${patient?.gender || 'â€”'}</div></div>
+    <div class="cell"><div class="label">Date of birth</div><div class="value">${patient?.dateOfBirth || 'â€”'}</div></div>
+    <div class="cell"><div class="label">Referred by</div><div class="value">${order.referringDoctor || 'â€”'}</div></div>
   </div>
 
   ${indicationText ? `<div class="section"><h3>Clinical indication</h3><div class="box">${indicationText}</div></div>` : ''}
@@ -329,7 +348,35 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     </div>
   </div>
   ${footerBrandBlock}
-  <div class="credit">System developed by Epahubb Consult · +233 570 364 383</div>
+  <div class="credit">System developed by Epahubb Consult Â· +233 570 364 383</div>
+</div>
+<script>
+(function () {
+  var mmToPx = 96 / 25.4;
+  function fitReport() {
+    var el = document.getElementById('report-doc');
+    if (!el) return;
+    el.style.removeProperty('zoom');
+    el.style.removeProperty('width');
+    var natural = el.scrollHeight;
+    if (!natural) return;
+    var available = (297 - 20) * mmToPx - 4;
+    var scale = Math.min(1, available / natural);
+    if (scale < 0.995) {
+      el.style.zoom = String(scale);
+      el.style.width = (100 / scale) + '%';
+    }
+  }
+  window.addEventListener('load', fitReport);
+  window.addEventListener('resize', fitReport);
+  window.addEventListener('beforeprint', fitReport);
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', fitReport);
+  } else {
+    fitReport();
+  }
+})();
+</script>
 </body>
 </html>`;
 
@@ -371,13 +418,13 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
           <div className="min-w-0 space-y-0.5">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-teal-300">
               <span>{order.accessionNumber}</span>
-              <span>·</span>
+              <span>Â·</span>
               <span>{order.modality}</span>
-              <span className="hidden sm:inline">·</span>
+              <span className="hidden sm:inline">Â·</span>
               <span className="hidden sm:inline text-slate-300 truncate">{header.name}</span>
             </div>
             <h2 className="text-sm sm:text-base font-bold truncate">
-              {order.examName} — {patientName}
+              {order.examName} â€” {patientName}
             </h2>
           </div>
         </div>
@@ -489,7 +536,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
               </span>
             </div>
             <div className="font-mono text-slate-400 tabular-nums">
-              Series {selectedSeriesIdx + 1}/{Math.max(1, seriesList.length)} · Image {sliceIdx + 1}/{totalSlices}
+              Series {selectedSeriesIdx + 1}/{Math.max(1, seriesList.length)} Â· Image {sliceIdx + 1}/{totalSlices}
             </div>
           </div>
 
@@ -613,7 +660,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
           {order.isCriticalFinding && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-center gap-2 font-semibold">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>Critical Finding Alert Flagged — Immediate Clinical Review Advised</span>
+              <span>Critical Finding Alert Flagged â€” Immediate Clinical Review Advised</span>
             </div>
           )}
 
@@ -621,13 +668,13 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
             <div>
               <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Patient</div>
               <div className="font-bold text-slate-900 mt-0.5">{patientName}</div>
-              <div className="text-[11px] font-mono text-slate-500">{patient?.mrn || '—'}</div>
+              <div className="text-[11px] font-mono text-slate-500">{patient?.mrn || 'â€”'}</div>
             </div>
             <div>
               <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Referring Doctor</div>
               <div className="font-semibold text-slate-800 mt-0.5">{order.referringDoctor}</div>
               <div className="text-[11px] text-slate-500">
-                {order.scheduledDate ? new Date(order.scheduledDate).toLocaleDateString() : '—'}
+                {order.scheduledDate ? new Date(order.scheduledDate).toLocaleDateString() : 'â€”'}
               </div>
             </div>
             <div className="col-span-2">
@@ -657,7 +704,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
                     Signed report document
                   </div>
                   <div className="text-[10px] text-slate-500">
-                    Uploaded by {externalReport.uploadedBy} ·{' '}
+                    Uploaded by {externalReport.uploadedBy} Â·{' '}
                     {new Date(externalReport.uploadedAt).toLocaleString()}
                   </div>
                 </div>
@@ -728,7 +775,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
               {verificationCode ? (
                 <>
                   <div className="rounded border border-slate-200 bg-white p-1">
-                    <QrCodeSvg value={verificationUrl} size={108} />
+                    <QrCodeSvg value={verificationUrl} size={88} />
                   </div>
                   <div className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
                     Scan to verify authenticity
@@ -781,7 +828,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
           </div>
 
           <div className="text-center text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-            System developed by Epahubb Consult · +233 570 364 383
+            System developed by Epahubb Consult Â· +233 570 364 383
           </div>
         </div>
       </div>

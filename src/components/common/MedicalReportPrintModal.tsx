@@ -1,4 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
 import { createPortal } from 'react-dom';
 import { flushSync } from 'react-dom';
 import {
@@ -58,22 +65,22 @@ const SignatureBlock: React.FC<{ signatory: Signatory }> = ({ signatory }) => (
     <div className="text-[9px] font-bold uppercase tracking-[0.16em] text-slate-500">
       {signatory.roleLabel}
     </div>
-    <div className="mt-1 flex h-14 items-end justify-start sm:justify-end">
+    <div className="mt-1 flex h-12 items-end justify-start sm:justify-end">
       {signatory.signatureDataUrl ? (
         <img
           src={signatory.signatureDataUrl}
           alt={`${signatory.fullName} signature`}
-          className="max-h-14 max-w-[220px] object-contain"
+          className="max-h-12 max-w-[210px] object-contain"
         />
       ) : (
-        <span className="font-serif text-xl italic tracking-wide text-[#0f2744]">
+        <span className="font-serif text-lg italic tracking-wide text-[#0f2744]">
           {signatory.fullName}
         </span>
       )}
     </div>
     <div className="mt-1 border-t border-slate-400 pt-1.5">
-      <div className="text-[11px] font-bold text-slate-900">{signatory.fullName}</div>
-      <div className="text-[10px] text-slate-600">{signatory.designation}</div>
+      <div className="text-[12px] font-bold text-slate-900">{signatory.fullName}</div>
+      <div className="text-[10.5px] text-slate-600">{signatory.designation}</div>
       {signatory.licenseNumber && (
         <div className="text-[9px] font-mono text-slate-500">
           License / Reg: {signatory.licenseNumber}
@@ -88,10 +95,10 @@ const InfoCell: React.FC<{ label: string; value: React.ReactNode; mono?: boolean
   value,
   mono
 }) => (
-  <div className="px-3 py-2">
-    <div className="text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">{label}</div>
-    <div className={`mt-0.5 text-[11px] font-semibold text-slate-900 ${mono ? 'font-mono' : ''}`}>
-      {value || '—'}
+  <div className="px-2.5 py-1.5">
+    <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-slate-500">{label}</div>
+    <div className={`mt-0.5 text-[12.5px] font-semibold leading-snug text-slate-900 ${mono ? 'font-mono' : ''}`}>
+      {value || 'â€”'}
     </div>
   </div>
 );
@@ -110,6 +117,28 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
   const [showVerifyTool, setShowVerifyTool] = useState(false);
   const [includeLetterhead, setIncludeLetterhead] = useState(true);
   const [downloadingExternal, setDownloadingExternal] = useState(false);
+  const reportContentRef = useRef<HTMLDivElement | null>(null);
+
+  /**
+   * Keep every report on one A4 page. The content column already matches the
+   * printable A4 width (210mm sheet minus 11mm side margins). When a long
+   * narrative would overflow the printable height, progressively zoom the
+   * report down slightly rather than letting it spill onto a second page.
+   */
+  const fitReportToOnePage = useCallback(() => {
+    const el = reportContentRef.current;
+    if (!el) return;
+    el.style.removeProperty('zoom');
+    el.style.removeProperty('width');
+    const naturalHeight = el.scrollHeight;
+    if (!naturalHeight) return;
+    const availableHeightPx = ((297 - 20) * 96) / 25.4 - 4;
+    const scale = Math.min(1, availableHeightPx / naturalHeight);
+    if (scale < 0.995) {
+      el.style.setProperty('zoom', String(scale));
+      el.style.setProperty('width', `${100 / scale}%`);
+    }
+  }, []);
 
   const staffPool = useMemo(
     () => (availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser]),
@@ -265,6 +294,32 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
         : 'Pending verification'
       : 'Official payment receipt';
 
+  useLayoutEffect(() => {
+    fitReportToOnePage();
+    const frame = window.requestAnimationFrame(fitReportToOnePage);
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    fitReportToOnePage,
+    includeLetterhead,
+    type,
+    tenant,
+    patient,
+    labOrder,
+    radiologyOrder,
+    prescription,
+    receiptData,
+    verificationUrl
+  ]);
+
+  useEffect(() => {
+    const handleResize = () => fitReportToOnePage();
+    window.addEventListener('resize', handleResize);
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(handleResize).catch(() => undefined);
+    }
+    return () => window.removeEventListener('resize', handleResize);
+  }, [fitReportToOnePage]);
+
   const radiologyNarrative = splitLegacyCombinedFindings(
     radiologyOrder?.findings,
     radiologyOrder?.clinicalHistory,
@@ -306,7 +361,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
   return createPortal(
     <>
-      <div className="report-print-root fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/75 p-2 backdrop-blur-sm sm:p-4">
+      <div className="report-print-root fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/75 p-2 backdrop-blur-sm sm:p-4">
         <div className="report-print-card my-4 w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:my-8">
           <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3 text-white sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
@@ -316,7 +371,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-semibold">{reportTitle}</h2>
                 <p className="truncate text-[11px] text-slate-400">
-                  {header.name} · Reference {refNumber}
+                  {header.name} Â· Reference {refNumber}
                 </p>
               </div>
             </div>
@@ -344,7 +399,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                   title="Download the original signed report uploaded by the reporting clinician"
                 >
                   <Download className="h-4 w-4" />
-                  {downloadingExternal ? 'Saving…' : 'Signed report'}
+                  {downloadingExternal ? 'Savingâ€¦' : 'Signed report'}
                 </button>
               )}
               <button
@@ -386,7 +441,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 </>
               ) : (
                 <>
-                  Both download options open your browser&apos;s print dialog — choose{' '}
+                  Both download options open your browser&apos;s print dialog â€” choose{' '}
                   <strong className="text-slate-200">Save as PDF</strong> to keep a signed, printable
                   copy. Use <strong className="text-slate-200">with letterhead</strong> for official
                   copies and <strong className="text-slate-200">without letterhead</strong> when the
@@ -398,33 +453,35 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
           <div
             id="printable-area"
-            className="clinical-report-sheet relative flex min-h-[260mm] flex-col bg-white px-6 py-7 text-slate-900 sm:px-10 sm:py-9"
+            className="clinical-report-sheet relative mx-auto flex min-h-[297mm] w-[210mm] max-w-full flex-col bg-white px-5 py-6 text-slate-900 sm:px-[11mm] sm:py-[10mm]"
           >
+            <div ref={reportContentRef} className="report-fit-content">
             {/* Professional facility letterhead */}
             {includeLetterhead && (
-            <header className="flex flex-col justify-between gap-4 border-b-2 border-[#0f2744] pb-4 sm:flex-row sm:items-start">
-              <div className="flex min-w-0 items-start gap-4">
+            <header className="flex flex-col justify-between gap-3 border-b-2 border-[#0f2744] pb-3 sm:flex-row sm:items-start">
+              <div className="flex min-w-0 items-start gap-3">
                 {header.logoUrl ? (
                   <img
                     src={header.logoUrl}
                     alt={header.name}
                     referrerPolicy="no-referrer"
-                    className="h-16 w-16 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-1"
+                    onLoad={fitReportToOnePage}
+                    className="h-12 w-12 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-1"
                   />
                 ) : (
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-[#0f2744] text-xl font-extrabold text-white">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#0f2744] text-lg font-extrabold text-white">
                     {header.logoText}
                   </div>
                 )}
                 <div className="min-w-0">
-                  <h1 className="text-[21px] font-extrabold uppercase leading-tight tracking-tight text-[#0f2744]">
+                  <h1 className="text-[18px] font-extrabold uppercase leading-tight tracking-tight text-[#0f2744]">
                     {header.name}
                   </h1>
-                  <p className="mt-1 max-w-xl text-[10px] leading-relaxed text-slate-600">
+                  <p className="mt-0.5 max-w-xl text-[9px] leading-snug text-slate-600">
                     {header.address}
-                    {header.ghanaPostGps ? ` · GPS: ${header.ghanaPostGps}` : ''}
+                    {header.ghanaPostGps ? ` Â· GPS: ${header.ghanaPostGps}` : ''}
                   </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-600">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[9px] leading-snug text-slate-600">
                     <span className="inline-flex items-center gap-1">
                       <Phone className="h-3 w-3 text-slate-400" />
                       {header.phone}
@@ -439,7 +496,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                     </span>
                   </div>
                   {type !== 'receipt' && header.accreditationNumber && (
-                    <div className="mt-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500">
+                    <div className="mt-0.5 text-[8px] font-semibold uppercase tracking-wide text-slate-500">
                       Accreditation: {header.accreditationNumber}
                     </div>
                   )}
@@ -447,23 +504,23 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               </div>
 
               <div className="shrink-0 text-left sm:text-right">
-                <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500">
+                <div className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-500">
                   Report reference
                 </div>
-                <div className="font-mono text-sm font-bold text-slate-900">{refNumber}</div>
-                <div className="mt-1 text-[9px] text-slate-500">
+                <div className="font-mono text-[13px] font-bold text-slate-900">{refNumber}</div>
+                <div className="mt-0.5 text-[8px] text-slate-500">
                   Printed {new Date().toLocaleDateString()}
                 </div>
               </div>
             </header>
             )}
 
-            <div className="mt-5 text-center">
-              <h2 className="text-[13px] font-bold uppercase tracking-[0.22em] text-[#0f2744]">
+            <div className="mt-3 text-center">
+              <h2 className="text-[12.5px] font-bold uppercase tracking-[0.18em] text-[#0f2744]">
                 {reportTitle}
               </h2>
-              <p className="mt-0.5 text-[10px] font-medium text-slate-500">{reportSubtitle}</p>
-              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-slate-50 px-2.5 py-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-600">
+              <p className="mt-0.5 text-[9.5px] font-medium text-slate-500">{reportSubtitle}</p>
+              <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-slate-50 px-2.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-600">
                 <FileCheck2 className="h-3 w-3 text-[#0f2744]" />
                 {reportStatusLabel}
               </div>
@@ -471,27 +528,27 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
             {/* Patient / encounter summary */}
             {patient && (
-              <section className="mt-4 break-inside-avoid border border-slate-300">
+              <section className="mt-3 break-inside-avoid border border-slate-300">
                 <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 sm:grid-cols-3">
                   <InfoCell
                     label="Patient name"
                     value={`${patient.firstName} ${patient.lastName}`}
                   />
-                  <InfoCell label="Patient ID" value={patient.publicId || '—'} mono />
+                  <InfoCell label="Patient ID" value={patient.publicId || 'â€”'} mono />
                   <InfoCell label="Medical record no." value={patient.mrn} mono />
                   <InfoCell
                     label="Age / sex"
-                    value={`${patient.age} yrs · ${patient.gender}`}
+                    value={`${patient.age} yrs Â· ${patient.gender}`}
                   />
-                  <InfoCell label="Date of birth" value={patient.dateOfBirth || '—'} />
+                  <InfoCell label="Date of birth" value={patient.dateOfBirth || 'â€”'} />
                   <InfoCell label="Referred by" value={referringClinician} />
                 </div>
               </section>
             )}
 
             {encounterCells.length > 0 && (
-              <section className="mt-3 break-inside-avoid border border-slate-300">
-                <div className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+              <section className="mt-2.5 break-inside-avoid border border-slate-300">
+                <div className="border-b border-slate-200 bg-slate-50 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
                   Specimen details
                 </div>
                 <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 sm:grid-cols-3">
@@ -503,18 +560,18 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             )}
 
             {externalReport && (
-              <section className="mt-4 break-inside-avoid border border-sky-300 bg-sky-50 px-3 py-2">
-                <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-sky-800">
+              <section className="mt-3 break-inside-avoid border border-sky-300 bg-sky-50 px-2.5 py-1.5">
+                <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-sky-800">
                   External signed report
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-800">
+                <p className="mt-1 text-[12px] leading-[1.5] text-slate-800">
                   This radiology report was uploaded as a signed external document by{' '}
                   <strong>{externalReport.uploadedBy}</strong> on{' '}
                   {new Date(externalReport.uploadedAt).toLocaleString()}. The original signed
                   document is the authoritative report and is attached to this accession.
                 </p>
                 <div className="mt-1 font-mono text-[9px] text-slate-600">
-                  {externalReport.originalName} ·{' '}
+                  {externalReport.originalName} Â·{' '}
                   {(externalReport.sizeBytes / 1024).toFixed(0)} KB
                 </div>
               </section>
@@ -532,45 +589,45 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             )}
 
             {clinicalSummary && (
-              <section className="mt-4 break-inside-avoid border-l-2 border-[#0f2744] bg-slate-50 px-3 py-2">
-                <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+              <section className="mt-3 break-inside-avoid border-l-2 border-[#0f2744] bg-slate-50 px-2.5 py-1.5">
+                <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
                   Clinical indication
                 </div>
                 <RichText
                   value={clinicalSummary}
-                  className="mt-0.5 text-[11px] leading-relaxed text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                  className="mt-0.5 text-[13px] leading-[1.5] text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
                 />
               </section>
             )}
 
             {/* Laboratory content */}
             {type === 'lab' && labOrder && (
-              <section className="mt-5 space-y-4">
-                <div className="border-b border-slate-300 pb-1.5">
-                  <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
+              <section className="mt-3 space-y-2.5">
+                <div className="border-b border-slate-300 pb-1">
+                  <h3 className="text-[12px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
                     Investigation results
                   </h3>
                 </div>
 
                 {Object.entries(labOrder.results || {}).map(([testId, paramList], tIdx) => (
-                  <div key={testId} className="space-y-1.5">
+                  <div key={testId} className="space-y-1">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h4 className="text-[10px] font-bold uppercase tracking-wide text-slate-800">
+                      <h4 className="text-[11px] font-bold uppercase tracking-wide text-slate-800">
                         {labOrder.testNames?.[tIdx] || testId.replace('test-', '').toUpperCase()}
                       </h4>
                       <span className="text-[9px] text-slate-500">
-                        Specimen: {labOrder.specimenType || '—'}
+                        Specimen: {labOrder.specimenType || 'â€”'}
                       </span>
                     </div>
-                    <table className="w-full border-collapse text-left text-[10px]">
+                    <table className="w-full border-collapse text-left text-[12px] leading-[1.4]">
                       <thead>
-                        <tr className="border-y border-slate-300 bg-slate-50 text-[8px] uppercase tracking-wide text-slate-500">
-                          <th className="px-2 py-1.5 font-bold">Parameter</th>
-                          <th className="px-2 py-1.5 text-right font-bold">Result</th>
-                          <th className="px-2 py-1.5 font-bold">Unit</th>
-                          <th className="px-2 py-1.5 font-bold">Reference range</th>
-                          <th className="px-2 py-1.5 text-center font-bold">Flag</th>
-                          <th className="px-2 py-1.5 font-bold">Remarks</th>
+                        <tr className="border-y border-slate-300 bg-slate-50 text-[8.5px] uppercase tracking-wide text-slate-500">
+                          <th className="px-1.5 py-1 font-bold">Parameter</th>
+                          <th className="px-1.5 py-1 text-right font-bold">Result</th>
+                          <th className="px-1.5 py-1 font-bold">Unit</th>
+                          <th className="px-1.5 py-1 font-bold">Reference range</th>
+                          <th className="px-1.5 py-1 text-center font-bold">Flag</th>
+                          <th className="px-1.5 py-1 font-bold">Remarks</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -579,11 +636,11 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                           const critical = param.flag === 'critical';
                           return (
                             <tr key={pIdx} className={critical ? 'bg-rose-50/60' : ''}>
-                              <td className="px-2 py-1.5 font-medium text-slate-900">
+                              <td className="px-1.5 py-1 font-medium text-slate-900">
                                 {param.parameterName}
                               </td>
                               <td
-                                className={`px-2 py-1.5 text-right font-mono font-bold ${
+                                className={`px-1.5 py-1 text-right font-mono font-bold ${
                                   critical
                                     ? 'text-rose-700'
                                     : abnormal
@@ -593,13 +650,13 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                               >
                                 {param.value}
                               </td>
-                              <td className="px-2 py-1.5 font-mono text-slate-600">
-                                {param.unit || '—'}
+                              <td className="px-1.5 py-1 font-mono text-slate-600">
+                                {param.unit || 'â€”'}
                               </td>
-                              <td className="px-2 py-1.5 font-mono text-slate-600">
-                                {param.normalRangeText || '—'}
+                              <td className="px-1.5 py-1 font-mono text-slate-600">
+                                {param.normalRangeText || 'â€”'}
                               </td>
-                              <td className="px-2 py-1.5 text-center text-[9px] font-bold uppercase">
+                              <td className="px-1.5 py-1 text-center text-[9px] font-bold uppercase">
                                 <span
                                   className={
                                     param.flag === 'normal'
@@ -612,7 +669,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                                   {param.flag === 'normal' ? 'Normal' : param.flag}
                                 </span>
                               </td>
-                              <td className="px-2 py-1.5 text-slate-500">{param.notes || '—'}</td>
+                              <td className="px-1.5 py-1 text-slate-500">{param.notes || 'â€”'}</td>
                             </tr>
                           );
                         })}
@@ -622,11 +679,11 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 ))}
 
                 {labOrder.pathologistNotes && (
-                  <div className="border-t border-slate-200 pt-2">
-                    <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                  <div className="border-t border-slate-200 pt-1.5">
+                    <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
                       Pathologist interpretation
                     </div>
-                    <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-800">
+                    <p className="mt-0.5 whitespace-pre-wrap text-[12.5px] leading-[1.5] text-slate-800">
                       {labOrder.pathologistNotes}
                     </p>
                   </div>
@@ -636,55 +693,55 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
             {/* Radiology content */}
             {type === 'radiology' && radiologyOrder && !externalReport && (
-              <section className="mt-5 space-y-3.5 text-[11px] leading-relaxed">
-                <div className="border-b border-slate-300 pb-1.5">
-                  <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
+              <section className="mt-3 space-y-2.5 text-[13px] leading-[1.5]">
+                <div className="border-b border-slate-300 pb-1">
+                  <h3 className="text-[12px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
                     Examination findings
                   </h3>
                 </div>
 
                 {radiologyNarrative.technique && (
                   <div>
-                    <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                    <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
                       Technique
                     </div>
                     <RichText
                       value={radiologyNarrative.technique}
-                      className="mt-1 text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                      className="mt-0.5 text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
                     />
                   </div>
                 )}
 
                 <div>
-                  <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                  <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
                     Findings
                   </div>
                   <RichText
                     value={radiologyNarrative.findings}
                     fallback="No findings recorded."
-                    className="mt-1 text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                    className="mt-0.5 text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
                   />
                 </div>
 
                 <div>
-                  <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                  <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
                     Impression
                   </div>
                   <RichText
                     value={radiologyOrder.impression}
                     fallback="No impression recorded."
-                    className="mt-1 font-semibold text-slate-900 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                    className="mt-0.5 font-semibold text-slate-900 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
                   />
                 </div>
 
                 {radiologyOrder.recommendations && (
                   <div>
-                    <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                    <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
                       Recommendation
                     </div>
                     <RichText
                       value={radiologyOrder.recommendations}
-                      className="mt-1 text-slate-700 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                      className="mt-0.5 text-slate-700 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
                     />
                   </div>
                 )}
@@ -692,10 +749,10 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 {radiologyOrder.cardiologyData?.measurements &&
                   Object.entries(radiologyOrder.cardiologyData.measurements).filter(([, value]) => value).length > 0 && (
                     <div>
-                      <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                      <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
                         Cardiac measurements
                       </div>
-                      <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-[10px] text-slate-800 sm:grid-cols-3">
+                      <div className="mt-0.5 grid grid-cols-2 gap-x-4 gap-y-0.5 text-[11px] leading-snug text-slate-800 sm:grid-cols-3">
                         {Object.entries(radiologyOrder.cardiologyData.measurements)
                           .filter(([, value]) => value)
                           .map(([key, value]) => (
@@ -712,48 +769,48 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
             {/* Pharmacy content */}
             {type === 'pharmacy' && prescription && (
-              <section className="mt-5 space-y-3">
-                <div className="flex items-center justify-between gap-2 border-b border-slate-300 pb-1.5">
-                  <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
+              <section className="mt-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-300 pb-1">
+                  <h3 className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
                     <Pill className="h-3.5 w-3.5" /> Medication and dispensing
                   </h3>
                   <span className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">
                     {prescription.validationStatus === 'verified' ? 'Verified' : 'Pending review'}
                   </span>
                 </div>
-                <table className="w-full border-collapse text-left text-[10px]">
+                <table className="w-full border-collapse text-left text-[12px] leading-[1.4]">
                   <thead>
-                    <tr className="border-y border-slate-300 bg-slate-50 text-[8px] uppercase tracking-wide text-slate-500">
-                      <th className="px-2 py-1.5 font-bold">Medication</th>
-                      <th className="px-2 py-1.5 font-bold">Dosage &amp; regimen</th>
-                      <th className="px-2 py-1.5 text-right font-bold">Dispensed</th>
-                      <th className="px-2 py-1.5 font-bold">Directions</th>
+                    <tr className="border-y border-slate-300 bg-slate-50 text-[8.5px] uppercase tracking-wide text-slate-500">
+                      <th className="px-1.5 py-1 font-bold">Medication</th>
+                      <th className="px-1.5 py-1 font-bold">Dosage &amp; regimen</th>
+                      <th className="px-1.5 py-1 text-right font-bold">Dispensed</th>
+                      <th className="px-1.5 py-1 font-bold">Directions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {prescription.items.map((item, index) => (
                       <tr key={index}>
-                        <td className="px-2 py-1.5 font-semibold text-slate-900">
+                        <td className="px-1.5 py-1 font-semibold text-slate-900">
                           {item.medicineName}{' '}
                           <span className="font-normal text-slate-500">({item.strength})</span>
                         </td>
-                        <td className="px-2 py-1.5 text-slate-700">
-                          {item.dosage} · {item.frequency} · {item.duration}
+                        <td className="px-1.5 py-1 text-slate-700">
+                          {item.dosage} Â· {item.frequency} Â· {item.duration}
                         </td>
-                        <td className="px-2 py-1.5 text-right font-mono font-bold text-slate-900">
+                        <td className="px-1.5 py-1 text-right font-mono font-bold text-slate-900">
                           {item.quantityDispensed}/{item.quantityRequested}
                         </td>
-                        <td className="px-2 py-1.5 text-slate-600">{item.directions}</td>
+                        <td className="px-1.5 py-1 text-slate-600">{item.directions}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
                 {prescription.notes && (
-                  <div className="border-t border-slate-200 pt-2">
-                    <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                  <div className="border-t border-slate-200 pt-1.5">
+                    <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
                       Pharmacist notes
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-800">{prescription.notes}</p>
+                    <p className="mt-0.5 text-[12px] leading-[1.5] text-slate-800">{prescription.notes}</p>
                   </div>
                 )}
                 {prescription.attachmentName && (
@@ -767,8 +824,8 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
             {/* Receipt content */}
             {type === 'receipt' && receiptData && (
-              <section className="mt-5 space-y-3 text-[10px]">
-                <div className="grid grid-cols-2 gap-3 border border-slate-300 p-3 sm:grid-cols-4">
+              <section className="mt-3 space-y-2 text-[11px]">
+                <div className="grid grid-cols-2 gap-2 border border-slate-300 p-2 sm:grid-cols-4">
                   <InfoCell label="Receipt number" value={receiptData.receiptNumber} mono />
                   <InfoCell
                     label="Invoice reference"
@@ -783,12 +840,12 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                   />
                 </div>
                 {Array.isArray(receiptData.invoice?.items) && receiptData.invoice.items.length > 0 && (
-                  <table className="w-full border-collapse text-left text-[10px]">
+                  <table className="w-full border-collapse text-left text-[12px] leading-[1.4]">
                     <thead>
-                      <tr className="border-y border-slate-300 bg-slate-50 text-[8px] uppercase tracking-wide text-slate-500">
-                        <th className="px-2 py-1.5 font-bold">Service</th>
-                        <th className="px-2 py-1.5 text-center font-bold">Qty</th>
-                        <th className="px-2 py-1.5 text-right font-bold">Amount</th>
+                      <tr className="border-y border-slate-300 bg-slate-50 text-[8.5px] uppercase tracking-wide text-slate-500">
+                        <th className="px-1.5 py-1 font-bold">Service</th>
+                        <th className="px-1.5 py-1 text-center font-bold">Qty</th>
+                        <th className="px-1.5 py-1 text-right font-bold">Amount</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
@@ -798,13 +855,13 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                           index: number
                         ) => (
                           <tr key={item.id || index}>
-                            <td className="px-2 py-1.5 text-slate-800">
+                            <td className="px-1.5 py-1 text-slate-800">
                               {item.description || 'Diagnostic service'}
                             </td>
-                            <td className="px-2 py-1.5 text-center font-mono text-slate-600">
+                            <td className="px-1.5 py-1 text-center font-mono text-slate-600">
                               {Number(item.quantity || 1)}
                             </td>
-                            <td className="px-2 py-1.5 text-right font-mono font-semibold text-slate-900">
+                            <td className="px-1.5 py-1 text-right font-mono font-semibold text-slate-900">
                               {tenant.currency || 'GHS'} {Number(item.total || 0).toFixed(2)}
                             </td>
                           </tr>
@@ -813,7 +870,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                     </tbody>
                   </table>
                 )}
-                <div className="flex flex-wrap items-center justify-between gap-3 border border-slate-300 px-3 py-2 text-[10px]">
+                <div className="flex flex-wrap items-center justify-between gap-3 border border-slate-300 px-2.5 py-1.5 text-[10.5px]">
                   <span className="text-slate-500">
                     Invoice total{' '}
                     <strong className="font-mono text-slate-900">
@@ -836,18 +893,18 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             )}
 
             {/* QR verification and reporting clinician */}
-            <footer className="mt-8 grid break-inside-avoid grid-cols-1 items-end gap-5 border-t-2 border-[#0f2744] pt-4 sm:grid-cols-[auto_1fr]">
+            <footer className="mt-4 grid break-inside-avoid grid-cols-1 items-end gap-4 border-t-2 border-[#0f2744] pt-3 sm:grid-cols-[auto_1fr]">
               <div className="order-2 flex flex-col items-start sm:order-1">
                 {verificationCode ? (
                   <>
-                    <QrCodeSvg value={verificationUrl} size={108} />
+                    <QrCodeSvg value={verificationUrl} size={88} />
                     <div className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
                       Scan to verify authenticity
                     </div>
                     <div className="font-mono text-[8px] text-slate-500">{verificationCode}</div>
                   </>
                 ) : (
-                  <div className="rounded-lg border border-dashed border-slate-300 p-3 text-[8px] font-semibold uppercase tracking-[0.1em] text-slate-400">
+                  <div className="rounded-lg border border-dashed border-slate-300 p-3 text-[9px] font-semibold uppercase tracking-[0.1em] text-slate-400">
                     Verification QR is issued by the server after the document is saved
                   </div>
                 )}
@@ -858,15 +915,16 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             </footer>
 
             {includeLetterhead && (
-              <div className="mt-4 border-t border-slate-200 pt-2 text-center text-[8px] text-slate-400">
-                {header.name} · {header.address} · {header.phone} · {header.email}
+              <div className="mt-3 border-t border-slate-200 pt-1.5 text-center text-[8px] text-slate-400">
+                {header.name} Â· {header.address} Â· {header.phone} Â· {header.email}
               </div>
             )}
-            <div className="mt-2 text-center text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-              Confidential clinical record · authorised recipients only
+            <div className="mt-1.5 text-center text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+              Confidential clinical record Â· authorised recipients only
             </div>
-            <div className="mt-1 text-center text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-              System developed by Epahubb Consult · +233 570 364 383
+            <div className="mt-0.5 text-center text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+              System developed by Epahubb Consult Â· +233 570 364 383
+            </div>
             </div>
           </div>
         </div>
