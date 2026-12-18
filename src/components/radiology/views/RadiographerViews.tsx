@@ -81,6 +81,36 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
     )
     .sort((a, b) => a.name.localeCompare(b.name));
 
+  // Compute the worklist and paginate before any menu-specific early returns so
+  // the hook order stays identical when switching between radiographer menus.
+  const displayList = menu === 'tech_scheduled' ? pendingOrders : nonUsOrders;
+  const modalityOptions = Array.from(new Set(displayList.map((order) => order.modality))).sort();
+  const filteredDisplayList = displayList.filter((order) => {
+    if (statusFilter !== 'all' && order.status !== statusFilter) return false;
+    if (modalityFilter !== 'all' && order.modality !== modalityFilter) return false;
+    const term = tableSearch.trim().toLowerCase();
+    if (!term) return true;
+    const patient = patients.find((item) => item.id === order.patientId);
+    return [
+      order.accessionNumber,
+      order.examName,
+      order.modality,
+      order.priority,
+      order.status,
+      order.referringDoctor,
+      patient?.firstName,
+      patient?.lastName,
+      patient?.mrn,
+      patient?.phone
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(term);
+  });
+
+  const pagination = useTablePagination(filteredDisplayList, 10);
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -359,34 +389,6 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
   }
 
   // tech_worklist & tech_scheduled
-  const displayList = menu === 'tech_scheduled' ? pendingOrders : nonUsOrders;
-  const modalityOptions = Array.from(new Set(displayList.map((order) => order.modality))).sort();
-  const filteredDisplayList = displayList.filter((order) => {
-    if (statusFilter !== 'all' && order.status !== statusFilter) return false;
-    if (modalityFilter !== 'all' && order.modality !== modalityFilter) return false;
-    const term = tableSearch.trim().toLowerCase();
-    if (!term) return true;
-    const patient = patients.find((item) => item.id === order.patientId);
-    return [
-      order.accessionNumber,
-      order.examName,
-      order.modality,
-      order.priority,
-      order.status,
-      order.referringDoctor,
-      patient?.firstName,
-      patient?.lastName,
-      patient?.mrn,
-      patient?.phone
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase()
-      .includes(term);
-  });
-
-  const pagination = useTablePagination(filteredDisplayList, 10);
-
   return (
     <div className="space-y-5">
       <div>
