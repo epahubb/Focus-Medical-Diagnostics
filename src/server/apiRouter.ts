@@ -7943,7 +7943,8 @@ apiRouter.post('/facility/payment-settings/test', async (req: Request, res: Resp
           headers: {
             Authorization: `Basic ${auth}`,
             Accept: 'application/json',
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'User-Agent': HUBTEL_USER_AGENT
           },
           signal: controller.signal
         }
@@ -14129,7 +14130,9 @@ async function hubtelTransferPayout(params: {
       method: 'POST',
       headers: {
         Authorization: `Basic ${auth}`,
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': HUBTEL_USER_AGENT
       },
       body: JSON.stringify(body),
       signal: controller.signal
@@ -14796,6 +14799,8 @@ interface InvoicePaymentLinkRecord {
   expiresAt: string;
 }
 
+const HUBTEL_USER_AGENT = 'FocusMedicalDiagnostics/1.0 (+https://fmdghana.com)';
+
 function getHubtelCheckoutConfig(
   tenant: typeof tenants.$inferSelect | undefined | null
 ): HubtelCheckoutConfig | null {
@@ -14871,7 +14876,8 @@ async function initiateHubtelOnlineCheckout(params: {
       headers: {
         Authorization: `Basic ${hubtelAuthorization(params.config)}`,
         'Content-Type': 'application/json',
-        Accept: 'application/json'
+        Accept: 'application/json',
+        'User-Agent': HUBTEL_USER_AGENT
       },
       body: JSON.stringify({
         totalAmount: Number(params.amount.toFixed(2)),
@@ -14944,7 +14950,8 @@ async function getHubtelTransactionStatus(
       method: 'GET',
       headers: {
         Authorization: `Basic ${hubtelAuthorization(config)}`,
-        Accept: 'application/json'
+        Accept: 'application/json',
+        'User-Agent': HUBTEL_USER_AGENT
       },
       signal: controller.signal
     });
