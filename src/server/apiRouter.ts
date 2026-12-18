@@ -7233,10 +7233,15 @@ apiRouter.put('/tenants/:id', async (req: Request, res: Response) => {
       body.hubtelApiId !== undefined
         ? asTrimmedString(body.hubtelApiId, 160) || null
         : existingTenant?.hubtelApiId ?? null;
-    const nextHubtelApiKey =
-      asTrimmedString(body.hubtelApiKey, 200) ||
-      existingTenant?.hubtelApiKey ||
-      null;
+    const suppliedHubtelApiKey = asTrimmedString(body.hubtelApiKey, 200);
+    if (suppliedHubtelApiKey && /\s/.test(suppliedHubtelApiKey)) {
+      res.status(400).json({
+        error:
+          'The Hubtel API key appears to contain spaces. Paste only the API key from your Hubtel dashboard.'
+      });
+      return;
+    }
+    const nextHubtelApiKey = suppliedHubtelApiKey || existingTenant?.hubtelApiKey || null;
     const nextHubtelDisbursementAccount =
       body.hubtelDisbursementAccount !== undefined
         ? asTrimmedString(body.hubtelDisbursementAccount, 80) || null
@@ -7756,6 +7761,15 @@ apiRouter.put('/facility/payment-settings', async (req: Request, res: Response) 
         : tenant.hubtelApiId;
     const suppliedHubtelKey =
       body?.hubtelApiKey !== undefined ? asTrimmedString(body.hubtelApiKey, 200) : '';
+    if (suppliedHubtelKey && /\s/.test(suppliedHubtelKey)) {
+      sendError(
+        res,
+        400,
+        'The Hubtel API key appears to contain spaces. Paste only the API key from your Hubtel dashboard.',
+        'invalid_hubtel_api_key'
+      );
+      return;
+    }
     const nextHubtelApiKey = suppliedHubtelKey || tenant.hubtelApiKey;
     const nextHubtelAccount =
       body?.hubtelDisbursementAccount !== undefined
