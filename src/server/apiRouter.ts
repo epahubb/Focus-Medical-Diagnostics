@@ -9911,7 +9911,7 @@ apiRouter.post('/radiology-orders/:id/external-report', async (req: Request, res
         externalReport,
         findings: order.findings || `External report uploaded: ${originalName}`,
         impression: order.impression || 'See the uploaded signed report.',
-        recommendations: order.recommendations || 'Clinical correlation recommended.',
+        recommendations: order.recommendations || '',
         reportedBy: authUser.name,
         reportedAt: order.reportedAt || now,
         verifiedBy: authUser.name,
@@ -9925,7 +9925,7 @@ apiRouter.post('/radiology-orders/:id/external-report', async (req: Request, res
             version: existingVersions.length + 1,
             findings: `External report uploaded: ${originalName}`,
             impression: 'See the uploaded signed report.',
-            recommendations: notes || 'Clinical correlation recommended.',
+            recommendations: notes || '',
             author: authUser.name,
             timestamp: now,
             status: 'verified'

@@ -346,20 +346,20 @@ html.dark .tc-portal .tc-stage {
     color: black;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
-    break-inside: avoid;
-    page-break-inside: avoid;
+    max-height: none !important;
   }
   .clinical-report-sheet {
     width: auto !important;
     max-width: none !important;
     min-height: 0 !important;
+    height: auto !important;
+    max-height: none !important;
     padding: 0 !important;
     overflow: visible !important;
-    break-inside: avoid;
-    page-break-inside: avoid;
   }
   .report-fit-content {
     transform-origin: top left;
+    overflow: visible !important;
   }
   #printable-area table {
     page-break-inside: auto;

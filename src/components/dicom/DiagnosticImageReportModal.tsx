@@ -31,7 +31,8 @@ import {
 } from '../../utils/richText';
 import {
   formatCardiologyMeasurementLabel,
-  formatCardiologyMeasurementValue
+  formatCardiologyMeasurementValue,
+  isCardiacStudy
 } from '../../utils/cardiology';
 import { ReportVerificationModal } from '../common/ReportVerificationModal';
 import { MedicalReportPrintModal } from '../common/MedicalReportPrintModal';
@@ -90,6 +91,8 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     () => splitLegacyCombinedFindings(order.findings, order.clinicalHistory, order.technique),
     [order.findings, order.clinicalHistory, order.technique]
   );
+  const isCardiologyReport = isCardiacStudy(order);
+  const reportHeading = isCardiologyReport ? 'Cardiology Report' : 'Radiology Report';
 
   // The server issues the authoritative verification code. Never fabricate a
   // local code: the printed QR must resolve to the stored report.
@@ -187,7 +190,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     };
     const findingsText = toReportHtml(narrative.findings, 'Report pending verification.');
     const impressionText = toReportHtml(order.impression, 'Awaiting verified diagnostic impression.');
-    const recommendationsText = toReportHtml(order.recommendations, 'Clinical correlation recommended.');
+    const recommendationsText = toReportHtml(order.recommendations);
     const indicationText = toReportHtml(narrative.clinicalHistory);
     const techniqueText = toReportHtml(narrative.technique);
     const patName = patient ? `${patient.firstName} ${patient.lastName}` : 'Patient';
@@ -207,7 +210,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
             ${logoBlock}
             <div>
               <div class="brand">${header.name}</div>
-              <div class="contact">${header.address}${header.ghanaPostGps ? ` Â· GPS: ${header.ghanaPostGps}` : ''}<br/>Tel: ${header.phone} Â· Email: ${header.email}<br/>Accreditation: ${header.accreditationNumber}</div>
+              <div class="contact">${header.address}${header.ghanaPostGps ? ` | GPS: ${header.ghanaPostGps}` : ''}<br/>Tel: ${header.phone} | Email: ${header.email}<br/>Accreditation: ${header.accreditationNumber}</div>
             </div>
           </div>
           <div class="ref">
@@ -219,8 +222,8 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
       : '';
 
     const footerBrandBlock = withLetterhead
-      ? `<div class="foot">${header.name} Â· ${header.address} Â· ${header.phone} Â· ${header.email}</div>`
-      : `<div class="foot">Confidential clinical record Â· authorised recipients only Â· electronically verified</div>`;
+      ? `<div class="foot">${header.name} | ${header.address} | ${header.phone} | ${header.email}</div>`
+      : `<div class="foot">Confidential clinical record | authorised recipients only | electronically verified</div>`;
 
     let qrSvg = '';
     if (verificationUrl) {
@@ -251,7 +254,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Radiology Report ${order.accessionNumber}</title>
+<title>${reportHeading} ${order.accessionNumber}</title>
 <style>
   @page { size: A4 portrait; margin: 10mm 11mm; }
   * { box-sizing: border-box; }
@@ -307,16 +310,15 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
 <div id="report-doc">
   ${headerBlock}
 
-  <div class="title">Radiology Report</div>
+  <div class="title">${reportHeading}</div>
   <div class="subtitle">${order.examName}</div>
 
   <div class="meta">
     <div class="cell"><div class="label">Patient name</div><div class="value">${patName}</div></div>
-    <div class="cell"><div class="label">Patient ID</div><div class="value">${patient?.publicId || 'â€”'}</div></div>
-    <div class="cell"><div class="label">Medical record no.</div><div class="value">${patient?.mrn || 'â€”'}</div></div>
-    <div class="cell"><div class="label">Age / sex</div><div class="value">${patient?.age ?? 'â€”'} yrs Â· ${patient?.gender || 'â€”'}</div></div>
-    <div class="cell"><div class="label">Date of birth</div><div class="value">${patient?.dateOfBirth || 'â€”'}</div></div>
-    <div class="cell"><div class="label">Referred by</div><div class="value">${order.referringDoctor || 'â€”'}</div></div>
+    <div class="cell"><div class="label">Patient ID</div><div class="value">${patient?.publicId || '-'}</div></div>
+    <div class="cell"><div class="label">Medical record no.</div><div class="value">${patient?.mrn || '-'}</div></div>
+    <div class="cell"><div class="label">Age / sex</div><div class="value">${patient?.age ?? '-'} yrs / ${patient?.gender || '-'}</div></div>
+    <div class="cell"><div class="label">Referred by</div><div class="value">${order.referringDoctor || '-'}</div></div>
   </div>
 
   ${indicationText ? `<div class="section"><h3>Clinical indication</h3><div class="box">${indicationText}</div></div>` : ''}
@@ -327,7 +329,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
       : `<div class="section"><h3>Findings</h3><div class="box">${findingsText}</div></div>
   <div class="section"><h3>Impression</h3><div class="box">${impressionText}</div></div>
   ${cardiacMeasurementsHtml}
-  ${order.recommendations ? `<div class="section"><h3>Recommendations</h3><div class="box">${recommendationsText}</div></div>` : ''}`
+  ${recommendationsText ? `<div class="section"><h3>Recommendations</h3><div class="box">${recommendationsText}</div></div>` : ''}`
   }
 
   <div class="footer">
@@ -348,7 +350,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     </div>
   </div>
   ${footerBrandBlock}
-  <div class="credit">System developed by Epahubb Consult Â· +233 570 364 383</div>
+  <div class="credit">System developed by Epahubb Consult | +233 570 364 383</div>
 </div>
 <script>
 (function () {
@@ -384,7 +386,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `RadiologyReport-${order.accessionNumber}${withLetterhead ? '' : '-plain'}.html`;
+    a.download = `${isCardiologyReport ? 'CardiologyReport' : 'RadiologyReport'}-${order.accessionNumber}${withLetterhead ? '' : '-plain'}.html`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -418,13 +420,13 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
           <div className="min-w-0 space-y-0.5">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-teal-300">
               <span>{order.accessionNumber}</span>
-              <span>Â·</span>
+              <span>|</span>
               <span>{order.modality}</span>
-              <span className="hidden sm:inline">Â·</span>
+              <span className="hidden sm:inline">|</span>
               <span className="hidden sm:inline text-slate-300 truncate">{header.name}</span>
             </div>
             <h2 className="text-sm sm:text-base font-bold truncate">
-              {order.examName} â€” {patientName}
+              {order.examName} - {patientName}
             </h2>
           </div>
         </div>
@@ -536,7 +538,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
               </span>
             </div>
             <div className="font-mono text-slate-400 tabular-nums">
-              Series {selectedSeriesIdx + 1}/{Math.max(1, seriesList.length)} Â· Image {sliceIdx + 1}/{totalSlices}
+              Series {selectedSeriesIdx + 1}/{Math.max(1, seriesList.length)} | Image {sliceIdx + 1}/{totalSlices}
             </div>
           </div>
 
@@ -660,7 +662,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
           {order.isCriticalFinding && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-center gap-2 font-semibold">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>Critical Finding Alert Flagged â€” Immediate Clinical Review Advised</span>
+              <span>Critical Finding Alert Flagged - Immediate Clinical Review Advised</span>
             </div>
           )}
 
@@ -668,13 +670,13 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
             <div>
               <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Patient</div>
               <div className="font-bold text-slate-900 mt-0.5">{patientName}</div>
-              <div className="text-[11px] font-mono text-slate-500">{patient?.mrn || 'â€”'}</div>
+              <div className="text-[11px] font-mono text-slate-500">{patient?.mrn || '-'}</div>
             </div>
             <div>
               <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Referring Doctor</div>
               <div className="font-semibold text-slate-800 mt-0.5">{order.referringDoctor}</div>
               <div className="text-[11px] text-slate-500">
-                {order.scheduledDate ? new Date(order.scheduledDate).toLocaleDateString() : 'â€”'}
+                {order.scheduledDate ? new Date(order.scheduledDate).toLocaleDateString() : '-'}
               </div>
             </div>
             <div className="col-span-2">
@@ -704,7 +706,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
                     Signed report document
                   </div>
                   <div className="text-[10px] text-slate-500">
-                    Uploaded by {externalReport.uploadedBy} Â·{' '}
+                    Uploaded by {externalReport.uploadedBy} |{' '}
                     {new Date(externalReport.uploadedAt).toLocaleString()}
                   </div>
                 </div>
@@ -741,7 +743,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
                 />
               </div>
 
-              {order.recommendations && (
+              {hasNarrativeContent(order.recommendations) && (
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Recommendations</div>
                   <RichText
@@ -828,7 +830,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
           </div>
 
           <div className="text-center text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-            System developed by Epahubb Consult Â· +233 570 364 383
+            System developed by Epahubb Consult | +233 570 364 383
           </div>
         </div>
       </div>

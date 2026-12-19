@@ -395,7 +395,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
       setReceiptModal({ invoice: selectedInvoice, receipt });
       setSelectedInvoice(null);
       setSuccess(`Payment ${receipt.receiptNumber} recorded.`);
-      pushToast('success', `Payment received · ${receipt.receiptNumber}`);
+      pushToast('success', `Payment received | ${receipt.receiptNumber}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Payment could not be recorded.');
     } finally {
@@ -589,7 +589,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
             <TableToolbar
               search={expenseSearch}
               onSearchChange={setExpenseSearch}
-              placeholder="Search description, category, method, recorder…"
+              placeholder="Search description, category, method, recorder..."
               filters={[
                 {
                   key: 'category',
@@ -618,7 +618,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
                     <div key={expense.id} className="flex items-start justify-between gap-3 px-4 py-3 text-xs">
                       <div>
                         <div className="font-bold text-slate-800">{expense.description}</div>
-                        <div className="text-[11px] text-slate-500">{expense.category} · {expense.date} · {expense.method}</div>
+                        <div className="text-[11px] text-slate-500">{expense.category} | {expense.date} | {expense.method}</div>
                         <div className="text-[10px] text-slate-400">Recorded by {expense.recordedBy}</div>
                       </div>
                       <div className="text-right">
@@ -670,7 +670,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
         <TableToolbar
           search={reconciliationSearch}
           onSearchChange={setReconciliationSearch}
-          placeholder="Search payment channel…"
+          placeholder="Search payment channel..."
           filters={[
             {
               key: 'channel',
@@ -737,7 +737,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
         <TableToolbar
           search={pendingSearch}
           onSearchChange={setPendingSearch}
-          placeholder="Search invoice, patient, procedure, amount, status…"
+          placeholder="Search invoice, patient, procedure, amount, status..."
           filters={[
             {
               key: 'date',
@@ -832,7 +832,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
         <LeftDrawer
           open={Boolean(selectedInvoice)}
           title="Collect payment"
-          subtitle={selectedInvoice ? `${selectedInvoice.invoiceNumber} � ${selectedInvoice.patientName}` : 'Record a patient payment.'}
+          subtitle={selectedInvoice ? `${selectedInvoice.invoiceNumber} - ${selectedInvoice.patientName}` : 'Record a patient payment.'}
           onClose={() => setSelectedInvoice(null)}
         >
           {selectedInvoice && (
@@ -998,7 +998,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
             onSuccess={(_receipt, updatedInvoice) => {
               setPaystackInvoice(null);
               setSuccess(`Paystack payment verified for ${updatedInvoice.invoiceNumber}.`);
-              pushToast('success', `Paystack payment received · ${updatedInvoice.invoiceNumber}`);
+              pushToast('success', `Paystack payment received | ${updatedInvoice.invoiceNumber}`);
             }}
           />
         )}
@@ -1076,7 +1076,7 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
         <div className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">Latest receipts</div>
         <div className="divide-y divide-slate-100">
           {tenantPayments.slice(0, 8).map(({ payment, invoice }) => (
-            <div key={payment.id} className="flex items-center justify-between px-4 py-3 text-xs"><div><div className="font-bold text-slate-800">{invoice.patientName}</div><div className="font-mono text-[10px] text-slate-400">{payment.receiptNumber} · {PAYMENT_LABELS[payment.method]}</div></div><span className="font-mono font-bold text-emerald-700">{currency} {payment.amount.toFixed(2)}</span></div>
+            <div key={payment.id} className="flex items-center justify-between px-4 py-3 text-xs"><div><div className="font-bold text-slate-800">{invoice.patientName}</div><div className="font-mono text-[10px] text-slate-400">{payment.receiptNumber} | {PAYMENT_LABELS[payment.method]}</div></div><span className="font-mono font-bold text-emerald-700">{currency} {payment.amount.toFixed(2)}</span></div>
           ))}
           {tenantPayments.length === 0 && <div className="px-4 py-8 text-center text-xs text-slate-400">No payments recorded.</div>}
         </div>

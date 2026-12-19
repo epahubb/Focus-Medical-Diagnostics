@@ -214,8 +214,8 @@ export const FinanceCorrectionModal: React.FC<Props> = ({ mode, invoice, receipt
       title={TITLES[mode]}
       subtitle={
         isInvoiceMode
-          ? `${invoice.invoiceNumber} � ${invoice.patientName}`
-          : `${receipt?.receiptNumber || 'Receipt'} � ${invoice.invoiceNumber} � ${invoice.patientName}`
+          ? `${invoice.invoiceNumber} - ${invoice.patientName}`
+          : `${receipt?.receiptNumber || 'Receipt'} - ${invoice.invoiceNumber} - ${invoice.patientName}`
       }
       onClose={onClose}
     >
@@ -413,8 +413,8 @@ export const FinanceCorrectionModal: React.FC<Props> = ({ mode, invoice, receipt
               )}
             </div>
             <div className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-              Original receipt: {receipt?.receiptNumber} · {currency}{' '}
-              {Number(receipt?.amount || 0).toFixed(2)} · {receipt?.method?.replace(/_/g, ' ')}
+              Original receipt: {receipt?.receiptNumber} | {currency}{' '}
+              {Number(receipt?.amount || 0).toFixed(2)} | {receipt?.method?.replace(/_/g, ' ')}
             </div>
           </div>
         )}
@@ -467,7 +467,7 @@ export const FinanceCorrectionModal: React.FC<Props> = ({ mode, invoice, receipt
             rows={3}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder="Explain why this financial record is being corrected…"
+            placeholder="Explain why this financial record is being corrected..."
             className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-900 placeholder:text-slate-400"
           />
         </label>

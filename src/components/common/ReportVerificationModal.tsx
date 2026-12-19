@@ -198,9 +198,9 @@ export const ReportVerificationModal: React.FC<ReportVerificationModalProps> = (
                 <div className="space-y-1">
                   <div className="text-sm font-extrabold">
                     {result.integrityStatus === 'AUTHENTIC' && 'AUTHENTIC CERTIFIED DOCUMENT'}
-                    {result.integrityStatus === 'PRELIMINARY' && 'VALID RECORD — PRELIMINARY (UNVERIFIED)'}
+                    {result.integrityStatus === 'PRELIMINARY' && 'VALID RECORD - PRELIMINARY (UNVERIFIED)'}
                     {(result.integrityStatus === 'TAMPER_ALERT' || result.integrityStatus === 'TAMPERED') &&
-                      'INTEGRITY WARNING — DOCUMENT DOES NOT MATCH SIGNATURE'}
+                      'INTEGRITY WARNING - DOCUMENT DOES NOT MATCH SIGNATURE'}
                     {result.integrityStatus === 'UNVERIFIABLE' && 'NO VERIFIABLE SIGNATURE ON RECORD'}
                     {result.integrityStatus === 'NOT_FOUND' && 'NO MATCHING CLINICAL RECORD FOUND'}
                   </div>
@@ -276,7 +276,7 @@ export const ReportVerificationModal: React.FC<ReportVerificationModalProps> = (
                           ? new Date(result.verifiedAt).toLocaleString()
                           : result.issuedAt
                           ? new Date(result.issuedAt).toLocaleString()
-                          : '—'}
+                          : '-'}
                       </span>
                     </div>
                   </div>

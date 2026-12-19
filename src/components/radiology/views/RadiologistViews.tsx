@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   MonitorPlay,
   FileText,
@@ -93,7 +93,7 @@ const STRUCTURED_TEMPLATES: Record<
   dexa: {
     label: 'DEXA Bone Density',
     findings:
-      'Lumbar Spine (L1-L4) BMD: 1.084 g/cmÂ² (T-score: -0.4).\nLeft Femoral Neck BMD: 0.912 g/cmÂ² (T-score: -0.6).\nTotal Hip BMD: 0.965 g/cmÂ² (T-score: -0.3).',
+      'Lumbar Spine (L1-L4) BMD: 1.084 g/cm2 (T-score: -0.4).\nLeft Femoral Neck BMD: 0.912 g/cm2 (T-score: -0.6).\nTotal Hip BMD: 0.965 g/cm2 (T-score: -0.3).',
     impression: 'Normal bone mineral density per WHO classification criteria (T-score > -1.0).',
     recommendations: 'Maintain adequate dietary calcium/vitamin D intake and weight-bearing exercise.'
   }
@@ -303,8 +303,8 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                 const assigned = isStudyAssignedToClinician(o, activeUser);
                 return (
                   <option key={o.id} value={o.id}>
-                    {assigned ? 'âœ“ ' : 'ðŸ”’ '}
-                    {o.accessionNumber} Â· {o.modality} Â· {pat ? `${pat.firstName} ${pat.lastName}` : 'Patient'} â€” {o.examName}
+                    {assigned ? 'Assigned: ' : ''}
+                    {o.accessionNumber} | {o.modality} | {pat ? `${pat.firstName} ${pat.lastName}` : 'Patient'} - {o.examName}
                   </option>
                 );
               })}
@@ -334,7 +334,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
               <React.Suspense
                 fallback={
                   <div className="rounded-2xl border border-slate-800 bg-[#0B0F12] min-h-[480px] flex items-center justify-center text-sm text-slate-300">
-                    Loading DICOM engineâ€¦
+                    Loading DICOM engine...
                   </div>
                 }
               >
@@ -478,8 +478,8 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                 const assigned = isStudyAssignedToClinician(o, activeUser);
                 return (
                   <option key={o.id} value={o.id}>
-                    {assigned ? 'âœ“ ' : 'ðŸ”’ '}
-                    {o.accessionNumber} Â· {pat ? `${pat.firstName} ${pat.lastName}` : 'Patient'} ({o.status})
+                    {assigned ? 'Assigned: ' : ''}
+                    {o.accessionNumber} | {pat ? `${pat.firstName} ${pat.lastName}` : 'Patient'} ({o.status})
                   </option>
                 );
               })}
@@ -507,7 +507,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
             <div className="flex items-start gap-2.5">
               <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <div>
-                <div className="font-bold">Reporting Locked â€” Study Not Assigned to You</div>
+                <div className="font-bold">Reporting Locked - Study Not Assigned to You</div>
                 <div className="text-amber-800 mt-0.5">
                   Study <span className="font-mono font-semibold">{selectedOrder.accessionNumber}</span> is currently assigned to{' '}
                   <strong>{selectedOrder.assignedRadiologist || 'Unassigned'}</strong>. Only the assigned clinician can write, save drafts, verify, or amend this report.
@@ -533,18 +533,18 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
               <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-3 text-xs">
                 <div className="border-b border-slate-100 pb-2.5">
                   <div className="font-mono text-[11px] text-[#2589FF] font-bold">
-                    {selectedOrder.accessionNumber} Â· {selectedOrder.modality}
+                    {selectedOrder.accessionNumber} | {selectedOrder.modality}
                   </div>
                   <div className="text-sm font-bold text-slate-900 mt-0.5">{selectedOrder.examName}</div>
                 </div>
                 <div>
                   <div className="text-[11px] text-slate-400">Patient</div>
                   <div className="font-bold text-slate-900">
-                    {activePatient ? `${activePatient.firstName} ${activePatient.lastName}` : 'Patient'} Â·{' '}
+                    {activePatient ? `${activePatient.firstName} ${activePatient.lastName}` : 'Patient'} |{' '}
                     <span className="font-mono font-normal text-slate-500">{activePatient?.mrn}</span>
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    {activePatient?.gender} Â· {activePatient?.age} yrs Â· Referring: {selectedOrder.referringDoctor}
+                    {activePatient?.gender} | {activePatient?.age} yrs | Referring: {selectedOrder.referringDoctor}
                   </div>
                 </div>
                 <div>
@@ -621,7 +621,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                             .map((a) => {
                               const cat = (a.category || 'finding').toUpperCase();
                               const site = a.anatomicalSite ? ` @ ${a.anatomicalSite}` : '';
-                              const det = a.details ? ` â€” ${a.details}` : '';
+                              const det = a.details ? ` - ${a.details}` : '';
                               return `- [${cat}${site}] (Slice ${a.sliceIndex + 1}): ${a.text || a.annotationType || 'Annotation'}${det}`;
                             })
                             .join('\n');
@@ -725,7 +725,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                       <div key={v.version} className="p-2.5 rounded-xl bg-[#F8FAFD] border border-slate-100">
                         <div className="flex items-center justify-between font-mono text-[11px]">
                           <span className="font-bold text-slate-800">
-                            v{v.version} Â· {v.status.toUpperCase()}
+                            v{v.version} | {v.status.toUpperCase()}
                           </span>
                           <span className="text-slate-400">{new Date(v.timestamp).toLocaleString()}</span>
                         </div>
@@ -775,8 +775,8 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                     onChange={(e) => setDictationTarget(e.target.value as any)}
                     className="border border-slate-200 rounded-lg px-2 py-1 text-[11px]"
                   >
-                    <option value="findings">Dictate â†’ Findings</option>
-                    <option value="impression">Dictate â†’ Impression</option>
+                    <option value="findings">Dictate to Findings</option>
+                    <option value="impression">Dictate to Impression</option>
                   </select>
                   <button
                     disabled={!canEdit}
@@ -911,7 +911,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                   {selectedOrder.status === 'verified' ? (
                     <span className="flex items-center gap-1.5 text-emerald-700 font-semibold">
                       <CheckCircle2 className="w-4 h-4" />
-                      Signed by {selectedOrder.verifiedBy} Â·{' '}
+                      Signed by {selectedOrder.verifiedBy} |{' '}
                       {selectedOrder.verifiedAt
                         ? new Date(selectedOrder.verifiedAt).toLocaleString()
                         : 'verification time not recorded'}
@@ -1001,7 +1001,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                             selectedOrder.id,
                             findings || 'No acute radiological abnormality identified.',
                             impression || 'Unremarkable study.',
-                            recommendations || 'Clinical correlation recommended.',
+                            recommendations,
                             activeUser.name,
                             {
                               isCriticalFinding,

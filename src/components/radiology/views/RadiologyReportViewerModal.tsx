@@ -5,7 +5,8 @@ import { downloadPrivateDocument } from '../../../utils/documentDownload';
 import { ExternalDocumentPreview } from '../../common/ExternalDocumentPreview';
 import { RichText } from '../../common/RichText';
 import { RightDrawer } from '../../common/RightDrawer';
-import { splitLegacyCombinedFindings } from '../../../utils/richText';
+import { hasNarrativeContent, splitLegacyCombinedFindings } from '../../../utils/richText';
+import { isCardiacStudy } from '../../../utils/cardiology';
 import { radiologyReporterRoleLabel, resolveStaffProfile } from '../../../utils/reportSecurity';
 import type { Patient, RadiologyOrder, Tenant } from '../../../types';
 import { getReportingStatus, REPORTING_STATUS_LABELS } from '../../../utils/radiologyReporting';
@@ -79,9 +80,11 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
               <FileText className="h-5 w-5" />
             </span>
             <div>
-              <h2 className="text-sm font-extrabold text-slate-900">Radiology Report</h2>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                {isCardiacStudy(order) ? 'Cardiology Report' : 'Radiology Report'}
+              </h2>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                {tenant.name} · {order.accessionNumber} · {REPORTING_STATUS_LABELS[status]}
+                {tenant.name} | {order.accessionNumber} | {REPORTING_STATUS_LABELS[status]}
               </p>
             </div>
           </div>
@@ -103,7 +106,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
                 {patient ? `${patient.firstName} ${patient.lastName}` : 'Patient'}
               </div>
               <div className="text-slate-500">
-                {patient?.mrn} · {patient?.age} yrs · {patient?.gender}
+                {patient?.mrn} | {patient?.age} yrs | {patient?.gender}
               </div>
             </div>
             <div>
@@ -126,7 +129,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
                     Signed report document
                   </h3>
                   <p className="mt-0.5 text-[10px] text-slate-600">
-                    Uploaded by {order.externalReport.uploadedBy} ·{' '}
+                    Uploaded by {order.externalReport.uploadedBy} |{' '}
                     {new Date(order.externalReport.uploadedAt).toLocaleString()}
                   </p>
                 </div>
@@ -190,22 +193,23 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
                 />
               </section>
 
-              <section>
-                <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                  Recommendations
-                </h3>
-                <RichText
-                  value={displayOrder.recommendations}
-                  fallback="Clinical correlation recommended."
-                  className="mt-2 text-xs leading-relaxed text-slate-700 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
-                />
-              </section>
+              {hasNarrativeContent(displayOrder.recommendations) && (
+                <section>
+                  <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    Recommendations
+                  </h3>
+                  <RichText
+                    value={displayOrder.recommendations}
+                    className="mt-2 text-xs leading-relaxed text-slate-700 [&_b]:font-bold [&_u]:underline [&_i]:italic [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                  />
+                </section>
+              )}
             </>
           )}
 
           {order.isCriticalFinding && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
-              Critical finding — clinician notification recorded
+              Critical finding - clinician notification recorded
               {order.criticalNotifiedAt ? ` on ${new Date(order.criticalNotifiedAt).toLocaleString()}` : ''}.
             </div>
           )}
@@ -217,7 +221,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
               </div>
               <div className="mt-1 flex items-center gap-1.5 font-semibold text-emerald-700">
                 <ShieldCheck className="h-3.5 w-3.5" /> {radiologist}
-                {order.verifiedByLicense ? ` · ${order.verifiedByLicense}` : ''}
+                {order.verifiedByLicense ? ` | ${order.verifiedByLicense}` : ''}
               </div>
               <div className="mt-0.5 font-mono text-[10px] text-slate-500">
                 {order.verificationCode || 'Signature code unavailable'}
@@ -254,10 +258,10 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
                       }`}
                     >
                       <span className="font-bold">
-                        v{version.version} · {version.status}
+                        v{version.version} | {version.status}
                       </span>{' '}
-                      · {new Date(version.timestamp).toLocaleString()} · {version.author}
-                      {version.amendmentReason ? ` · ${version.amendmentReason}` : ''}
+                      | {new Date(version.timestamp).toLocaleString()} | {version.author}
+                      {version.amendmentReason ? ` | ${version.amendmentReason}` : ''}
                     </button>
                   ))
                 )}

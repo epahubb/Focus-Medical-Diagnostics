@@ -121,7 +121,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
   const [deptName, setDeptName] = useState('');
   const [deptCode, setDeptCode] = useState('');
   const [deptHead, setDeptHead] = useState('');
-  const [deptHours, setDeptHours] = useState('08:00 â€“ 18:00 Daily');
+  const [deptHours, setDeptHours] = useState('08:00 - 18:00 Daily');
   const [deptTat, setDeptTat] = useState(4);
   const [deptModalities, setDeptModalities] = useState<RadiologyModality[]>(['DX', 'US']);
 
@@ -327,7 +327,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                     <div>
                       <div className="text-sm font-bold text-slate-900">{d.name}</div>
                       <div className="text-[11px] text-slate-500">
-                        <span className="font-mono">{d.code}</span> Â· {branch?.name || 'Main Branch'}
+                        <span className="font-mono">{d.code}</span> | {branch?.name || 'Main Branch'}
                       </div>
                     </div>
                   </div>
@@ -354,7 +354,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                   <div>
                     <div className="text-[11px] text-slate-400">Modalities &amp; SLA</div>
                     <div className="font-mono text-slate-800 font-semibold">
-                      {d.modalitiesSupported.join('/')} Â· {d.tatSlaHours}h
+                      {d.modalitiesSupported.join('/')} | {d.tatSlaHours}h
                     </div>
                   </div>
                 </div>
@@ -497,7 +497,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
         <TableToolbar
           search={modalitySearch}
           onSearchChange={setModalitySearch}
-          placeholder="Search modality, device, AE title, IP address or roomâ€¦"
+          placeholder="Search modality, device, AE title, IP address or room..."
           resultCount={filteredModalities.length}
           resultLabel="device"
           onClear={() => {
@@ -552,13 +552,13 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                         {m.name}
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        {m.manufacturer} Â· {m.roomLocation}
+                        {m.manufacturer} | {m.roomLocation}
                       </div>
                     </td>
                     <td className="py-3 px-4 font-mono text-[11px]">
                       <div className="font-semibold text-slate-800">{m.aeTitle}</div>
                       <div className="text-slate-400">
-                        {m.ipAddress}:{m.port} Â· MWL {m.mwlEnabled ? 'ON' : 'OFF'}
+                        {m.ipAddress}:{m.port} | MWL {m.mwlEnabled ? 'ON' : 'OFF'}
                       </div>
                     </td>
                     <td className="py-3 px-4">
@@ -658,7 +658,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
     return (
       <div className="space-y-5">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Automated RISâ€“PACS Routing &amp; SLA Workflows</h2>
+          <h2 className="text-lg font-bold text-slate-900">Automated RIS-PACS Routing &amp; SLA Workflows</h2>
           <p className="text-xs text-slate-500">
             Configure automatic DICOM C-STORE routing, STAT study escalation, radiologist auto-assignment, and critical alert SMS triggers.
           </p>
@@ -680,7 +680,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
                     <div>
                       <div className="text-sm font-bold text-slate-900">{wf.name}</div>
                       <div className="text-[11px] font-mono text-slate-500">
-                        Modality: {wf.modality} Â· Trigger: {wf.priorityTrigger.toUpperCase()} Â· SLA: {wf.slaMinutes}m
+                        Modality: {wf.modality} | Trigger: {wf.priorityTrigger.toUpperCase()} | SLA: {wf.slaMinutes}m
                       </div>
                     </div>
                   </div>
@@ -768,7 +768,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
       return (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
           You do not have permission to create invoices. Ask the Facility Administrator to grant
-          â€œCreate invoicesâ€.
+          "Create invoices".
         </div>
       );
     }
@@ -784,7 +784,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
       return (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
           You do not have permission to view pending payments. Ask the Facility Administrator to grant
-          â€œView pending paymentsâ€ and â€œRecord paymentsâ€.
+          "View pending payments" and "Record payments".
         </div>
       );
     }
@@ -844,7 +844,7 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
               <option value="horos">Horos (macOS diagnostic workstation)</option>
               <option value="orthanc">Orthanc web / OHIF viewer</option>
             </select>
-            <p className="mt-1 text-[10px] text-slate-400">Staff see an “Open in Horos” action when Horos is selected.</p>
+            <p className="mt-1 text-[10px] text-slate-400">Staff see an "Open in Horos" action when Horos is selected.</p>
           </div>
           <div>
             <label className="block font-semibold text-slate-700 mb-1">Horos launch URL</label>
