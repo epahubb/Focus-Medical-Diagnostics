@@ -1198,7 +1198,7 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const exam = examCatalogue.find((e) => e.id === data.examId);
     if (!exam) return null;
 
-    const tempRef = `rad-req-${Date.now()}`;
+    const tempRef = `rad-req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const chargeablePrice =
       data.insuranceProvider && exam.insurancePrice && exam.insurancePrice > 0
         ? exam.insurancePrice

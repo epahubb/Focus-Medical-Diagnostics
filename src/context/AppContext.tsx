@@ -3456,8 +3456,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     pregnancyStatus?: RadiologyPregnancyStatus;
     contrastReadiness?: RadiologyContrastReadiness;
   }): RadiologyOrder => {
+    const orderTimestamp = Date.now();
+    const uniqueSuffix =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().slice(0, 8)
+        : Math.random().toString(36).slice(2, 10);
     const accNumber = `ACC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const studyUid = `1.2.826.0.1.3680043.8.498.${Date.now()}`;
+    const studyUid = `1.2.826.0.1.3680043.8.498.${orderTimestamp}${Math.floor(100000 + Math.random() * 900000)}`;
 
     const preset =
       data.modality === 'CT'
@@ -3481,7 +3486,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       initialStatus === 'acquired' || initialStatus === 'reported' || initialStatus === 'verified';
 
     const newOrder: RadiologyOrder = {
-      id: `ro-${Date.now()}`,
+      id: `ro-${orderTimestamp}-${uniqueSuffix}`,
       tenantId: currentTenant.id,
       branchId: data.branchId || currentTenant.activeBranchId,
       accessionNumber: accNumber,
