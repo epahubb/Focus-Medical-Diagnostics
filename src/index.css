@@ -371,11 +371,11 @@ html.dark .tc-portal .tc-stage {
   .report-fit-frame {
     width: 100% !important;
     max-width: none !important;
+    overflow: hidden !important;
   }
   .report-fit-content {
-    width: 100% !important;
     max-width: none !important;
-    transform-origin: top center;
+    transform-origin: top left !important;
     overflow: visible !important;
   }
   #printable-area table {

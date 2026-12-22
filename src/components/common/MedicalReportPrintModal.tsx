@@ -146,9 +146,14 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     const availableHeightPx = ((297 - topMarginMm - bottomMarginMm) * 96) / 25.4 - 4;
     const scale = Math.min(1, availableHeightPx / naturalHeight);
     if (scale < 0.995) {
+      // Widen the layout by 1/scale, then scale from the top-left so the
+      // printed content still fills the full page width and centered headings
+      // remain exactly centered instead of being pushed into the middle.
+      el.style.setProperty('width', `${100 / scale}%`);
+      const widenedHeight = el.scrollHeight || naturalHeight;
       el.style.setProperty('transform', `scale(${scale})`);
-      el.style.setProperty('transform-origin', 'top center');
-      if (frame) frame.style.setProperty('height', `${Math.ceil(naturalHeight * scale)}px`);
+      el.style.setProperty('transform-origin', 'top left');
+      if (frame) frame.style.setProperty('height', `${Math.ceil(widenedHeight * scale)}px`);
     }
   }, [type, includeLetterhead]);
 
@@ -475,7 +480,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               includeLetterhead ? 'sm:py-[10mm]' : 'sm:pb-[29mm] sm:pt-[43mm]'
             }`}
           >
-            <div ref={reportFrameRef} className="report-fit-frame w-full">
+            <div ref={reportFrameRef} className="report-fit-frame w-full overflow-hidden">
             <div ref={reportContentRef} className="report-fit-content w-full">
             {/* Professional facility letterhead */}
             {includeLetterhead && (
