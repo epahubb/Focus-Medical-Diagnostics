@@ -123,11 +123,9 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
   const reportContentRef = useRef<HTMLDivElement | null>(null);
 
   /**
-   * Keep every report on one A4 page. The content column already matches the
-   * printable A4 width (210mm sheet minus 11mm side margins). When a long
-   * narrative would overflow the printable height, progressively scale the
-   * report down slightly from the top centre so centered headings stay
-   * perfectly centered, then shrink the outer frame to the scaled height.
+   * Automatic scaling is disabled. Radiology and laboratory reports now print
+   * at their true font sizes; long reports flow naturally onto additional A4
+   * pages instead of shrinking the body text.
    */
   const fitReportToOnePage = useCallback(() => {
     const el = reportContentRef.current;
@@ -138,25 +136,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     el.style.removeProperty('transform');
     el.style.removeProperty('transform-origin');
     if (frame) frame.style.removeProperty('height');
-    // Laboratory reports may span two A4 pages so results remain legible.
-    if (type === 'lab') return;
-    const naturalHeight = el.scrollHeight;
-    if (!naturalHeight) return;
-    const topMarginMm = includeLetterhead ? 10 : 43;
-    const bottomMarginMm = includeLetterhead ? 10 : 29;
-    const availableHeightPx = ((297 - topMarginMm - bottomMarginMm) * 96) / 25.4 - 4;
-    const scale = Math.min(1, availableHeightPx / naturalHeight);
-    if (scale < 0.995) {
-      // Widen the layout by 1/scale, then scale from the top-left so the
-      // printed content still fills the full page width and centered headings
-      // remain exactly centered instead of being pushed into the middle.
-      el.style.setProperty('width', `${100 / scale}%`);
-      const widenedHeight = el.scrollHeight || naturalHeight;
-      el.style.setProperty('transform', `scale(${scale})`);
-      el.style.setProperty('transform-origin', 'top left');
-      if (frame) frame.style.setProperty('height', `${Math.ceil(widenedHeight * scale)}px`);
-    }
-  }, [type, includeLetterhead]);
+  }, []);
 
   const staffPool = useMemo(
     () => (availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser]),
@@ -484,7 +464,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               includeLetterhead ? 'sm:py-[10mm]' : 'sm:pb-[29mm] sm:pt-[43mm]'
             }`}
           >
-            <div ref={reportFrameRef} className="report-fit-frame w-full overflow-hidden">
+            <div ref={reportFrameRef} className="report-fit-frame w-full">
             <div ref={reportContentRef} className="report-fit-content w-full">
             {/* Professional facility letterhead */}
             {includeLetterhead && (

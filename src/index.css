@@ -371,7 +371,7 @@ html.dark .tc-portal .tc-stage {
   .report-fit-frame {
     width: 100% !important;
     max-width: none !important;
-    overflow: hidden !important;
+    overflow: visible !important;
   }
   .report-fit-content {
     max-width: none !important;
