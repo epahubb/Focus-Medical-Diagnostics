@@ -530,8 +530,6 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                     label="Patient name"
                     value={`${patient.firstName} ${patient.lastName}`}
                   />
-                  <InfoCell label="Patient ID" value={patient.publicId || '-'} mono />
-                  <InfoCell label="Medical record no." value={patient.mrn} mono />
                   <InfoCell
                     label="Age / sex"
                     value={`${patient.age} yrs / ${patient.gender}`}

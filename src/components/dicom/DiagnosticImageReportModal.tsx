@@ -317,8 +317,6 @@ const DiagnosticImageReportModalLegacy: React.FC<DiagnosticImageReportModalProps
 
   <div class="meta">
     <div class="cell"><div class="label">Patient name</div><div class="value">${patName}</div></div>
-    <div class="cell"><div class="label">Patient ID</div><div class="value">${patient?.publicId || '-'}</div></div>
-    <div class="cell"><div class="label">Medical record no.</div><div class="value">${patient?.mrn || '-'}</div></div>
     <div class="cell"><div class="label">Age / sex</div><div class="value">${patient?.age ?? '-'} yrs / ${patient?.gender || '-'}</div></div>
     <div class="cell"><div class="label">Referred by</div><div class="value">${order.referringDoctor || '-'}</div></div>
   </div>
