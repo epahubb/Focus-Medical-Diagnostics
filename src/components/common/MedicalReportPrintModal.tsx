@@ -198,12 +198,12 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
   const signatory: Signatory = useMemo(() => {
     if (type === 'lab') {
-      const hint = labOrder?.verifiedBy || 'Consultant Pathologist';
+      const hint = labOrder?.verifiedBy || 'Medical Lab Scientist';
       const profile = resolveStaffProfile(hint, staffPool, tenant.id, ['lab_scientist', 'org_admin']);
       return {
-        roleLabel: 'Reporting Pathologist / Laboratory Physician',
+        roleLabel: 'Medical Lab Scientist',
         fullName: labOrder?.verifiedBy || profile.name,
-        designation: profile.designation || 'Consultant Pathologist',
+        designation: profile.designation || 'Medical Lab Scientist',
         licenseNumber: labOrder?.verifiedByLicense || profile.licenseNumber,
         signatureDataUrl: labOrder?.verifiedBySignature || profile.signatureDataUrl,
         timestamp: labOrder?.verifiedAt
