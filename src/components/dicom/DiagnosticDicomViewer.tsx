@@ -52,6 +52,7 @@ import dicomParser from 'dicom-parser';
 import { unzipSync } from 'fflate';
 import { RichTextEditor } from '../common/RichTextEditor';
 import { RichText } from '../common/RichText';
+import { DicomViewerBlockedNotice } from '../common/DicomViewerBlockedNotice';
 import {
   appendTextToRichText,
   hasNarrativeContent,
@@ -443,7 +444,7 @@ const SeriesThumbnail: React.FC<{ imageId?: string; label: string }> = ({ imageI
   );
 };
 
-export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = ({
+const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
   order,
   patientName,
   patientMrn,
@@ -3789,3 +3790,10 @@ export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = ({
     </div>
   );
 };
+
+/**
+ * The DICOM viewer is closed while storage is low.
+ */
+export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = () => (
+  <DicomViewerBlockedNotice />
+);

@@ -36,6 +36,8 @@ import {
 } from '../../utils/cardiology';
 import { ReportVerificationModal } from '../common/ReportVerificationModal';
 import { MedicalReportPrintModal } from '../common/MedicalReportPrintModal';
+import { DicomViewerBlockedNotice } from '../common/DicomViewerBlockedNotice';
+import { buildReportDownloadName } from '../../utils/reportDownloadName';
 import { ExternalDocumentPreview } from '../common/ExternalDocumentPreview';
 import {
   buildReportVerificationUrl,
@@ -54,7 +56,7 @@ interface DiagnosticImageReportModalProps {
   embedded?: boolean;
 }
 
-export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProps> = ({
+const DiagnosticImageReportModalLegacy: React.FC<DiagnosticImageReportModalProps> = ({
   order,
   patient,
   tenant,
@@ -386,7 +388,7 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${isCardiologyReport ? 'CardiologyReport' : 'RadiologyReport'}-${order.accessionNumber}${withLetterhead ? '' : '-plain'}.html`;
+    a.download = `${buildReportDownloadName(patName, order.accessionNumber)}.html`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -888,3 +890,10 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
     </>
   );
 };
+
+/**
+ * The interactive DICOM/image viewer is closed while storage is low.
+ */
+export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProps> = (props) => (
+  <DicomViewerBlockedNotice embedded={props.embedded} onClose={props.onClose} />
+);

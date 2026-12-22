@@ -23,6 +23,7 @@ const DiagnosticDicomViewer = React.lazy(() =>
   import('../../dicom/DiagnosticDicomViewer').then((m) => ({ default: m.DiagnosticDicomViewer }))
 );
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { DicomViewerBlockedNotice } from '../../common/DicomViewerBlockedNotice';
 import { ReportingCommissionsView } from '../../compensation/ReportingCommissionsView';
 import { CardiologyStudyTools } from './CardiologyStudyTools';
 import type { CardiologyStudyData } from '../../../types';
@@ -285,147 +286,9 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
   }
 
   if (menu === 'rad_viewer') {
-    const activePatient = selectedOrder ? patients.find((p) => p.id === selectedOrder.patientId) : undefined;
-    const canViewSelectedDicom = selectedOrder ? isStudyAssignedToClinician(selectedOrder, activeUser) : false;
-
     return (
       <div className="space-y-3">
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0D1218] p-3.5 text-slate-200 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-3 flex-wrap">
-            <span className="text-xs font-bold text-slate-300">Active Study:</span>
-            <select
-              value={selectedOrder?.id || ''}
-              onChange={(e) => setSelectedViewerOrderId(e.target.value)}
-              className="max-w-md rounded-xl border border-slate-700 bg-[#0A0F14] px-3 py-1.5 text-xs font-semibold text-slate-100"
-            >
-              {accessibleOrders.map((o) => {
-                const pat = patients.find((p) => p.id === o.patientId);
-                const assigned = isStudyAssignedToClinician(o, activeUser);
-                return (
-                  <option key={o.id} value={o.id}>
-                    {assigned ? 'Assigned: ' : ''}
-                    {o.accessionNumber} | {o.modality} | {pat ? `${pat.firstName} ${pat.lastName}` : 'Patient'} - {o.examName}
-                  </option>
-                );
-              })}
-            </select>
-          </div>
-          <div className="flex items-center gap-2 text-xs flex-wrap">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/40 bg-teal-500/10 px-2.5 py-1 text-[11px] font-bold text-teal-200">
-              <span className="h-1.5 w-1.5 rounded-full bg-teal-400" />
-              Diagnostic DICOM
-            </span>
-            <span className="text-slate-400">
-              Status: <strong className="text-slate-200 capitalize">{selectedOrder?.status.replace('_', ' ')}</strong>
-            </span>
-            {selectedOrder && canViewSelectedDicom && (
-              <button
-                onClick={() => setActiveMenu('rad_reporting')}
-                className="px-3.5 py-1.5 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
-              >
-                <FileText className="w-3.5 h-3.5" /> Report This Study
-              </button>
-            )}
-          </div>
-        </div>
-
-        {selectedOrder ? (
-          canViewSelectedDicom ? (
-              <React.Suspense
-                fallback={
-                  <div className="rounded-2xl border border-slate-800 bg-[#0B0F12] min-h-[480px] flex items-center justify-center text-sm text-slate-300">
-                    Loading DICOM engine...
-                  </div>
-                }
-              >
-                <DiagnosticDicomViewer
-                  order={selectedOrder}
-                  patientName={
-                    activePatient
-                      ? `${activePatient.firstName} ${activePatient.lastName}`.trim()
-                      : undefined
-                  }
-                  patientMrn={activePatient?.mrn}
-                  patientDob={activePatient?.dateOfBirth}
-                  patientSex={activePatient?.gender}
-                  priorStudies={tenantOrders
-                    .filter(
-                      (order) =>
-                        order.id !== selectedOrder.id &&
-                        order.patientId === selectedOrder.patientId &&
-                        Boolean(order.studyInstanceUid)
-                    )
-                    .sort(
-                      (a, b) =>
-                        new Date(b.scheduledDate).getTime() - new Date(a.scheduledDate).getTime()
-                    )
-                    .map((order) => ({
-                      id: order.id,
-                      accessionNumber: order.accessionNumber,
-                      studyDate: new Date(order.scheduledDate).toLocaleDateString(),
-                      modality: order.modality,
-                      description: order.examName,
-                      studyInstanceUid: order.studyInstanceUid
-                    }))}
-                  onSendToReport={(summary) => appendMeasurementsToReport(selectedOrder.id, summary)}
-                  onSaveDraftReport={(findings, impression, recommendations, meta) =>
-                    saveDraftReport(
-                      selectedOrder.id,
-                      findings,
-                      impression,
-                      recommendations || '',
-                      false,
-                      meta
-                    )
-                  }
-                  onSaveMeasurement={(measurement) =>
-                    saveDicomMeasurement(selectedOrder.id, measurement)
-                  }
-                  onDeleteMeasurement={(measurementId) =>
-                    deleteDicomMeasurement(selectedOrder.id, measurementId)
-                  }
-                  onOpenFullReport={() => setActiveMenu('rad_reporting')}
-                />
-              </React.Suspense>
-          ) : (
-            <div className="bg-white rounded-2xl border border-amber-200 p-8 sm:p-10 text-center space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 mx-auto flex items-center justify-center">
-                <Lock className="w-6 h-6" />
-              </div>
-              <div className="space-y-1.5 max-w-lg mx-auto">
-                <h2 className="text-base font-bold text-slate-900">
-                  DICOM Viewer Restricted to Assigned Clinician
-                </h2>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Study <strong className="font-mono">{selectedOrder.accessionNumber}</strong> ({selectedOrder.examName}) is assigned to{' '}
-                  <strong>{selectedOrder.assignedRadiologist || 'Unassigned'}</strong>. Only the assigned clinician can open its interactive DICOM workstation and interpret this study.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                {myAssignedOrders.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedViewerOrderId(myAssignedOrders[0].id)}
-                    className="px-4 py-2 rounded-xl bg-[#2589FF] hover:bg-blue-600 text-white text-xs font-bold"
-                  >
-                    Open My Assigned Study ({myAssignedOrders[0].accessionNumber})
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setActiveMenu('rad_worklist')}
-                  className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold"
-                >
-                  Return to Reading Worklist
-                </button>
-              </div>
-            </div>
-          )
-        ) : (
-          <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs text-slate-500">
-            No imaging studies available to view.
-          </div>
-        )}
+        <DicomViewerBlockedNotice />
       </div>
     );
   }
