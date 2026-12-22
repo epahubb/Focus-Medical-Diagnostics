@@ -348,20 +348,6 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     }, 120);
   };
 
-  const encounterCells: Array<{ label: string; value: React.ReactNode; mono?: boolean }> = [];
-  if (type === 'lab' && labOrder) {
-    encounterCells.push(
-      { label: 'Specimen type', value: labOrder.specimenType },
-      {
-        label: 'Collected on',
-        value: labOrder.collectedAt
-          ? new Date(labOrder.collectedAt).toLocaleString()
-          : 'Not recorded'
-      },
-      { label: 'Specimen / barcode', value: labOrder.sampleBarcode, mono: true }
-    );
-  }
-
   return createPortal(
     <>
       {!includeLetterhead && (
@@ -551,19 +537,6 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                     value={`${patient.age} yrs / ${patient.gender}`}
                   />
                   <InfoCell label="Referred by" value={referringClinician} />
-                </div>
-              </section>
-            )}
-
-            {encounterCells.length > 0 && (
-              <section className="mt-2.5 break-inside-avoid border border-slate-300">
-                <div className="border-b border-slate-200 bg-slate-50 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                  Specimen details
-                </div>
-                <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 sm:grid-cols-3">
-                  {encounterCells.map((cell) => (
-                    <InfoCell key={cell.label} label={cell.label} value={cell.value} mono={cell.mono} />
-                  ))}
                 </div>
               </section>
             )}
