@@ -510,7 +510,7 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
                         {pat ? `${pat.firstName} ${pat.lastName}` : 'Unknown'}
                       </div>
                       <div className="text-[11px] font-mono text-slate-400">
-                        ID {pat?.publicId || '—'} · {pat?.mrn}
+                        {pat?.mrn || '-'}
                       </div>
                     </td>
                     <td className="py-3 px-4">

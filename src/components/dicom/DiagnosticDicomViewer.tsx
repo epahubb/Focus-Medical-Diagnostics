@@ -2494,8 +2494,7 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
               <div className="space-y-1 px-3 py-2 text-[11px]">
                 {[
                   ['Patient', patientLabel],
-                  ['Patient ID', patientIdLabel],
-                  ['DOB / Sex', [patientDob || '—', patientSex || '—'].join(' / ')],
+                  ['DOB / Sex', [patientDob || '-', patientSex || '-'].join(' / ')],
                   ['Study date', dateLabel],
                   ['Modality', activeMeta?.modality || order.modality],
                   ['Priority', order.priority.toUpperCase()]
@@ -3551,7 +3550,7 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
               <div>
                 <h3 className="text-sm font-bold">PACS Study Retrieval</h3>
                 <p className="text-[10px] text-slate-500">
-                  Search by patient, patient ID, accession number, date range, modality or description.
+                  Search by patient, MRN, accession number, date range, modality or description.
                   Only studies owned by this facility are returned.
                 </p>
               </div>
@@ -3575,7 +3574,7 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
                 />
               </label>
               <label className="block text-[10px]">
-                <span className="mb-1 block font-semibold text-slate-400">Patient ID / MRN</span>
+                <span className="mb-1 block font-semibold text-slate-400">MRN</span>
                 <input
                   value={pacsPatientIdQuery}
                   onChange={(event) => setPacsPatientIdQuery(event.target.value)}

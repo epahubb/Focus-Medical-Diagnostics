@@ -8553,7 +8553,7 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
       role: authz.user.designation || authz.user.role,
       module: 'Patient Registry',
       action: 'Deleted Patient Record',
-      details: `Deleted patient ${patient.firstName} ${patient.lastName} (${patient.mrn}, ID ${patient.publicId || '�'}) and their portal account${
+      details: `Deleted patient ${patient.firstName} ${patient.lastName} (${patient.mrn}) and their portal account${
         linkedTotal > 0
           ? ` together with ${linkedTotal} linked record${linkedTotal === 1 ? '' : 's'} (${linkedRecords
               .map((record) => `${record.count} ${record.label}`)

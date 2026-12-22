@@ -32,11 +32,11 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: NotificationTemplates = {
     channels: ALL_CHANNELS,
     emailSubject: 'Your {{facilityName}} patient portal is ready',
     emailBody:
-      'Hello {{recipientName}},\n\nYour patient portal has been created at {{facilityName}}.\n\nPatient ID: {{publicId}}\nLogin: {{email}}\nTemporary password: {{password}}\nPortal: {{portalUrl}}\n\nPlease sign in and change your password.\n\n{{facilityName}}',
+      'Hello {{recipientName}},\n\nYour patient portal has been created at {{facilityName}}.\n\nLogin: {{email}}\nTemporary password: {{password}}\nPortal: {{portalUrl}}\n\nPlease sign in and change your password.\n\n{{facilityName}}',
     smsBody:
-      '{{facilityName}}: Patient portal ready. ID {{publicId}}. Login {{email}}. Password {{password}}. Open {{portalUrl}}',
+      '{{facilityName}}: Patient portal ready. Login {{email}}. Password {{password}}. Open {{portalUrl}}',
     whatsappBody:
-      'Hello {{recipientName}}, your {{facilityName}} patient portal is ready. Patient ID: {{publicId}}. Login: {{email}}. Temporary password: {{password}}. Open {{portalUrl}}'
+      'Hello {{recipientName}}, your {{facilityName}} patient portal is ready. Login: {{email}}. Temporary password: {{password}}. Open {{portalUrl}}'
   },
   'registration.staff': {
     enabled: true,

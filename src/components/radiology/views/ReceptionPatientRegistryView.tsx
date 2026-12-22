@@ -133,7 +133,6 @@ export const ReceptionPatientRegistryView: React.FC = () => {
         const name = [patient.firstName, patient.middleName, patient.lastName].filter(Boolean).join(' ').toLowerCase();
         return (
           name.includes(term) ||
-          (patient.publicId || '').toLowerCase().includes(term) ||
           patient.mrn.toLowerCase().includes(term) ||
           patient.phone.toLowerCase().includes(term) ||
           (patient.email || '').toLowerCase().includes(term) ||
@@ -335,7 +334,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
         { allowSimilarPhone }
       );
 
-      setSuccess(`Patient registered successfully. Patient ID: ${created.mrn}`);
+      setSuccess(`Patient registered successfully. MRN: ${created.mrn}`);
       setDuplicate(null);
       setDuplicateKind(null);
       setSimilarMatches([]);
@@ -785,7 +784,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, Patient ID, phone or Ghana Card…"
+              placeholder="Search name, MRN, phone or Ghana Card…"
               className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-2 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
             />
           </div>
@@ -834,7 +833,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
                     />
                   </th>
                 )}
-                <th className="px-4 py-3 font-semibold">Patient ID (6-digit)</th>
+                <th className="px-4 py-3 font-semibold">Medical Record No.</th>
                 <th className="px-4 py-3 font-semibold">Patient Name</th>
                 <th className="px-4 py-3 font-semibold">Gender</th>
                 <th className="px-4 py-3 text-right font-semibold">Age</th>
@@ -868,10 +867,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
                       </td>
                     )}
                     <td className="px-4 py-3">
-                      <div className="font-mono font-bold tabular-nums text-slate-900">
-                        {patient.publicId || '—'}
-                      </div>
-                      <div className="font-mono text-[10px] text-slate-400">{patient.mrn}</div>
+                      <div className="font-mono text-[11px] font-semibold text-slate-700">{patient.mrn}</div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-bold text-slate-900">

@@ -3248,7 +3248,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logAudit(
       'Patient Registration',
       'Reception',
-      `Registered new patient ${newPatient.firstName} ${newPatient.lastName} (${newPatient.mrn}, ID ${newPatient.publicId}).`
+      `Registered new patient ${newPatient.firstName} ${newPatient.lastName} (${newPatient.mrn}).`
     );
     return newPatient;
   };

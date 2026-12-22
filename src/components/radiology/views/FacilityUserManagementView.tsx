@@ -287,7 +287,7 @@ export const FacilityUserManagementView: React.FC = () => {
       if (statusFilter !== 'all' && status !== statusFilter) return false;
       if (!term) return true;
       return [
-        user.publicId,
+        ...(user.role === "patient" ? [] : [user.publicId]),
         user.name,
         user.email,
         user.phone,
@@ -885,7 +885,7 @@ export const FacilityUserManagementView: React.FC = () => {
                       </td>
                       <td className="px-4 py-3">
                         <span className="rounded-lg bg-slate-100 px-2 py-1 font-mono text-[11px] font-bold tabular-nums text-slate-700">
-                          {user.publicId || '—'}
+                          {user.role === 'patient' ? '-' : user.publicId || '-'}
                         </span>
                       </td>
                       <td className="px-4 py-3">

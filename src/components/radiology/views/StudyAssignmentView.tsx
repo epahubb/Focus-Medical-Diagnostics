@@ -107,7 +107,6 @@ export const StudyAssignmentView: React.FC<Props> = ({
           order.modality,
           patient?.firstName,
           patient?.lastName,
-          patient?.publicId,
           patient?.mrn,
           order.assignedRadiologist
         ]
@@ -224,8 +223,8 @@ export const StudyAssignmentView: React.FC<Props> = ({
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-800">{order.examName}</div>
                         <div className="text-[10px] text-slate-500">
-                          {patient ? `${patient.firstName} ${patient.lastName}` : 'Patient'} · ID{' '}
-                          {patient?.publicId || '—'} · {patient?.mrn} · {order.modality}
+                          {patient ? `${patient.firstName} ${patient.lastName}` : 'Patient'} ·{' '}
+                          {patient?.mrn || '-'} · {order.modality}
                         </div>
                       </td>
                       <td className="px-4 py-3">
