@@ -37,11 +37,11 @@
     font-size: 14px;
     font-weight: 700;
   }
-  th {
+  th:not(#printable-area *) {
     font-size: 13px !important;
     font-weight: 500 !important;
   }
-  td {
+  td:not(#printable-area *) {
     font-size: 13px !important;
     font-weight: 400 !important;
   }
@@ -301,6 +301,9 @@ html.dark .tc-portal .tc-stage {
 @media print {
   html,
   body {
+    width: 100% !important;
+    max-width: none !important;
+    box-sizing: border-box !important;
     height: auto !important;
     overflow: visible !important;
     background: #ffffff !important;
@@ -316,12 +319,16 @@ html.dark .tc-portal .tc-stage {
   .report-print-root {
     position: static !important;
     display: block !important;
+    width: 100% !important;
+    max-width: none !important;
     overflow: visible !important;
     padding: 0 !important;
+    margin: 0 !important;
     background: none !important;
     backdrop-filter: none !important;
   }
   .report-print-card {
+    width: 100% !important;
     max-width: none !important;
     margin: 0 !important;
     overflow: visible !important;
@@ -335,8 +342,10 @@ html.dark .tc-portal .tc-stage {
   #printable-area {
     position: static !important;
     display: block !important;
-    width: auto !important;
+    width: 100% !important;
+    min-width: 100% !important;
     max-width: none !important;
+    box-sizing: border-box !important;
     margin: 0 !important;
     padding: 0 !important;
     min-height: 0 !important;
@@ -349,16 +358,24 @@ html.dark .tc-portal .tc-stage {
     max-height: none !important;
   }
   .clinical-report-sheet {
-    width: auto !important;
+    width: 100% !important;
+    min-width: 100% !important;
     max-width: none !important;
+    box-sizing: border-box !important;
     min-height: 0 !important;
     height: auto !important;
     max-height: none !important;
     padding: 0 !important;
     overflow: visible !important;
   }
+  .report-fit-frame {
+    width: 100% !important;
+    max-width: none !important;
+  }
   .report-fit-content {
-    transform-origin: top left;
+    width: 100% !important;
+    max-width: none !important;
+    transform-origin: top center;
     overflow: visible !important;
   }
   #printable-area table {

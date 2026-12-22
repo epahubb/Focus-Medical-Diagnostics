@@ -118,19 +118,25 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
   const [showVerifyTool, setShowVerifyTool] = useState(false);
   const [includeLetterhead, setIncludeLetterhead] = useState(true);
   const [downloadingExternal, setDownloadingExternal] = useState(false);
+  const reportFrameRef = useRef<HTMLDivElement | null>(null);
   const reportContentRef = useRef<HTMLDivElement | null>(null);
 
   /**
    * Keep every report on one A4 page. The content column already matches the
    * printable A4 width (210mm sheet minus 11mm side margins). When a long
-   * narrative would overflow the printable height, progressively zoom the
-   * report down slightly rather than letting it spill onto a second page.
+   * narrative would overflow the printable height, progressively scale the
+   * report down slightly from the top centre so centered headings stay
+   * perfectly centered, then shrink the outer frame to the scaled height.
    */
   const fitReportToOnePage = useCallback(() => {
     const el = reportContentRef.current;
+    const frame = reportFrameRef.current;
     if (!el) return;
     el.style.removeProperty('zoom');
     el.style.removeProperty('width');
+    el.style.removeProperty('transform');
+    el.style.removeProperty('transform-origin');
+    if (frame) frame.style.removeProperty('height');
     // Laboratory reports may span two A4 pages so results remain legible.
     if (type === 'lab') return;
     const naturalHeight = el.scrollHeight;
@@ -140,8 +146,9 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     const availableHeightPx = ((297 - topMarginMm - bottomMarginMm) * 96) / 25.4 - 4;
     const scale = Math.min(1, availableHeightPx / naturalHeight);
     if (scale < 0.995) {
-      el.style.setProperty('zoom', String(scale));
-      el.style.setProperty('width', `${100 / scale}%`);
+      el.style.setProperty('transform', `scale(${scale})`);
+      el.style.setProperty('transform-origin', 'top center');
+      if (frame) frame.style.setProperty('height', `${Math.ceil(naturalHeight * scale)}px`);
     }
   }, [type, includeLetterhead]);
 
@@ -468,7 +475,8 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
               includeLetterhead ? 'sm:py-[10mm]' : 'sm:pb-[29mm] sm:pt-[43mm]'
             }`}
           >
-            <div ref={reportContentRef} className="report-fit-content">
+            <div ref={reportFrameRef} className="report-fit-frame w-full">
+            <div ref={reportContentRef} className="report-fit-content w-full">
             {/* Professional facility letterhead */}
             {includeLetterhead && (
             <header className="flex flex-col justify-between gap-3 border-b-2 border-[#0f2744] pb-3 sm:flex-row sm:items-start">
@@ -934,6 +942,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             </div>
             <div className="mt-0.5 text-center text-[7px] font-semibold uppercase tracking-[0.12em] text-slate-400">
               System developed by Epahubb Consult | +233 570 364 383
+            </div>
             </div>
             </div>
           </div>
