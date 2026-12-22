@@ -644,7 +644,6 @@ export const ReportLogsView: React.FC = () => {
                                   <th className="px-2 py-1.5 font-bold">Unit</th>
                                   <th className="px-2 py-1.5 font-bold">Reference</th>
                                   <th className="px-2 py-1.5 font-bold">Flag</th>
-                                  <th className="px-2 py-1.5 font-bold">Remarks</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
@@ -664,9 +663,6 @@ export const ReportLogsView: React.FC = () => {
                                     </td>
                                     <td className="px-2 py-1.5 text-[9px] font-bold uppercase text-slate-600">
                                       {param.flag}
-                                    </td>
-                                    <td className="px-2 py-1.5 text-slate-500">
-                                      {param.notes || '-'}
                                     </td>
                                   </tr>
                                 ))}

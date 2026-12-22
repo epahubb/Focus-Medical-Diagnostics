@@ -639,7 +639,6 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                           <th className="px-2 py-1.5 font-bold">Unit</th>
                           <th className="px-2 py-1.5 font-bold">Reference range</th>
                           <th className="px-2 py-1.5 text-center font-bold">Flag</th>
-                          <th className="px-2 py-1.5 font-bold">Remarks</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -681,7 +680,6 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                                   {param.flag === 'normal' ? 'Normal' : param.flag}
                                 </span>
                               </td>
-                              <td className="px-2 py-1.5 text-slate-500">{param.notes || '-'}</td>
                             </tr>
                           );
                         })}
