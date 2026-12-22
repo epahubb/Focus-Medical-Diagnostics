@@ -135,13 +135,15 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     if (type === 'lab') return;
     const naturalHeight = el.scrollHeight;
     if (!naturalHeight) return;
-    const availableHeightPx = ((297 - 20) * 96) / 25.4 - 4;
+    const topMarginMm = includeLetterhead ? 10 : 43;
+    const bottomMarginMm = includeLetterhead ? 10 : 29;
+    const availableHeightPx = ((297 - topMarginMm - bottomMarginMm) * 96) / 25.4 - 4;
     const scale = Math.min(1, availableHeightPx / naturalHeight);
     if (scale < 0.995) {
       el.style.setProperty('zoom', String(scale));
       el.style.setProperty('width', `${100 / scale}%`);
     }
-  }, [type]);
+  }, [type, includeLetterhead]);
 
   const staffPool = useMemo(
     () => (availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser]),
@@ -366,6 +368,9 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
   return createPortal(
     <>
+      {!includeLetterhead && (
+        <style>{`@page { size: A4 portrait; margin: 43mm 11mm 29mm 11mm; }`}</style>
+      )}
       <div className="report-print-root fixed inset-0 z-[120] flex items-start justify-center overflow-y-auto bg-slate-950/75 p-2 backdrop-blur-sm sm:p-4">
         <div className="report-print-card my-4 w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:my-8">
           <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3 text-white sm:px-6">
@@ -449,8 +454,9 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                   Both download options open your browser&apos;s print dialog - choose{' '}
                   <strong className="text-slate-200">Save as PDF</strong> to keep a signed, printable
                   copy. Use <strong className="text-slate-200">with letterhead</strong> for official
-                  copies and <strong className="text-slate-200">without letterhead</strong> when the
-                  facility header is supplied separately.
+                  copies and <strong className="text-slate-200">without letterhead</strong> to print
+                  the report body inside a pre-printed letterhead (space is reserved below the top
+                  logo and above the footer).
                 </>
               )}
             </span>
@@ -458,7 +464,9 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
           <div
             id="printable-area"
-            className="clinical-report-sheet relative mx-auto flex min-h-[297mm] w-[210mm] max-w-full flex-col bg-white px-5 py-6 text-slate-900 sm:px-[11mm] sm:py-[10mm]"
+            className={`clinical-report-sheet relative mx-auto flex min-h-[297mm] w-[210mm] max-w-full flex-col bg-white px-5 py-6 text-slate-900 sm:px-[11mm] ${
+              includeLetterhead ? 'sm:py-[10mm]' : 'sm:pb-[29mm] sm:pt-[43mm]'
+            }`}
           >
             <div ref={reportContentRef} className="report-fit-content">
             {/* Professional facility letterhead */}
