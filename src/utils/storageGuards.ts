@@ -9,9 +9,76 @@ declare global {
   }
 }
 
+function getAcceptTokens(input: HTMLInputElement): string[] {
+  return (input.accept || '')
+    .toLowerCase()
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function tokenTargetsImageOrDicom(token: string): boolean {
+  return (
+    token.startsWith('image/') ||
+    token === '.dcm' ||
+    token === '.dicom' ||
+    token === 'application/dicom' ||
+    token === '.zip' ||
+    token === 'application/zip'
+  );
+}
+
+function tokenTargetsPdf(token: string): boolean {
+  return token === 'application/pdf' || token === '.pdf';
+}
+
+function inputOnlyAllowsRestrictedFiles(input: HTMLInputElement): boolean {
+  if ((input as HTMLInputElement & { webkitdirectory?: boolean }).webkitdirectory) return true;
+  const tokens = getAcceptTokens(input);
+  if (tokens.length === 0) return false;
+  const hasRestricted = tokens.some(tokenTargetsImageOrDicom);
+  const hasPdf = tokens.some(tokenTargetsPdf);
+  return hasRestricted && !hasPdf;
+}
+
+function fileIsRestricted(file: File, input?: HTMLInputElement | null): boolean {
+  const type = (file.type || '').toLowerCase();
+  const name = (file.name || '').toLowerCase();
+
+  // PDF documents remain uploadable.
+  if (type === 'application/pdf' || name.endsWith('.pdf')) return false;
+
+  // Images are blocked.
+  if (
+    type.startsWith('image/') ||
+    /\.(png|jpe?g|gif|webp|bmp|tiff?|svg|heic|heif|avif)$/i.test(name)
+  ) {
+    return true;
+  }
+
+  // DICOM files are blocked.
+  if (type.includes('dicom') || /\.(dcm|dicom)$/i.test(name)) return true;
+
+  // ZIP batches accepted by the DICOM uploader are blocked as DICOM archives.
+  const tokens = input ? getAcceptTokens(input) : [];
+  const acceptsDicomZip = tokens.some(
+    (token) => token === '.zip' || token === 'application/zip'
+  );
+  if (
+    acceptsDicomZip &&
+    (type === 'application/zip' ||
+      type === 'application/x-zip-compressed' ||
+      name.endsWith('.zip'))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
- * System-wide guard while storage capacity is low: stop every file/image
- * upload attempt before the browser file picker opens and show a warning.
+ * System-wide guard while storage capacity is low: block image and DICOM file
+ * uploads with a warning but continue to allow PDF document uploads.
  */
 export function installImageUploadGuard(): () => void {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
@@ -37,7 +104,8 @@ export function installImageUploadGuard(): () => void {
   };
 
   const blockClick = (event: MouseEvent) => {
-    if (!findFileInput(event.target)) return;
+    const input = findFileInput(event.target);
+    if (!input || !inputOnlyAllowsRestrictedFiles(input)) return;
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
@@ -50,6 +118,8 @@ export function installImageUploadGuard(): () => void {
         ? event.target
         : null;
     if (!input) return;
+    const files = Array.from(input.files || []);
+    if (!files.some((file) => fileIsRestricted(file, input))) return;
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
@@ -58,8 +128,10 @@ export function installImageUploadGuard(): () => void {
   };
 
   const blockDrop = (event: DragEvent) => {
-    const hasFiles = Array.from(event.dataTransfer?.types || []).includes('Files');
-    if (!hasFiles) return;
+    const files = Array.from(event.dataTransfer?.files || []);
+    const hasFilePayload = Array.from(event.dataTransfer?.types || []).includes('Files');
+    if (!hasFilePayload || files.length === 0) return;
+    if (!files.some((file) => fileIsRestricted(file))) return;
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
