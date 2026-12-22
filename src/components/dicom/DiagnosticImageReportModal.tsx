@@ -286,10 +286,10 @@ export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProp
   .meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid #cbd5e1; margin-bottom: 9px; }
   .cell { padding: 4px 6px; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
   .label { font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b; font-weight: 700; }
-  .value { font-size: 13px; font-weight: 600; line-height: 1.35; margin-top: 1px; }
+  .value { font-size: 14px; font-weight: 600; line-height: 1.35; margin-top: 1px; }
   .section { margin-bottom: 7px; }
   .section h3 { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.12em; color: #64748b; margin: 0 0 2px; }
-  .box { font-size: 15px; line-height: 1.55; white-space: pre-line; }
+  .box { font-size: 18px; line-height: 1.45; white-space: pre-line; }
   .footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; border-top: 2px solid #0f2744; padding-top: 8px; margin-top: 10px; }
   .sig { text-align: right; min-width: 220px; }
   .sig-role { font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.14em; color: #64748b; font-weight: 700; }
