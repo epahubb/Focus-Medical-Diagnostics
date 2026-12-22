@@ -98,7 +98,7 @@ const InfoCell: React.FC<{ label: string; value: React.ReactNode; mono?: boolean
 }) => (
   <div className="px-2.5 py-1.5">
     <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-slate-500">{label}</div>
-    <div className={`mt-0.5 text-[12.5px] font-semibold leading-snug text-slate-900 ${mono ? 'font-mono' : ''}`}>
+    <div className={`mt-0.5 text-[13px] font-semibold leading-snug text-slate-900 ${mono ? 'font-mono' : ''}`}>
       {value || '-'}
     </div>
   </div>
@@ -366,7 +366,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
   return createPortal(
     <>
-      <div className="report-print-root fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/75 p-2 backdrop-blur-sm sm:p-4">
+      <div className="report-print-root fixed inset-0 z-[120] flex items-start justify-center overflow-y-auto bg-slate-950/75 p-2 backdrop-blur-sm sm:p-4">
         <div className="report-print-card my-4 w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:my-8">
           <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3 text-white sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
@@ -568,7 +568,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-sky-800">
                   External signed report
                 </div>
-                <p className="mt-1 text-[12px] leading-[1.5] text-slate-800">
+                <p className="mt-1 text-[13px] leading-[1.5] text-slate-800">
                   This radiology report was uploaded as a signed external document by{' '}
                   <strong>{externalReport.uploadedBy}</strong> on{' '}
                   {new Date(externalReport.uploadedAt).toLocaleString()}. The original signed
@@ -599,7 +599,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 </div>
                 <RichText
                   value={clinicalSummary}
-                  className="mt-0.5 text-[13px] leading-[1.5] text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                  className="mt-1 text-[15px] leading-[1.55] text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
                 />
               </section>
             )}
@@ -608,7 +608,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             {type === 'lab' && labOrder && (
               <section className="mt-4 space-y-4">
                 <div className="border-b border-slate-300 pb-1.5">
-                  <h3 className="text-[13px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
+                  <h3 className="text-[14px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
                     Investigation results
                   </h3>
                 </div>
@@ -616,16 +616,16 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 {Object.entries(labOrder.results || {}).map(([testId, paramList], tIdx) => (
                   <div key={testId} className="space-y-1.5">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h4 className="text-[13px] font-bold uppercase tracking-wide text-slate-800">
+                      <h4 className="text-[14px] font-bold uppercase tracking-wide text-slate-800">
                         {labOrder.testNames?.[tIdx] || testId.replace('test-', '').toUpperCase()}
                       </h4>
-                      <span className="text-[10.5px] text-slate-500">
+                      <span className="text-[11px] text-slate-500">
                         Specimen: {labOrder.specimenType || '-'}
                       </span>
                     </div>
-                    <table className="w-full border-collapse text-left text-[13px] leading-[1.5]">
+                    <table className="w-full border-collapse text-left text-[14px] leading-[1.5]">
                       <thead>
-                        <tr className="border-y border-slate-300 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+                        <tr className="border-y border-slate-300 bg-slate-50 text-[10.5px] uppercase tracking-wide text-slate-500">
                           <th className="px-2 py-1.5 font-bold">Parameter</th>
                           <th className="px-2 py-1.5 text-right font-bold">Result</th>
                           <th className="px-2 py-1.5 font-bold">Unit</th>
@@ -660,7 +660,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                               <td className="px-2 py-1.5 font-mono text-slate-600">
                                 {param.normalRangeText || '-'}
                               </td>
-                              <td className="px-2 py-1.5 text-center text-[10px] font-bold uppercase">
+                              <td className="px-2 py-1.5 text-center text-[10.5px] font-bold uppercase">
                                 <span
                                   className={
                                     param.flag === 'normal'
@@ -687,7 +687,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                     <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
                       Pathologist interpretation
                     </div>
-                    <p className="mt-1 whitespace-pre-wrap text-[13px] leading-[1.5] text-slate-800">
+                    <p className="mt-1 whitespace-pre-wrap text-[15px] leading-[1.55] text-slate-800">
                       {labOrder.pathologistNotes}
                     </p>
                   </div>
@@ -697,9 +697,9 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
             {/* Radiology content */}
             {type === 'radiology' && radiologyOrder && !externalReport && (
-              <section className="mt-3 space-y-2.5 text-[13px] leading-[1.5]">
+              <section className="mt-3 space-y-3 text-[15px] leading-[1.55]">
                 <div className="border-b border-slate-300 pb-1">
-                  <h3 className="text-[12px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
+                  <h3 className="text-[14px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
                     Examination findings
                   </h3>
                 </div>
@@ -756,7 +756,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                       <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
                         Cardiac measurements
                       </div>
-                      <div className="mt-0.5 grid grid-cols-2 gap-x-4 gap-y-0.5 text-[11px] leading-snug text-slate-800 sm:grid-cols-3">
+                      <div className="mt-0.5 grid grid-cols-2 gap-x-4 gap-y-0.5 text-[12.5px] leading-snug text-slate-800 sm:grid-cols-3">
                         {Object.entries(radiologyOrder.cardiologyData.measurements)
                           .filter(([, value]) => value)
                           .map(([key, value]) => (
