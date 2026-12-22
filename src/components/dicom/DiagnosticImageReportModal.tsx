@@ -291,7 +291,7 @@ const DiagnosticImageReportModalLegacy: React.FC<DiagnosticImageReportModalProps
   .value { font-size: 14px; font-weight: 600; line-height: 1.35; margin-top: 1px; }
   .section { margin-bottom: 7px; }
   .section h3 { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.12em; color: #64748b; margin: 0 0 2px; }
-  .box { font-size: 18px; line-height: 1.45; white-space: pre-line; }
+  .box { font-size: 16px; line-height: 1.45; white-space: pre-line; }
   .footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; border-top: 2px solid #0f2744; padding-top: 8px; margin-top: 10px; }
   .sig { text-align: right; min-width: 220px; }
   .sig-role { font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.14em; color: #64748b; font-weight: 700; }
