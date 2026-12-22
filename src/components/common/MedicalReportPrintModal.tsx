@@ -671,7 +671,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
             {/* Radiology content */}
             {type === 'radiology' && radiologyOrder && !externalReport && (
-              <section className="mt-3 space-y-2.5 text-[13px] leading-[2]">
+              <section className="mt-3 space-y-2.5 text-[12px] leading-[2]">
                 <div className="border-b border-slate-300 pb-1">
                   <h3 className="text-[15px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
                     Examination findings
