@@ -224,6 +224,7 @@ import {
   listLedgerAccounts,
   postCommissionEarned,
   postCommissionPaid,
+  postCommissionPayoutReversed,
   postCommissionReversed,
   postInvoiceAdjusted,
   postInvoiceCreated,
@@ -271,7 +272,14 @@ apiRouter.use((req, res, next) => {
   next();
 });
 
-const CSRF_EXEMPT_PREFIXES = ['/auth/login', '/auth/register', '/auth/claim-admin', '/public/', '/payments/hubtel/callback'];
+const CSRF_EXEMPT_PREFIXES = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/claim-admin',
+  '/public/',
+  '/payments/hubtel/callback',
+  '/payments/hubtel/payout-callback'
+];
 
 /**
  * Defence in depth: every API route is authenticated unless it is explicitly
@@ -294,6 +302,7 @@ const PUBLIC_API_PREFIXES = [
   '/documents/',
   '/payments/paystack/webhook',
   '/payments/hubtel/callback',
+  '/payments/hubtel/payout-callback',
   '/health',
   '/ready',
   '/system-status',
@@ -339,6 +348,7 @@ const MAINTENANCE_ALLOWED_PREFIXES = [
   '/documents/',
   '/payments/paystack/webhook',
   '/payments/hubtel/callback',
+  '/payments/hubtel/payout-callback',
   '/health',
   '/ready',
   '/system-status',
@@ -13846,7 +13856,8 @@ apiRouter.post('/physician/referrals/:id/commission-payout', async (req: Request
       physicianName: referral.physicianName,
       amount,
       method,
-      paidBy: authUser.name
+      paidBy: authUser.name,
+      payoutId: payout.id
     });
 
     await db.insert(auditLogs).values({
@@ -14145,7 +14156,7 @@ async function hubtelTransferPayout(params: {
       return {
         ok: true,
         pending: code === '0001',
-        reference: json?.Data?.TransactionId || json?.Data?.ClientReference || params.reference,
+        reference: json?.Data?.ClientReference || params.reference,
         message:
           code === '0000'
             ? 'Hubtel payout completed.'
@@ -14169,6 +14180,558 @@ async function hubtelTransferPayout(params: {
   } finally {
     clearTimeout(timer);
   }
+}
+
+type HubtelSendMoneyState = 'paid' | 'failed' | 'pending' | 'not_found' | 'error';
+
+interface HubtelSendMoneyStatusResult {
+  state: HubtelSendMoneyState;
+  httpStatus: number;
+  message?: string;
+  failureReason?: string;
+  transactionId?: string;
+  clientReference?: string;
+}
+
+async function getHubtelSendMoneyStatus(params: {
+  apiId: string;
+  apiKey: string;
+  disbursementAccount: string;
+  clientReference?: string;
+  hubtelTransactionId?: string;
+}): Promise<HubtelSendMoneyStatusResult> {
+  const query = params.clientReference
+    ? `clientReference=${encodeURIComponent(params.clientReference)}`
+    : `hubtelTransactionId=${encodeURIComponent(params.hubtelTransactionId || '')}`;
+  const url = `https://smrsc.hubtel.com/api/merchants/${encodeURIComponent(
+    params.disbursementAccount
+  )}/transactions/status?${query}`;
+  const auth = Buffer.from(`${params.apiId}:${params.apiKey}`).toString('base64');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        Accept: 'application/json',
+        'User-Agent': HUBTEL_USER_AGENT
+      },
+      signal: controller.signal
+    });
+    const json = (await res.json().catch(() => null)) as
+      | {
+          ResponseCode?: string;
+          responseCode?: string;
+          Message?: string;
+          message?: string;
+          Data?: unknown;
+          data?: unknown;
+        }
+      | null;
+    const responseCode = String(json?.ResponseCode ?? json?.responseCode ?? '').trim();
+    const data = json?.Data ?? json?.data;
+    const message =
+      typeof data === 'string'
+        ? data
+        : String(json?.Message ?? json?.message ?? '').trim();
+    if (!res.ok || /^(error|fail|failed)$/i.test(responseCode) || typeof data === 'string') {
+      if (typeof data === 'string' && /pending|processing|initiated|queued/i.test(data)) {
+        return { state: 'pending', httpStatus: res.status, message };
+      }
+      const notFound = /did not match any records|not found|no record/i.test(message);
+      return {
+        state: notFound ? 'not_found' : 'error',
+        httpStatus: res.status,
+        message: message || `Hubtel Send Money status check returned HTTP ${res.status}.`
+      };
+    }
+    if (!data || typeof data !== 'object') {
+      return {
+        state: 'error',
+        httpStatus: res.status,
+        message: message || 'Hubtel Send Money status check returned an unexpected response.'
+      };
+    }
+    const record = data as Record<string, unknown>;
+    const rawStatus = String(
+      record.transactionStatus ??
+        record.TransactionStatus ??
+        record.status ??
+        record.Status ??
+        record.responseCode ??
+        record.ResponseCode ??
+        ''
+    ).trim();
+    const normalized = rawStatus.toLowerCase();
+    const transactionId = String(
+      record.TransactionId ?? record.transactionId ?? ''
+    ).trim();
+    const clientReference = String(
+      record.ClientReference ?? record.clientReference ?? ''
+    ).trim();
+    if (['success', 'successful', 'paid', 'completed', 'complete'].includes(normalized)) {
+      return { state: 'paid', httpStatus: res.status, transactionId, clientReference };
+    }
+    if (
+      [
+        'failed',
+        'fail',
+        'failure',
+        'unsuccessful',
+        'reversed',
+        'cancelled',
+        'canceled',
+        'declined',
+        'expired'
+      ].includes(normalized)
+    ) {
+      return {
+        state: 'failed',
+        httpStatus: res.status,
+        message: String(record.Description ?? record.description ?? rawStatus),
+        failureReason: String(
+          record.failureReason ??
+            record.FailureReason ??
+            record.Description ??
+            record.description ??
+            rawStatus
+        ),
+        transactionId,
+        clientReference
+      };
+    }
+    if (
+      ['pending', 'processing', 'initiated', 'queued', 'ongoing', 'inprogress'].includes(
+        normalized
+      )
+    ) {
+      return { state: 'pending', httpStatus: res.status, transactionId, clientReference };
+    }
+    return {
+      state: 'error',
+      httpStatus: res.status,
+      message: message || `Hubtel returned an unrecognised payout status: ${rawStatus || 'empty'}.`
+    };
+  } catch (err) {
+    return {
+      state: 'error',
+      httpStatus: 0,
+      message:
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Hubtel did not respond in time.'
+          : 'Hubtel Send Money status check could not be reached.'
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function lookupHubtelSendMoneyStatusForReference(
+  config: { apiId: string; apiKey: string; disbursementAccount: string },
+  reference: string
+): Promise<HubtelSendMoneyStatusResult> {
+  const trimmed = reference.trim();
+  const looksLikeTransactionId =
+    /^[a-f0-9]{16,64}$/i.test(trimmed) &&
+    !/^(STAFFPAY|SALPAY|REFCOM|PAY|HBT)/i.test(trimmed);
+  const attempts: Array<{ clientReference?: string; hubtelTransactionId?: string }> =
+    looksLikeTransactionId
+      ? [{ hubtelTransactionId: trimmed }, { clientReference: trimmed }]
+      : [{ clientReference: trimmed }, { hubtelTransactionId: trimmed }];
+  let last: HubtelSendMoneyStatusResult = {
+    state: 'not_found',
+    httpStatus: 0,
+    message: 'No matching Hubtel payout record was found.'
+  };
+  for (const attempt of attempts) {
+    last = await getHubtelSendMoneyStatus({ ...config, ...attempt });
+    if (last.state !== 'not_found') return last;
+  }
+  return last;
+}
+
+async function applyHubtelPayoutOutcomeByReferences(params: {
+  tenantId?: string;
+  references: string[];
+  outcome: 'paid' | 'failed';
+  reason?: string;
+  actorName: string;
+}): Promise<{ updated: number }> {
+  const refs = Array.from(new Set(params.references.map((ref) => ref.trim()).filter(Boolean)));
+  if (refs.length === 0) return { updated: 0 };
+  const nowIso = new Date().toISOString();
+  const isPaid = params.outcome === 'paid';
+  const [earningRowsRaw, salaryRowsRaw, referralRows] = await Promise.all([
+    adminDb
+      .select()
+      .from(staffEarnings)
+      .where(
+        and(
+          eq(staffEarnings.payoutProvider, 'hubtel'),
+          eq(staffEarnings.payoutStatus, 'pending'),
+          inArray(staffEarnings.payoutReference, refs)
+        )
+      ),
+    adminDb
+      .select()
+      .from(staffSalaryPayments)
+      .where(
+        and(
+          eq(staffSalaryPayments.payoutProvider, 'hubtel'),
+          eq(staffSalaryPayments.payoutStatus, 'pending'),
+          inArray(staffSalaryPayments.payoutReference, refs)
+        )
+      ),
+    params.tenantId
+      ? adminDb
+          .select()
+          .from(physicianReferrals)
+          .where(eq(physicianReferrals.tenantId, params.tenantId))
+      : adminDb.select().from(physicianReferrals)
+  ]);
+
+  const earningRows = earningRowsRaw.filter(
+    (row) => !params.tenantId || row.tenantId === params.tenantId
+  );
+  const salaryRows = salaryRowsRaw.filter(
+    (row) => !params.tenantId || row.tenantId === params.tenantId
+  );
+  const refSet = new Set(refs);
+  const userIds = Array.from(
+    new Set([...earningRows.map((row) => row.userId), ...salaryRows.map((row) => row.userId)])
+  );
+  const staffNames = new Map<string, string>();
+  if (userIds.length > 0) {
+    const userRows = await adminDb
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(inArray(users.id, userIds));
+    userRows.forEach((row) => staffNames.set(row.id, row.name));
+  }
+
+  let updated = 0;
+  const touchedTenants = new Set<string>();
+  for (const earning of earningRows) {
+    if (isPaid) {
+      await adminDb
+        .update(staffEarnings)
+        .set({ status: 'paid', paidAt: nowIso, payoutStatus: 'paid' })
+        .where(eq(staffEarnings.id, earning.id));
+      await postStaffEarningPaid({
+        tenantId: earning.tenantId,
+        earningId: earning.id,
+        staffName: staffNames.get(earning.userId) || earning.userId,
+        amount: Number(earning.amount || 0),
+        method: 'hubtel',
+        paidBy: params.actorName,
+        entryDate: nowIso
+      });
+    } else {
+      await adminDb
+        .update(staffEarnings)
+        .set({ status: 'earned', paidAt: null, payoutStatus: 'failed' })
+        .where(eq(staffEarnings.id, earning.id));
+    }
+    updated += 1;
+    touchedTenants.add(earning.tenantId);
+  }
+
+  for (const payment of salaryRows) {
+    if (isPaid) {
+      await adminDb
+        .update(staffSalaryPayments)
+        .set({ status: 'paid', paidAt: nowIso, payoutStatus: 'paid' })
+        .where(eq(staffSalaryPayments.id, payment.id));
+      await postSalaryPaymentPaid({
+        tenantId: payment.tenantId,
+        salaryPaymentId: payment.id,
+        staffName: staffNames.get(payment.userId) || payment.userId,
+        amount: Number(payment.amount || 0),
+        method: 'hubtel',
+        paidBy: params.actorName,
+        entryDate: nowIso
+      });
+    } else {
+      await adminDb
+        .update(staffSalaryPayments)
+        .set({ status: 'pending', paidAt: null, payoutStatus: 'failed' })
+        .where(eq(staffSalaryPayments.id, payment.id));
+    }
+    updated += 1;
+    touchedTenants.add(payment.tenantId);
+  }
+
+  for (const referral of referralRows) {
+    const existingPayouts = (referral.commissionPayouts as CommissionPayout[] | null) || [];
+    const failedPayouts: CommissionPayout[] = [];
+    let changed = false;
+    const nextPayouts = existingPayouts.map((payout) => {
+      if (
+        payout.method !== 'hubtel' ||
+        payout.status !== 'pending' ||
+        (!refSet.has(String(payout.reference || '').trim()) &&
+          !refSet.has(String(payout.providerReference || '').trim()))
+      ) {
+        return payout;
+      }
+      changed = true;
+      if (isPaid) {
+        return { ...payout, status: 'paid' as const, paidAt: nowIso };
+      }
+      failedPayouts.push(payout);
+      return { ...payout, status: 'failed' as const };
+    });
+    if (!changed) continue;
+    const hasPaidOrPending = nextPayouts.some(
+      (payout) => payout.status === 'paid' || payout.status === 'pending'
+    );
+    await adminDb
+      .update(physicianReferrals)
+      .set({
+        commissionStatus: isPaid || hasPaidOrPending ? 'paid' : 'earned',
+        commissionPayouts: nextPayouts
+      })
+      .where(eq(physicianReferrals.id, referral.id));
+    if (!isPaid) {
+      for (const payout of failedPayouts) {
+        await postCommissionPayoutReversed({
+          tenantId: referral.tenantId,
+          referralId: referral.id,
+          referralNumber: referral.referralNumber,
+          physicianName: referral.physicianName,
+          payoutId: payout.id,
+          amount: Number(payout.amount || 0),
+          method: 'hubtel',
+          createdBy: params.actorName,
+          entryDate: nowIso
+        });
+      }
+    }
+    updated += 1;
+    touchedTenants.add(referral.tenantId);
+  }
+
+  for (const tenantId of touchedTenants) {
+    await adminDb.insert(auditLogs).values({
+      id: `log-hubtel-payout-status-${crypto.randomUUID()}`,
+      tenantId,
+      userName: params.actorName,
+      role: 'System',
+      module: 'Payment Gateway',
+      action: isPaid ? 'Hubtel Payout Confirmed' : 'Hubtel Payout Failed',
+      details: `Hubtel Send Money status check confirmed ${params.outcome} for reference(s): ${refs.join(
+        ', '
+      )}.${params.reason ? ` Reason: ${params.reason}` : ''}`,
+      timestamp: nowIso
+    });
+  }
+  return { updated };
+}
+
+async function reconcilePendingHubtelPayoutsForTenant(
+  tenantId: string,
+  actorName: string,
+  options: {
+    references?: string[];
+    includeStaff?: boolean;
+    includeReferrals?: boolean;
+  } = {}
+): Promise<{
+  configured: boolean;
+  checked: number;
+  paid: number;
+  failed: number;
+  pending: number;
+  notFound: number;
+  errors: string[];
+}> {
+  const includeStaff = options.includeStaff !== false;
+  const includeReferrals = options.includeReferrals !== false;
+  const [tenantRows, earningRows, salaryRows, referralRows] = await Promise.all([
+    adminDb.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1),
+    includeStaff
+      ? adminDb
+          .select()
+          .from(staffEarnings)
+          .where(
+            and(
+              eq(staffEarnings.tenantId, tenantId),
+              eq(staffEarnings.payoutProvider, 'hubtel'),
+              eq(staffEarnings.payoutStatus, 'pending')
+            )
+          )
+      : Promise.resolve([]),
+    includeStaff
+      ? adminDb
+          .select()
+          .from(staffSalaryPayments)
+          .where(
+            and(
+              eq(staffSalaryPayments.tenantId, tenantId),
+              eq(staffSalaryPayments.payoutProvider, 'hubtel'),
+              eq(staffSalaryPayments.payoutStatus, 'pending')
+            )
+          )
+      : Promise.resolve([]),
+    includeReferrals
+      ? adminDb.select().from(physicianReferrals).where(eq(physicianReferrals.tenantId, tenantId))
+      : Promise.resolve([])
+  ]);
+  const tenant = tenantRows[0];
+  const config =
+    tenant?.hubtelEnabled &&
+    tenant.hubtelApiId &&
+    tenant.hubtelApiKey &&
+    tenant.hubtelDisbursementAccount
+      ? {
+          apiId: tenant.hubtelApiId,
+          apiKey: tenant.hubtelApiKey,
+          disbursementAccount: tenant.hubtelDisbursementAccount
+        }
+      : null;
+  if (!config) {
+    return {
+      configured: false,
+      checked: 0,
+      paid: 0,
+      failed: 0,
+      pending: 0,
+      notFound: 0,
+      errors: ['Hubtel payouts are not configured for this facility.']
+    };
+  }
+
+  const allowedRefs = options.references
+    ? new Set(
+        options.references
+          .map((ref) => String(ref || '').trim())
+          .filter(Boolean)
+      )
+    : null;
+  const refs = new Set<string>();
+  const addReference = (raw: unknown) => {
+    const ref = String(raw || '').trim();
+    if (!ref) return;
+    if (allowedRefs && !allowedRefs.has(ref)) return;
+    refs.add(ref);
+  };
+  earningRows.forEach((row) => addReference(row.payoutReference));
+  salaryRows.forEach((row) => addReference(row.payoutReference));
+  referralRows.forEach((referral) => {
+    ((referral.commissionPayouts as CommissionPayout[] | null) || []).forEach((payout) => {
+      if (payout.method !== 'hubtel' || payout.status !== 'pending') return;
+      const candidates = [payout.reference, payout.providerReference]
+        .map((value) => String(value || '').trim())
+        .filter(Boolean);
+      if (candidates.length === 0) return;
+      if (allowedRefs) {
+        const matched = candidates.find((candidate) => allowedRefs.has(candidate));
+        if (matched) refs.add(matched);
+      } else {
+        refs.add(candidates[0]);
+      }
+    });
+  });
+
+  const paidRefs: string[] = [];
+  const failedRefs: string[] = [];
+  const errors: string[] = [];
+  let pending = 0;
+  let notFound = 0;
+  for (const ref of refs) {
+    const result = await lookupHubtelSendMoneyStatusForReference(config, ref);
+    if (result.state === 'paid') {
+      paidRefs.push(ref);
+    } else if (result.state === 'failed') {
+      failedRefs.push(ref);
+      errors.push(`${ref}: ${result.failureReason || result.message || 'payout failed'}`);
+    } else if (result.state === 'pending') {
+      pending += 1;
+    } else if (result.state === 'not_found') {
+      notFound += 1;
+    } else {
+      errors.push(`${ref}: ${result.message || 'status check failed'}`);
+    }
+  }
+
+  const paidResult =
+    paidRefs.length > 0
+      ? await applyHubtelPayoutOutcomeByReferences({
+          tenantId,
+          references: paidRefs,
+          outcome: 'paid',
+          actorName
+        })
+      : { updated: 0 };
+  const failedResult =
+    failedRefs.length > 0
+      ? await applyHubtelPayoutOutcomeByReferences({
+          tenantId,
+          references: failedRefs,
+          outcome: 'failed',
+          reason: errors.join('; '),
+          actorName
+        })
+      : { updated: 0 };
+
+  return {
+    configured: true,
+    checked: refs.size,
+    paid: paidResult.updated,
+    failed: failedResult.updated,
+    pending,
+    notFound,
+    errors
+  };
+}
+
+async function findHubtelPayoutTenantIdsForReferences(references: string[]): Promise<string[]> {
+  const tenantIds = new Set<string>();
+  if (references.length === 0) return [];
+  const [earningRows, salaryRows, referralRows] = await Promise.all([
+    adminDb
+      .select({ tenantId: staffEarnings.tenantId })
+      .from(staffEarnings)
+      .where(
+        and(
+          eq(staffEarnings.payoutProvider, 'hubtel'),
+          eq(staffEarnings.payoutStatus, 'pending'),
+          inArray(staffEarnings.payoutReference, references)
+        )
+      ),
+    adminDb
+      .select({ tenantId: staffSalaryPayments.tenantId })
+      .from(staffSalaryPayments)
+      .where(
+        and(
+          eq(staffSalaryPayments.payoutProvider, 'hubtel'),
+          eq(staffSalaryPayments.payoutStatus, 'pending'),
+          inArray(staffSalaryPayments.payoutReference, references)
+        )
+      ),
+    adminDb
+      .select({
+        tenantId: physicianReferrals.tenantId,
+        commissionPayouts: physicianReferrals.commissionPayouts
+      })
+      .from(physicianReferrals)
+  ]);
+  const refSet = new Set(references);
+  earningRows.forEach((row) => tenantIds.add(row.tenantId));
+  salaryRows.forEach((row) => tenantIds.add(row.tenantId));
+  referralRows.forEach((row) => {
+    const payouts = (row.commissionPayouts as CommissionPayout[] | null) || [];
+    const matches = payouts.some(
+      (payout) =>
+        payout.method === 'hubtel' &&
+        payout.status === 'pending' &&
+        (refSet.has(String(payout.reference || '').trim()) ||
+          refSet.has(String(payout.providerReference || '').trim()))
+    );
+    if (matches) tenantIds.add(row.tenantId);
+  });
+  return Array.from(tenantIds);
 }
 
 /**
@@ -14259,7 +14822,7 @@ async function autoPayoutReferralCommission(
     reference: result.reference,
     paidAt: nowIso,
     paidBy: 'Automatic gateway payout',
-    status: 'paid',
+    status: result.pending ? 'pending' : 'paid',
     providerReference: result.reference
   };
   const payouts = [...((referral.commissionPayouts as CommissionPayout[] | null) || []), payout];
@@ -14275,7 +14838,8 @@ async function autoPayoutReferralCommission(
     amount,
     method: provider,
     paidBy: 'Automatic gateway payout',
-    entryDate: nowIso
+    entryDate: nowIso,
+    payoutId: payout.id
   });
   await db.insert(auditLogs).values({
     id: `log-ref-auto-pay-${crypto.randomUUID()}`,
@@ -14283,8 +14847,12 @@ async function autoPayoutReferralCommission(
     userName: actorName,
     role: 'System',
     module: 'Referral Commissions',
-    action: 'Automatic Commission Payout',
-    details: `${referral.referralNumber}: ${formatCurrency(amount, tenant.currency)} paid to ${physician.name} via ${provider} immediately on invoice creation; reference ${result.reference}.`,
+    action: result.pending
+      ? 'Automatic Commission Payout Submitted'
+      : 'Automatic Commission Payout',
+    details: `${referral.referralNumber}: ${formatCurrency(amount, tenant.currency)} ${
+      result.pending ? 'submitted for payout' : 'paid'
+    } to ${physician.name} via ${provider} immediately on invoice creation; reference ${result.reference}.`,
     timestamp: nowIso
   });
 }
@@ -14623,6 +15191,27 @@ export async function runDueStaffPayoutsForTenant(
 export async function runScheduledStaffPayroll(): Promise<void> {
   const activeTenants = await db.select().from(tenants).where(eq(tenants.status, 'active'));
   for (const tenant of activeTenants) {
+    try {
+      const reconciliation = await reconcilePendingHubtelPayoutsForTenant(
+        tenant.id,
+        'Payroll scheduler'
+      );
+      if (reconciliation.checked > 0) {
+        logEvent('info', 'staff_payroll.hubtel_reconciled', {
+          tenantId: tenant.id,
+          checked: reconciliation.checked,
+          paid: reconciliation.paid,
+          failed: reconciliation.failed,
+          pending: reconciliation.pending,
+          notFound: reconciliation.notFound
+        });
+      }
+    } catch (err) {
+      logEvent('warn', 'staff_payroll.hubtel_reconcile_failed', {
+        tenantId: tenant.id,
+        message: err instanceof Error ? err.message : 'unknown'
+      });
+    }
     await runDueStaffPayoutsForTenant(tenant.id, 'Payroll scheduler', {
       createSalaryPayments: true
     });
@@ -14832,28 +15421,40 @@ function makeHubtelReference(tenantCode?: string): string {
     .toUpperCase()}`;
 }
 
-function extractHubtelClientReference(value: unknown, depth = 0): string {
-  if (depth > 4 || value === null || value === undefined) return '';
-  if (typeof value === 'string') return '';
+function extractHubtelNamedField(
+  value: unknown,
+  fieldNames: string[],
+  depth = 0
+): string {
+  if (depth > 5 || value === null || value === undefined) return '';
+  if (typeof value !== 'object') return '';
   if (Array.isArray(value)) {
     for (const item of value) {
-      const found = extractHubtelClientReference(item, depth + 1);
+      const found = extractHubtelNamedField(item, fieldNames, depth + 1);
       if (found) return found;
     }
     return '';
   }
-  if (typeof value !== 'object') return '';
   const record = value as Record<string, unknown>;
+  const lowered = new Set(fieldNames.map((name) => name.toLowerCase()));
   for (const [key, child] of Object.entries(record)) {
-    if (/^clientreference$/i.test(key) && typeof child === 'string' && child.trim()) {
-      return child.trim().slice(0, 140);
+    if (
+      lowered.has(key.toLowerCase()) &&
+      (typeof child === 'string' || typeof child === 'number') &&
+      String(child).trim()
+    ) {
+      return String(child).trim().slice(0, 240);
     }
   }
   for (const child of Object.values(record)) {
-    const found = extractHubtelClientReference(child, depth + 1);
+    const found = extractHubtelNamedField(child, fieldNames, depth + 1);
     if (found) return found;
   }
   return '';
+}
+
+function extractHubtelClientReference(value: unknown, depth = 0): string {
+  return extractHubtelNamedField(value, ['clientReference'], depth).slice(0, 140);
 }
 
 async function initiateHubtelOnlineCheckout(params: {
@@ -16165,6 +16766,55 @@ apiRouter.post('/payments/hubtel/callback', async (req: Request, res: Response) 
     res.status(200).json({ ok: true });
   } catch (err) {
     logEvent('error', 'hubtel.callback_error', {
+      message: err instanceof Error ? err.message : 'unknown'
+    });
+    res.status(200).json({ ok: true });
+  }
+});
+
+apiRouter.post('/payments/hubtel/payout-callback', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const body = (req.body || {}) as Record<string, unknown>;
+    const clientReference = extractHubtelNamedField(body, [
+      'clientReference',
+      'clientTransactionReference'
+    ]);
+    const transactionId = extractHubtelNamedField(body, [
+      'transactionId',
+      'hubtelTransactionId'
+    ]);
+    const references = Array.from(
+      new Set([clientReference, transactionId].filter(Boolean))
+    );
+    if (references.length === 0) {
+      res.status(200).json({ ok: true, ignored: true });
+      return;
+    }
+
+    // Callbacks are unauthenticated, so never trust their outcome directly.
+    // Use them only to locate the pending payout and verify the authoritative
+    // Send Money Status Check with the facility's configured credentials.
+    const tenantIds = await findHubtelPayoutTenantIdsForReferences(references);
+    let updated = 0;
+    let checked = 0;
+    for (const tenantId of tenantIds) {
+      const summary = await reconcilePendingHubtelPayoutsForTenant(
+        tenantId,
+        'Hubtel Payout Callback',
+        { references }
+      );
+      checked += summary.checked;
+      updated += summary.paid + summary.failed;
+    }
+    logEvent('info', 'hubtel.payout_callback_processed', {
+      tenants: tenantIds.length,
+      checked,
+      updated
+    });
+    res.status(200).json({ ok: true, checked, updated });
+  } catch (err) {
+    logEvent('error', 'hubtel.payout_callback_error', {
       message: err instanceof Error ? err.message : 'unknown'
     });
     res.status(200).json({ ok: true });
@@ -19472,6 +20122,43 @@ apiRouter.post('/staff-compensation/payouts/run-due', async (req: Request, res: 
     res.json({ ok: true, ...summary });
   } catch (err) {
     handleRouteError(res, 'run due staff payouts', err);
+  }
+});
+
+apiRouter.post('/staff-compensation/payouts/reconcile', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const allowedRoles = ['super_admin', 'org_admin'];
+    const hasStaffAccess =
+      allowedRoles.includes(authUser.role) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.earnings.payout')) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.compensation.manage'));
+    const hasReferralAccess =
+      allowedRoles.includes(authUser.role) ||
+      hasStaffAccess ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'referral.manage')) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'finance.payment.record'));
+    if (!hasStaffAccess && !hasReferralAccess) {
+      sendError(res, 403, 'Your role cannot reconcile staff or referral payouts.', 'permission_denied');
+      return;
+    }
+    const summary = await reconcilePendingHubtelPayoutsForTenant(
+      authUser.tenantId,
+      authUser.name,
+      { includeStaff: hasStaffAccess, includeReferrals: hasReferralAccess }
+    );
+    if (!summary.configured) {
+      sendError(res, 400, summary.errors[0] || 'Hubtel payouts are not configured.', 'hubtel_not_configured');
+      return;
+    }
+    res.json({ ok: true, ...summary });
+  } catch (err) {
+    handleRouteError(res, 'reconcile pending Hubtel payouts', err);
   }
 });
 

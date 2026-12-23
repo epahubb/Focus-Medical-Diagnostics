@@ -68,6 +68,17 @@ interface StaffCompensationContextType {
       skipped: number;
     }>
   >;
+  reconcilePayouts: () => Promise<
+    ApiResult<{
+      configured: boolean;
+      checked: number;
+      paid: number;
+      failed: number;
+      pending: number;
+      notFound: number;
+      errors: string[];
+    }>
+  >;
   runSalaryPayroll: () => Promise<ApiResult<{ created: StaffSalaryPayment[]; skipped: number }>>;
   createSalaryAdjustment: (payload: {
     userId: string;
@@ -310,6 +321,24 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
     return { ok: true, data: result.data };
   };
 
+  const reconcilePayouts: StaffCompensationContextType['reconcilePayouts'] = async () => {
+    const result = await request<{
+      ok: boolean;
+      configured: boolean;
+      checked: number;
+      paid: number;
+      failed: number;
+      pending: number;
+      notFound: number;
+      errors: string[];
+    }>('/api/staff-compensation/payouts/reconcile', 'POST', {});
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Pending payout statuses could not be checked.' };
+    }
+    await refresh();
+    return { ok: true, data: result.data };
+  };
+
   const runSalaryPayroll: StaffCompensationContextType['runSalaryPayroll'] = async () => {
     const result = await request<{ ok: boolean; created: StaffSalaryPayment[]; skipped: number }>(
       '/api/staff-compensation/salary/run',
@@ -401,6 +430,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
         payoutEarning,
         confirmPayout,
         runDuePayouts,
+        reconcilePayouts,
         runSalaryPayroll,
         createSalaryAdjustment,
         payoutSalaryPayment,

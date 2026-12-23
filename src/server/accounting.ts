@@ -793,13 +793,14 @@ export async function postCommissionPaid(params: {
   method: string;
   paidBy: string;
   entryDate?: string;
+  payoutId?: string;
 }) {
   if (params.amount <= 0) return null;
   return postJournalEntry({
     tenantId: params.tenantId,
     description: `Referral commission ${params.referralNumber} paid to ${params.physicianName}`,
     sourceType: 'commission_paid',
-    sourceId: params.referralId,
+    sourceId: params.payoutId ? `${params.referralId}:${params.payoutId}` : params.referralId,
     createdBy: params.paidBy,
     entryDate: params.entryDate,
     lines: [
@@ -809,6 +810,36 @@ export async function postCommissionPaid(params: {
         credit: params.amount,
         memo: `Commission paid (${params.method})`
       }
+    ]
+  });
+}
+
+export async function postCommissionPayoutReversed(params: {
+  tenantId: string;
+  referralId: string;
+  referralNumber: string;
+  physicianName: string;
+  payoutId: string;
+  amount: number;
+  method: string;
+  createdBy: string;
+  entryDate?: string;
+}) {
+  if (params.amount <= 0) return null;
+  return postJournalEntry({
+    tenantId: params.tenantId,
+    description: `Referral commission ${params.referralNumber} payout reversed for ${params.physicianName}`,
+    sourceType: 'commission_payout_reversed',
+    sourceId: `${params.referralId}:${params.payoutId}:reversal`,
+    createdBy: params.createdBy,
+    entryDate: params.entryDate,
+    lines: [
+      {
+        accountCode: paymentAccount(params.method),
+        debit: params.amount,
+        memo: 'Failed commission payout reversed'
+      },
+      { accountCode: '2100', credit: params.amount, memo: 'Commission payable restored' }
     ]
   });
 }

@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   Receipt,
+  RefreshCw,
   Trash2,
   TrendingUp,
   UserCheck,
@@ -128,6 +129,7 @@ export const StaffCompensationView: React.FC = () => {
     payoutEarning,
     confirmPayout: confirmGatewayPayout,
     runDuePayouts,
+    reconcilePayouts,
     runSalaryPayroll,
     createSalaryAdjustment,
     payoutSalaryPayment,
@@ -800,6 +802,29 @@ export const StaffCompensationView: React.FC = () => {
     );
   };
 
+  const checkHubtelPayoutStatuses = async () => {
+    setBusy(true);
+    setFormError('');
+    setMessage('');
+    const result = await reconcilePayouts();
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Pending payout statuses could not be checked.');
+      return;
+    }
+    const data = result.data;
+    setMessage(
+      `Checked ${data?.checked || 0} pending Hubtel reference(s): ${
+        data?.paid || 0
+      } confirmed paid, ${data?.failed || 0} failed, ${
+        (data?.pending || 0) + (data?.notFound || 0)
+      } still awaiting confirmation.`
+    );
+    if (data?.errors?.length) {
+      setFormError(data.errors.slice(0, 3).join(' | '));
+    }
+  };
+
   const runSalaryPayrollNow = async () => {
     setBusy(true);
     setFormError('');
@@ -950,14 +975,24 @@ export const StaffCompensationView: React.FC = () => {
             </button>
           )}
           {tab === 'payroll' && canPayout && (
-            <button
-              type="button"
-              onClick={() => void runDueStaffPayouts()}
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
-            >
-              <TrendingUp className="h-3.5 w-3.5" /> Pay due earnings
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => void checkHubtelPayoutStatuses()}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs font-bold text-sky-800 hover:bg-sky-100 disabled:opacity-60"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Check Hubtel statuses
+              </button>
+              <button
+                type="button"
+                onClick={() => void runDueStaffPayouts()}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+              >
+                <TrendingUp className="h-3.5 w-3.5" /> Pay due earnings
+              </button>
+            </>
           )}
           {tab === 'payroll' && canManageProfiles && (
             <button

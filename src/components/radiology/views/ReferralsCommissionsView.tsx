@@ -28,6 +28,7 @@ import {
   useTableSelection
 } from '../../common/TableSelection';
 import { superAdminDelete } from '../../../utils/superAdminDelete';
+import { getAuthToken } from '../../../utils/authTokenStore';
 import { countReferralProcedures, roleCanViewReferredValue } from '../../../utils/referralCommission';
 import { ClinicianCommissionDetailModal } from './ClinicianCommissionDetailModal';
 import type { ClinicianCommissionSummary } from './ClinicianCommissionDetailModal';
@@ -106,6 +107,29 @@ export const ReferralsCommissionsView: React.FC = () => {
 
   const refreshCommissions = async () => {
     setRefreshing(true);
+    try {
+      const token = getAuthToken();
+      const response = await fetch('/api/staff-compensation/payouts/reconcile', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'TeapCare-SPA',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({})
+      });
+      const data = (await response.json().catch(() => null)) as
+        | { paid?: number; failed?: number; checked?: number }
+        | null;
+      if (response.ok && data && (data.paid || data.failed)) {
+        setSuccess(
+          `Hubtel payout status updated: ${data.paid || 0} paid, ${data.failed || 0} failed.`
+        );
+      }
+    } catch {
+      // Payout reconciliation is best-effort; commission data still refreshes.
+    }
     await refreshBootstrap();
     setRefreshing(false);
   };
