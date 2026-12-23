@@ -53,7 +53,7 @@ export const LAB_ROLE_TABS: Array<{ id: LabPortalRole; label: string; shortDesc:
   { id: 'lab_admin', label: 'Laboratory Admin', shortDesc: 'Catalogue, Staff, Equipment & Analytics' },
   { id: 'lab_scientist', label: 'Scientist / Technician', shortDesc: 'Accessioning, Results & Bench Work' },
   { id: 'lab_pathologist', label: 'Supervisor / Pathologist', shortDesc: 'Validation, Critical Alerts & TAT' },
-  { id: 'lab_reception', label: 'Reception & Order Entry', shortDesc: 'Requests, Billing & Sample Tracking' },
+  { id: 'lab_reception', label: 'Reception & Order Entry', shortDesc: 'Requests, Reports, Billing & Tracking' },
   { id: 'lab_patient', label: 'Patient Portal', shortDesc: 'Sample Tracking, Reports & Payments' },
   { id: 'lab_clinician', label: 'Referring Clinician', shortDesc: 'Orders, History Trends & Criticals' }
 ];

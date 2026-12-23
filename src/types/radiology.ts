@@ -90,6 +90,7 @@ export type RadiologyNavMenu =
   | 'rec_invoices'
   | 'rec_website_requests'
   | 'rec_uploaded_reports'
+  | 'rec_lab_reports'
   | 'rec_notifications'
   | 'rec_profile'
   // PACS Administrator: Dashboard, Studies, Storage, Local Server, Archives, Compression, DICOM Devices, System Logs

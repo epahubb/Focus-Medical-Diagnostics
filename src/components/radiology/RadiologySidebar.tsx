@@ -243,6 +243,7 @@ export const RadiologySidebar: React.FC<RadiologySidebarProps> = ({
     'rec_requests',
     'rec_assignment',
     'rec_uploaded_reports',
+    'rec_lab_reports',
     'rad_worklist',
     'rad_history',
     'pacs_studies',

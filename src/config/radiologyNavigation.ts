@@ -18,6 +18,7 @@ import {
   Database,
   FilePlus2,
   FileText,
+  FlaskConical,
   GitBranch,
   Globe,
   HardDrive,
@@ -196,6 +197,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'cash_drawer', label: 'Cash Drawer', icon: Banknote, group: 'Billing' },
     { id: 'rec_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send', group: 'Records' },
     { id: 'rec_uploaded_reports', label: 'Uploaded Reports', icon: FileText, permission: 'patient.view', group: 'Records' },
+    { id: 'rec_lab_reports', label: 'Lab Reports', icon: FlaskConical, permission: 'lab.order.create', group: 'Records' },
     { id: 'rec_notifications', label: 'Notifications', icon: Bell, group: 'Account' },
     { id: 'rec_profile', label: 'My Profile', icon: Users, group: 'Account' }
   ],
@@ -304,6 +306,7 @@ const PERMISSION_MENU_GRANTS: Record<string, CustomMenuGrant[]> = {
   'referral.create': [{ role: 'rad_marketing', menu: 'admin_referrals' }],
   'referral.manage': [{ role: 'rad_marketing', menu: 'admin_referrals' }],
   'radiology.order.create': [{ role: 'rad_reception', menu: 'rec_requests' }],
+  'lab.order.create': [{ role: 'rad_reception', menu: 'rec_lab_reports' }],
   'radiology.catalog.manage': [{ role: 'rad_admin', menu: 'admin_procedures' }],
   'radiology.study.assign': [{ role: 'rad_reception', menu: 'rec_assignment' }],
   'radiology.study.acquire': [

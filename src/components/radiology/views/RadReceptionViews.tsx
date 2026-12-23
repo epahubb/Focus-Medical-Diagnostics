@@ -12,6 +12,7 @@ import { StudyAssignmentView } from './StudyAssignmentView';
 import { UploadedReportsView } from './UploadedReportsView';
 import { RadiologistReportHistory } from './RadiologistReportHistory';
 import { WebsiteCallbackRequestsView } from './WebsiteCallbackRequestsView';
+import { LaboratoryRecordsView } from '../../laboratory/views/LaboratoryRecordsView';
 import { FinanceOperationsViews } from './FinanceOperationsViews';
 import { RadFinanceViews } from './RadFinanceViews';
 import { TableToolbar } from '../../common/TableToolbar';
@@ -317,6 +318,9 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
         description="Download signed reports uploaded by reporting clinicians for your patients."
       />
     );
+  }
+  if (menu === 'rec_lab_reports') {
+    return <LaboratoryRecordsView menu="clin_reports" searchQuery={searchQuery} />;
   }
   if (menu === 'rad_history') {
     return (

@@ -246,6 +246,15 @@ test('laboratory starter catalogue and navigation are coherent', async () => {
   );
 
   assert.ok(LABORATORY_NAVIGATION.lab_reception.some((item) => item.id === 'service_requested'));
+  assert.ok(
+    LABORATORY_NAVIGATION.lab_reception.some((item) => item.id === 'clin_reports'),
+    'receptionists must be able to open released laboratory reports'
+  );
+  const { RADIOLOGY_NAVIGATION } = await import('../src/config/radiologyNavigation.ts');
+  assert.ok(
+    RADIOLOGY_NAVIGATION.rad_reception.some((item) => item.id === 'rec_lab_reports'),
+    'receptionists must also have lab reports in the reception workspace'
+  );
   assert.ok(LABORATORY_NAVIGATION.lab_admin.some((item) => item.id === 'test_catalogue'));
   assert.ok(LABORATORY_NAVIGATION.lab_scientist.some((item) => item.id === 'result_entry'));
   assert.ok(LABORATORY_NAVIGATION.lab_pathologist.some((item) => item.id === 'validation_queue'));

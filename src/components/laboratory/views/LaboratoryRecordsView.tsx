@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Activity, Clock3, FileText, Printer } from 'lucide-react';
+import { Activity, Clock3, FileText } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useLaboratory } from '../../../context/LaboratoryContext';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
@@ -29,6 +29,7 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
   const { specimens, orderMetaMap, criticalAlerts } = useLaboratory();
   const activeUser = authenticatedUser || currentUser;
   const isPatient = activeUser.role === 'patient';
+  const isReceptionist = activeUser.role === 'receptionist';
   const [search, setSearch] = useState(searchQuery);
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
@@ -45,9 +46,12 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
       .filter((order) => order.tenantId === currentTenant.id)
       .filter((order) => {
         if (isPatient) return order.patientId === activeUser.patientId;
+        // Receptionists receive only their desk's patients from the API, so
+        // they can review reports for those patients without a clinician match.
+        if (isReceptionist) return true;
         return order.doctorName.toLowerCase() === activeUser.name.toLowerCase();
       });
-  }, [labOrders, currentTenant.id, isPatient, activeUser.patientId, activeUser.name]);
+  }, [labOrders, currentTenant.id, isPatient, isReceptionist, activeUser.patientId, activeUser.name]);
 
   const records = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -87,7 +91,9 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
     menu === 'clin_pending'
       ? 'Pending Results'
       : menu === 'clin_reports'
-      ? 'Released Reports'
+      ? isReceptionist
+        ? 'Lab Reports'
+        : 'Released Reports'
       : menu === 'pat_requests'
       ? 'My Laboratory Requests'
       : menu === 'pat_tracking'
@@ -98,6 +104,8 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
     ? menu === 'pat_tracking'
       ? 'Follow your specimen through collection, reception and analysis.'
       : 'View your laboratory requests and download signed reports when released.'
+    : isReceptionist
+    ? 'View and print signed laboratory reports for patients in your reception desk.'
     : 'Review laboratory requests you referred and the reports released back to you.';
 
   return (
@@ -118,7 +126,7 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
 
       <TableSummaryCards
         cards={[
-          { label: 'Total requests', value: baseOrders.length, hint: isPatient ? 'Your laboratory history' : 'Referred requests', tone: 'brand' },
+          { label: 'Total requests', value: baseOrders.length, hint: isPatient ? 'Your laboratory history' : isReceptionist ? 'Desk patient requests' : 'Referred requests', tone: 'brand' },
           { label: 'Pending', value: pending.length, hint: 'Not yet released', tone: 'warning' },
           { label: 'Released reports', value: released.length, hint: 'Signed and verified', tone: 'success' },
           { label: 'Critical alerts', value: patientCriticals.length, hint: 'Open safety alerts', tone: patientCriticals.length ? 'danger' : 'neutral' }
@@ -250,8 +258,8 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
                       <td className="px-4 py-3">
                         <div className="flex justify-end">
                           {['verified', 'delivered'].includes(order.status) ? (
-                            <RowAction variant="success" icon={<Printer className="h-3 w-3" />} onClick={() => setPrintOrder(order)}>
-                              Print
+                            <RowAction variant="success" icon={<FileText className="h-3 w-3" />} onClick={() => setPrintOrder(order)}>
+                              View Report
                             </RowAction>
                           ) : (
                             <span className="text-[10px] text-slate-400">Pending</span>
