@@ -14182,6 +14182,73 @@ async function hubtelTransferPayout(params: {
   }
 }
 
+async function getHubtelDisbursementBalance(params: {
+  apiId: string;
+  apiKey: string;
+  disbursementAccount: string;
+}): Promise<{ ok: true; amount: number } | { ok: false; message: string }> {
+  const auth = Buffer.from(`${params.apiId}:${params.apiKey}`).toString('base64');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const res = await fetch(
+      `https://trnf.hubtel.com/api/inter-transfers/prepaid/${encodeURIComponent(
+        params.disbursementAccount
+      )}`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Basic ${auth}`,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'User-Agent': HUBTEL_USER_AGENT
+        },
+        signal: controller.signal
+      }
+    );
+    const json = (await res.json().catch(() => null)) as
+      | {
+          responseCode?: string;
+          ResponseCode?: string;
+          message?: string;
+          Message?: string;
+          data?: { amount?: number | string; Amount?: number | string };
+          Data?: { amount?: number | string; Amount?: number | string };
+        }
+      | null;
+    const code = String(json?.responseCode ?? json?.ResponseCode ?? '').trim();
+    if (!res.ok || code !== '0000') {
+      return {
+        ok: false,
+        message:
+          json?.message ||
+          json?.Message ||
+          `Hubtel balance check returned HTTP ${res.status}.`
+      };
+    }
+    const amount = Number(
+      json?.data?.amount ??
+        json?.data?.Amount ??
+        json?.Data?.amount ??
+        json?.Data?.Amount
+    );
+    if (!Number.isFinite(amount)) {
+      return { ok: false, message: 'Hubtel balance check returned an unexpected response.' };
+    }
+    return { ok: true, amount };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Hubtel balance check timed out.'
+          : 'Hubtel balance could not be checked.'
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 type HubtelSendMoneyState = 'paid' | 'failed' | 'pending' | 'not_found' | 'error';
 
 interface HubtelSendMoneyStatusResult {
@@ -14787,18 +14854,39 @@ async function autoPayoutReferralCommission(
           email: physician.email,
           reference
         })
-      : await hubtelTransferPayout({
-          apiId: tenant.hubtelApiId!,
-          apiKey: tenant.hubtelApiKey!,
-          disbursementAccount: tenant.hubtelDisbursementAccount!,
-          amount,
-          network: physician.payoutNetwork,
-          accountNumber: physician.payoutAccount,
-          recipientName: physician.name,
-          email: physician.email || undefined,
-          reference,
-          callbackUrl: `${config.appUrl || ''}/api/payments/hubtel/payout-callback`
-        });
+      : await (async (): Promise<GatewayPayoutResult> => {
+          const balance = await getHubtelDisbursementBalance({
+            apiId: tenant.hubtelApiId!,
+            apiKey: tenant.hubtelApiKey!,
+            disbursementAccount: tenant.hubtelDisbursementAccount!
+          });
+          if (!balance.ok) {
+            return {
+              ok: false,
+              message: `Hubtel disbursement balance could not be verified: ${balance.message}`
+            };
+          }
+          if (balance.amount + 0.005 < amount) {
+            return {
+              ok: false,
+              message: `Hubtel disbursement balance GHS ${balance.amount.toFixed(
+                2
+              )} is below the GHS ${amount.toFixed(2)} commission payout.`
+            };
+          }
+          return hubtelTransferPayout({
+            apiId: tenant.hubtelApiId!,
+            apiKey: tenant.hubtelApiKey!,
+            disbursementAccount: tenant.hubtelDisbursementAccount!,
+            amount,
+            network: physician.payoutNetwork!,
+            accountNumber: physician.payoutAccount!,
+            recipientName: physician.name,
+            email: physician.email || undefined,
+            reference,
+            callbackUrl: `${config.appUrl || ''}/api/payments/hubtel/payout-callback`
+          });
+        })();
 
   const nowIso = new Date().toISOString();
   if (!result.ok) {
@@ -14808,7 +14896,9 @@ async function autoPayoutReferralCommission(
       userName: 'Commission engine',
       role: 'System',
       module: 'Referral Commissions',
-      action: 'Automatic Commission Payout Failed',
+      action: /disbursement balance/i.test(result.message)
+        ? 'Automatic Commission Payout Deferred'
+        : 'Automatic Commission Payout Failed',
       details: `${referral.referralNumber} � ${physician.name} � ${provider} could not pay ${formatCurrency(amount, tenant.currency)}: ${result.message}. The commission remains earned for manual settlement.`,
       timestamp: nowIso
     });
@@ -14995,6 +15085,7 @@ export async function runDueStaffPayoutsForTenant(
         )
       : false;
 
+  let hubtelBlockedReason: string | null = null;
   const sendPayout = async (params: {
     provider: 'paystack' | 'hubtel';
     amount: number;
@@ -15003,30 +15094,59 @@ export async function runDueStaffPayoutsForTenant(
     recipientName: string;
     email?: string;
     reference: string;
-  }) =>
-    params.provider === 'paystack'
-      ? paystackTransferPayout({
-          secretKey: tenant.paystackSecretKey!,
-          amount: params.amount,
-          currency: tenant.currency || 'GHS',
-          network: params.network,
-          accountNumber: params.account,
-          recipientName: params.recipientName,
-          email: params.email,
-          reference: params.reference
-        })
-      : hubtelTransferPayout({
-          apiId: tenant.hubtelApiId!,
-          apiKey: tenant.hubtelApiKey!,
-          disbursementAccount: tenant.hubtelDisbursementAccount!,
-          amount: params.amount,
-          network: params.network,
-          accountNumber: params.account,
-          recipientName: params.recipientName,
-          email: params.email,
-          reference: params.reference,
-          callbackUrl: `${config.appUrl || ''}/api/payments/hubtel/payout-callback`
-        });
+  }): Promise<GatewayPayoutResult> => {
+    if (params.provider === 'paystack') {
+      return paystackTransferPayout({
+        secretKey: tenant.paystackSecretKey!,
+        amount: params.amount,
+        currency: tenant.currency || 'GHS',
+        network: params.network,
+        accountNumber: params.account,
+        recipientName: params.recipientName,
+        email: params.email,
+        reference: params.reference
+      });
+    }
+    if (hubtelBlockedReason) {
+      return { ok: false, message: hubtelBlockedReason };
+    }
+    const balance = await getHubtelDisbursementBalance({
+      apiId: tenant.hubtelApiId!,
+      apiKey: tenant.hubtelApiKey!,
+      disbursementAccount: tenant.hubtelDisbursementAccount!
+    });
+    if (!balance.ok) {
+      hubtelBlockedReason = `Hubtel disbursement balance could not be verified: ${balance.message}`;
+      logEvent('info', 'staff_payout.hubtel_balance_blocked', {
+        tenantId,
+        reason: hubtelBlockedReason
+      });
+      return { ok: false, message: hubtelBlockedReason };
+    }
+    if (balance.amount + 0.005 < params.amount) {
+      hubtelBlockedReason = `Hubtel disbursement balance GHS ${balance.amount.toFixed(
+        2
+      )} is below the GHS ${params.amount.toFixed(2)} payout.`;
+      logEvent('info', 'staff_payout.hubtel_balance_blocked', {
+        tenantId,
+        balance: balance.amount,
+        requestedAmount: params.amount
+      });
+      return { ok: false, message: hubtelBlockedReason };
+    }
+    return hubtelTransferPayout({
+      apiId: tenant.hubtelApiId!,
+      apiKey: tenant.hubtelApiKey!,
+      disbursementAccount: tenant.hubtelDisbursementAccount!,
+      amount: params.amount,
+      network: params.network,
+      accountNumber: params.account,
+      recipientName: params.recipientName,
+      email: params.email,
+      reference: params.reference,
+      callbackUrl: `${config.appUrl || ''}/api/payments/hubtel/payout-callback`
+    });
+  };
 
   for (const profile of profiles) {
     const staff = staffById.get(profile.userId);
