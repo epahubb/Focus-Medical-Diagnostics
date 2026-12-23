@@ -19,7 +19,9 @@ import { TablePagination } from '../../common/TablePagination';
 import { isCardiacStudy } from '../../../utils/cardiology';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
+import { DateRangeFilter } from '../../common/DateRangeFilter';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import {
   formatElapsed,
   getReportingStatus,
@@ -65,6 +67,8 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
   const [priority, setPriority] = useState('all');
   const [reportStatus, setReportStatus] = useState('all');
   const [radiologist, setRadiologist] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [printOrder, setPrintOrder] = useState<RadiologyOrder | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
@@ -123,6 +127,9 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
     return authorizedOrders.filter((order) => {
       const patient = patients.find((item) => item.id === order.patientId);
       const status = getReportingStatus(order);
+      if (!isWithinDateRange(order.acquiredAt || order.scheduledDate || order.createdAt, dateFrom, dateTo)) {
+        return false;
+      }
       if (modality !== 'all' && order.modality !== modality) return false;
       if (priority !== 'all' && order.priority !== priority) return false;
       if (reportStatus !== 'all' && status !== reportStatus) return false;
@@ -148,7 +155,7 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
         .toLowerCase()
         .includes(term);
     });
-  }, [authorizedOrders, patients, search, modality, priority, reportStatus, radiologist]);
+  }, [authorizedOrders, patients, search, modality, priority, reportStatus, radiologist, dateFrom, dateTo]);
 
   const sorted = useMemo(() => {
     const list = [...filtered];
@@ -245,6 +252,8 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
     setPriority('all');
     setReportStatus('all');
     setRadiologist('all');
+    setDateFrom('');
+    setDateTo('');
     setSortKey(null);
     setPage(1);
   };
@@ -400,6 +409,21 @@ export const RadiologistWorklist: React.FC<RadiologistWorklistProps> = ({
               </option>
             ))}
           </select>
+        </div>
+        <div className="mt-2">
+          <DateRangeFilter
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateFromChange={(value) => {
+              setDateFrom(value);
+              setPage(1);
+            }}
+            onDateToChange={(value) => {
+              setDateTo(value);
+              setPage(1);
+            }}
+            label="Filter interpretation worklist by date"
+          />
         </div>
         <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
           <span>

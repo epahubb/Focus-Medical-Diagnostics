@@ -23,6 +23,8 @@ import { roleHasPermission } from '../../config/rbacCatalog';
 import { CARDIOLOGY_STARTER_RATES } from '../../data/cardiologyCatalogue';
 import { TableSummaryCards } from '../common/TableSummaryCards';
 import { TableToolbar } from '../common/TableToolbar';
+import { DateRangeFilter } from '../common/DateRangeFilter';
+import { isWithinDateRange } from '../../utils/dateRange';
 import { TablePagination, useTablePagination } from '../common/TablePagination';
 import { LeftDrawer } from '../common/LeftDrawer';
 import { RowAction } from '../common/RowAction';
@@ -206,6 +208,8 @@ export const StaffCompensationView: React.FC = () => {
   );
 
   const [search, setSearch] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [tab, setTab] = useState<CompensationTab>('workers');
   const [workerFilter, setWorkerFilter] = useState<WorkerFilter>('all');
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
@@ -293,6 +297,7 @@ export const StaffCompensationView: React.FC = () => {
   const visibleProfiles = useMemo(() => {
     const term = search.trim().toLowerCase();
     return profiles.filter((profile) => {
+      if (!isWithinDateRange(profile.createdAt, dateFrom, dateTo)) return false;
       const issues = profileSetupIssues(profile);
       if (workerFilter === 'active' && (!profile.active || !profileContractActive(profile))) return false;
       if (workerFilter === 'needs_setup' && issues.length === 0) return false;
@@ -303,7 +308,7 @@ export const StaffCompensationView: React.FC = () => {
         .toLowerCase()
         .includes(term);
     });
-  }, [profiles, search, availableUsers, workerFilter, rates, userById]);
+  }, [profiles, search, availableUsers, workerFilter, rates, userById, dateFrom, dateTo]);
 
   const needsSetupCount = profiles.filter(
     (profile) => profile.employmentType === 'contract' && profileSetupIssues(profile).length > 0
@@ -333,23 +338,52 @@ export const StaffCompensationView: React.FC = () => {
           Boolean(order.assignedRadiologistId)
       )
       .filter((order) => !covered.has(`${order.id}::${order.assignedRadiologistId}`))
+      .filter((order) =>
+        isWithinDateRange(order.reportedAt || order.scheduledDate || order.createdAt, dateFrom, dateTo)
+      )
       .sort((a, b) =>
         (b.reportedAt || b.scheduledDate || '').localeCompare(
           a.reportedAt || a.scheduledDate || ''
         )
       )
       .slice(0, 25);
-  }, [assignments, radiologyOrders, currentTenant.id]);
+  }, [assignments, radiologyOrders, currentTenant.id, dateFrom, dateTo]);
 
   const selectedWorker = selectedWorkerId
     ? profiles.find((profile) => profile.userId === selectedWorkerId) || null
     : null;
 
+  const filteredRates = useMemo(
+    () =>
+      rates.filter((rate) =>
+        isWithinDateRange(rate.effectiveFrom || rate.createdAt, dateFrom, dateTo)
+      ),
+    [rates, dateFrom, dateTo]
+  );
+  const filteredAssignments = useMemo(
+    () =>
+      assignments.filter((assignment) =>
+        isWithinDateRange(
+          assignment.completedAt || assignment.assignedAt || assignment.createdAt,
+          dateFrom,
+          dateTo
+        )
+      ),
+    [assignments, dateFrom, dateTo]
+  );
+  const filteredSalaryPayments = useMemo(
+    () =>
+      salaryPayments.filter((payment) =>
+        isWithinDateRange(payment.paidAt || payment.createdAt, dateFrom, dateTo)
+      ),
+    [salaryPayments, dateFrom, dateTo]
+  );
+
   const profilePagination = useTablePagination(visibleProfiles, 10);
-  const ratePagination = useTablePagination(rates, 10);
+  const ratePagination = useTablePagination(filteredRates, 10);
   const rateSelection = useTableSelection(ratePagination.paged);
-  const assignmentPagination = useTablePagination(assignments, 10);
-  const salaryPagination = useTablePagination(salaryPayments, 10);
+  const assignmentPagination = useTablePagination(filteredAssignments, 10);
+  const salaryPagination = useTablePagination(filteredSalaryPayments, 10);
 
   const bulkDeleteRates = async () => {
     const ids = [...rateSelection.selectedIds];
@@ -1099,6 +1133,16 @@ export const StaffCompensationView: React.FC = () => {
         </div>
       )}
 
+      <div className="rounded-2xl border border-slate-200 bg-white p-3">
+        <DateRangeFilter
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          onDateFromChange={setDateFrom}
+          onDateToChange={setDateTo}
+          label="Filter staff compensation tables by date"
+        />
+      </div>
+
       <div className={tab === 'workers' ? '' : 'hidden'}>
         <TableToolbar
           search={search}
@@ -1123,6 +1167,8 @@ export const StaffCompensationView: React.FC = () => {
           onClear={() => {
             setSearch('');
             setWorkerFilter('all');
+            setDateFrom('');
+            setDateTo('');
           }}
         />
       </div>
@@ -1239,7 +1285,7 @@ export const StaffCompensationView: React.FC = () => {
               Procedure-specific rates take priority over the profile fallback fee.
             </p>
           </div>
-          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{rates.length} rate(s)</span>
+          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{filteredRates.length} rate(s)</span>
         </div>
         {canDelete && rateSelection.selectedCount > 0 && (
           <div className="border-b border-slate-100 p-3">
@@ -1319,7 +1365,7 @@ export const StaffCompensationView: React.FC = () => {
                   </td>
                 </tr>
               ))}
-              {rates.length === 0 && (
+              {filteredRates.length === 0 && (
                 <tr><td colSpan={canDelete ? 8 : 7} className="px-4 py-10 text-center text-xs text-slate-400">No procedure rates configured.</td></tr>
               )}
             </tbody>
@@ -1328,7 +1374,7 @@ export const StaffCompensationView: React.FC = () => {
         <TablePagination
           page={ratePagination.page}
           pageSize={ratePagination.pageSize}
-          total={rates.length}
+          total={filteredRates.length}
           onPageChange={ratePagination.setPage}
           onPageSizeChange={ratePagination.setPageSize}
         />
@@ -1402,7 +1448,7 @@ export const StaffCompensationView: React.FC = () => {
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <BadgeCheck className="h-4 w-4 text-indigo-600" /> Procedure assignments &amp; earnings
           </h3>
-          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{assignments.length} assignment(s)</span>
+          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{filteredAssignments.length} assignment(s)</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1100px] text-left text-xs">
@@ -1474,7 +1520,7 @@ export const StaffCompensationView: React.FC = () => {
                   </tr>
                 );
               })}
-              {assignments.length === 0 && (
+              {filteredAssignments.length === 0 && (
                 <tr><td colSpan={8} className="px-4 py-10 text-center text-xs text-slate-400">No procedures assigned yet.</td></tr>
               )}
             </tbody>
@@ -1483,7 +1529,7 @@ export const StaffCompensationView: React.FC = () => {
         <TablePagination
           page={assignmentPagination.page}
           pageSize={assignmentPagination.pageSize}
-          total={assignments.length}
+          total={filteredAssignments.length}
           onPageChange={assignmentPagination.setPage}
           onPageSizeChange={assignmentPagination.setPageSize}
         />
@@ -1495,7 +1541,7 @@ export const StaffCompensationView: React.FC = () => {
             <Receipt className="h-4 w-4 text-sky-700" /> Salary payments &amp; adjustments
           </h3>
           <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
-            {salaryPayments.length} payment(s)
+            {filteredSalaryPayments.length} payment(s)
           </span>
         </div>
         <div className="overflow-x-auto">
@@ -1587,10 +1633,10 @@ export const StaffCompensationView: React.FC = () => {
                   </td>
                 </tr>
               ))}
-              {salaryPayments.length === 0 && (
+              {filteredSalaryPayments.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-xs text-slate-400">
-                    No salary payments yet. Run salary payroll or add an adjustment.
+                    No salary payments match the current filters.
                   </td>
                 </tr>
               )}
@@ -1600,7 +1646,7 @@ export const StaffCompensationView: React.FC = () => {
         <TablePagination
           page={salaryPagination.page}
           pageSize={salaryPagination.pageSize}
-          total={salaryPayments.length}
+          total={filteredSalaryPayments.length}
           onPageChange={salaryPagination.setPage}
           onPageSizeChange={salaryPagination.setPageSize}
         />

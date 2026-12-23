@@ -5,6 +5,8 @@ import { downloadPrivateDocument } from '../../../utils/documentDownload';
 import { ExternalDocumentPreview } from '../../common/ExternalDocumentPreview';
 import { RightDrawer } from '../../common/RightDrawer';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
+import { DateRangeFilter } from '../../common/DateRangeFilter';
+import { isWithinDateRange } from '../../../utils/dateRange';
 
 interface Props {
   title?: string;
@@ -21,6 +23,8 @@ export const UploadedReportsView: React.FC<Props> = ({
 }) => {
   const { currentTenant, radiologyOrders, patients } = useApp();
   const [search, setSearch] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -30,6 +34,7 @@ export const UploadedReportsView: React.FC<Props> = ({
     return radiologyOrders
       .filter((order) => order.tenantId === currentTenant.id && Boolean(order.externalReport))
       .filter((order) => {
+        if (!isWithinDateRange(order.externalReport?.uploadedAt, dateFrom, dateTo)) return false;
         if (!term) return true;
         const patient = patients.find((item) => item.id === order.patientId);
         return [
@@ -52,7 +57,7 @@ export const UploadedReportsView: React.FC<Props> = ({
           new Date(b.externalReport?.uploadedAt || 0).getTime() -
           new Date(a.externalReport?.uploadedAt || 0).getTime()
       );
-  }, [radiologyOrders, currentTenant.id, patients, search]);
+  }, [radiologyOrders, currentTenant.id, patients, search, dateFrom, dateTo]);
 
   const pagination = useTablePagination(rows, 10);
   const previewOrder = previewOrderId ? rows.find((order) => order.id === previewOrderId) : undefined;
@@ -94,7 +99,16 @@ export const UploadedReportsView: React.FC<Props> = ({
             className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
           />
         </div>
-        <div className="mt-2 text-[11px] text-slate-500">{rows.length} uploaded report(s)</div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[11px] text-slate-500">{rows.length} uploaded report(s)</div>
+          <DateRangeFilter
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateFromChange={setDateFrom}
+            onDateToChange={setDateTo}
+            label="Filter uploaded reports by date"
+          />
+        </div>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">

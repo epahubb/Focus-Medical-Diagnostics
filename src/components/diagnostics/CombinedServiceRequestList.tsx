@@ -3,6 +3,7 @@ import { Eye, Printer, ScanLine, FlaskConical, UserCheck } from 'lucide-react';
 import { TableToolbar } from '../common/TableToolbar';
 import { RowAction } from '../common/RowAction';
 import { SuperAdminDeleteButton } from '../common/SuperAdminDeleteButton';
+import { isWithinDateRange } from '../../utils/dateRange';
 import type { Invoice, LabOrder, Patient, RadiologyOrder } from '../../types';
 import type { LisSpecimenRecord } from '../../types/laboratory';
 
@@ -93,6 +94,8 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
   const [typeFilter, setTypeFilter] = useState<'all' | ServiceType>('all');
   const [statusFilter, setStatusFilter] = useState<StatusGroup>('all');
   const [priorityFilter, setPriorityFilter] = useState<'all' | 'routine' | 'urgent' | 'stat'>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
 
   const rows = useMemo<Row[]>(() => {
@@ -134,6 +137,7 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
     const term = search.trim().toLowerCase();
     return rows
       .filter((row) => {
+        if (!isWithinDateRange(row.date, dateFrom, dateTo)) return false;
         if (typeFilter !== 'all' && row.type !== typeFilter) return false;
         if (statusFilter !== 'all' && row.statusGroup !== statusFilter) return false;
         if (priorityFilter !== 'all' && row.priority !== priorityFilter) return false;
@@ -153,11 +157,11 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
           .includes(term);
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [rows, search, typeFilter, statusFilter, priorityFilter]);
+  }, [rows, search, typeFilter, statusFilter, priorityFilter, dateFrom, dateTo]);
 
   React.useEffect(() => {
     setPage(1);
-  }, [search, typeFilter, statusFilter, priorityFilter]);
+  }, [search, typeFilter, statusFilter, priorityFilter, dateFrom, dateTo]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -170,11 +174,17 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
         placeholder="Search request, patient, procedure, clinician, barcode or invoice…"
         resultCount={filtered.length}
         resultLabel="request"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setSearch('');
           setTypeFilter('all');
           setStatusFilter('all');
           setPriorityFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
         filters={[
           {

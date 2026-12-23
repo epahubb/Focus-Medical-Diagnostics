@@ -14,6 +14,7 @@ import {
   useTableSelection
 } from '../../common/TableSelection';
 import type { WebsiteCallbackRequest } from '../../../types';
+import { isWithinDateRange } from '../../../utils/dateRange';
 
 async function request<T>(path: string, method: 'GET' | 'PATCH' | 'DELETE', body?: unknown): Promise<
   { ok: true; data: T } | { ok: false; error: string }
@@ -49,6 +50,8 @@ export const WebsiteCallbackRequestsView: React.FC = () => {
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'new' | 'contacted' | 'closed'>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -72,6 +75,7 @@ export const WebsiteCallbackRequestsView: React.FC = () => {
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return requests.filter((item) => {
+      if (!isWithinDateRange(item.createdAt, dateFrom, dateTo)) return false;
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
       if (!term) return true;
       return [item.name, item.phone, item.email, item.service, item.message, item.status]
@@ -80,7 +84,7 @@ export const WebsiteCallbackRequestsView: React.FC = () => {
         .toLowerCase()
         .includes(term);
     });
-  }, [requests, search, statusFilter]);
+  }, [requests, search, statusFilter, dateFrom, dateTo]);
 
   const pagination = useTablePagination(filtered, 10);
   const selection = useTableSelection(pagination.paged);
@@ -223,9 +227,15 @@ export const WebsiteCallbackRequestsView: React.FC = () => {
         ]}
         resultCount={filtered.length}
         resultLabel="request"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setSearch('');
           setStatusFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
       />
 

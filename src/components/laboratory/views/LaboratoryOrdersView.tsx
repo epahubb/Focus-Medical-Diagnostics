@@ -20,6 +20,7 @@ import { TablePagination, useTablePagination } from '../../common/TablePaginatio
 import { RowAction } from '../../common/RowAction';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import type { LabOrder, LabOrderStatus } from '../../../types';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import {
   APPROVAL_STAGE_LABELS,
   LAB_PRIORITY_LABELS,
@@ -87,6 +88,8 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
   const [search, setSearch] = useState(searchQuery);
   const [statusFilter, setStatusFilter] = useState<'all' | LabOrderStatus>('all');
   const [priorityFilter, setPriorityFilter] = useState<'all' | LabOrder['priority']>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [testSearch, setTestSearch] = useState('');
@@ -128,6 +131,7 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
     const term = search.trim().toLowerCase();
     return tenantOrders
       .filter((order) => {
+        if (!isWithinDateRange(order.createdAt, dateFrom, dateTo)) return false;
         if (statusFilter !== 'all' && order.status !== statusFilter) return false;
         if (priorityFilter !== 'all' && order.priority !== priorityFilter) return false;
         if (!term) return true;
@@ -147,7 +151,7 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
           .includes(term);
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [tenantOrders, search, statusFilter, priorityFilter, patients]);
+  }, [tenantOrders, search, statusFilter, priorityFilter, dateFrom, dateTo, patients]);
 
   const orderPagination = useTablePagination(filteredOrders, 10);
 
@@ -587,10 +591,16 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
         placeholder="Search order, barcode, patient, test or clinician…"
         resultCount={filteredOrders.length}
         resultLabel="request"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setSearch('');
           setStatusFilter('all');
           setPriorityFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
         filters={[
           {

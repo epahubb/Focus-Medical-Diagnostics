@@ -20,6 +20,7 @@ import { RightDrawer } from '../../common/RightDrawer';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RichText } from '../../common/RichText';
 import { hasNarrativeContent, splitLegacyCombinedFindings } from '../../../utils/richText';
+import { isWithinDateRange } from '../../../utils/dateRange';
 
 type ReportFilter = 'all' | 'verified' | 'awaiting' | 'critical' | 'amended';
 
@@ -89,6 +90,8 @@ export const ReportLogsView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ReportFilter>('all');
   const [modalityFilter, setModalityFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [selected, setSelected] = useState<ReportLogEntry | null>(null);
   const [printOpen, setPrintOpen] = useState(false);
 
@@ -210,6 +213,15 @@ export const ReportLogsView: React.FC = () => {
     const term = search.trim().toLowerCase();
     return reportEntries
       .filter((entry) => {
+        if (
+          !isWithinDateRange(
+            entry.verifiedAt || entry.reportedAt || entry.createdAt,
+            dateFrom,
+            dateTo
+          )
+        ) {
+          return false;
+        }
         const verified = isEntryVerified(entry);
         if (filter === 'verified' && !verified) return false;
         if (filter === 'awaiting' && verified) return false;
@@ -242,7 +254,7 @@ export const ReportLogsView: React.FC = () => {
         return bDate - aDate;
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reportEntries, filter, modalityFilter, search, patients]);
+  }, [reportEntries, filter, modalityFilter, search, dateFrom, dateTo, patients]);
 
   const verified = reportEntries.filter(isEntryVerified).length;
   const awaiting = reportEntries.filter((entry) => !isEntryVerified(entry)).length;
@@ -388,10 +400,16 @@ export const ReportLogsView: React.FC = () => {
         ]}
         resultCount={filtered.length}
         resultLabel="report log"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setSearch('');
           setFilter('all');
           setModalityFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
       />
 

@@ -21,6 +21,7 @@ import { TablePagination, useTablePagination } from '../../common/TablePaginatio
 import { RowAction } from '../../common/RowAction';
 import { FinancialDocumentPrintModal } from '../../common/FinancialDocumentPrintModal';
 import { TableToolbar } from '../../common/TableToolbar';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { PaystackCheckoutModal } from '../../common/PaystackCheckoutModal';
@@ -83,10 +84,23 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
   const [printInvoice, setPrintInvoice] = useState<Invoice | null>(null);
   const [historySearch, setHistorySearch] = useState('');
   const [historyStatus, setHistoryStatus] = useState('all');
+  const [historyDateFrom, setHistoryDateFrom] = useState('');
+  const [historyDateTo, setHistoryDateTo] = useState('');
   const [paymentSearch, setPaymentSearch] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('all');
+  const [paymentDateFrom, setPaymentDateFrom] = useState('');
+  const [paymentDateTo, setPaymentDateTo] = useState('');
 
   const filteredMyOrders = myOrders.filter((order) => {
+    if (
+      !isWithinDateRange(
+        order.acquiredAt || order.scheduledDate || order.createdAt,
+        historyDateFrom,
+        historyDateTo
+      )
+    ) {
+      return false;
+    }
     if (historyStatus !== 'all' && order.status !== historyStatus) return false;
     const term = historySearch.trim().toLowerCase();
     if (!term) return true;
@@ -107,6 +121,7 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
   const orderPagination = useTablePagination(filteredMyOrders, 10);
 
   const filteredMyInvoices = myInvoices.filter((invoice) => {
+    if (!isWithinDateRange(invoice.createdAt, paymentDateFrom, paymentDateTo)) return false;
     if (paymentStatus !== 'all' && invoice.status !== paymentStatus) return false;
     const term = paymentSearch.trim().toLowerCase();
     if (!term) return true;
@@ -341,9 +356,15 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
           placeholder="Search accession, examination, modality or clinician…"
           resultCount={filteredMyOrders.length}
           resultLabel="examination"
+          dateFrom={historyDateFrom}
+          dateTo={historyDateTo}
+          onDateFromChange={setHistoryDateFrom}
+          onDateToChange={setHistoryDateTo}
           onClear={() => {
             setHistorySearch('');
             setHistoryStatus('all');
+            setHistoryDateFrom('');
+            setHistoryDateTo('');
           }}
           filters={[
             {
@@ -583,9 +604,15 @@ export const RadPatientViews: React.FC<Props> = ({ menu }) => {
         placeholder="Search invoice number, examination or payment status…"
         resultCount={filteredMyInvoices.length}
         resultLabel="invoice"
+        dateFrom={paymentDateFrom}
+        dateTo={paymentDateTo}
+        onDateFromChange={setPaymentDateFrom}
+        onDateToChange={setPaymentDateTo}
         onClear={() => {
           setPaymentSearch('');
           setPaymentStatus('all');
+          setPaymentDateFrom('');
+          setPaymentDateTo('');
         }}
         filters={[
           {

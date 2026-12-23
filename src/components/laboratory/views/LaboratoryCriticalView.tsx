@@ -7,6 +7,7 @@ import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import { formatLabDate } from '../../../utils/laboratory';
 
 interface Props {
@@ -19,6 +20,8 @@ export const LaboratoryCriticalView: React.FC<Props> = ({ searchQuery = '' }) =>
   const activeUser = authenticatedUser || currentUser;
   const [search, setSearch] = useState(searchQuery);
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'acknowledged' | 'escalated'>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [ackTarget, setAckTarget] = useState<string | null>(null);
   const [ackNotes, setAckNotes] = useState('');
   const [escalateTarget, setEscalateTarget] = useState<string | null>(null);
@@ -36,6 +39,7 @@ export const LaboratoryCriticalView: React.FC<Props> = ({ searchQuery = '' }) =>
     const term = search.trim().toLowerCase();
     return criticalAlerts
       .filter((alert) => {
+        if (!isWithinDateRange(alert.detectedAt, dateFrom, dateTo)) return false;
         if (isClinician) {
           const order = labOrders.find((item) => item.id === alert.orderId);
           if (!order || order.doctorName.toLowerCase() !== activeUser.name.toLowerCase()) return false;
@@ -50,7 +54,7 @@ export const LaboratoryCriticalView: React.FC<Props> = ({ searchQuery = '' }) =>
           .includes(term);
       })
       .sort((a, b) => new Date(b.detectedAt).getTime() - new Date(a.detectedAt).getTime());
-  }, [criticalAlerts, search, statusFilter, isClinician, labOrders, activeUser.name]);
+  }, [criticalAlerts, search, statusFilter, dateFrom, dateTo, isClinician, labOrders, activeUser.name]);
 
   const pagination = useTablePagination(visibleAlerts, 10);
 
@@ -113,9 +117,15 @@ export const LaboratoryCriticalView: React.FC<Props> = ({ searchQuery = '' }) =>
         placeholder="Search patient, order, test, value or recipient…"
         resultCount={visibleAlerts.length}
         resultLabel="alert"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setSearch('');
           setStatusFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
         filters={[
           {

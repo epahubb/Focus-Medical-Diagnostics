@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -19,6 +18,7 @@ import { roleHasPermission } from '../../../config/rbacCatalog';
 import { RowAction } from '../../common/RowAction';
 import { LeftDrawer } from '../../common/LeftDrawer';
 import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
+import { DateRangeFilter } from '../../common/DateRangeFilter';
 import {
   BulkDeleteBar,
   SelectionCheckbox,
@@ -96,7 +96,8 @@ export const ReceptionPatientRegistryView: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [viewing, setViewing] = useState<Patient | null>(null);
   const [search, setSearch] = useState('');
-  const [dateFilter, setDateFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
   const [deletingPatientId, setDeletingPatientId] = useState<string | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -140,11 +141,14 @@ export const ReceptionPatientRegistryView: React.FC = () => {
         );
       })
       .filter((patient) => {
-        if (!dateFilter) return true;
-        return localDateKey(patient.createdAt) === dateFilter;
+        if (!dateFrom && !dateTo) return true;
+        const key = localDateKey(patient.createdAt);
+        if (dateFrom && key < dateFrom) return false;
+        if (dateTo && key > dateTo) return false;
+        return true;
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [tenantPatients, search, dateFilter]);
+  }, [tenantPatients, search, dateFrom, dateTo]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -158,7 +162,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [search, dateFilter]);
+  }, [search, dateFrom, dateTo]);
 
   useEffect(() => {
     if (page > pageCount) setPage(pageCount);
@@ -789,16 +793,22 @@ export const ReceptionPatientRegistryView: React.FC = () => {
             />
           </div>
           <div className="flex items-center gap-2">
-            <CalendarDays className="h-3.5 w-3.5 text-slate-400" />
-            <input
-              type="date"
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
-              aria-label="Filter by registration date"
+            <DateRangeFilter
+              dateFrom={dateFrom}
+              dateTo={dateTo}
+              onDateFromChange={setDateFrom}
+              onDateToChange={setDateTo}
+              label="Filter patients by registration date"
             />
-            {dateFilter && (
-              <button type="button" onClick={() => setDateFilter('')} className="text-[10px] font-bold text-slate-500 hover:text-slate-800">
+            {(dateFrom || dateTo) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+                className="text-[10px] font-bold text-slate-500 hover:text-slate-800"
+              >
                 Clear
               </button>
             )}

@@ -14,6 +14,7 @@ import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { RichText } from '../../common/RichText';
 import { TableToolbar } from '../../common/TableToolbar';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
@@ -54,6 +55,8 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
   const [tableSearch, setTableSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [modalityFilter, setModalityFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   useEffect(() => {
     if (!selectedOrderId || !nonUsOrders.some((o) => o.id === selectedOrderId)) {
@@ -86,6 +89,7 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
   const displayList = menu === 'tech_scheduled' ? pendingOrders : nonUsOrders;
   const modalityOptions = Array.from(new Set(displayList.map((order) => order.modality))).sort();
   const filteredDisplayList = displayList.filter((order) => {
+    if (!isWithinDateRange(order.scheduledDate || order.createdAt, dateFrom, dateTo)) return false;
     if (statusFilter !== 'all' && order.status !== statusFilter) return false;
     if (modalityFilter !== 'all' && order.modality !== modalityFilter) return false;
     const term = tableSearch.trim().toLowerCase();
@@ -432,10 +436,16 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
         placeholder="Search accession, patient, MRN, modality or examination…"
         resultCount={filteredDisplayList.length}
         resultLabel="examination"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setTableSearch('');
           setStatusFilter('all');
           setModalityFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
         filters={[
           {

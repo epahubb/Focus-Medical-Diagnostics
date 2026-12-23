@@ -12262,6 +12262,12 @@ apiRouter.get('/platform/recycle-bin', async (req: Request, res: Response) => {
       recordType: asTrimmedString(req.query.recordType, 80) || undefined,
       search: asTrimmedString(req.query.search, 200) || undefined,
       status: asTrimmedString(req.query.status, 40) || undefined,
+      dateFrom: /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.dateFrom || ''))
+        ? String(req.query.dateFrom)
+        : undefined,
+      dateTo: /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.dateTo || ''))
+        ? String(req.query.dateTo)
+        : undefined,
       limit: Number(req.query.limit) || 100,
       offset: Number(req.query.offset) || 0
     });

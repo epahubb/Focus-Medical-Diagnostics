@@ -1659,3 +1659,15 @@ test('radiology eligibility enforces laterality and active catalogue status', as
   assert.equal(inactive.checks.find((check) => check.id === 'exam-active')?.status, 'fail');
 });
 
+test('date range filters use inclusive calendar days across tables', async () => {
+  const { isWithinDateRange, toDateFilterKey } = await import('../src/utils/dateRange.ts');
+  assert.equal(toDateFilterKey('2026-12-23T10:15:00.000Z'), '2026-12-23');
+  assert.equal(toDateFilterKey('2026-12-23'), '2026-12-23');
+  assert.equal(isWithinDateRange('2026-12-23T10:15:00.000Z', '2026-12-23', '2026-12-23'), true);
+  assert.equal(isWithinDateRange('2026-12-22T23:59:59.000Z', '2026-12-23', ''), false);
+  assert.equal(isWithinDateRange('2026-12-24T00:00:00.000Z', '', '2026-12-23'), false);
+  assert.equal(isWithinDateRange('', '2026-12-23', ''), false);
+  assert.equal(isWithinDateRange('', '', ''), true);
+});
+
+

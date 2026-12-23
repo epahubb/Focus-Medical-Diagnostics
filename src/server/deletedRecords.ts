@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, desc, eq, gte, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   auditLogs,
@@ -51,6 +51,8 @@ export async function listDeletedRecords(params: {
   recordType?: string;
   search?: string;
   status?: string;
+  dateFrom?: string;
+  dateTo?: string;
   limit?: number;
   offset?: number;
 }): Promise<{ records: DeletedRecordRow[]; total: number }> {
@@ -58,6 +60,12 @@ export async function listDeletedRecords(params: {
   if (params.tenantId) conditions.push(eq(deletedRecords.tenantId, params.tenantId));
   if (params.recordType) conditions.push(eq(deletedRecords.recordType, params.recordType));
   if (params.status) conditions.push(eq(deletedRecords.restoreStatus, params.status));
+  if (params.dateFrom) {
+    conditions.push(gte(deletedRecords.deletedAt, `${params.dateFrom}T00:00:00.000Z`));
+  }
+  if (params.dateTo) {
+    conditions.push(lte(deletedRecords.deletedAt, `${params.dateTo}T23:59:59.999Z`));
+  }
   if (params.search) {
     const term = `%${params.search}%`;
     const clause = or(

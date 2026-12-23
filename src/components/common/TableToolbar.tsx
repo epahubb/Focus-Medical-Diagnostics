@@ -1,5 +1,6 @@
 import React from 'react';
 import { Search, X } from 'lucide-react';
+import { DateRangeFilter } from './DateRangeFilter';
 
 export interface TableFilterOption {
   value: string;
@@ -23,6 +24,11 @@ interface TableToolbarProps {
   resultLabel?: string;
   onClear?: () => void;
   extraActive?: boolean;
+  dateFrom?: string;
+  dateTo?: string;
+  onDateFromChange?: (value: string) => void;
+  onDateToChange?: (value: string) => void;
+  dateLabel?: string;
   children?: React.ReactNode;
 }
 
@@ -41,10 +47,17 @@ export const TableToolbar: React.FC<TableToolbarProps> = ({
   resultLabel = 'record',
   onClear,
   extraActive = false,
+  dateFrom = '',
+  dateTo = '',
+  onDateFromChange,
+  onDateToChange,
+  dateLabel = 'Filter by date',
   children
 }) => {
+  const dateFilterEnabled = Boolean(onDateFromChange || onDateToChange);
   const hasActiveFilter =
     extraActive ||
+    Boolean(dateFrom || dateTo) ||
     search.trim().length > 0 ||
     filters.some((filter) => filter.value !== 'all' && filter.value !== '' && filter.value !== 'any');
   const pluralLabel = resultLabel.endsWith('y')
@@ -66,6 +79,16 @@ export const TableToolbar: React.FC<TableToolbarProps> = ({
             className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none"
           />
         </div>
+
+        {dateFilterEnabled && (
+          <DateRangeFilter
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateFromChange={onDateFromChange || (() => undefined)}
+            onDateToChange={onDateToChange || (() => undefined)}
+            label={dateLabel}
+          />
+        )}
 
         {filters.length > 0 && (
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">

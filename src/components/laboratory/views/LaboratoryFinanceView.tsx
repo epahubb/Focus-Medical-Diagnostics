@@ -6,6 +6,7 @@ import { TablePagination, useTablePagination } from '../../common/TablePaginatio
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
 import { FinanceCorrectionModal } from '../../common/FinanceCorrectionModal';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import { formatLabDate } from '../../../utils/laboratory';
 
 interface Props {
@@ -19,6 +20,8 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
   const canAdministerFinance = ['super_admin', 'org_admin'].includes(activeUser.role);
   const [search, setSearch] = useState(searchQuery);
   const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'partial' | 'paid'>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [correction, setCorrection] = useState<{
     mode: 'invoice-edit' | 'invoice-delete' | 'receipt-edit' | 'receipt-delete';
     invoice: (typeof invoices)[number];
@@ -41,6 +44,7 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
     return invoices
       .filter((invoice) => invoice.tenantId === currentTenant.id)
       .filter((invoice) => {
+        if (!isWithinDateRange(invoice.createdAt, dateFrom, dateTo)) return false;
         if (statusFilter !== 'all' && invoice.status !== statusFilter) return false;
         if (!term) return true;
         const patient = patients.find((item) => item.id === invoice.patientId);
@@ -55,7 +59,7 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
           .includes(term);
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [invoices, currentTenant.id, patients, search, statusFilter]);
+  }, [invoices, currentTenant.id, patients, search, statusFilter, dateFrom, dateTo]);
 
   const stats = useMemo(() => {
     const total = diagnosticInvoices.reduce((sum, invoice) => sum + invoice.total, 0);
@@ -109,9 +113,16 @@ export const LaboratoryFinanceView: React.FC<Props> = ({ searchQuery = '' }) => 
         placeholder="Search invoice, patient, MRN or service…"
         resultCount={diagnosticInvoices.length}
         resultLabel="invoice"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        dateLabel="Filter invoices by date"
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setSearch('');
           setStatusFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
         filters={[
           {

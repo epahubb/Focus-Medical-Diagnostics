@@ -18,6 +18,7 @@ import { TableToolbar } from '../../common/TableToolbar';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { NotificationTemplatesPanel } from './NotificationTemplatesPanel';
+import { isWithinDateRange } from '../../../utils/dateRange';
 
 type Tab = 'outbound' | 'inbox' | 'templates';
 type ChannelFilter = 'all' | NotificationLog['type'];
@@ -50,6 +51,8 @@ export const GatewayMessagesView: React.FC = () => {
   const [channel, setChannel] = useState<ChannelFilter>('all');
   const [status, setStatus] = useState<'all' | NotificationLog['status']>('all');
   const [readFilter, setReadFilter] = useState<'all' | 'unread' | 'read'>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [search, setSearch] = useState('');
   const [composeOpen, setComposeOpen] = useState(false);
   const [recipientType, setRecipientType] = useState<'patient' | 'physician'>('patient');
@@ -79,6 +82,7 @@ export const GatewayMessagesView: React.FC = () => {
   const filteredNotifications = useMemo(() => {
     const term = search.trim().toLowerCase();
     return tenantNotifications.filter((notification) => {
+      if (!isWithinDateRange(notification.timestamp, dateFrom, dateTo)) return false;
       if (channel !== 'all' && notification.type !== channel) return false;
       if (status !== 'all' && notification.status !== status) return false;
       if (!term) return true;
@@ -92,13 +96,14 @@ export const GatewayMessagesView: React.FC = () => {
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(term));
     });
-  }, [tenantNotifications, channel, status, search]);
+  }, [tenantNotifications, channel, status, search, dateFrom, dateTo]);
 
   const notificationPagination = useTablePagination(filteredNotifications, 10);
 
   const filteredMessages = useMemo(() => {
     const term = search.trim().toLowerCase();
     return tenantMessages.filter((message) => {
+      if (!isWithinDateRange(message.createdAt, dateFrom, dateTo)) return false;
       if (readFilter === 'unread' && message.read) return false;
       if (readFilter === 'read' && !message.read) return false;
       if (!term) return true;
@@ -106,7 +111,7 @@ export const GatewayMessagesView: React.FC = () => {
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(term));
     });
-  }, [tenantMessages, search, readFilter]);
+  }, [tenantMessages, search, readFilter, dateFrom, dateTo]);
 
   const unread = tenantMessages.filter((message) => !message.read).length;
   const delivered = tenantNotifications.filter((notification) =>
@@ -330,11 +335,17 @@ export const GatewayMessagesView: React.FC = () => {
         }
         resultCount={tab === 'outbound' ? filteredNotifications.length : filteredMessages.length}
         resultLabel={tab === 'outbound' ? 'message' : 'conversation'}
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setSearch('');
           setChannel('all');
           setStatus('all');
           setReadFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
       />
 

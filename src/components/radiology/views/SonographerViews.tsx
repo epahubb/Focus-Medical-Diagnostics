@@ -9,6 +9,7 @@ import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { richTextToPlainText } from '../../../utils/richText';
 import { TableToolbar } from '../../common/TableToolbar';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
@@ -34,9 +35,12 @@ export const SonographyTechnicianViews: React.FC<Props> = ({ menu }) => {
   const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
   const [tableSearch, setTableSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const selectedOrder = usOrders.find((o) => o.id === selectedId) || usOrders[0] || null;
   const previewOrder = usOrders.find((order) => order.id === previewOrderId) || null;
   const filteredUsOrders = usOrders.filter((order) => {
+    if (!isWithinDateRange(order.scheduledDate || order.createdAt, dateFrom, dateTo)) return false;
     if (statusFilter !== 'all' && order.status !== statusFilter) return false;
     const term = tableSearch.trim().toLowerCase();
     if (!term) return true;
@@ -182,9 +186,15 @@ export const SonographyTechnicianViews: React.FC<Props> = ({ menu }) => {
           placeholder="Search accession, patient, MRN or examination…"
           resultCount={filteredUsOrders.length}
           resultLabel="study"
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          onDateFromChange={setDateFrom}
+          onDateToChange={setDateTo}
           onClear={() => {
             setTableSearch('');
             setStatusFilter('all');
+            setDateFrom('');
+            setDateTo('');
           }}
           filters={[
             {
@@ -322,9 +332,15 @@ export const SonographyTechnicianViews: React.FC<Props> = ({ menu }) => {
           placeholder="Search accession, patient, MRN, examination or clinician…"
           resultCount={filteredUsOrders.length}
           resultLabel="examination"
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          onDateFromChange={setDateFrom}
+          onDateToChange={setDateTo}
           onClear={() => {
             setTableSearch('');
             setStatusFilter('all');
+            setDateFrom('');
+            setDateTo('');
           }}
           filters={[
             {

@@ -28,6 +28,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { RadiologyOverviewDashboard } from './RadiologyOverviewDashboard';
 import { readOriginalImageDataUrl } from '../../../utils/imageCompress';
 import { getAuthToken } from '../../../utils/authTokenStore';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import { TableToolbar } from '../../common/TableToolbar';
 import { PaginatedTableRows } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
@@ -112,6 +113,8 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   const [compressionModalityFilter, setCompressionModalityFilter] = useState('all');
   const [logSearch, setLogSearch] = useState('');
   const [logStatusFilter, setLogStatusFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   const tenantOrders = radiologyOrders.filter((o) => o.tenantId === currentTenant.id);
 
@@ -206,6 +209,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   );
   const studyModalities = Array.from(new Set(tenantOrders.map((o) => o.modality))).sort();
   const filteredStudies = tenantOrders.filter((o) => {
+    if (!isWithinDateRange(o.acquiredAt || o.scheduledDate || o.createdAt, dateFrom, dateTo)) return false;
     if (studyModalityFilter !== 'all' && o.modality !== studyModalityFilter) return false;
     const p = patients.find((pt) => pt.id === o.patientId);
     const pName = p ? `${p.firstName} ${p.lastName}`.toLowerCase() : '';
@@ -293,9 +297,15 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
           ]}
           resultCount={filteredStudies.length}
           resultLabel="study"
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          onDateFromChange={setDateFrom}
+          onDateToChange={setDateTo}
           onClear={() => {
             setCFindQuery('');
             setStudyModalityFilter('all');
+            setDateFrom('');
+            setDateTo('');
           }}
         >
           <button
@@ -507,6 +517,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
     const queueModalities = Array.from(new Set(queuedItems.map((q) => q.modality))).sort();
     const queueTerm = queueSearch.trim().toLowerCase();
     const filteredQueueItems = queuedItems.filter((item) => {
+      if (!isWithinDateRange(item.queuedAt, dateFrom, dateTo)) return false;
       if (queueModalityFilter !== 'all' && item.modality !== queueModalityFilter) return false;
       if (!queueTerm) return true;
       return [
@@ -1075,9 +1086,15 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
               ]}
               resultCount={filteredQueueItems.length}
               resultLabel="queued study"
+              dateFrom={dateFrom}
+              dateTo={dateTo}
+              onDateFromChange={setDateFrom}
+              onDateToChange={setDateTo}
               onClear={() => {
                 setQueueSearch('');
                 setQueueModalityFilter('all');
+                setDateFrom('');
+                setDateTo('');
               }}
             />
           </div>
@@ -1142,6 +1159,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   if (menu === 'pacs_archives') {
     const archiveTerm = archiveSearch.trim().toLowerCase();
     const filteredArchiveJobs = archiveJobs.filter((job) => {
+      if (!isWithinDateRange(job.startedAt || job.completedAt, dateFrom, dateTo)) return false;
       if (archiveStatusFilter !== 'all' && job.status !== archiveStatusFilter) return false;
       if (!archiveTerm) return true;
       return [job.jobCode, job.type, job.sourcePool, job.targetPool, job.status]
@@ -1242,9 +1260,15 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
           ]}
           resultCount={filteredArchiveJobs.length}
           resultLabel="archive job"
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          onDateFromChange={setDateFrom}
+          onDateToChange={setDateTo}
           onClear={() => {
             setArchiveSearch('');
             setArchiveStatusFilter('all');
+            setDateFrom('');
+            setDateTo('');
           }}
         />
 
@@ -1305,6 +1329,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
     const compressionModalities = Array.from(new Set(archiveReadyOrders.map((o) => o.modality))).sort();
     const compressionTerm = compressionSearch.trim().toLowerCase();
     const filteredCompressionOrders = archiveReadyOrders.filter((o) => {
+      if (!isWithinDateRange(o.acquiredAt || o.scheduledDate || o.createdAt, dateFrom, dateTo)) return false;
       if (compressionModalityFilter !== 'all' && o.modality !== compressionModalityFilter) return false;
       if (!compressionTerm) return true;
       return [o.accessionNumber, o.modality, o.examName, o.compressionSyntax, o.status]
@@ -1381,9 +1406,15 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
           ]}
           resultCount={filteredCompressionOrders.length}
           resultLabel="study"
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          onDateFromChange={setDateFrom}
+          onDateToChange={setDateTo}
           onClear={() => {
             setCompressionSearch('');
             setCompressionModalityFilter('all');
+            setDateFrom('');
+            setDateTo('');
           }}
         />
 
@@ -1863,6 +1894,7 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
   // pacs_logs
   const logTerm = logSearch.trim().toLowerCase();
   const filteredPacsLogs = pacsLogs.filter((log) => {
+    if (!isWithinDateRange(log.timestamp, dateFrom, dateTo)) return false;
     if (logStatusFilter !== 'all' && log.status !== logStatusFilter) return false;
     if (!logTerm) return true;
     return [log.protocol, log.sourceAe, log.targetAe, log.message, log.status, log.studyUid]
@@ -1928,9 +1960,15 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
         ]}
         resultCount={filteredPacsLogs.length}
         resultLabel="log event"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setLogSearch('');
           setLogStatusFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
       />
 

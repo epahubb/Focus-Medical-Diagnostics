@@ -17,6 +17,7 @@ import { TablePagination, useTablePagination } from '../../common/TablePaginatio
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
 import type { LisSpecimenRecord } from '../../../types/laboratory';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import {
   SPECIMEN_STATUS_LABELS,
   SPECIMEN_STATUS_STYLES,
@@ -40,6 +41,8 @@ export const LaboratorySpecimenView: React.FC<Props> = ({ mode, searchQuery = ''
   const activeUser = authenticatedUser || currentUser;
   const [search, setSearch] = useState(searchQuery);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [selected, setSelected] = useState<LisSpecimenRecord | null>(null);
   const [collectTarget, setCollectTarget] = useState<LisSpecimenRecord | null>(null);
   const [collectionSite, setCollectionSite] = useState('Phlebotomy Bay');
@@ -76,8 +79,17 @@ export const LaboratorySpecimenView: React.FC<Props> = ({ mode, searchQuery = ''
     return base
       .filter((specimen) => {
         if (statusFilter !== 'all' && specimen.status !== statusFilter) return false;
-        if (!term) return true;
         const order = labOrders.find((item) => item.id === specimen.orderId);
+        if (
+          !isWithinDateRange(
+            specimen.collectedAt || specimen.receivedAt || order?.createdAt,
+            dateFrom,
+            dateTo
+          )
+        ) {
+          return false;
+        }
+        if (!term) return true;
         const patient = patients.find((item) => item.id === order?.patientId);
         return [
           specimen.specimenNumber,
@@ -99,7 +111,7 @@ export const LaboratorySpecimenView: React.FC<Props> = ({ mode, searchQuery = ''
         const orderB = labOrders.find((item) => item.id === b.orderId);
         return new Date(orderB?.createdAt || 0).getTime() - new Date(orderA?.createdAt || 0).getTime();
       });
-  }, [tenantSpecimens, mode, search, statusFilter, labOrders, patients]);
+  }, [tenantSpecimens, mode, search, statusFilter, dateFrom, dateTo, labOrders, patients]);
 
   const pagination = useTablePagination(modeSpecimens, 10);
 
@@ -201,9 +213,15 @@ export const LaboratorySpecimenView: React.FC<Props> = ({ mode, searchQuery = ''
         placeholder="Search barcode, specimen, order, patient or department…"
         resultCount={modeSpecimens.length}
         resultLabel="specimen"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setSearch('');
           setStatusFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
         filters={[
           {

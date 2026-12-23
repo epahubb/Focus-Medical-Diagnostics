@@ -5,6 +5,8 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { getReportingStatus, isReportFinal, REPORTING_STATUS_LABELS, REPORTING_STATUS_STYLES } from '../../../utils/radiologyReporting';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
+import { DateRangeFilter } from '../../common/DateRangeFilter';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import type { RadiologyOrder, User } from '../../../types';
 
 interface Props {
@@ -63,6 +65,8 @@ export const StudyAssignmentView: React.FC<Props> = ({
   );
   const [search, setSearch] = useState('');
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   const canReportRadiology = (user: User) =>
     user.role === 'org_admin' ||
@@ -96,6 +100,9 @@ export const StudyAssignmentView: React.FC<Props> = ({
     const term = search.trim().toLowerCase();
     return activeOrders
       .filter((order) => {
+        if (!isWithinDateRange(order.scheduledDate || order.createdAt, dateFrom, dateTo)) {
+          return false;
+        }
         if (assignmentFilter !== 'all' && assignmentStateFor(order) !== assignmentFilter) {
           return false;
         }
@@ -123,7 +130,7 @@ export const StudyAssignmentView: React.FC<Props> = ({
           new Date(a.scheduledDate).getTime() - new Date(b.scheduledDate).getTime()
         );
       });
-  }, [activeOrders, assignmentFilter, patients, search]);
+  }, [activeOrders, assignmentFilter, dateFrom, dateTo, patients, search]);
 
   const pagination = useTablePagination(orders, 10);
 
@@ -168,6 +175,13 @@ export const StudyAssignmentView: React.FC<Props> = ({
               <option value="completed">Completed</option>
             </select>
           </label>
+          <DateRangeFilter
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateFromChange={setDateFrom}
+            onDateToChange={setDateTo}
+            label="Filter studies by date"
+          />
         </div>
         <div className="mt-2 text-[11px] text-slate-500">
           {orders.length} of {activeOrders.length} study(ies)

@@ -9,6 +9,7 @@ import { RowAction } from '../../common/RowAction';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import type { LabNavMenu } from '../../../types/laboratory';
 import type { LabOrder } from '../../../types';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import {
   APPROVAL_STAGE_LABELS,
   LAB_PRIORITY_LABELS,
@@ -30,6 +31,8 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
   const isPatient = activeUser.role === 'patient';
   const [search, setSearch] = useState(searchQuery);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [printOrder, setPrintOrder] = useState<LabOrder | null>(null);
   const [expandedSpecimen, setExpandedSpecimen] = useState<string | null>(null);
 
@@ -50,6 +53,7 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
     const term = search.trim().toLowerCase();
     return baseOrders
       .filter((order) => {
+        if (!isWithinDateRange(order.createdAt, dateFrom, dateTo)) return false;
         if (menu === 'clin_pending' && ['verified', 'delivered', 'cancelled'].includes(order.status)) return false;
         if ((menu === 'clin_reports' || menu === 'pat_reports') && !['verified', 'delivered'].includes(order.status)) return false;
         if (menu === 'pat_tracking' && !specimens.some((specimen) => specimen.orderId === order.id)) return false;
@@ -69,7 +73,7 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
           .includes(term);
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [baseOrders, menu, search, statusFilter, specimens, patients]);
+  }, [baseOrders, menu, search, statusFilter, dateFrom, dateTo, specimens, patients]);
 
   const pagination = useTablePagination(records, 10);
 
@@ -127,9 +131,15 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
         placeholder="Search order, test, clinician or barcode…"
         resultCount={records.length}
         resultLabel="record"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setSearch('');
           setStatusFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
         filters={[
           {

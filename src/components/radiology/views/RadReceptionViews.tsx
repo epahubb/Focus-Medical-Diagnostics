@@ -19,6 +19,7 @@ import { TablePagination, useTablePagination } from '../../common/TablePaginatio
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
 import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
+import { isWithinDateRange } from '../../../utils/dateRange';
 
 interface AppointmentTableProps {
   menu: RadiologyNavMenu;
@@ -42,6 +43,8 @@ const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [modalityFilter, setModalityFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   const baseOrders = useMemo(
     () =>
@@ -59,6 +62,7 @@ const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return baseOrders.filter((order) => {
+      if (!isWithinDateRange(order.scheduledDate || order.createdAt, dateFrom, dateTo)) return false;
       if (statusFilter !== 'all' && order.status !== statusFilter) return false;
       if (modalityFilter !== 'all' && order.modality !== modalityFilter) return false;
       if (!term) return true;
@@ -78,7 +82,7 @@ const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
         .toLowerCase()
         .includes(term);
     });
-  }, [baseOrders, search, statusFilter, modalityFilter, patients]);
+  }, [baseOrders, search, statusFilter, modalityFilter, dateFrom, dateTo, patients]);
 
   const pagination = useTablePagination(filtered, 10);
 
@@ -86,6 +90,8 @@ const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
     setSearch('');
     setStatusFilter('all');
     setModalityFilter('all');
+    setDateFrom('');
+    setDateTo('');
   };
 
   const scheduledCount = baseOrders.filter((order) => order.status === 'scheduled').length;
@@ -136,6 +142,10 @@ const ReceptionAppointmentTable: React.FC<AppointmentTableProps> = ({
         placeholder="Search accession, patient, MRN, phone or examination…"
         resultCount={filtered.length}
         resultLabel="appointment"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={clearFilters}
         filters={[
           {

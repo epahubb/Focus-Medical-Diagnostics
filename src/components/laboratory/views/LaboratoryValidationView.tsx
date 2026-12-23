@@ -14,6 +14,7 @@ import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import type { LabOrder } from '../../../types';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import {
   APPROVAL_STAGE_LABELS,
   APPROVAL_STAGE_STYLES,
@@ -43,6 +44,8 @@ export const LaboratoryValidationView: React.FC<Props> = ({ searchQuery = '' }) 
 
   const [search, setSearch] = useState(searchQuery);
   const [stageFilter, setStageFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [approvalNotes, setApprovalNotes] = useState('');
   const [returnReason, setReturnReason] = useState('');
@@ -73,6 +76,7 @@ export const LaboratoryValidationView: React.FC<Props> = ({ searchQuery = '' }) 
     const term = search.trim().toLowerCase();
     return tenantOrders
       .filter((order) => {
+        if (!isWithinDateRange(order.createdAt, dateFrom, dateTo)) return false;
         const stage = orderMetaMap[order.id]?.approvalStage;
         if (!stage || !['preliminary_submitted', 'technically_verified', 'returned_for_correction'].includes(stage)) {
           return false;
@@ -97,7 +101,7 @@ export const LaboratoryValidationView: React.FC<Props> = ({ searchQuery = '' }) 
         return priorityWeight[a.priority] - priorityWeight[b.priority] ||
           new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
       });
-  }, [tenantOrders, orderMetaMap, stageFilter, search, patients]);
+  }, [tenantOrders, orderMetaMap, stageFilter, search, dateFrom, dateTo, patients]);
 
   const selectedOrder = tenantOrders.find((order) => order.id === selectedOrderId) || null;
   const selectedPatient = selectedOrder
@@ -173,9 +177,15 @@ export const LaboratoryValidationView: React.FC<Props> = ({ searchQuery = '' }) 
         placeholder="Search order, patient, barcode or test…"
         resultCount={queue.length}
         resultLabel="report"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setSearch('');
           setStageFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
         filters={[
           {

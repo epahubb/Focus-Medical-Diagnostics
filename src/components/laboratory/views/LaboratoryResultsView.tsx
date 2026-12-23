@@ -13,6 +13,7 @@ import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TableToolbar } from '../../common/TableToolbar';
 import type { LabResultValue } from '../../../types';
 import type { LisTestParameter } from '../../../types/laboratory';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import {
   APPROVAL_STAGE_LABELS,
   LAB_PRIORITY_LABELS,
@@ -44,6 +45,8 @@ export const LaboratoryResultsView: React.FC<Props> = ({ searchQuery = '' }) => 
   const [search, setSearch] = useState(searchQuery);
   const [statusFilter, setStatusFilter] = useState('all');
   const [departmentFilter, setDepartmentFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
@@ -65,6 +68,7 @@ export const LaboratoryResultsView: React.FC<Props> = ({ searchQuery = '' }) => 
     return tenantOrders
       .filter((order) => {
         if (['verified', 'delivered', 'cancelled'].includes(order.status)) return false;
+        if (!isWithinDateRange(order.createdAt, dateFrom, dateTo)) return false;
         const stage = orderMetaMap[order.id]?.approvalStage;
         if (stage === 'preliminary_submitted' || stage === 'technically_verified') return false;
         if (statusFilter !== 'all' && order.status !== statusFilter) return false;
@@ -91,7 +95,7 @@ export const LaboratoryResultsView: React.FC<Props> = ({ searchQuery = '' }) => 
         return priorityWeight[a.priority] - priorityWeight[b.priority] ||
           new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
       });
-  }, [tenantOrders, search, statusFilter, departmentFilter, testCatalogue, orderMetaMap, patients]);
+  }, [tenantOrders, search, statusFilter, departmentFilter, dateFrom, dateTo, testCatalogue, orderMetaMap, patients]);
 
   const selectedOrder = tenantOrders.find((order) => order.id === selectedOrderId) || null;
   const selectedPatient = selectedOrder
@@ -229,10 +233,16 @@ export const LaboratoryResultsView: React.FC<Props> = ({ searchQuery = '' }) => 
         placeholder="Search order, patient, barcode or test…"
         resultCount={worklist.length}
         resultLabel="order"
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
         onClear={() => {
           setSearch('');
           setStatusFilter('all');
           setDepartmentFilter('all');
+          setDateFrom('');
+          setDateTo('');
         }}
         filters={[
           {

@@ -12,6 +12,7 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
 import { TableToolbar } from '../../common/TableToolbar';
+import { isWithinDateRange } from '../../../utils/dateRange';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RowAction } from '../../common/RowAction';
 import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
@@ -39,6 +40,8 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
   const [tableSearch, setTableSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [modalityFilter, setModalityFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
 
   const handleDeleteStudy = async (order: {
@@ -106,6 +109,7 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
   const displayOrders = branchFilter === 'all' ? orders : orders.filter((o) => o.status !== 'verified');
   const modalityOptions = Array.from(new Set(displayOrders.map((order) => order.modality))).sort();
   const filteredDisplayOrders = displayOrders.filter((order) => {
+    if (!isWithinDateRange(order.createdAt || order.scheduledDate, dateFrom, dateTo)) return false;
     if (statusFilter !== 'all' && order.status !== statusFilter) return false;
     if (modalityFilter !== 'all' && order.modality !== modalityFilter) return false;
     const term = tableSearch.trim().toLowerCase();
@@ -444,10 +448,16 @@ export const RadiologyOverviewDashboard: React.FC<RadiologyOverviewDashboardProp
             placeholder="Search accession, patient, MRN, examination or clinician…"
             resultCount={filteredDisplayOrders.length}
             resultLabel="study"
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateFromChange={setDateFrom}
+            onDateToChange={setDateTo}
             onClear={() => {
               setTableSearch('');
               setStatusFilter('all');
               setModalityFilter('all');
+              setDateFrom('');
+              setDateTo('');
             }}
             filters={[
               {

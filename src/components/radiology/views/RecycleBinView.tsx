@@ -11,6 +11,7 @@ import {
 import { useApp } from '../../../context/AppContext';
 import { getAuthToken } from '../../../utils/authTokenStore';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
+import { DateRangeFilter } from '../../common/DateRangeFilter';
 import { RowAction } from '../../common/RowAction';
 
 interface DeletedRecord {
@@ -59,6 +60,8 @@ export const RecycleBinView: React.FC = () => {
   const [facility, setFacility] = useState('');
   const [recordType, setRecordType] = useState('');
   const [status, setStatus] = useState('available');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -78,9 +81,11 @@ export const RecycleBinView: React.FC = () => {
       if (facility) params.set('tenantId', facility);
       if (recordType) params.set('recordType', recordType);
       if (search) params.set('search', search);
+      if (dateFrom) params.set('dateFrom', dateFrom);
+      if (dateTo) params.set('dateTo', dateTo);
       return params;
     },
-    [facility, recordType, search, status]
+    [facility, recordType, search, status, dateFrom, dateTo]
   );
 
   const load = useCallback(
@@ -282,6 +287,21 @@ export const RecycleBinView: React.FC = () => {
             <option value="restored">Restored</option>
           </select>
         </div>
+        <div className="mt-2">
+          <DateRangeFilter
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateFromChange={(value) => {
+              setDateFrom(value);
+              setPage(0);
+            }}
+            onDateToChange={(value) => {
+              setDateTo(value);
+              setPage(0);
+            }}
+            label="Filter deleted records by deletion date"
+          />
+        </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-medium text-slate-400">
           <span>
             {total.toLocaleString()} record(s) · page {currentPage + 1} of {totalPages}
@@ -294,6 +314,8 @@ export const RecycleBinView: React.FC = () => {
               setFacility('');
               setRecordType('');
               setStatus('available');
+              setDateFrom('');
+              setDateTo('');
               setPage(0);
             }}
             className="text-[10px] font-bold text-slate-500 hover:text-[#2589FF]"
