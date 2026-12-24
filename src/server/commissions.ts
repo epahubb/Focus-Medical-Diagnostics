@@ -42,6 +42,7 @@ export type ReferralCommissionItem = {
   serviceCode?: string;
   serviceName?: string;
   module?: string;
+  quantity?: number;
   total: number;
 };
 
@@ -117,16 +118,18 @@ export function computeReferralCommission(
     const rule = ruleByCode.get(`${module}:${code}`) || ruleByCode.get(`lab:${code}`) || ruleByCode.get(`radiology:${code}`);
     const commissionType = rule?.commissionType || fallbackType;
     const commissionRate = rule ? rule.commissionValue : fallbackRate;
+    const quantity = Math.max(1, Math.floor(Number(item.quantity) || 1));
     const baseAmount = Number((item.total * scale).toFixed(2));
     const rawAmount =
       commissionType === 'percentage'
         ? (baseAmount * commissionRate) / 100
-        : Math.min(baseAmount, commissionRate);
+        : Math.min(baseAmount, Number((commissionRate * quantity).toFixed(2)));
     return {
       serviceCode: code || item.serviceName || 'SERVICE',
       serviceName: item.serviceName || rule?.serviceName || code || 'Service',
       commissionType,
       commissionRate,
+      quantity,
       baseAmount,
       commissionAmount: Number(rawAmount.toFixed(2))
     };

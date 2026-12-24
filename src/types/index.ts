@@ -69,6 +69,8 @@ export interface CommissionBreakdownLine {
   serviceName: string;
   commissionType: 'percentage' | 'fixed';
   commissionRate: number;
+  /** Number of procedure units billed on the invoice line. */
+  quantity?: number;
   baseAmount: number;
   commissionAmount: number;
 }

@@ -1108,6 +1108,41 @@ test('uniform and per-procedure facility commissions calculate correctly', async
     ]
   );
   assert.equal(scaled.commissionAmount, 55, 'percentage lines scale with the quotation; fixed lines stay flat');
+
+  const quantityBased = computeReferralCommission(
+    {
+      referralCommissionMode: 'per_procedure',
+      referralCommissionType: 'fixed',
+      referralCommissionValue: 0,
+      procedureCommissions: [
+        { id: 'radiology:X-RAY', module: 'radiology', serviceCode: 'X-RAY', serviceName: 'X-Ray', commissionType: 'fixed', commissionValue: 80 },
+        { id: 'radiology:ABDPEL USG', module: 'radiology', serviceCode: 'ABDPEL USG', serviceName: 'Abdominal Ultrasound', commissionType: 'fixed', commissionValue: 60 },
+        { id: 'radiology:PLAIN HEAD CT', module: 'radiology', serviceCode: 'PLAIN HEAD CT', serviceName: 'Head CT', commissionType: 'fixed', commissionValue: 250 }
+      ]
+    },
+    2770,
+    [
+      { serviceCode: 'X-REPORT', serviceName: 'X-Ray Reporting (OT)', module: 'radiology', quantity: 3, total: 300 },
+      { serviceCode: 'X-RAY', serviceName: 'X-Ray Per Body Part', module: 'radiology', quantity: 3, total: 840 },
+      { serviceCode: 'ABDPEL USG', serviceName: 'Abdominal Ultrasound', module: 'radiology', quantity: 1, total: 280 },
+      { serviceCode: 'PLAIN HEAD CT', serviceName: 'Head CT', module: 'radiology', quantity: 1, total: 1350 }
+    ]
+  );
+  assert.equal(
+    quantityBased.commissionAmount,
+    550,
+    'fixed commissions must be multiplied by the invoiced procedure quantity'
+  );
+  assert.deepEqual(
+    quantityBased.commissionBreakdown.map((line) => line.quantity),
+    [3, 3, 1, 1]
+  );
+  const { countReferralProcedures } = await import('../src/utils/referralCommission.ts');
+  assert.equal(
+    countReferralProcedures({ serviceSummary: '', commissionBreakdown: quantityBased.commissionBreakdown }),
+    8,
+    'procedure count must sum quantities rather than count invoice lines'
+  );
 });
 
 test('contract windows and payout cadence are deterministic', async () => {

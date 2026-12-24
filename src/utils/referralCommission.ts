@@ -118,7 +118,12 @@ export function summarizeCommissionLines(
 export function countReferralProcedures(
   referral: Pick<PhysicianReferral, 'serviceSummary' | 'commissionBreakdown'>
 ): number {
-  if (referral.commissionBreakdown?.length) return referral.commissionBreakdown.length;
+  if (referral.commissionBreakdown?.length) {
+    return referral.commissionBreakdown.reduce(
+      (sum, line) => sum + Math.max(1, Math.floor(Number(line.quantity) || 1)),
+      0
+    );
+  }
   const summaryParts = (referral.serviceSummary || '')
     .split(',')
     .map((part) => part.trim())

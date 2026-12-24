@@ -7023,10 +7023,11 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
     const providedItems = Array.isArray(req.body?.items)
       ? req.body.items
           .slice(0, 100)
-          .map((item: { module?: unknown; serviceCode?: unknown; description?: unknown; total?: unknown }) => ({
+          .map((item: { module?: unknown; serviceCode?: unknown; description?: unknown; quantity?: unknown; total?: unknown }) => ({
             module: item.module === 'lab' ? ('lab' as const) : ('radiology' as const),
             serviceCode: asTrimmedString(item.serviceCode, 60).toUpperCase(),
             description: asTrimmedString(item.description, 200),
+            quantity: Math.max(1, Math.floor(Number(item.quantity) || 1)),
             total: Math.max(0, Number(item.total) || 0)
           }))
           .filter((item: { serviceCode: string; total: number }) => item.serviceCode && item.total > 0)
@@ -7041,6 +7042,7 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
           module: item.module === 'lab' ? ('lab' as const) : ('radiology' as const),
           serviceCode: item.serviceCode,
           description: item.description,
+          quantity: Math.max(1, Math.floor(Number(item.quantity) || 1)),
           total: item.total
         }))
       : providedItems;
@@ -7067,10 +7069,11 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
     const commission = computeReferralCommission(
       targetTenant,
       totalCost,
-      invoiceItems.map((item: { module: 'lab' | 'radiology'; serviceCode: string; description: string; total: number }) => ({
+      invoiceItems.map((item: { module: 'lab' | 'radiology'; serviceCode: string; description: string; quantity: number; total: number }) => ({
         module: item.module,
         serviceCode: item.serviceCode,
         serviceName: item.description,
+        quantity: item.quantity,
         total: item.total
       }))
     );
@@ -13977,6 +13980,7 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
         serviceCode: item.serviceCode,
         serviceName: item.description,
         module: item.module,
+        quantity: Math.max(1, Math.floor(Number(item.quantity) || 1)),
         total: item.total
       })
     );
