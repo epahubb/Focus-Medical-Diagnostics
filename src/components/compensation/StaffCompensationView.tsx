@@ -725,6 +725,25 @@ export const StaffCompensationView: React.FC = () => {
     await refresh();
   };
 
+  const pollPendingPayoutStatuses = async (attempts = 6) => {
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, attempt === 0 ? 2500 : 3000));
+      const result = await reconcilePayouts();
+      if (!result.ok || !result.data) return;
+      const data = result.data;
+      if ((data.paid || 0) > 0) {
+        setFormError('');
+        setMessage('Gateway payout confirmed as paid.');
+        return;
+      }
+      if ((data.failed || 0) > 0) {
+        setMessage('');
+        setFormError('Hubtel reported the payout as failed; it has been returned for review.');
+        return;
+      }
+    }
+  };
+
   const confirmPayout = async () => {
     if (!payoutTarget) return;
     setBusy(true);
@@ -745,11 +764,13 @@ export const StaffCompensationView: React.FC = () => {
       setPayoutReference('');
       setPayoutNetwork('');
       setPayoutAccount('');
+      const pending = result.data?.payoutStatus === 'pending';
       setMessage(
-        result.data?.payoutStatus === 'pending'
+        pending
           ? 'Salary payout accepted by the gateway and is awaiting confirmation.'
           : 'Salary payment marked paid.'
       );
+      if (pending) void pollPendingPayoutStatuses();
       return;
     }
     const result = await payoutEarning(payoutTarget.id, {
@@ -767,19 +788,27 @@ export const StaffCompensationView: React.FC = () => {
     setPayoutReference('');
     setPayoutNetwork('');
     setPayoutAccount('');
+    const pending = result.data?.payoutStatus === 'pending';
     setMessage(
-      result.data?.payoutStatus === 'pending'
+      pending
         ? 'Payout accepted by the gateway and is awaiting confirmation.'
         : 'Staff earning marked paid.'
     );
+    if (pending) void pollPendingPayoutStatuses();
   };
 
   const confirmPendingPayout = async (earningId: string, outcome: 'paid' | 'failed') => {
     setBusy(true);
     setFormError('');
+    setMessage('');
     const result = await confirmGatewayPayout(earningId, outcome);
     setBusy(false);
     if (!result.ok) {
+      if (/not awaiting confirmation/i.test(result.error || '')) {
+        setFormError('');
+        setMessage('This payout was already resolved. The table has been refreshed.');
+        return;
+      }
       setFormError(result.error || 'Payout could not be confirmed.');
       return;
     }
@@ -789,9 +818,15 @@ export const StaffCompensationView: React.FC = () => {
   const confirmPendingSalaryPayout = async (paymentId: string, outcome: 'paid' | 'failed') => {
     setBusy(true);
     setFormError('');
+    setMessage('');
     const result = await confirmSalaryPayout(paymentId, outcome);
     setBusy(false);
     if (!result.ok) {
+      if (/not awaiting confirmation/i.test(result.error || '')) {
+        setFormError('');
+        setMessage('This salary payout was already resolved. The table has been refreshed.');
+        return;
+      }
       setFormError(result.error || 'Salary payout could not be confirmed.');
       return;
     }

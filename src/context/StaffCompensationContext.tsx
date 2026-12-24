@@ -296,6 +296,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
       { outcome }
     );
     if (!result.ok || !result.data?.earning) {
+      await refresh();
       return { ok: false, error: result.error || 'Payout could not be confirmed.' };
     }
     const earning = result.data.earning;
@@ -388,6 +389,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
       { outcome }
     );
     if (!result.ok || !result.data?.salaryPayment) {
+      await refresh();
       return { ok: false, error: result.error || 'Salary payout could not be confirmed.' };
     }
     const payment = result.data.salaryPayment;
