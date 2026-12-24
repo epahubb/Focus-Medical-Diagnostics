@@ -714,6 +714,13 @@ test('cardiology starter catalogue and reporting measurements are configured', a
   assert.equal(formatCardiologyMeasurementLabel('lvef'), 'LVEF');
   assert.equal(isCardiacStudy({ examName: '12-Lead ECG', modality: 'DX' }), true);
   assert.equal(isCardiacStudy({ examName: 'Chest X-Ray', modality: 'DX' }), false);
+  assert.equal(
+    isCardiacStudy({ examName: 'UNILATERAL VENOUS DOPPLER ULTRASOUND', modality: 'US' }),
+    false,
+    'peripheral venous Doppler ultrasound is not a cardiology study'
+  );
+  assert.equal(isCardiacStudy({ examName: 'ECHOCARDIOGRAM', modality: 'US' }), true);
+  assert.equal(isCardiacStudy({ examName: 'CAROTID DOPPLER', modality: 'US' }), true);
 });
 
 test('the platform super administrator can never be impersonated', async () => {
@@ -1397,6 +1404,11 @@ test('radiology navigation has one clear destination per menu', async () => {
   const { isCardiacStudy } = await import('../src/utils/cardiology.ts');
   assert.equal(isCardiacStudy({ examName: 'Echocardiography', modality: 'US' }), true);
   assert.equal(isCardiacStudy({ examName: 'Abdominopelvic Ultrasound', modality: 'US' }), false);
+  assert.equal(
+    isCardiacStudy({ examName: 'UNILATERAL VENOUS DOPPLER ULTRASOUND', modality: 'US' }),
+    false,
+    'venous Doppler studies belong to radiology/ultrasound, not cardiology'
+  );
 
   const adminOnlyMenus = [
     'admin_modalities',

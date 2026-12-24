@@ -7,11 +7,15 @@ import type { RadiologyOrder } from '../types';
  * cardiac work without changing the imaging catalogue schema.
  */
 const CARDIAC_PATTERN =
-  /(echo|echocardiog|cardiac|heart|coronary|ecg|ekg|electrocardio|holter|stress|dobutamine|myocard|pericard|valve|aort|mitral|tricuspid|pulmonary artery|carotid|vascular|doppler|arterial|venous)/i;
+  /(echo|echocardiog|cardiac|heart|coronary|ecg|ekg|electrocardio|holter|stress|dobutamine|myocard|pericard|valve|mitral|tricuspid|pulmonary artery|carotid)/i;
 
 export function isCardiacStudy(
-  order: Pick<RadiologyOrder, 'examName'> & { modality?: string | null }
+  order: Pick<RadiologyOrder, 'examName'> & {
+    modality?: string | null;
+    cardiologyData?: Pick<NonNullable<RadiologyOrder['cardiologyData']>, 'studyType'> | null;
+  }
 ): boolean {
+  if (order.cardiologyData?.studyType) return true;
   const text = `${order.examName || ''} ${order.modality || ''}`.trim();
   if (!text) return false;
   return CARDIAC_PATTERN.test(text);
