@@ -1245,6 +1245,151 @@ test('20 laboratory requisitions and release are role-gated and auditable', asyn
   assert.equal(physicianSpecimen.status, 403, JSON.stringify(physicianSpecimen.body));
 });
 
+test('20b laboratory ready reports can be partially released and pending tests released later', async () => {
+  const receptionist = await login('reception@teapcare.test');
+  const labScientist = await login('labscientist@teapcare.test');
+  const manager = await login('labmanager@teapcare.test');
+  const orderId = `lo-partial-${Date.now()}`;
+  const order = {
+    id: orderId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    orderNumber: `LIS-PARTIAL-${Date.now()}`,
+    patientId: 'pat-test-link',
+    testIds: ['lab-fbc', 'lab-lft'],
+    testNames: ['Full Blood Count', 'Liver Function Test'],
+    doctorName: 'Integration Clinician',
+    clinicalIndication: 'Partial release follow-up',
+    priority: 'routine',
+    status: 'ordered',
+    sampleBarcode: `SMP-PARTIAL-${Date.now()}`,
+    specimenType: 'Whole Blood (EDTA)',
+    results: {},
+    createdAt: new Date().toISOString()
+  };
+
+  const created = await receptionist.post('/api/lab-orders', order);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const fbcResults = [
+    {
+      parameterId: 'hgb',
+      parameterName: 'Haemoglobin',
+      value: 12.1,
+      unit: 'g/dL',
+      normalRangeText: '12-17 g/dL',
+      flag: 'normal'
+    }
+  ];
+  const lftResults = [
+    {
+      parameterId: 'alt',
+      parameterName: 'ALT',
+      value: 22,
+      unit: 'U/L',
+      normalRangeText: '0-40 U/L',
+      flag: 'normal'
+    }
+  ];
+
+  const partialDraft = await labScientist.put(`/api/lab-orders/${orderId}`, {
+    ...order,
+    status: 'in_progress',
+    results: { 'lab-fbc': fbcResults },
+    pathologistNotes: 'FBC ready; LFT pending.'
+  });
+  assert.equal(partialDraft.status, 200, JSON.stringify(partialDraft.body));
+
+  const scientistReleaseDenied = await labScientist.put(`/api/lab-orders/${orderId}`, {
+    ...order,
+    status: 'partially_released',
+    results: { 'lab-fbc': fbcResults },
+    pathologistNotes: 'FBC ready; LFT pending.'
+  });
+  assert.equal(
+    scientistReleaseDenied.status,
+    403,
+    'a scientist who cannot verify reports cannot release them'
+  );
+
+  const partialRelease = await manager.put(`/api/lab-orders/${orderId}`, {
+    ...order,
+    status: 'partially_released',
+    results: { 'lab-fbc': fbcResults },
+    pathologistNotes: 'FBC ready; LFT pending.'
+  });
+  assert.equal(partialRelease.status, 200, JSON.stringify(partialRelease.body));
+
+  const afterPartial = await receptionist.get('/api/bootstrap');
+  const partialOrder = afterPartial.body.labOrders.find((item: any) => item.id === orderId);
+  assert.ok(partialOrder);
+  assert.equal(partialOrder.status, 'partially_released');
+  assert.deepEqual(partialOrder.releasedTestIds, ['lab-fbc']);
+  assert.ok(partialOrder.verificationCode);
+  const partialHash = partialOrder.securityHash;
+
+  const verifyPartial = await fetch(
+    `${base}/api/public/verify-report?code=${encodeURIComponent(partialOrder.verificationCode)}`
+  );
+  const verifyPartialBody = await verifyPartial.json();
+  assert.equal(verifyPartial.status, 200, JSON.stringify(verifyPartialBody));
+  assert.equal(verifyPartialBody.verified, true);
+  assert.equal(verifyPartialBody.partialReport, true);
+
+  const lockedAmendment = await labScientist.put(`/api/lab-orders/${orderId}`, {
+    ...order,
+    status: 'in_progress',
+    results: {
+      'lab-fbc': [{ ...fbcResults[0], value: 15.9 }]
+    },
+    pathologistNotes: 'Attempt to alter released result.'
+  });
+  assert.equal(
+    lockedAmendment.status,
+    403,
+    'results already released to the patient cannot be altered without an amendment'
+  );
+
+  const addPendingResult = await labScientist.put(`/api/lab-orders/${orderId}`, {
+    ...order,
+    status: 'in_progress',
+    results: { 'lab-fbc': fbcResults, 'lab-lft': lftResults },
+    pathologistNotes: 'FBC ready; LFT pending.'
+  });
+  assert.equal(addPendingResult.status, 200, JSON.stringify(addPendingResult.body));
+
+  const beforeFinal = await receptionist.get('/api/bootstrap');
+  const draftAfterPartial = beforeFinal.body.labOrders.find((item: any) => item.id === orderId);
+  assert.equal(
+    draftAfterPartial.securityHash,
+    partialHash,
+    'saving pending-test results must not invalidate the released partial signature'
+  );
+  assert.equal(draftAfterPartial.status, 'partially_released');
+
+  const finalRelease = await manager.put(`/api/lab-orders/${orderId}`, {
+    ...order,
+    status: 'verified',
+    results: { 'lab-fbc': fbcResults, 'lab-lft': lftResults },
+    pathologistNotes: 'FBC ready; LFT pending.'
+  });
+  assert.equal(finalRelease.status, 200, JSON.stringify(finalRelease.body));
+
+  const afterFinal = await receptionist.get('/api/bootstrap');
+  const finalOrder = afterFinal.body.labOrders.find((item: any) => item.id === orderId);
+  assert.equal(finalOrder.status, 'verified');
+  assert.deepEqual(finalOrder.releasedTestIds, ['lab-fbc', 'lab-lft']);
+  assert.equal(finalOrder.verificationCode, partialOrder.verificationCode);
+
+  const verifyFinal = await fetch(
+    `${base}/api/public/verify-report?code=${encodeURIComponent(finalOrder.verificationCode)}`
+  );
+  const verifyFinalBody = await verifyFinal.json();
+  assert.equal(verifyFinal.status, 200, JSON.stringify(verifyFinalBody));
+  assert.equal(verifyFinalBody.verified, true);
+  assert.equal(verifyFinalBody.partialReport, false);
+});
+
 test('21 staff compensation profiles gate assignment and procedure earnings', async () => {
   const admin = await login('orgadmin@teapcare.test');
   const receptionist = await login('reception@teapcare.test');

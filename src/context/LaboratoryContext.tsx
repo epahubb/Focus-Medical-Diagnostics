@@ -33,6 +33,10 @@ import {
   LAB_CATALOGUE_VERSION
 } from '../data/laboratoryCatalogueV2';
 import { normalizeLabCategory } from '../data/laboratoryCategories';
+import {
+  hasLabTestResults,
+  labOrderReleasedTestIds
+} from '../utils/laboratory';
 
 export const LAB_DEPARTMENTS: LabDepartmentName[] = [
   'Haematology',
@@ -1136,7 +1140,7 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       pathologistNotes: notes
     });
     updateOrderMeta(orderId, {
-      approvalStage: 'draft',
+      approvalStage: labOrderReleasedTestIds(order).length > 0 ? 'partially_released' : 'draft',
       enteredBy: activeUser.name,
       enteredAt: new Date().toISOString()
     });
@@ -1161,8 +1165,23 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     });
     scanForCriticalValues(order, results);
     deductReagentsForOrder(order);
-    logOrderAudit(orderId, 'Preliminary Submitted', 'Submitted for Technical Verification & Pathologist Review.');
-    pushToast('success', `Preliminary results submitted for validation (${order.orderNumber})`);
+    const missingCount = order.testIds.filter((testId) => {
+      const list = results[testId];
+      return !Array.isArray(list) || list.length === 0;
+    }).length;
+    logOrderAudit(
+      orderId,
+      'Preliminary Submitted',
+      missingCount > 0
+        ? `Ready results submitted for Technical Verification & Pathologist Review; ${missingCount} test(s) still pending.`
+        : 'Submitted for Technical Verification & Pathologist Review.'
+    );
+    pushToast(
+      'success',
+      missingCount > 0
+        ? `Ready results submitted for validation (${order.orderNumber}); ${missingCount} test(s) still pending.`
+        : `Preliminary results submitted for validation (${order.orderNumber})`
+    );
   };
 
   const technicallyVerifyOrder = (orderId: string) => {
@@ -1180,24 +1199,57 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const pathologistApproveOrder = (orderId: string, notes: string) => {
     const order = labOrders.find((o) => o.id === orderId);
     if (!order) return;
-    verifyLabOrder(orderId, notes, activeUser.name);
+    const alreadyReleased = labOrderReleasedTestIds(order);
+    const releasedSet = new Set(alreadyReleased);
+    const readyTestIds = order.testIds.filter(
+      (testId) => !releasedSet.has(testId) && hasLabTestResults(order, testId)
+    );
+    if (readyTestIds.length === 0) {
+      pushToast('warning', 'No new test results are ready for release.');
+      return;
+    }
+    const nextReleased = [...alreadyReleased, ...readyTestIds];
+    const pendingTestIds = order.testIds.filter((testId) => !nextReleased.includes(testId));
+    const partial = pendingTestIds.length > 0;
+    verifyLabOrder(orderId, notes, activeUser.name, {
+      status: partial ? 'partially_released' : 'verified',
+      releasedTestIds: nextReleased
+    });
     const sigHash = `SHA256-${Math.random().toString(16).slice(2, 10).toUpperCase()}`;
     updateOrderMeta(orderId, {
-      approvalStage: 'pathologist_approved',
+      approvalStage: partial ? 'partially_released' : 'pathologist_approved',
       approvedBy: activeUser.name,
       approvedAt: new Date().toISOString(),
       digitalSignatureHash: sigHash,
-      reportQrToken: `TEAP-RPT-${order.orderNumber}-${sigHash.slice(-6)}`
+      reportQrToken: `TEAP-RPT-${order.orderNumber}-${sigHash.slice(-6)}`,
+      returnReason: undefined
     });
-    setSpecimens((prev) =>
-      prev.map((s) =>
-        s.orderId === orderId && s.status !== 'stored' && s.status !== 'disposed'
-          ? { ...s, status: 'completed' }
-          : s
-      )
+    if (!partial) {
+      setSpecimens((prev) =>
+        prev.map((s) =>
+          s.orderId === orderId && s.status !== 'stored' && s.status !== 'disposed'
+            ? { ...s, status: 'completed' }
+            : s
+        )
+      );
+    }
+    const pendingNames = order.testIds
+      .map((testId, index) => ({ testId, name: order.testNames[index] || testId }))
+      .filter(({ testId }) => pendingTestIds.includes(testId))
+      .map(({ name }) => name);
+    logOrderAudit(
+      orderId,
+      partial ? 'Partial Report Release' : 'Final Pathologist Approval',
+      partial
+        ? `${readyTestIds.length} ready test(s) electronically signed & released; pending: ${pendingNames.join(', ')} (${sigHash})`
+        : `Electronically signed & locked (${sigHash})`
     );
-    logOrderAudit(orderId, 'Final Pathologist Approval', `Electronically signed & locked (${sigHash})`);
-    pushToast('success', `Report ${order.orderNumber} certified & electronically locked`);
+    pushToast(
+      'success',
+      partial
+        ? `Released ${readyTestIds.length} ready test(s) for ${order.orderNumber}. Pending tests will be released when their results are ready.`
+        : `Report ${order.orderNumber} certified & electronically locked`
+    );
   };
 
   const returnOrderForCorrection = (orderId: string, reason: string) => {

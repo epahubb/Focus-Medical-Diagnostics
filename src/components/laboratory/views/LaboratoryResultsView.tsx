@@ -22,6 +22,8 @@ import {
   flagStyle,
   formatLabDate,
   fullPatientName,
+  isLabTestReleased,
+  labOrderReleasedTestIds,
   parameterRangeForPatient,
   testsForOrder
 } from '../../../utils/laboratory';
@@ -106,6 +108,7 @@ export const LaboratoryResultsView: React.FC<Props> = ({ searchQuery = '' }) => 
   const selectedSpecimen = selectedOrder
     ? specimens.find((specimen) => specimen.orderId === selectedOrder.id)
     : undefined;
+  const selectedReleasedTestIds = selectedOrder ? labOrderReleasedTestIds(selectedOrder) : [];
   const readOnly =
     !canEnter ||
     !selectedOrder ||
@@ -182,11 +185,16 @@ export const LaboratoryResultsView: React.FC<Props> = ({ searchQuery = '' }) => 
       setError('Enter at least one result before submitting for validation.');
       return;
     }
-    const missing = selectedOrder.testIds.some(
-      (testId) => !results[testId] || results[testId].length === 0
+    const released = new Set(labOrderReleasedTestIds(selectedOrder));
+    const readyUnreleased = selectedOrder.testIds.filter(
+      (testId) => !released.has(testId) && Array.isArray(results[testId]) && results[testId].length > 0
     );
-    if (missing) {
-      setError('Every requested test needs at least one reported result before validation.');
+    if (readyUnreleased.length === 0) {
+      setError(
+        released.size > 0
+          ? 'Enter results for at least one pending test before submitting.'
+          : 'Enter at least one test result before submitting for validation.'
+      );
       return;
     }
     submitPreliminaryResults(selectedOrder.id, results, notes);
@@ -352,6 +360,11 @@ export const LaboratoryResultsView: React.FC<Props> = ({ searchQuery = '' }) => 
                   <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[9px] font-bold text-slate-600">
                     {selectedMeta ? APPROVAL_STAGE_LABELS[selectedMeta.approvalStage] : LAB_STATUS_LABELS[selectedOrder.status]}
                   </span>
+                  {selectedReleasedTestIds.length > 0 && !['verified', 'delivered'].includes(selectedOrder.status) && (
+                    <span className="rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[9px] font-bold text-teal-800">
+                      {selectedReleasedTestIds.length} of {selectedOrder.testIds.length} released
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -369,6 +382,8 @@ export const LaboratoryResultsView: React.FC<Props> = ({ searchQuery = '' }) => 
               <div className="space-y-4">
                 {selectedOrder.testIds.map((testId) => {
                   const test = testCatalogue.find((item) => item.id === testId);
+                  const testReleased = isLabTestReleased(selectedOrder, testId);
+                  const testLocked = readOnly || testReleased;
                   if (!test) {
                     return (
                       <div key={testId} className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-800">
@@ -377,11 +392,16 @@ export const LaboratoryResultsView: React.FC<Props> = ({ searchQuery = '' }) => 
                     );
                   }
                   return (
-                    <div key={test.id} className="rounded-xl border border-slate-200">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2">
+                    <div key={test.id} className={`rounded-xl border ${testReleased ? 'border-teal-200' : 'border-slate-200'}`}>
+                      <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 ${testReleased ? 'border-teal-100 bg-teal-50/60' : 'border-slate-100 bg-slate-50'}`}>
                         <div>
                           <span className="text-xs font-bold text-slate-800">{test.name}</span>
                           <span className="ml-2 font-mono text-[10px] text-slate-400">{test.code}</span>
+                          {testReleased && (
+                            <span className="ml-2 rounded-full border border-teal-200 bg-white px-2 py-0.5 text-[9px] font-bold text-teal-700">
+                              Released
+                            </span>
+                          )}
                         </div>
                         <span className="text-[10px] text-slate-500">
                           {test.specimenType} · {test.methodology || 'Standard method'}
@@ -400,7 +420,7 @@ export const LaboratoryResultsView: React.FC<Props> = ({ searchQuery = '' }) => 
                                     [`${test.id}:generic`]: event.target.value
                                   }))
                                 }
-                                disabled={readOnly}
+                                disabled={testLocked}
                                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold disabled:bg-slate-50"
                               />
                             </label>
@@ -418,7 +438,7 @@ export const LaboratoryResultsView: React.FC<Props> = ({ searchQuery = '' }) => 
                                 }))
                               }
                               patient={selectedPatient}
-                              disabled={readOnly}
+                              disabled={testLocked}
                             />
                           ))
                         )}
@@ -441,26 +461,31 @@ export const LaboratoryResultsView: React.FC<Props> = ({ searchQuery = '' }) => 
               </label>
 
               {!readOnly && (
-                <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                  <button
-                    type="button"
-                    onClick={saveDraft}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-bold text-slate-700 hover:border-teal-400"
-                  >
-                    <Save className="h-3.5 w-3.5" /> Save worksheet
-                  </button>
-                  <button
-                    type="button"
-                    onClick={submit}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-[11px] font-bold text-white hover:bg-teal-800"
-                  >
-                    <Send className="h-3.5 w-3.5" /> Submit for validation
-                  </button>
-                  {criticalFlags > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-[10px] font-bold text-rose-700">
-                      <AlertTriangle className="h-3.5 w-3.5" /> {criticalFlags} critical value(s)
-                    </span>
-                  )}
+                <div className="space-y-2 border-t border-slate-100 pt-3">
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={saveDraft}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-bold text-slate-700 hover:border-teal-400"
+                    >
+                      <Save className="h-3.5 w-3.5" /> Save worksheet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={submit}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-[11px] font-bold text-white hover:bg-teal-800"
+                    >
+                      <Send className="h-3.5 w-3.5" /> Submit available results for validation
+                    </button>
+                    {criticalFlags > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-[10px] font-bold text-rose-700">
+                        <AlertTriangle className="h-3.5 w-3.5" /> {criticalFlags} critical value(s)
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-slate-400">
+                    Tests with ready results can be released now. Missing tests stay pending and can be entered and released later.
+                  </p>
                 </div>
               )}
             </div>

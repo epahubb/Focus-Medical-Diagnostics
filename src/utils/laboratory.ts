@@ -10,6 +10,7 @@ export const LAB_STATUS_LABELS: Record<LabOrderStatus, string> = {
   ordered: 'Ordered',
   sample_collected: 'Sample collected',
   in_progress: 'In progress',
+  partially_released: 'Partially released',
   verified: 'Verified',
   delivered: 'Delivered',
   cancelled: 'Cancelled'
@@ -19,6 +20,7 @@ export const LAB_STATUS_STYLES: Record<LabOrderStatus, string> = {
   ordered: 'border-amber-200 bg-amber-50 text-amber-800',
   sample_collected: 'border-sky-200 bg-sky-50 text-sky-800',
   in_progress: 'border-indigo-200 bg-indigo-50 text-indigo-800',
+  partially_released: 'border-teal-200 bg-teal-50 text-teal-800',
   verified: 'border-emerald-200 bg-emerald-50 text-emerald-800',
   delivered: 'border-teal-200 bg-teal-50 text-teal-800',
   cancelled: 'border-slate-200 bg-slate-100 text-slate-500'
@@ -66,6 +68,7 @@ export const APPROVAL_STAGE_LABELS: Record<ValidationWorkflowStage, string> = {
   draft: 'Draft',
   preliminary_submitted: 'Awaiting validation',
   technically_verified: 'Technically verified',
+  partially_released: 'Partially released',
   pathologist_approved: 'Released',
   returned_for_correction: 'Returned for correction',
   amended: 'Amended'
@@ -75,9 +78,69 @@ export const APPROVAL_STAGE_STYLES: Record<ValidationWorkflowStage, string> = {
   draft: 'border-slate-200 bg-slate-50 text-slate-600',
   preliminary_submitted: 'border-amber-200 bg-amber-50 text-amber-800',
   technically_verified: 'border-sky-200 bg-sky-50 text-sky-800',
+  partially_released: 'border-teal-200 bg-teal-50 text-teal-800',
   pathologist_approved: 'border-emerald-200 bg-emerald-50 text-emerald-800',
   returned_for_correction: 'border-rose-200 bg-rose-50 text-rose-700',
   amended: 'border-indigo-200 bg-indigo-50 text-indigo-800'
+};
+
+type LabReleaseShape = Pick<LabOrder, 'status' | 'testIds'> & {
+  releasedTestIds?: string[] | null;
+  results?: Record<string, LabResultValue[]> | null;
+};
+
+export const labOrderReleasedTestIds = (order: LabReleaseShape): string[] => {
+  const requested = Array.isArray(order.testIds) ? order.testIds.map(String) : [];
+  const stored = Array.isArray(order.releasedTestIds)
+    ? order.releasedTestIds.map(String).filter((id) => requested.includes(id))
+    : [];
+  if (stored.length > 0) return stored;
+  if (order.status === 'verified' || order.status === 'delivered') return requested;
+  return [];
+};
+
+export const labOrderPendingTestIds = (order: LabReleaseShape): string[] => {
+  const released = new Set(labOrderReleasedTestIds(order));
+  return (Array.isArray(order.testIds) ? order.testIds : []).filter((id) => !released.has(id));
+};
+
+export const hasReleasedLabReport = (order: LabReleaseShape): boolean =>
+  order.status === 'verified' ||
+  order.status === 'delivered' ||
+  labOrderReleasedTestIds(order).length > 0;
+
+export const hasPendingLabTests = (order: LabReleaseShape): boolean =>
+  order.status !== 'cancelled' &&
+  order.status !== 'verified' &&
+  order.status !== 'delivered' &&
+  labOrderPendingTestIds(order).length > 0;
+
+export const isLabTestReleased = (order: LabReleaseShape, testId: string): boolean =>
+  labOrderReleasedTestIds(order).includes(testId);
+
+export const hasLabTestResults = (order: LabReleaseShape, testId: string): boolean => {
+  const values = order.results?.[testId];
+  return Array.isArray(values) && values.length > 0;
+};
+
+export const releasedLabResults = (
+  order: LabReleaseShape
+): Record<string, LabResultValue[]> => {
+  const results = order.results || {};
+  if (order.status === 'verified' || order.status === 'delivered') return results;
+  const released = new Set(labOrderReleasedTestIds(order));
+  if (released.size === 0) return results;
+  return Object.fromEntries(Object.entries(results).filter(([testId]) => released.has(testId)));
+};
+
+export const releasedLabTestNames = (order: LabReleaseShape & { testNames?: string[] }): string[] => {
+  const released = new Set(labOrderReleasedTestIds(order));
+  return (order.testNames || []).filter((_, index) => released.has(order.testIds[index]));
+};
+
+export const pendingLabTestNames = (order: LabReleaseShape & { testNames?: string[] }): string[] => {
+  const released = new Set(labOrderReleasedTestIds(order));
+  return (order.testNames || []).filter((_, index) => !released.has(order.testIds[index]));
 };
 
 export const fullPatientName = (patient?: Patient | null): string =>

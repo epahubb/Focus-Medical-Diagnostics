@@ -35,6 +35,9 @@ import { ReportVerificationModal } from './ReportVerificationModal';
 import { ExternalDocumentPreview } from './ExternalDocumentPreview';
 import { downloadPrivateDocument } from '../../utils/documentDownload';
 import {
+  labOrderReleasedTestIds
+} from '../../utils/laboratory';
+import {
   buildReportVerificationCode,
   buildReportVerificationUrl,
   getFacilityReportHeader,
@@ -189,6 +192,65 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     [verificationCode]
   );
 
+  const labPartial = Boolean(
+    type === 'lab' &&
+      labOrder &&
+      labOrder.status !== 'verified' &&
+      labOrder.status !== 'delivered' &&
+      labOrderReleasedTestIds(labOrder).length > 0
+  );
+  const labResultEntries = useMemo(() => {
+    if (type !== 'lab' || !labOrder) return [];
+    const results = labOrder.results || {};
+    const testIds = labOrder.testIds || [];
+    const testNames = labOrder.testNames || [];
+    const released = labPartial
+      ? new Set(labOrderReleasedTestIds(labOrder))
+      : null;
+    const entries: Array<{
+      testId: string;
+      name: string;
+      paramList: LabOrder['results'][string];
+    }> = [];
+    const seen = new Set<string>();
+    testIds.forEach((testId, index) => {
+      if (released && !released.has(testId)) return;
+      const paramList = results[testId];
+      if (Array.isArray(paramList) && paramList.length > 0) {
+        entries.push({
+          testId,
+          name: testNames[index] || testId.replace(/^test-/, '').toUpperCase(),
+          paramList
+        });
+        seen.add(testId);
+      }
+    });
+    if (!released) {
+      Object.entries(results).forEach(([testId, paramList]) => {
+        if (seen.has(testId) || !Array.isArray(paramList) || paramList.length === 0) return;
+        const index = testIds.indexOf(testId);
+        entries.push({
+          testId,
+          name:
+            index >= 0 && testNames[index]
+              ? testNames[index]
+              : testId.replace(/^test-/, '').toUpperCase(),
+          paramList
+        });
+      });
+    }
+    return entries;
+  }, [type, labOrder, labPartial]);
+
+  const pendingLabTestNames = useMemo(() => {
+    if (type !== 'lab' || !labOrder || !labPartial) return [];
+    const released = new Set(labOrderReleasedTestIds(labOrder));
+    return (labOrder.testIds || [])
+      .map((testId, index) => ({ testId, name: labOrder.testNames?.[index] || testId }))
+      .filter(({ testId }) => !released.has(testId))
+      .map(({ name }) => name);
+  }, [type, labOrder, labPartial]);
+
   const signatory: Signatory = useMemo(() => {
     if (type === 'lab') {
       const hint = labOrder?.verifiedBy || 'Medical Lab Scientist';
@@ -264,7 +326,9 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     type === 'radiology'
       ? radiologyOrder?.examName || 'Imaging examination'
       : type === 'lab'
-      ? labOrder?.testNames?.join(', ') || 'Laboratory investigation'
+      ? (labPartial
+          ? labResultEntries.map((entry) => entry.name).join(', ')
+          : labOrder?.testNames?.join(', ')) || 'Laboratory investigation'
       : type === 'pharmacy'
       ? `${prescription?.items.length || 0} medication(s)`
       : receiptData?.invoiceNumber
@@ -281,6 +345,8 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     type === 'lab'
       ? labOrder?.status === 'verified' || labOrder?.status === 'delivered'
         ? 'Final verified report'
+        : labPartial
+        ? 'Partially released report (interim)'
         : 'Preliminary report'
       : type === 'radiology'
       ? radiologyOrder?.status === 'verified'
@@ -589,11 +655,22 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                   </h3>
                 </div>
 
-                {Object.entries(labOrder.results || {}).map(([testId, paramList], tIdx) => (
+                {labPartial && (
+                  <div className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-900 [break-inside:avoid]">
+                    <strong>Interim release:</strong> This report contains the test results that are
+                    ready and have been clinically verified. Results not yet available will be issued
+                    in a later report.
+                    {pendingLabTestNames.length > 0 && (
+                      <> Pending tests: {pendingLabTestNames.join(', ')}.</>
+                    )}
+                  </div>
+                )}
+
+                {labResultEntries.map(({ testId, name, paramList }) => (
                   <div key={testId} className="space-y-1.5">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <h4 className="text-[13px] font-bold uppercase tracking-wide text-slate-800">
-                        {labOrder.testNames?.[tIdx] || testId.replace('test-', '').toUpperCase()}
+                        {name}
                       </h4>
                       <span className="text-[12px] text-slate-500">
                         Specimen: {labOrder.specimenType || '-'}

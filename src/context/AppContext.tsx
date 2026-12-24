@@ -643,7 +643,12 @@ interface AppContextType {
     invoiceId?: string;
   }) => LabOrder;
   updateLabOrder: (order: LabOrder) => void;
-  verifyLabOrder: (orderId: string, notes: string, verifier: string) => void;
+  verifyLabOrder: (
+    orderId: string,
+    notes: string,
+    verifier: string,
+    options?: { status?: 'verified' | 'partially_released'; releasedTestIds?: string[] }
+  ) => void;
 
   // Radiology state
   radiologyOrders: RadiologyOrder[];
@@ -3353,8 +3358,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logAudit('Update Lab Results', 'Laboratory', `Saved test results for ${updated.orderNumber}`);
   };
 
-  const verifyLabOrder = (orderId: string, notes: string, verifier: string) => {
+  const verifyLabOrder = (
+    orderId: string,
+    notes: string,
+    verifier: string,
+    options?: { status?: 'verified' | 'partially_released'; releasedTestIds?: string[] }
+  ) => {
     const existingOrder = labOrders.find(o => o.id === orderId);
+    const nextStatus = options?.status === 'partially_released' ? 'partially_released' : 'verified';
+    const nextReleasedTestIds = options?.releasedTestIds ?? existingOrder?.releasedTestIds ?? [];
+    const partial = nextStatus === 'partially_released';
     const verifiedAt = new Date().toISOString();
     const tenant = tenants.find((t) => t.id === (existingOrder?.tenantId || currentTenant.id)) || currentTenant;
     const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
@@ -3369,7 +3382,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (existingOrder) {
       const updated: LabOrder = {
         ...existingOrder,
-        status: 'verified',
+        status: nextStatus,
+        releasedTestIds: nextReleasedTestIds,
         pathologistNotes: notes,
         performedBy: performerProfile.name,
         performedBySignature: existingOrder.performedBySignature || performerProfile.signatureDataUrl,
@@ -3404,8 +3418,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             sendNotification(
               'sms',
               patient.phone,
-              'Laboratory Results Ready',
-              `Dear ${patient.firstName}, your laboratory diagnostic report ${existingOrder.orderNumber} is certified and available. Verify code: ${serverCode}.`
+              partial ? 'Laboratory Results Partially Ready' : 'Laboratory Results Ready',
+              partial
+                ? `Dear ${patient.firstName}, part of your laboratory report ${existingOrder.orderNumber} is certified and available. Remaining tests will be released later. Verify code: ${serverCode}.`
+                : `Dear ${patient.firstName}, your laboratory diagnostic report ${existingOrder.orderNumber} is certified and available. Verify code: ${serverCode}.`
             );
           }
         }
@@ -3415,7 +3431,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (o.id !== orderId) return o;
       const updated: LabOrder = {
         ...o,
-        status: 'verified',
+        status: nextStatus,
+        releasedTestIds: nextReleasedTestIds,
         pathologistNotes: notes,
         performedBy: performerProfile.name,
         performedBySignature: o.performedBySignature || performerProfile.signatureDataUrl,
@@ -3428,11 +3445,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       const patient = patients.find(p => p.id === o.patientId);
       if (patient && verificationCode) {
-        sendNotification('sms', patient.phone, 'Laboratory Results Ready', `Dear ${patient.firstName}, your laboratory diagnostic report ${o.orderNumber} is certified and available. Verify code: ${verificationCode}.`);
+        sendNotification(
+          'sms',
+          patient.phone,
+          partial ? 'Laboratory Results Partially Ready' : 'Laboratory Results Ready',
+          partial
+            ? `Dear ${patient.firstName}, part of your laboratory report ${o.orderNumber} is certified and available. Remaining tests will be released later. Verify code: ${verificationCode}.`
+            : `Dear ${patient.firstName}, your laboratory diagnostic report ${o.orderNumber} is certified and available. Verify code: ${verificationCode}.`
+        );
       }
       return updated;
     }));
-    logAudit('Verify Diagnostic Report', 'Laboratory', `Certified and signed lab report for ${orderId} (${verificationCode})`);
+    logAudit(
+      partial ? 'Release Partial Laboratory Report' : 'Verify Diagnostic Report',
+      'Laboratory',
+      partial
+        ? `Partially certified and released laboratory report for ${orderId} (${nextReleasedTestIds.length} test(s))`
+        : `Certified and signed lab report for ${orderId} (${verificationCode})`
+    );
   };
 
   const addRadiologyOrder = (data: {

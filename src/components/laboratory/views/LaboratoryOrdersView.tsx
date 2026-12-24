@@ -27,7 +27,9 @@ import {
   LAB_STATUS_LABELS,
   SPECIMEN_STATUS_LABELS,
   formatLabDate,
-  fullPatientName
+  fullPatientName,
+  hasReleasedLabReport,
+  labOrderReleasedTestIds
 } from '../../../utils/laboratory';
 
 interface Props {
@@ -160,7 +162,9 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
     return {
       total: active.length,
       ordered: active.filter((order) => order.status === 'ordered').length,
-      inProgress: active.filter((order) => order.status === 'in_progress').length,
+      inProgress: active.filter(
+        (order) => order.status === 'in_progress' || order.status === 'partially_released'
+      ).length,
       verified: active.filter((order) => order.status === 'verified' || order.status === 'delivered').length
     };
   }, [tenantOrders]);
@@ -613,6 +617,7 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
               { value: 'ordered', label: 'Ordered' },
               { value: 'sample_collected', label: 'Sample collected' },
               { value: 'in_progress', label: 'In progress' },
+              { value: 'partially_released', label: 'Partially released' },
               { value: 'verified', label: 'Verified' },
               { value: 'delivered', label: 'Delivered' },
               { value: 'cancelled', label: 'Cancelled' }
@@ -678,8 +683,12 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <div className={`inline-flex rounded-full border px-2 py-0.5 text-[9px] font-bold ${order.status === 'verified' || order.status === 'delivered' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : order.status === 'cancelled' ? 'border-slate-200 bg-slate-100 text-slate-500' : order.status === 'in_progress' ? 'border-indigo-200 bg-indigo-50 text-indigo-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
-                        {displayStage ? APPROVAL_STAGE_LABELS[displayStage] : LAB_STATUS_LABELS[order.status]}
+                      <div className={`inline-flex rounded-full border px-2 py-0.5 text-[9px] font-bold ${['verified', 'delivered'].includes(order.status) ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : order.status === 'partially_released' ? 'border-teal-200 bg-teal-50 text-teal-700' : order.status === 'cancelled' ? 'border-slate-200 bg-slate-100 text-slate-500' : order.status === 'in_progress' ? 'border-indigo-200 bg-indigo-50 text-indigo-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                        {order.status === 'partially_released'
+                          ? LAB_STATUS_LABELS.partially_released
+                          : displayStage
+                          ? APPROVAL_STAGE_LABELS[displayStage]
+                          : LAB_STATUS_LABELS[order.status]}
                       </div>
                     </td>
                     <td className="px-4 py-3">
@@ -712,12 +721,12 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
                         <RowAction variant="secondary" icon={<Eye className="h-3 w-3" />} onClick={() => updateOrderStatusLocally(order)}>
                           View
                         </RowAction>
-                        {(order.status === 'verified' || order.status === 'delivered') && (
+                        {hasReleasedLabReport(order) && (
                           <RowAction variant="success" icon={<Printer className="h-3 w-3" />} onClick={() => setPrintOrder(order)}>
-                            Print
+                            {order.status === 'partially_released' ? 'Print partial' : 'Print'}
                           </RowAction>
                         )}
-                        {canCancel && order.status !== 'verified' && order.status !== 'delivered' && order.status !== 'cancelled' && (
+                        {canCancel && order.status !== 'verified' && order.status !== 'delivered' && order.status !== 'partially_released' && order.status !== 'cancelled' && (
                           <RowAction variant="danger" icon={<XCircle className="h-3 w-3" />} onClick={() => setCancelTarget(order)}>
                             Cancel
                           </RowAction>
@@ -775,12 +784,23 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
             <div className="mt-3 rounded-xl border border-slate-200 p-3">
               <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Tests requested</div>
               <div className="mt-2 space-y-1">
-                {selectedOrder.testNames.map((name, index) => (
-                  <div key={`${name}-${index}`} className="flex items-center justify-between text-xs">
-                    <span className="text-slate-700">{name}</span>
-                    <span className="font-mono text-[10px] text-slate-400">{selectedOrder.testIds[index]}</span>
-                  </div>
-                ))}
+                {selectedOrder.testNames.map((name, index) => {
+                  const testId = selectedOrder.testIds[index];
+                  const released = labOrderReleasedTestIds(selectedOrder).includes(testId);
+                  return (
+                    <div key={`${name}-${index}`} className="flex items-center justify-between text-xs">
+                      <span className="text-slate-700">{name}</span>
+                      <span className="flex items-center gap-1.5">
+                        {selectedOrder.status === 'partially_released' && (
+                          <span className={`rounded-full border px-1.5 py-0.5 text-[8px] font-bold ${released ? 'border-teal-200 bg-teal-50 text-teal-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                            {released ? 'Released' : 'Pending'}
+                          </span>
+                        )}
+                        <span className="font-mono text-[10px] text-slate-400">{testId}</span>
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
             <div className="mt-3 rounded-xl border border-slate-200 p-3">
@@ -800,9 +820,9 @@ export const LaboratoryOrdersView: React.FC<Props> = ({
               </div>
             </div>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
-              {(selectedOrder.status === 'verified' || selectedOrder.status === 'delivered') && (
+              {(hasReleasedLabReport(selectedOrder)) && (
                 <button type="button" onClick={() => setPrintOrder(selectedOrder)} className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-[11px] font-bold text-white hover:bg-teal-800">
-                  <Printer className="h-3.5 w-3.5" /> Print report
+                  <Printer className="h-3.5 w-3.5" /> {selectedOrder.status === 'partially_released' ? 'Print partial report' : 'Print report'}
                 </button>
               )}
               <button type="button" onClick={() => setSelectedOrder(null)} className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">

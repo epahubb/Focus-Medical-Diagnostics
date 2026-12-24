@@ -4,6 +4,7 @@ import { TableToolbar } from '../common/TableToolbar';
 import { RowAction } from '../common/RowAction';
 import { SuperAdminDeleteButton } from '../common/SuperAdminDeleteButton';
 import { isWithinDateRange } from '../../utils/dateRange';
+import { hasPendingLabTests, hasReleasedLabReport } from '../../utils/laboratory';
 import type { Invoice, LabOrder, Patient, RadiologyOrder } from '../../types';
 import type { LisSpecimenRecord } from '../../types/laboratory';
 
@@ -45,6 +46,7 @@ const labStatusLabel = (status: LabOrder['status']) => {
   if (status === 'ordered') return 'Ordered';
   if (status === 'sample_collected') return 'Sample collected';
   if (status === 'in_progress') return 'In progress';
+  if (status === 'partially_released') return 'Partially released';
   if (status === 'verified') return 'Verified';
   if (status === 'delivered') return 'Delivered';
   return 'Cancelled';
@@ -313,12 +315,12 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
                           )}
                         </>
                       )}
-                      {row.labOrder && ['verified', 'delivered'].includes(row.labOrder.status) && (
+                      {row.labOrder && hasReleasedLabReport(row.labOrder) && (
                         <RowAction variant="success" icon={<Printer className="h-3 w-3" />} onClick={() => onPrintLab(row.labOrder!)}>
-                          Print report
+                          {row.labOrder.status === 'partially_released' ? 'Print partial report' : 'Print report'}
                         </RowAction>
                       )}
-                      {row.labOrder && !['verified', 'delivered', 'cancelled'].includes(row.labOrder.status) && (
+                      {row.labOrder && hasPendingLabTests(row.labOrder) && (
                         <span className="text-[9px] text-slate-400">In laboratory workflow</span>
                       )}
                       {row.invoice && onPrintInvoice && (

@@ -326,7 +326,7 @@ export interface Patient {
 }
 
 export type LabPriority = 'routine' | 'urgent' | 'stat';
-export type LabOrderStatus = 'ordered' | 'sample_collected' | 'in_progress' | 'verified' | 'delivered' | 'cancelled';
+export type LabOrderStatus = 'ordered' | 'sample_collected' | 'in_progress' | 'partially_released' | 'verified' | 'delivered' | 'cancelled';
 
 export interface LabTestParameter {
   id: string;
@@ -417,6 +417,8 @@ export interface LabOrder {
   performedByLicense?: string;
   performedBySignature?: string;
   results: Record<string, LabResultValue[]>; // key: testId -> parameter results
+  /** Tests whose results have been clinically verified and released to the patient. */
+  releasedTestIds?: string[];
   pathologistNotes?: string;
   verifiedBy?: string;
   verifiedByLicense?: string;

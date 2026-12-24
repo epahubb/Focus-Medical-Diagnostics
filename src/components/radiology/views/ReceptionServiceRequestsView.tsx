@@ -25,6 +25,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { useLaboratory } from '../../../context/LaboratoryContext';
 import { roleHasPermission } from '../../../config/rbacCatalog';
 import { assessRadiologyEligibility } from '../../../utils/radiologyEligibility';
+import { hasPendingLabTests, hasReleasedLabReport } from '../../../utils/laboratory';
 import { RowAction } from '../../common/RowAction';
 import { LeftDrawer } from '../../common/LeftDrawer';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
@@ -81,6 +82,7 @@ const LAB_STATUS_LABELS: Record<LabOrder['status'], string> = {
   ordered: 'Ordered',
   sample_collected: 'Sample collected',
   in_progress: 'In progress',
+  partially_released: 'Partially released',
   verified: 'Verified',
   delivered: 'Delivered',
   cancelled: 'Cancelled'
@@ -1020,12 +1022,8 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const labStats = useMemo(
     () => ({
       total: tenantLabOrders.length,
-      pending: tenantLabOrders.filter(
-        (order) => order.status !== 'verified' && order.status !== 'delivered' && order.status !== 'cancelled'
-      ).length,
-      verified: tenantLabOrders.filter(
-        (order) => order.status === 'verified' || order.status === 'delivered'
-      ).length
+      pending: tenantLabOrders.filter((order) => hasPendingLabTests(order)).length,
+      verified: tenantLabOrders.filter((order) => hasReleasedLabReport(order)).length
     }),
     [tenantLabOrders]
   );

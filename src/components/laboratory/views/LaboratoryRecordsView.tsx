@@ -16,7 +16,10 @@ import {
   LAB_STATUS_LABELS,
   SPECIMEN_STATUS_LABELS,
   formatLabDate,
-  fullPatientName
+  fullPatientName,
+  hasPendingLabTests,
+  hasReleasedLabReport,
+  labOrderReleasedTestIds
 } from '../../../utils/laboratory';
 
 interface Props {
@@ -58,8 +61,8 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
     return baseOrders
       .filter((order) => {
         if (!isWithinDateRange(order.createdAt, dateFrom, dateTo)) return false;
-        if (menu === 'clin_pending' && ['verified', 'delivered', 'cancelled'].includes(order.status)) return false;
-        if ((menu === 'clin_reports' || menu === 'pat_reports') && !['verified', 'delivered'].includes(order.status)) return false;
+        if (menu === 'clin_pending' && !hasPendingLabTests(order)) return false;
+        if ((menu === 'clin_reports' || menu === 'pat_reports') && !hasReleasedLabReport(order)) return false;
         if (menu === 'pat_tracking' && !specimens.some((specimen) => specimen.orderId === order.id)) return false;
         if (statusFilter !== 'all' && order.status !== statusFilter) return false;
         if (!term) return true;
@@ -81,8 +84,8 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
 
   const pagination = useTablePagination(records, 10);
 
-  const pending = baseOrders.filter((order) => !['verified', 'delivered', 'cancelled'].includes(order.status));
-  const released = baseOrders.filter((order) => ['verified', 'delivered'].includes(order.status));
+  const pending = baseOrders.filter((order) => hasPendingLabTests(order));
+  const released = baseOrders.filter((order) => hasReleasedLabReport(order));
   const patientCriticals = criticalAlerts.filter(
     (alert) => !alert.acknowledged && baseOrders.some((order) => order.id === alert.orderId)
   );
@@ -160,6 +163,7 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
               { value: 'ordered', label: 'Ordered' },
               { value: 'sample_collected', label: 'Sample collected' },
               { value: 'in_progress', label: 'In progress' },
+              { value: 'partially_released', label: 'Partially released' },
               { value: 'verified', label: 'Verified' },
               { value: 'delivered', label: 'Delivered' }
             ]
@@ -236,13 +240,26 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
               <tbody className="divide-y divide-slate-100">
                 {pagination.paged.map((order) => {
                   const stage = orderMetaMap[order.id]?.approvalStage;
+                  const releasedTests = labOrderReleasedTestIds(order);
+                  const partial =
+                    order.status === 'partially_released' ||
+                    (releasedTests.length > 0 &&
+                      order.status !== 'verified' &&
+                      order.status !== 'delivered');
                   return (
                     <tr key={order.id} className="hover:bg-slate-50/60">
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-800">{order.orderNumber}</div>
                         <div className="font-mono text-[10px] text-slate-400">{order.sampleBarcode}</div>
                       </td>
-                      <td className="max-w-[260px] px-4 py-3 truncate text-slate-700">{order.testNames.join(', ')}</td>
+                      <td className="max-w-[260px] px-4 py-3 text-slate-700">
+                        <div className="truncate">{order.testNames.join(', ')}</div>
+                        {partial && (
+                          <div className="mt-0.5 text-[10px] font-semibold text-teal-700">
+                            {releasedTests.length} of {order.testIds.length} test(s) released
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-slate-600">{order.doctorName}</td>
                       <td className="px-4 py-3">
                         <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${order.priority === 'stat' ? 'border-rose-200 bg-rose-50 text-rose-700' : order.priority === 'urgent' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
@@ -250,16 +267,20 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${['verified', 'delivered'].includes(order.status) ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
-                          {stage ? APPROVAL_STAGE_LABELS[stage] : LAB_STATUS_LABELS[order.status]}
+                        <span className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${hasReleasedLabReport(order) ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                          {partial
+                            ? 'Partially released'
+                            : stage
+                            ? APPROVAL_STAGE_LABELS[stage]
+                            : LAB_STATUS_LABELS[order.status]}
                         </span>
                       </td>
                       <td className="px-4 py-3 font-mono text-[10px] text-slate-500">{formatLabDate(order.createdAt)}</td>
                       <td className="px-4 py-3">
                         <div className="flex justify-end">
-                          {['verified', 'delivered'].includes(order.status) ? (
+                          {hasReleasedLabReport(order) ? (
                             <RowAction variant="success" icon={<FileText className="h-3 w-3" />} onClick={() => setPrintOrder(order)}>
-                              View Report
+                              {partial ? 'View released report' : 'View Report'}
                             </RowAction>
                           ) : (
                             <span className="text-[10px] text-slate-400">Pending</span>

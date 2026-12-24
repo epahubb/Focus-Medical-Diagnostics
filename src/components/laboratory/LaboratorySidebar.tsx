@@ -63,6 +63,7 @@ export const LaboratorySidebar: React.FC<LaboratorySidebarProps> = ({
     (order) =>
       order.status === 'sample_collected' ||
       order.status === 'in_progress' ||
+      order.status === 'partially_released' ||
       orderMetaMap[order.id]?.approvalStage === 'returned_for_correction'
   ).length;
   const validationQueue = tenantOrders.filter((order) => {

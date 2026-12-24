@@ -207,6 +207,7 @@ export type ValidationWorkflowStage =
   | 'draft'
   | 'preliminary_submitted'
   | 'technically_verified'
+  | 'partially_released'
   | 'pathologist_approved'
   | 'returned_for_correction'
   | 'amended';

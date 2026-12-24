@@ -8,6 +8,7 @@ import { useApp } from '../../../context/AppContext';
 import { TableToolbar } from '../../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { resolveReferralCommissionStatus, summarizeCommissionLines } from '../../../utils/referralCommission';
+import { hasReleasedLabReport } from '../../../utils/laboratory';
 import type { ReferralCommissionDisplayStatus } from '../../../utils/referralCommission';
 import type { PhysicianReferral } from '../../../types';
 
@@ -827,9 +828,10 @@ export const ReferringMyReferralsView: React.FC<{
                     <div className="text-[10px] font-bold uppercase text-slate-400">Report availability</div>
                     <div className="mt-1 text-slate-700">
                       {selectedOrder?.status === 'verified' ||
-                      selectedLabOrder?.status === 'verified' ||
-                      selectedLabOrder?.status === 'delivered'
-                        ? 'Verified report available'
+                      (selectedLabOrder ? hasReleasedLabReport(selectedLabOrder) : false)
+                        ? selectedLabOrder?.status === 'partially_released'
+                          ? 'Partially released report available (pending tests will follow)'
+                          : 'Released report available'
                         : selectedOrder?.status === 'reported'
                         ? 'Preliminary report only'
                         : 'Not available'}

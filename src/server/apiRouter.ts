@@ -171,6 +171,7 @@ import type {
   Invoice,
   InvoiceItem,
   LabOrder,
+  LabResultValue,
   LocalPacsNode,
   MarketplaceFulfilmentMode,
   MarketplaceOrderItem,
@@ -212,6 +213,10 @@ import {
 import type { StaffSalaryPayment } from '../types/staffCompensation.ts';
 import { parseAgeEvidence } from './age.ts';
 import { buildReportVerificationCode } from '../utils/reportSecurity.ts';
+import {
+  labOrderReleasedTestIds,
+  releasedLabResults
+} from '../utils/laboratory.ts';
 import { isProtectedFromImpersonation } from '../utils/impersonation.ts';
 import { resolveGhIpsBankCode } from '../utils/ghanaBankCodes.ts';
 import { extractHubtelErrorMessage } from '../utils/hubtelResponse.ts';
@@ -1683,6 +1688,22 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
       .limit(1);
     if (labRows[0]) {
       const lo = labRows[0];
+      const labStatus = lo.status as LabOrder['status'];
+      const labReleasedTestIds = labOrderReleasedTestIds({
+        status: labStatus,
+        testIds: (lo.testIds as string[]) || [],
+        releasedTestIds: (lo.releasedTestIds as string[]) || [],
+        results: (lo.results || {}) as Record<string, LabResultValue[]>
+      });
+      const labVerifyResults =
+        labStatus === 'partially_released'
+          ? releasedLabResults({
+              status: labStatus,
+              testIds: (lo.testIds as string[]) || [],
+              releasedTestIds: labReleasedTestIds,
+              results: (lo.results || {}) as Record<string, LabResultValue[]>
+            })
+          : lo.results;
       await respond(
         'Laboratory report',
         lo.orderNumber,
@@ -1691,18 +1712,19 @@ apiRouter.get('/public/verify-report', async (req: Request, res: Response) => {
         lo.verifiedAt,
         lo.tenantId,
         lo.patientId,
-        ['verified', 'delivered'],
+        ['verified', 'delivered', 'partially_released'],
         {
           type: 'lab',
           id: lo.id,
           tenantId: lo.tenantId,
           orderNumber: lo.orderNumber,
           patientId: lo.patientId,
-          results: lo.results,
+          results: labVerifyResults,
           verifiedBy: lo.verifiedBy || ''
         },
         lo.securityHash,
-        lo.signingKeyId
+        lo.signingKeyId,
+        { partialReport: labStatus === 'partially_released' }
       );
       return;
     }
@@ -8587,6 +8609,232 @@ apiRouter.delete('/patients/:id', async (req: Request, res: Response) => {
   }
 });
 
+type LabOrderRow = typeof labOrders.$inferSelect;
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+interface LabReleasePlan {
+  status: LabOrder['status'];
+  releasedTestIds: string[];
+  newlyReleased: boolean;
+  isAmendment: boolean;
+}
+
+function planLabOrderRelease(params: {
+  existing?: LabOrderRow;
+  incoming: LabOrder & { amendmentReason?: string };
+  canAmendLab: boolean;
+  amendmentReason: string;
+}):
+  | { ok: true; plan: LabReleasePlan }
+  | { ok: false; status: number; code: string; message: string } {
+  const { existing, incoming, canAmendLab, amendmentReason } = params;
+  const requestedTestIds = Array.isArray(incoming.testIds)
+    ? incoming.testIds.map(String).filter(Boolean)
+    : [];
+  const results = (incoming.results || {}) as Record<string, LabResultValue[]>;
+  const previousResults = (existing?.results || {}) as Record<string, LabResultValue[]>;
+  const availableTestIds = requestedTestIds.filter((id) => {
+    const list = results[id];
+    return Array.isArray(list) && list.length > 0;
+  });
+  const existingReleased = existing
+    ? labOrderReleasedTestIds({
+        status: existing.status as LabOrder['status'],
+        testIds: (existing.testIds as string[]) || [],
+        releasedTestIds: (existing.releasedTestIds as string[]) || [],
+        results: previousResults
+      })
+    : [];
+  const existingReleasedSet = new Set(existingReleased);
+
+  if (existing && (existing.status === 'verified' || existing.status === 'delivered')) {
+    const resultsChanged =
+      canonicalJson(previousResults || {}) !== canonicalJson(results || {});
+    const notesChanged =
+      (existing.pathologistNotes || '') !== (incoming.pathologistNotes || '');
+    const statusReverted = incoming.status !== 'verified' && incoming.status !== 'delivered';
+    const isAmendment = resultsChanged || notesChanged;
+    if (!canAmendLab || statusReverted || (isAmendment && amendmentReason.length < 3)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'report_locked',
+        message:
+          'Verified laboratory results are clinically locked. Provide an authorised amendmentReason (3+ chars) to issue an amendment.'
+      };
+    }
+    return {
+      ok: true,
+      plan: {
+        status: incoming.status,
+        releasedTestIds: requestedTestIds.length > 0 ? requestedTestIds : existingReleased,
+        newlyReleased: false,
+        isAmendment
+      }
+    };
+  }
+
+  if (existing && existing.status === 'partially_released') {
+    const removedReleased = existingReleased.filter((id) => !requestedTestIds.includes(id));
+    if (removedReleased.length > 0) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'released_test_locked',
+        message: 'Tests already released to the patient cannot be removed from the order.'
+      };
+    }
+    const releasedResultsChanged = existingReleased.some(
+      (id) =>
+        canonicalJson(previousResults[id] || []) !== canonicalJson(results[id] || [])
+    );
+    if (releasedResultsChanged && (!canAmendLab || amendmentReason.length < 3)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'released_result_locked',
+        message:
+          'Results already released to the patient are clinically locked. Provide an authorised amendmentReason (3+ chars) to amend them.'
+      };
+    }
+    const isAmendment = releasedResultsChanged;
+    if (incoming.status === 'cancelled') {
+      return {
+        ok: true,
+        plan: {
+          status: 'cancelled',
+          releasedTestIds: existingReleased,
+          newlyReleased: false,
+          isAmendment
+        }
+      };
+    }
+    if (incoming.status === 'verified' || incoming.status === 'delivered') {
+      const missing = requestedTestIds.filter(
+        (id) => !existingReleasedSet.has(id) && !availableTestIds.includes(id)
+      );
+      if (missing.length > 0) {
+        return {
+          ok: false,
+          status: 409,
+          code: 'pending_tests_unreported',
+          message:
+            'All requested tests need reported results before final release. Release the ready tests partially instead.'
+        };
+      }
+      return {
+        ok: true,
+        plan: {
+          status: incoming.status,
+          releasedTestIds: requestedTestIds,
+          newlyReleased: requestedTestIds.some((id) => !existingReleasedSet.has(id)),
+          isAmendment
+        }
+      };
+    }
+    if (incoming.status === 'partially_released') {
+      const union = Array.from(new Set([...existingReleased, ...availableTestIds]));
+      const newlyReleased = availableTestIds.some((id) => !existingReleasedSet.has(id));
+      if (!newlyReleased && !isAmendment) {
+        return {
+          ok: false,
+          status: 409,
+          code: 'no_new_results',
+          message: 'No new test results are ready for release.'
+        };
+      }
+      const nextStatus = requestedTestIds.every((id) => union.includes(id))
+        ? 'verified'
+        : 'partially_released';
+      return {
+        ok: true,
+        plan: { status: nextStatus, releasedTestIds: union, newlyReleased, isAmendment }
+      };
+    }
+    // Draft or preliminary updates for pending tests keep the signed partial release intact.
+    return {
+      ok: true,
+      plan: {
+        status: 'partially_released',
+        releasedTestIds: existingReleased,
+        newlyReleased: false,
+        isAmendment
+      }
+    };
+  }
+
+  if (incoming.status === 'verified' || incoming.status === 'delivered') {
+    return {
+      ok: true,
+      plan: {
+        status: incoming.status,
+        releasedTestIds: requestedTestIds,
+        newlyReleased: requestedTestIds.length > 0,
+        isAmendment: false
+      }
+    };
+  }
+  if (incoming.status === 'partially_released') {
+    if (availableTestIds.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'no_reported_results',
+        message: 'At least one test needs reported results before a partial release.'
+      };
+    }
+    const union = Array.from(new Set([...existingReleased, ...availableTestIds]));
+    const newlyReleased = availableTestIds.some((id) => !existingReleasedSet.has(id));
+    const nextStatus = requestedTestIds.every((id) => union.includes(id))
+      ? 'verified'
+      : 'partially_released';
+    return {
+      ok: true,
+      plan: {
+        status: nextStatus,
+        releasedTestIds: union,
+        newlyReleased,
+        isAmendment: false
+      }
+    };
+  }
+
+  return {
+    ok: true,
+    plan: {
+      status: incoming.status,
+      releasedTestIds: existingReleased,
+      newlyReleased: false,
+      isAmendment: false
+    }
+  };
+}
+
+function labSignatureResults(
+  status: LabOrder['status'],
+  results: Record<string, LabResultValue[]>,
+  releasedTestIds: string[]
+): Record<string, LabResultValue[]> {
+  if (status !== 'partially_released') return results;
+  return releasedLabResults({
+    status,
+    testIds: releasedTestIds,
+    releasedTestIds,
+    results
+  });
+}
+
 apiRouter.post('/lab-orders', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -8634,7 +8882,10 @@ apiRouter.post('/lab-orders', async (req: Request, res: Response) => {
     }
 
     const canAmendLab = await hasTenantPermission(authUser.role, authUser.tenantId, 'lab.result.verify');
-    if ((o.status === 'verified' || o.status === 'delivered') && !canAmendLab) {
+    if (
+      (o.status === 'verified' || o.status === 'delivered' || o.status === 'partially_released') &&
+      !canAmendLab
+    ) {
       res.status(403).json({ error: 'Only authorised Laboratory Scientists or Facility Admins may verify laboratory reports.' });
       return;
     }
@@ -8657,47 +8908,77 @@ apiRouter.post('/lab-orders', async (req: Request, res: Response) => {
     }
 
     const amendmentReason = asTrimmedString(o.amendmentReason, 400);
-    let isAmendment = false;
-    if (existing[0] && (existing[0].status === 'verified' || existing[0].status === 'delivered')) {
-      const resultsChanged = JSON.stringify(existing[0].results || {}) !== JSON.stringify(o.results || {});
-      const notesChanged = (existing[0].pathologistNotes || '') !== (o.pathologistNotes || '');
-      const statusReverted = o.status !== 'verified' && o.status !== 'delivered';
-      isAmendment = resultsChanged || notesChanged;
-      if (!canAmendLab || statusReverted || (isAmendment && amendmentReason.length < 3)) {
-        res.status(403).json({
-          error: 'Verified laboratory results are clinically locked. Provide an authorised amendmentReason (3+ chars) to issue an amendment.'
-        });
-        return;
-      }
+    const releasePlanResult = planLabOrderRelease({
+      existing: existing[0],
+      incoming: o,
+      canAmendLab,
+      amendmentReason
+    });
+    if (!releasePlanResult.ok) {
+      sendError(res, releasePlanResult.status, releasePlanResult.message, releasePlanResult.code);
+      return;
     }
-
-    const newlyVerified = o.status === 'verified' && existing[0]?.status !== 'verified';
-    const verifiedBy = isAmendment
+    const releasePlan = releasePlanResult.plan;
+    const isAmendment = releasePlan.isAmendment;
+    const signedTransition = releasePlan.newlyReleased || releasePlan.isAmendment;
+    const preservePartialSignature = Boolean(
+      existing[0] &&
+        existing[0].status === 'partially_released' &&
+        !signedTransition &&
+        (releasePlan.status === 'partially_released' || releasePlan.status === 'cancelled')
+    );
+    const verifiedBy = preservePartialSignature
+      ? existing[0].verifiedBy
+      : isAmendment
       ? `${authUser.name} (Amended: ${amendmentReason})`
-      : newlyVerified
+      : signedTransition
       ? authUser.name
-      : existing[0]?.verifiedBy ?? (o.status === 'verified' ? authUser.name : o.verifiedBy);
-    const verifiedByLicense =
-      isAmendment || newlyVerified
-        ? authUser.licenseNumber ?? existing[0]?.verifiedByLicense ?? o.verifiedByLicense
-        : existing[0]?.verifiedByLicense ?? o.verifiedByLicense;
-    const verifiedBySignature =
-      isAmendment || newlyVerified
-        ? authUser.signatureDataUrl ?? existing[0]?.verifiedBySignature ?? o.verifiedBySignature
-        : existing[0]?.verifiedBySignature ?? o.verifiedBySignature;
+      : existing[0]?.verifiedBy ??
+        (releasePlan.status === 'verified' ||
+        releasePlan.status === 'delivered' ||
+        releasePlan.status === 'partially_released'
+          ? authUser.name
+          : o.verifiedBy);
+    const verifiedByLicense = preservePartialSignature
+      ? existing[0].verifiedByLicense
+      : isAmendment || signedTransition
+      ? authUser.licenseNumber ?? existing[0]?.verifiedByLicense ?? o.verifiedByLicense
+      : existing[0]?.verifiedByLicense ?? o.verifiedByLicense;
+    const verifiedBySignature = preservePartialSignature
+      ? existing[0].verifiedBySignature
+      : isAmendment || signedTransition
+      ? authUser.signatureDataUrl ?? existing[0]?.verifiedBySignature ?? o.verifiedBySignature
+      : existing[0]?.verifiedBySignature ?? o.verifiedBySignature;
 
     const targetTenantId = authUser.role === 'super_admin' ? o.tenantId || authUser.tenantId : authUser.tenantId;
     const tenantRows = await db.select().from(tenants).where(eq(tenants.id, targetTenantId)).limit(1);
     const vCode = existing[0]?.verificationCode || buildVerificationCode('LAB');
-    const secHash = computeServerReportSha256({
-      type: 'lab',
-      id: o.id,
-      tenantId: targetTenantId,
-      orderNumber: o.orderNumber,
-      patientId: o.patientId,
-      results: o.results || {},
-      verifiedBy: verifiedBy || ''
-    });
+    const secHash = preservePartialSignature
+      ? existing[0]?.securityHash || ''
+      : computeServerReportSha256({
+          type: 'lab',
+          id: o.id,
+          tenantId: targetTenantId,
+          orderNumber: o.orderNumber,
+          patientId: o.patientId,
+          results: labSignatureResults(
+            releasePlan.status,
+            (o.results || {}) as Record<string, LabResultValue[]>,
+            releasePlan.releasedTestIds
+          ),
+          verifiedBy: verifiedBy || ''
+        });
+    const verifiedAtValue = preservePartialSignature
+      ? existing[0]?.verifiedAt
+      : isAmendment || signedTransition
+      ? new Date().toISOString()
+      : existing[0]?.verifiedAt ?? o.verifiedAt;
+    const pathologistNotesValue = preservePartialSignature
+      ? existing[0]?.pathologistNotes
+      : o.pathologistNotes;
+    const signingKeyIdValue = preservePartialSignature
+      ? existing[0]?.signingKeyId
+      : config.secrets.reportSigningKeyId;
 
     if (isAmendment && existing[0]) {
       await snapshotReportVersion({
@@ -8725,7 +9006,7 @@ apiRouter.post('/lab-orders', async (req: Request, res: Response) => {
         doctorName: asTrimmedString(o.doctorName, 160),
         clinicalIndication: asTrimmedString(o.clinicalIndication, 1000),
         priority: o.priority,
-        status: o.status,
+        status: releasePlan.status,
         sampleBarcode: o.sampleBarcode,
         specimenType: o.specimenType,
         collectedAt: o.collectedAt,
@@ -8734,35 +9015,37 @@ apiRouter.post('/lab-orders', async (req: Request, res: Response) => {
         performedByLicense: o.performedByLicense,
         performedBySignature: o.performedBySignature,
         results: o.results || {},
-        pathologistNotes: o.pathologistNotes,
+        releasedTestIds: releasePlan.releasedTestIds,
+        pathologistNotes: pathologistNotesValue,
         verifiedBy,
         verifiedByLicense,
         verifiedBySignature,
-        verifiedAt: newlyVerified || isAmendment ? new Date().toISOString() : o.verifiedAt,
+        verifiedAt: verifiedAtValue,
         verificationCode: vCode,
         securityHash: secHash,
-        signingKeyId: config.secrets.reportSigningKeyId,
+        signingKeyId: signingKeyIdValue,
         invoiceId: o.invoiceId,
         createdAt: o.createdAt || new Date().toISOString()
       })
       .onConflictDoUpdate({
         target: labOrders.id,
         set: {
-          status: o.status,
+          status: releasePlan.status,
           collectedAt: o.collectedAt,
           collectedBy: o.collectedBy,
           performedBy: o.performedBy || o.collectedBy,
           performedByLicense: o.performedByLicense,
           performedBySignature: o.performedBySignature,
           results: o.results || {},
-          pathologistNotes: o.pathologistNotes,
+          releasedTestIds: releasePlan.releasedTestIds,
+          pathologistNotes: pathologistNotesValue,
           verifiedBy,
           verifiedByLicense,
           verifiedBySignature,
-          verifiedAt: newlyVerified || isAmendment ? new Date().toISOString() : o.verifiedAt ?? existing[0]?.verifiedAt,
+          verifiedAt: verifiedAtValue,
           verificationCode: vCode,
           securityHash: secHash,
-        signingKeyId: config.secrets.reportSigningKeyId,
+          signingKeyId: signingKeyIdValue,
           invoiceId: o.invoiceId
         }
       });
@@ -8805,54 +9088,93 @@ apiRouter.put('/lab-orders/:id', async (req: Request, res: Response) => {
     }
 
     const canAmendLab = await hasTenantPermission(authUser.role, authUser.tenantId, 'lab.result.verify');
-    if ((o.status === 'verified' || o.status === 'delivered') && !canAmendLab) {
+    if (
+      (o.status === 'verified' || o.status === 'delivered' || o.status === 'partially_released') &&
+      !canAmendLab
+    ) {
       res.status(403).json({ error: 'Only authorised Laboratory Scientists or Facility Admins may verify laboratory reports.' });
       return;
     }
 
     const amendmentReason = asTrimmedString(o.amendmentReason, 400);
-    let isAmendment = false;
-    if (existing[0].status === 'verified' || existing[0].status === 'delivered') {
-      const resultsChanged = JSON.stringify(existing[0].results || {}) !== JSON.stringify(o.results || {});
-      const notesChanged = (existing[0].pathologistNotes || '') !== (o.pathologistNotes || '');
-      const statusReverted = o.status !== 'verified' && o.status !== 'delivered';
-      isAmendment = resultsChanged || notesChanged;
-      if (!canAmendLab || statusReverted || (isAmendment && amendmentReason.length < 3)) {
-        res.status(403).json({
-          error: 'Verified laboratory results are clinically locked. Provide an authorised amendmentReason (3+ chars) to issue an amendment.'
-        });
-        return;
-      }
+    const releasePlanResult = planLabOrderRelease({
+      existing: existing[0],
+      incoming: {
+        ...o,
+        orderNumber: o.orderNumber || existing[0].orderNumber,
+        patientId: o.patientId || existing[0].patientId,
+        testIds: o.testIds ?? (existing[0].testIds as string[]),
+        testNames: o.testNames ?? (existing[0].testNames as string[]),
+        results: o.results ?? (existing[0].results as Record<string, LabResultValue[]>)
+      },
+      canAmendLab,
+      amendmentReason
+    });
+    if (!releasePlanResult.ok) {
+      sendError(res, releasePlanResult.status, releasePlanResult.message, releasePlanResult.code);
+      return;
     }
-
-    const newlyVerified = o.status === 'verified' && existing[0].status !== 'verified';
-    const verifiedBy = isAmendment
+    const releasePlan = releasePlanResult.plan;
+    const isAmendment = releasePlan.isAmendment;
+    const signedTransition = releasePlan.newlyReleased || releasePlan.isAmendment;
+    const preservePartialSignature = Boolean(
+      existing[0].status === 'partially_released' &&
+        !signedTransition &&
+        (releasePlan.status === 'partially_released' || releasePlan.status === 'cancelled')
+    );
+    const verifiedBy = preservePartialSignature
+      ? existing[0].verifiedBy
+      : isAmendment
       ? `${authUser.name} (Amended: ${amendmentReason})`
-      : newlyVerified
+      : signedTransition
       ? authUser.name
-      : existing[0].verifiedBy ?? (o.status === 'verified' ? authUser.name : o.verifiedBy);
-    const verifiedByLicense =
-      isAmendment || newlyVerified
-        ? authUser.licenseNumber ?? existing[0].verifiedByLicense
-        : existing[0].verifiedByLicense;
-    const verifiedBySignature =
-      isAmendment || newlyVerified
-        ? authUser.signatureDataUrl ?? existing[0].verifiedBySignature
-        : existing[0].verifiedBySignature;
+      : existing[0].verifiedBy ??
+        (releasePlan.status === 'verified' ||
+        releasePlan.status === 'delivered' ||
+        releasePlan.status === 'partially_released'
+          ? authUser.name
+          : o.verifiedBy);
+    const verifiedByLicense = preservePartialSignature
+      ? existing[0].verifiedByLicense
+      : isAmendment || signedTransition
+      ? authUser.licenseNumber ?? existing[0].verifiedByLicense
+      : existing[0].verifiedByLicense;
+    const verifiedBySignature = preservePartialSignature
+      ? existing[0].verifiedBySignature
+      : isAmendment || signedTransition
+      ? authUser.signatureDataUrl ?? existing[0].verifiedBySignature
+      : existing[0].verifiedBySignature;
 
     const tenantRows = await db.select().from(tenants).where(eq(tenants.id, existing[0].tenantId)).limit(1);
     // Verification references are generated on the server; client-supplied
     // codes and hashes are never trusted.
     const vCode = existing[0].verificationCode || buildVerificationCode('LAB');
-    const secHash = computeServerReportSha256({
-      type: 'lab',
-      id,
-      tenantId: existing[0].tenantId,
-      orderNumber: existing[0].orderNumber,
-      patientId: existing[0].patientId,
-      results: o.results || {},
-      verifiedBy: verifiedBy || ''
-    });
+    const secHash = preservePartialSignature
+      ? existing[0].securityHash || ''
+      : computeServerReportSha256({
+          type: 'lab',
+          id,
+          tenantId: existing[0].tenantId,
+          orderNumber: existing[0].orderNumber,
+          patientId: existing[0].patientId,
+          results: labSignatureResults(
+            releasePlan.status,
+            (o.results ?? existing[0].results ?? {}) as Record<string, LabResultValue[]>,
+            releasePlan.releasedTestIds
+          ),
+          verifiedBy: verifiedBy || ''
+        });
+    const verifiedAtValue = preservePartialSignature
+      ? existing[0].verifiedAt
+      : isAmendment || signedTransition
+      ? new Date().toISOString()
+      : existing[0].verifiedAt ?? o.verifiedAt;
+    const pathologistNotesValue = preservePartialSignature
+      ? existing[0].pathologistNotes
+      : o.pathologistNotes;
+    const signingKeyIdValue = preservePartialSignature
+      ? existing[0].signingKeyId
+      : config.secrets.reportSigningKeyId;
 
     if (isAmendment) {
       await snapshotReportVersion({
@@ -8870,32 +9192,33 @@ apiRouter.put('/lab-orders/:id', async (req: Request, res: Response) => {
     await db
       .update(labOrders)
       .set({
-        testIds: o.testIds,
-        testNames: o.testNames,
+        testIds: o.testIds ?? (existing[0].testIds as string[]),
+        testNames: o.testNames ?? (existing[0].testNames as string[]),
         doctorName: asTrimmedString(o.doctorName, 160),
         clinicalIndication: asTrimmedString(o.clinicalIndication, 1000),
         priority: o.priority,
-        status: o.status,
+        status: releasePlan.status,
         specimenType: o.specimenType,
         collectedAt: o.collectedAt,
         collectedBy: o.collectedBy,
         performedBy: o.performedBy ?? existing[0].performedBy ?? o.collectedBy,
         performedByLicense: o.performedByLicense ?? existing[0].performedByLicense,
         performedBySignature: o.performedBySignature ?? existing[0].performedBySignature,
-        results: o.results || {},
-        pathologistNotes: o.pathologistNotes,
+        results: o.results ?? (existing[0].results as Record<string, LabResultValue[]>),
+        releasedTestIds: releasePlan.releasedTestIds,
+        pathologistNotes: pathologistNotesValue,
         verifiedBy,
         verifiedByLicense,
         verifiedBySignature,
-        verifiedAt: newlyVerified || isAmendment ? new Date().toISOString() : existing[0].verifiedAt ?? o.verifiedAt,
+        verifiedAt: verifiedAtValue,
         verificationCode: vCode,
         securityHash: secHash,
-        signingKeyId: config.secrets.reportSigningKeyId,
+        signingKeyId: signingKeyIdValue,
         invoiceId: o.invoiceId
       })
       .where(and(eq(labOrders.id, id), eq(labOrders.tenantId, existing[0].tenantId)));
 
-    if (o.status === 'verified' || o.status === 'delivered') {
+    if (releasePlan.status === 'verified' || releasePlan.status === 'delivered') {
       await syncProcedureAssignmentsForOrder({
         tenantId: existing[0].tenantId,
         module: 'lab',

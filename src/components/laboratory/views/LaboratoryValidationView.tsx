@@ -23,6 +23,10 @@ import {
   flagStyle,
   formatLabDate,
   fullPatientName,
+  hasLabTestResults,
+  hasReleasedLabReport,
+  isLabTestReleased,
+  labOrderReleasedTestIds,
   testsForOrder
 } from '../../../utils/laboratory';
 
@@ -109,6 +113,15 @@ export const LaboratoryValidationView: React.FC<Props> = ({ searchQuery = '' }) 
     : null;
   const selectedMeta = selectedOrder ? orderMetaMap[selectedOrder.id] : undefined;
   const selectedTests = selectedOrder ? testsForOrder(selectedOrder, testCatalogue) : [];
+  const selectedReleasedTestIds = selectedOrder ? labOrderReleasedTestIds(selectedOrder) : [];
+  const unreportedPendingTests = selectedOrder
+    ? selectedOrder.testIds
+        .map((testId, index) => ({ testId, name: selectedOrder.testNames[index] || testId }))
+        .filter(
+          ({ testId }) =>
+            !selectedReleasedTestIds.includes(testId) && !hasLabTestResults(selectedOrder, testId)
+        )
+    : [];
   const selectedCriticals = selectedOrder
     ? criticalAlerts.filter((alert) => alert.orderId === selectedOrder.id && !alert.acknowledged)
     : [];
@@ -313,12 +326,21 @@ export const LaboratoryValidationView: React.FC<Props> = ({ searchQuery = '' }) 
                 {selectedTests.map((test) => (
                   <div key={test.id} className="rounded-xl border border-slate-200">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2">
-                      <span className="text-xs font-bold text-slate-800">{test.name}</span>
+                      <span className="text-xs font-bold text-slate-800">
+                        {test.name}
+                        {selectedOrder && isLabTestReleased(selectedOrder, test.id) && (
+                          <span className="ml-2 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[9px] font-bold text-teal-700">
+                            Released
+                          </span>
+                        )}
+                      </span>
                       <span className="font-mono text-[10px] text-slate-400">{test.code}</span>
                     </div>
                     <div className="divide-y divide-slate-100">
                       {(selectedOrder.results[test.id] || []).length === 0 ? (
-                        <div className="px-3 py-2 text-[11px] text-slate-400">No results recorded.</div>
+                        <div className="px-3 py-2 text-[11px] text-slate-400">
+                          Result not yet available. This test can be released later when its result is ready.
+                        </div>
                       ) : (
                         selectedOrder.results[test.id].map((value) => {
                           const parameter = test.parameters.find((item) => item.id === value.parameterId);
@@ -391,6 +413,12 @@ export const LaboratoryValidationView: React.FC<Props> = ({ searchQuery = '' }) 
 
                 {selectedMeta?.approvalStage === 'technically_verified' && canApprove && (
                   <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                    {unreportedPendingTests.length > 0 && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[10px] font-semibold text-amber-900">
+                        Only tests with ready results will be signed and released now. Pending:{' '}
+                        {unreportedPendingTests.map((test) => test.name).join(', ')}. The pending tests remain open and can be released later.
+                      </div>
+                    )}
                     <label className="block text-[11px] font-semibold text-emerald-900">
                       Approval comment
                       <textarea
@@ -406,7 +434,10 @@ export const LaboratoryValidationView: React.FC<Props> = ({ searchQuery = '' }) 
                       onClick={approve}
                       className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2.5 text-xs font-bold text-white hover:bg-emerald-800"
                     >
-                      <CheckCircle2 className="h-4 w-4" /> Approve, sign and release report
+                      <CheckCircle2 className="h-4 w-4" />{' '}
+                      {unreportedPendingTests.length > 0
+                        ? 'Approve, sign and release ready tests'
+                        : 'Approve, sign and release report'}
                     </button>
                   </div>
                 )}
@@ -433,13 +464,13 @@ export const LaboratoryValidationView: React.FC<Props> = ({ searchQuery = '' }) 
                   </div>
                 )}
 
-                {(selectedOrder.status === 'verified' || selectedOrder.status === 'delivered') && (
+                {hasReleasedLabReport(selectedOrder) && (
                   <button
                     type="button"
                     onClick={() => setPrintOrder(selectedOrder)}
                     className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2.5 text-xs font-bold text-white hover:bg-teal-800"
                   >
-                    <Printer className="h-4 w-4" /> Print signed report
+                    <Printer className="h-4 w-4" /> Print released report
                   </button>
                 )}
               </div>

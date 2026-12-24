@@ -21,6 +21,10 @@ import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RichText } from '../../common/RichText';
 import { hasNarrativeContent, splitLegacyCombinedFindings } from '../../../utils/richText';
 import { isWithinDateRange } from '../../../utils/dateRange';
+import {
+  hasReleasedLabReport,
+  releasedLabResults
+} from '../../../utils/laboratory';
 
 type ReportFilter = 'all' | 'verified' | 'awaiting' | 'critical' | 'amended';
 
@@ -50,7 +54,14 @@ interface ReportLogEntry {
 }
 
 function isEntryVerified(entry: ReportLogEntry): boolean {
-  if (entry.source === 'lab') return entry.status === 'verified' || entry.status === 'delivered';
+  if (entry.source === 'lab') {
+    const normalized = {
+      status: entry.status as LabOrder['status'],
+      testIds: entry.labOrder?.testIds || [],
+      releasedTestIds: entry.labOrder?.releasedTestIds || []
+    };
+    return hasReleasedLabReport(normalized);
+  }
   return entry.status === 'verified';
 }
 
@@ -145,8 +156,7 @@ export const ReportLogsView: React.FC = () => {
         return (
           hasResults ||
           Boolean(order.pathologistNotes || order.verifiedAt || order.verificationCode) ||
-          order.status === 'verified' ||
-          order.status === 'delivered'
+          hasReleasedLabReport(order)
         );
       })
       .map((order) => {
@@ -646,7 +656,7 @@ export const ReportLogsView: React.FC = () => {
                         </div>
                       </div>
                     </div>
-                    {Object.entries(selected.labOrder.results || {}).map(
+                    {Object.entries(releasedLabResults(selected.labOrder)).map(
                       ([testId, paramList], tIdx) => (
                         <section key={testId} className="space-y-1.5">
                           <div className="text-[11px] font-bold uppercase tracking-wide text-slate-700">

@@ -20,6 +20,7 @@ import {
   LAB_STATUS_LABELS,
   fullPatientName,
   formatLabDate,
+  hasPendingLabTests,
   testsForOrder
 } from '../../../utils/laboratory';
 
@@ -50,12 +51,13 @@ export const LaboratoryDashboardView: React.FC = () => {
     return stage === 'preliminary_submitted' || stage === 'technically_verified';
   }).length;
   const resultQueue = tenantOrders.filter(
-    (order) => order.status === 'sample_collected' || order.status === 'in_progress'
+    (order) =>
+      order.status === 'sample_collected' ||
+      order.status === 'in_progress' ||
+      order.status === 'partially_released'
   ).length;
   const unacknowledgedCriticals = criticalAlerts.filter((alert) => !alert.acknowledged);
-  const activeOrders = tenantOrders.filter(
-    (order) => !['verified', 'delivered', 'cancelled'].includes(order.status)
-  );
+  const activeOrders = tenantOrders.filter((order) => hasPendingLabTests(order));
   const verifiedOrders = tenantOrders.filter(
     (order) => order.status === 'verified' || order.status === 'delivered'
   );
@@ -274,7 +276,11 @@ export const LaboratoryDashboardView: React.FC = () => {
                           {LAB_PRIORITY_LABELS[order.priority]}
                         </span>
                         <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[9px] font-bold text-slate-600">
-                          {stage && stage !== 'draft' ? APPROVAL_STAGE_LABELS[stage] : LAB_STATUS_LABELS[order.status]}
+                          {order.status === 'partially_released'
+                            ? APPROVAL_STAGE_LABELS.partially_released
+                            : stage && stage !== 'draft'
+                            ? APPROVAL_STAGE_LABELS[stage]
+                            : LAB_STATUS_LABELS[order.status]}
                         </span>
                       </div>
                     </div>

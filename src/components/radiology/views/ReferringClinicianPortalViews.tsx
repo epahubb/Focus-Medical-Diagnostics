@@ -12,6 +12,7 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { SearchableSelect } from '../../common/SearchableSelect';
 import { ReferringMyReferralsView } from './ReferringMyReferralsView';
+import { hasReleasedLabReport } from '../../../utils/laboratory';
 import type { RadiologyNavMenu } from '../../../types/radiology';
 
 export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }> = ({ menu }) => {
@@ -149,8 +150,7 @@ export const ReferringClinicianPortalViews: React.FC<{ menu: RadiologyNavMenu }>
     );
     return (
       order?.status === 'verified' ||
-      labOrder?.status === 'verified' ||
-      labOrder?.status === 'delivered'
+      (labOrder ? hasReleasedLabReport(labOrder) : false)
     );
   });
 

@@ -228,6 +228,7 @@ export const labOrders = pgTable(
     performedByLicense: text('performed_by_license'),
     performedBySignature: text('performed_by_signature'),
     results: jsonb('results').$type<Record<string, LabResultValue[]>>().notNull(),
+    releasedTestIds: jsonb('released_test_ids').$type<string[]>().notNull().default([]),
     pathologistNotes: text('pathologist_notes'),
     verifiedBy: text('verified_by'),
     verifiedByLicense: text('verified_by_license'),
