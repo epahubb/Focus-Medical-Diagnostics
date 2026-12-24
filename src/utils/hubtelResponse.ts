@@ -51,3 +51,63 @@ export function extractHubtelErrorMessage(
   const code = String(json.ResponseCode ?? json.responseCode ?? '').trim();
   return code ? `Hubtel returned response code ${code}.` : fallback;
 }
+
+export interface HubtelPayoutStatusSnapshot {
+  state: 'paid' | 'failed' | 'pending' | 'not_found' | 'error';
+  message?: string;
+  failureReason?: string;
+  clientReference?: string;
+}
+
+export type HubtelPayoutResolution =
+  | { ok: true; pending: boolean; reference: string; message: string }
+  | { ok: false; reference: string; message: string };
+
+/**
+ * Resolve an ambiguous Hubtel payout initiation (HTTP 5xx, timeout, network
+ * error) using the authoritative transaction status lookup. Only report a
+ * failure when Hubtel confirms failure or has no record of the reference.
+ */
+export function resolveAmbiguousHubtelPayout(
+  status: HubtelPayoutStatusSnapshot,
+  reason: string,
+  reference: string
+): HubtelPayoutResolution {
+  const resolvedReference = status.clientReference || reference;
+  if (status.state === 'paid') {
+    return {
+      ok: true,
+      pending: false,
+      reference: resolvedReference,
+      message: 'Hubtel payout completed.'
+    };
+  }
+  if (status.state === 'pending') {
+    return {
+      ok: true,
+      pending: true,
+      reference: resolvedReference,
+      message: 'Hubtel is processing the payout and will confirm the final status.'
+    };
+  }
+  if (status.state === 'failed') {
+    return {
+      ok: false,
+      reference,
+      message: status.failureReason || status.message || 'Hubtel reported the payout as failed.'
+    };
+  }
+  if (status.state === 'not_found') {
+    return {
+      ok: false,
+      reference,
+      message: `${reason} Hubtel has no record of this payout; no funds were sent.`
+    };
+  }
+  return {
+    ok: true,
+    pending: true,
+    reference,
+    message: `${reason} The payout status could not be confirmed yet; it is recorded as pending for automatic reconciliation (Client reference: ${reference}).`
+  };
+}

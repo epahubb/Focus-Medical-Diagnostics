@@ -1692,6 +1692,38 @@ test('Hubtel payout errors surface the gateway message', async () => {
   assert.equal(extractHubtelErrorMessage({ ResponseCode: '4075' }), 'Hubtel returned response code 4075.');
 });
 
+test('Hubtel ambiguous payout failures are resolved by authoritative status', async () => {
+  const { resolveAmbiguousHubtelPayout } = await import('../src/utils/hubtelResponse.ts');
+  const paid = resolveAmbiguousHubtelPayout(
+    { state: 'paid', clientReference: 'REF-1' },
+    'Hubtel returned HTTP 502 while sending the payout.',
+    'REF-1'
+  );
+  assert.equal(paid.ok, true);
+  if (paid.ok) assert.equal(paid.pending, false);
+  const pending = resolveAmbiguousHubtelPayout(
+    { state: 'pending' },
+    'Hubtel returned HTTP 502 while sending the payout.',
+    'REF-2'
+  );
+  assert.equal(pending.ok, true);
+  if (pending.ok) assert.equal(pending.pending, true);
+  const notFound = resolveAmbiguousHubtelPayout(
+    { state: 'not_found' },
+    'Hubtel returned HTTP 502 while sending the payout.',
+    'REF-3'
+  );
+  assert.equal(notFound.ok, false);
+  if (!notFound.ok) assert.match(notFound.message, /no funds were sent/i);
+  const unknown = resolveAmbiguousHubtelPayout(
+    { state: 'error', message: 'status endpoint unavailable' },
+    'Hubtel returned HTTP 502 while sending the payout.',
+    'REF-4'
+  );
+  assert.equal(unknown.ok, true);
+  if (unknown.ok) assert.equal(unknown.pending, true);
+});
+
 test('Hubtel bank payouts resolve Ghanaian banks to GhIPSS bank codes', async () => {
   const { resolveGhIpsBankCode } = await import('../src/utils/ghanaBankCodes.ts');
   assert.equal(resolveGhIpsBankCode('GCB'), '300304');

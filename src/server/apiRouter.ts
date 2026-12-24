@@ -219,7 +219,7 @@ import {
 } from '../utils/laboratory.ts';
 import { isProtectedFromImpersonation } from '../utils/impersonation.ts';
 import { resolveGhIpsBankCode } from '../utils/ghanaBankCodes.ts';
-import { extractHubtelErrorMessage } from '../utils/hubtelResponse.ts';
+import { extractHubtelErrorMessage, resolveAmbiguousHubtelPayout } from '../utils/hubtelResponse.ts';
 import { findSimilarPhoneMatches } from '../utils/phoneSimilarity.ts';
 import {
   closeAccountingPeriod,
@@ -14157,7 +14157,12 @@ apiRouter.post('/physician/referrals/:id/commission-payout', async (req: Request
         callbackUrl: `${config.appUrl || ''}/api/payments/hubtel/payout-callback`
       });
       if (!hubtelResult.ok) {
-        sendError(res, 502, hubtelResult.message, 'hubtel_payout_failed');
+        sendError(
+          res,
+          502,
+          `${hubtelResult.message}${hubtelResult.reference ? ` (Client reference: ${hubtelResult.reference})` : ''}`,
+          'hubtel_payout_failed'
+        );
         return;
       }
       payoutReference = hubtelResult.reference;
@@ -14322,7 +14327,7 @@ async function paystackRequest<T>(
 
 type GatewayPayoutResult =
   | { ok: true; pending: boolean; reference: string; message: string }
-  | { ok: false; message: string };
+  | { ok: false; message: string; reference?: string };
 
 function isMobileMoneyNetwork(network: string): boolean {
   return /mtn|telecel|vodafone|airteltigo|tigo|momo/i.test(network);
@@ -14474,6 +14479,21 @@ async function hubtelTransferPayout(params: {
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
+  const resolveAmbiguousOutcome = async (reason: string): Promise<GatewayPayoutResult> => {
+    const statusConfig = {
+      apiId: params.apiId,
+      apiKey: params.apiKey,
+      disbursementAccount: params.disbursementAccount
+    };
+    let status = await lookupHubtelSendMoneyStatusForReference(statusConfig, params.reference);
+    if (status.state === 'not_found') {
+      // Give Hubtel a brief moment to finish recording the transaction before
+      // treating the request as absent.
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      status = await lookupHubtelSendMoneyStatusForReference(statusConfig, params.reference);
+    }
+    return resolveAmbiguousHubtelPayout(status, reason, params.reference);
+  };
   try {
     const base = process.env.HUBTEL_PAYOUT_BASE || 'https://smp.hubtel.com';
     const res = await fetch(`${base}${endpoint}`, {
@@ -14516,18 +14536,28 @@ async function hubtelTransferPayout(params: {
             : 'Hubtel accepted the payout and will confirm the final status.'
       };
     }
+    // A 5xx from Hubtel or a proxy does not prove the payout was rejected; it
+    // may have been accepted. Confirm the authoritative status by clientReference
+    // before reporting failure so the transaction is never paid twice.
+    if (res.status >= 500) {
+      return resolveAmbiguousOutcome(
+        `Hubtel returned HTTP ${res.status} while sending the payout.`
+      );
+    }
     return {
       ok: false,
-      message: extractHubtelErrorMessage(json)
+      reference: params.reference,
+      message: extractHubtelErrorMessage(
+        json,
+        `Hubtel returned HTTP ${res.status} while sending the payout.`
+      )
     };
   } catch (err) {
-    return {
-      ok: false,
-      message:
-        err instanceof Error && err.name === 'AbortError'
-          ? 'Hubtel did not respond in time.'
-          : 'Hubtel is unreachable.'
-    };
+    const reason =
+      err instanceof Error && err.name === 'AbortError'
+        ? 'Hubtel did not respond in time.'
+        : 'Hubtel is unreachable.';
+    return resolveAmbiguousOutcome(reason);
   } finally {
     clearTimeout(timer);
   }
@@ -15250,7 +15280,7 @@ async function autoPayoutReferralCommission(
       action: /disbursement balance/i.test(result.message)
         ? 'Automatic Commission Payout Deferred'
         : 'Automatic Commission Payout Failed',
-      details: `${referral.referralNumber} � ${physician.name} � ${provider} could not pay ${formatCurrency(amount, tenant.currency)}: ${result.message}. The commission remains earned for manual settlement.`,
+      details: `${referral.referralNumber} � ${physician.name} � ${provider} could not pay ${formatCurrency(amount, tenant.currency)}: ${result.message}${result.reference ? ` (Client reference: ${result.reference})` : ''}. The commission remains earned for manual settlement.`,
       timestamp: nowIso
     });
     return;
@@ -15475,6 +15505,7 @@ async function markStaffPaymentApprovalFailed(params: {
       reviewedByRole: params.approver.designation || params.approver.role,
       reviewedAt: nowIso,
       decisionNote: params.note || params.approval.decisionNote || null,
+      resultReference: params.approval.reference || params.approval.resultReference || null,
       resultMessage: params.message,
       updatedAt: nowIso
     })
@@ -15554,7 +15585,9 @@ async function executeApprovedStaffPayment(params: {
       role: params.approver.designation || params.approver.role,
       module: 'Staff Compensation',
       action: 'Staff Payment Approval Failed',
-      details: `Approval ${claimed.id} for ${claimed.paymentType} payment of ${claimed.amount} to ${claimed.userId} could not be executed: ${message}`,
+      details: `Approval ${claimed.id} for ${claimed.paymentType} payment of ${claimed.amount} to ${claimed.userId} could not be executed: ${message}${
+        claimed.reference ? ` Client reference: ${claimed.reference}.` : ''
+      }`,
       timestamp: new Date().toISOString()
     });
     return { ok: false as const, status, code, message };
@@ -15721,7 +15754,7 @@ async function executeApprovedStaffPayment(params: {
     });
   }
   if (!result.ok) {
-    return fail(502, 'gateway_failed', result.message);
+    return fail(502, 'gateway_failed', `${result.message}${result.reference ? ` (Client reference: ${result.reference})` : ''}`);
   }
 
   const paid = !result.pending;
