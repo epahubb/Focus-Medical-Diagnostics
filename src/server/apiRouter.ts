@@ -36,6 +36,7 @@ import {
   procedureAssignments,
   staffEarnings,
   staffSalaryPayments,
+  staffPaymentApprovals,
   websiteCallbackRequests
 } from '../db/schema.ts';
 import {
@@ -14974,6 +14975,545 @@ async function autoPayoutReferralCommission(
   });
 }
 
+type StaffPayoutProvider = 'manual' | 'paystack' | 'hubtel';
+type StaffPaymentApprovalTypeValue = 'earning' | 'earning_batch' | 'salary';
+type StaffPaymentApprovalRow = typeof staffPaymentApprovals.$inferSelect;
+
+function staffPayoutDedupeKey(
+  paymentType: StaffPaymentApprovalTypeValue,
+  userId: string,
+  targetIds: string[]
+): string {
+  const sorted = [...targetIds].map(String).filter(Boolean).sort();
+  if (paymentType === 'earning') return `earning:${sorted[0] || ''}`;
+  if (paymentType === 'salary') return `salary:${sorted[0] || ''}`;
+  return `earning_batch:${userId}`;
+}
+
+async function findPendingStaffPaymentApproval(
+  tenantId: string,
+  dedupeKey: string
+): Promise<StaffPaymentApprovalRow | undefined> {
+  const rows = await db
+    .select()
+    .from(staffPaymentApprovals)
+    .where(
+      and(
+        eq(staffPaymentApprovals.tenantId, tenantId),
+        eq(staffPaymentApprovals.dedupeKey, dedupeKey),
+        eq(staffPaymentApprovals.status, 'pending')
+      )
+    )
+    .limit(1);
+  return rows[0];
+}
+
+function validateStaffPayoutRequestDetails(params: {
+  provider: string;
+  tenant?: typeof tenants.$inferSelect;
+  payoutNetwork?: string | null;
+  payoutAccount?: string | null;
+  reference?: string | null;
+}): { ok: true } | { ok: false; status: number; code: string; message: string } {
+  const provider = params.provider;
+  if (provider !== 'manual' && provider !== 'paystack' && provider !== 'hubtel') {
+    return {
+      ok: false,
+      status: 400,
+      code: 'invalid_provider',
+      message: 'Choose manual, Paystack or Hubtel.'
+    };
+  }
+  if (provider === 'manual') {
+    if (!params.reference || params.reference.trim().length < 3) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'reference_required',
+        message: 'Enter the bank, mobile-money or payroll reference for a manual payout.'
+      };
+    }
+    return { ok: true };
+  }
+  if (provider === 'paystack') {
+    if (!params.tenant?.paystackEnabled || !params.tenant.paystackSecretKey) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'gateway_not_configured',
+        message: 'Paystack is not configured for this facility.'
+      };
+    }
+    if (!params.payoutNetwork || !params.payoutAccount) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'payout_details_required',
+        message: 'Add the staff member\'s payout network and account number before using Paystack.'
+      };
+    }
+    return { ok: true };
+  }
+  if (
+    !params.tenant?.hubtelEnabled ||
+    !params.tenant.hubtelApiId ||
+    !params.tenant.hubtelApiKey ||
+    !params.tenant.hubtelDisbursementAccount
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'gateway_not_configured',
+      message: 'Hubtel is not configured for this facility.'
+    };
+  }
+  if (!params.payoutNetwork || !params.payoutAccount) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'payout_details_required',
+      message: 'Add the staff member\'s payout network and account number before using Hubtel.'
+    };
+  }
+  return { ok: true };
+}
+
+async function createStaffPaymentApprovalRecord(params: {
+  tenantId: string;
+  paymentType: StaffPaymentApprovalTypeValue;
+  targetIds: string[];
+  userId: string;
+  amount: number;
+  currency: string;
+  provider: StaffPayoutProvider;
+  payoutNetwork?: string | null;
+  payoutAccount?: string | null;
+  reference?: string | null;
+  requestedByUserId: string;
+  requestedByName: string;
+  requestedByRole?: string | null;
+}): Promise<{ approval: StaffPaymentApprovalRow; existing: boolean }> {
+  const targetIds = params.targetIds.map(String).filter(Boolean);
+  const dedupeKey = staffPayoutDedupeKey(params.paymentType, params.userId, targetIds);
+  const existing = await findPendingStaffPaymentApproval(params.tenantId, dedupeKey);
+  if (existing) return { approval: existing, existing: true };
+  const nowIso = new Date().toISOString();
+  const record: typeof staffPaymentApprovals.$inferInsert = {
+    id: `payapp-${crypto.randomUUID()}`,
+    tenantId: params.tenantId,
+    paymentType: params.paymentType,
+    targetIds,
+    userId: params.userId,
+    amount: Number(params.amount.toFixed(2)),
+    currency: params.currency || 'GHS',
+    provider: params.provider,
+    payoutNetwork: params.payoutNetwork || null,
+    payoutAccount: params.payoutAccount || null,
+    reference: params.reference || null,
+    status: 'pending',
+    requestedByUserId: params.requestedByUserId,
+    requestedByName: params.requestedByName,
+    requestedByRole: params.requestedByRole || null,
+    requestedAt: nowIso,
+    reviewedByUserId: null,
+    reviewedByName: null,
+    reviewedByRole: null,
+    reviewedAt: null,
+    decisionNote: null,
+    resultReference: null,
+    resultMessage: null,
+    dedupeKey,
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+  try {
+    await db.insert(staffPaymentApprovals).values(record);
+  } catch (err) {
+    const raced = await findPendingStaffPaymentApproval(params.tenantId, dedupeKey);
+    if (raced) return { approval: raced, existing: true };
+    throw err;
+  }
+  return { approval: record as StaffPaymentApprovalRow, existing: false };
+}
+
+async function markStaffPaymentApprovalFailed(params: {
+  approval: StaffPaymentApprovalRow;
+  approver: User;
+  message: string;
+  note?: string | null;
+}): Promise<StaffPaymentApprovalRow> {
+  const nowIso = new Date().toISOString();
+  const [updated] = await db
+    .update(staffPaymentApprovals)
+    .set({
+      status: 'failed',
+      reviewedByUserId: params.approver.id,
+      reviewedByName: params.approver.name,
+      reviewedByRole: params.approver.designation || params.approver.role,
+      reviewedAt: nowIso,
+      decisionNote: params.note || params.approval.decisionNote || null,
+      resultMessage: params.message,
+      updatedAt: nowIso
+    })
+    .where(
+      and(
+        eq(staffPaymentApprovals.id, params.approval.id),
+        eq(staffPaymentApprovals.tenantId, params.approval.tenantId)
+      )
+    )
+    .returning();
+  return updated || { ...params.approval, status: 'failed', resultMessage: params.message, updatedAt: nowIso };
+}
+
+async function executeApprovedStaffPayment(params: {
+  approvalId: string;
+  tenantId: string;
+  approver: User;
+  note?: string;
+}): Promise<
+  | { ok: true; approval: StaffPaymentApprovalRow; message: string; payoutStatus: 'paid' | 'pending' }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const claimIso = new Date().toISOString();
+  const claimedRows = await db
+    .update(staffPaymentApprovals)
+    .set({
+      status: 'processing',
+      reviewedByUserId: params.approver.id,
+      reviewedByName: params.approver.name,
+      reviewedByRole: params.approver.designation || params.approver.role,
+      reviewedAt: claimIso,
+      decisionNote: params.note || null,
+      updatedAt: claimIso
+    })
+    .where(
+      and(
+        eq(staffPaymentApprovals.id, params.approvalId),
+        eq(staffPaymentApprovals.tenantId, params.tenantId),
+        eq(staffPaymentApprovals.status, 'pending')
+      )
+    )
+    .returning();
+  const claimed = claimedRows[0];
+  if (!claimed) {
+    const existingRows = await db
+      .select()
+      .from(staffPaymentApprovals)
+      .where(
+        and(
+          eq(staffPaymentApprovals.id, params.approvalId),
+          eq(staffPaymentApprovals.tenantId, params.tenantId)
+        )
+      )
+      .limit(1);
+    if (!existingRows[0]) {
+      return { ok: false, status: 404, code: 'not_found', message: 'Payment approval request not found.' };
+    }
+    return {
+      ok: false,
+      status: 409,
+      code: 'approval_already_processed',
+      message: 'This payment approval request has already been processed.'
+    };
+  }
+
+  const fail = async (status: number, code: string, message: string) => {
+    await markStaffPaymentApprovalFailed({
+      approval: claimed,
+      approver: params.approver,
+      message,
+      note: params.note || null
+    });
+    await db.insert(auditLogs).values({
+      id: `log-staff-pay-approval-fail-${crypto.randomUUID()}`,
+      tenantId: params.tenantId,
+      userName: params.approver.name,
+      role: params.approver.designation || params.approver.role,
+      module: 'Staff Compensation',
+      action: 'Staff Payment Approval Failed',
+      details: `Approval ${claimed.id} for ${claimed.paymentType} payment of ${claimed.amount} to ${claimed.userId} could not be executed: ${message}`,
+      timestamp: new Date().toISOString()
+    });
+    return { ok: false as const, status, code, message };
+  };
+
+  const provider: StaffPayoutProvider =
+    claimed.provider === 'paystack' || claimed.provider === 'hubtel' ? claimed.provider : 'manual';
+  const targetIds = Array.isArray(claimed.targetIds)
+    ? claimed.targetIds.map(String).filter(Boolean)
+    : [];
+  if (targetIds.length === 0) {
+    return fail(409, 'invalid_approval_target', 'This approval request has no payment target.');
+  }
+
+  const [tenantRows, staffRows] = await Promise.all([
+    db.select().from(tenants).where(eq(tenants.id, params.tenantId)).limit(1),
+    db.select().from(users).where(eq(users.id, claimed.userId)).limit(1)
+  ]);
+  const tenant = tenantRows[0];
+  const staff = staffRows[0];
+  if (!tenant) {
+    return fail(404, 'tenant_not_found', 'Facility not found.');
+  }
+
+  let earningRows: Array<typeof staffEarnings.$inferSelect> = [];
+  let salaryRows: Array<typeof staffSalaryPayments.$inferSelect> = [];
+  let amount = Number(claimed.amount || 0);
+
+  if (claimed.paymentType === 'earning' || claimed.paymentType === 'earning_batch') {
+    earningRows = await db
+      .select()
+      .from(staffEarnings)
+      .where(
+        and(
+          eq(staffEarnings.tenantId, params.tenantId),
+          inArray(staffEarnings.id, targetIds)
+        )
+      );
+    if (earningRows.length !== targetIds.length) {
+      return fail(
+        409,
+        'payment_target_missing',
+        'One or more earning records no longer exist. Submit a new payout request.'
+      );
+    }
+    if (claimed.paymentType === 'earning' && earningRows.length !== 1) {
+      return fail(409, 'invalid_approval_target', 'An earning payout request must reference one earning.');
+    }
+    if (earningRows.some((row) => row.userId !== claimed.userId)) {
+      return fail(409, 'payment_target_changed', 'The payee for this request has changed.');
+    }
+    if (
+      earningRows.some(
+        (row) => row.status !== 'earned' || row.payoutStatus === 'pending'
+      )
+    ) {
+      return fail(
+        409,
+        'payment_not_eligible',
+        'One or more earnings are no longer eligible for payout.'
+      );
+    }
+    amount = Number(
+      earningRows.reduce((sum, row) => sum + Number(row.amount || 0), 0).toFixed(2)
+    );
+  } else if (claimed.paymentType === 'salary') {
+    salaryRows = await db
+      .select()
+      .from(staffSalaryPayments)
+      .where(
+        and(
+          eq(staffSalaryPayments.tenantId, params.tenantId),
+          inArray(staffSalaryPayments.id, targetIds)
+        )
+      );
+    if (salaryRows.length !== targetIds.length || salaryRows.length !== 1) {
+      return fail(
+        409,
+        'payment_target_missing',
+        'The salary payment for this request no longer exists. Submit a new payout request.'
+      );
+    }
+    const payment = salaryRows[0];
+    if (payment.userId !== claimed.userId) {
+      return fail(409, 'payment_target_changed', 'The payee for this request has changed.');
+    }
+    if (
+      payment.kind === 'deduction' ||
+      payment.status !== 'pending' ||
+      payment.payoutStatus === 'pending'
+    ) {
+      return fail(
+        409,
+        'payment_not_eligible',
+        'This salary payment is no longer eligible for payout.'
+      );
+    }
+    amount = Number(Number(payment.amount || 0).toFixed(2));
+  } else {
+    return fail(409, 'invalid_approval_type', 'Unsupported staff payment approval type.');
+  }
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return fail(400, 'invalid_amount', 'This payout request has no payable amount.');
+  }
+  if (Math.abs(amount - Number(claimed.amount || 0)) > 0.01) {
+    return fail(
+      409,
+      'payment_amount_changed',
+      'The payment amount changed after this approval request was created. Submit a new request.'
+    );
+  }
+
+  const payoutNetwork = claimed.payoutNetwork || '';
+  const payoutAccount = claimed.payoutAccount || '';
+  const nowIso = new Date().toISOString();
+  let payoutReference = String(claimed.reference || '').trim();
+  if (!payoutReference && provider !== 'manual') {
+    const prefix =
+      claimed.paymentType === 'salary'
+        ? 'SAL'
+        : claimed.paymentType === 'earning_batch'
+        ? 'STAFFPAY'
+        : 'PAY';
+    payoutReference = `${prefix}-${nowIso.slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  const detailsCheck = validateStaffPayoutRequestDetails({
+    provider,
+    tenant,
+    payoutNetwork,
+    payoutAccount,
+    reference: payoutReference
+  });
+  if (!detailsCheck.ok) {
+    return fail(detailsCheck.status, detailsCheck.code, detailsCheck.message);
+  }
+
+  let result: GatewayPayoutResult;
+  if (provider === 'manual') {
+    result = { ok: true, pending: false, reference: payoutReference, message: '' };
+  } else if (provider === 'paystack') {
+    result = await paystackTransferPayout({
+      secretKey: tenant.paystackSecretKey!,
+      amount,
+      currency: tenant.currency || claimed.currency || 'GHS',
+      network: payoutNetwork,
+      accountNumber: payoutAccount,
+      recipientName: staff?.name || 'Staff member',
+      email: staff?.email,
+      reference: payoutReference
+    });
+  } else {
+    result = await hubtelTransferPayout({
+      apiId: tenant.hubtelApiId!,
+      apiKey: tenant.hubtelApiKey!,
+      disbursementAccount: tenant.hubtelDisbursementAccount!,
+      amount,
+      network: payoutNetwork,
+      accountNumber: payoutAccount,
+      recipientName: staff?.name || 'Staff member',
+      email: staff?.email || undefined,
+      reference: payoutReference,
+      callbackUrl: `${config.appUrl || ''}/api/payments/hubtel/payout-callback`
+    });
+  }
+  if (!result.ok) {
+    return fail(502, 'gateway_failed', result.message);
+  }
+
+  const paid = !result.pending;
+  const resultReference = result.reference || payoutReference;
+  const executedAt = new Date().toISOString();
+  for (const earning of earningRows) {
+    await db
+      .update(staffEarnings)
+      .set({
+        status: paid ? 'paid' : 'earned',
+        paidAt: paid ? executedAt : null,
+        payoutReference: resultReference,
+        payoutProvider: provider,
+        payoutStatus: paid ? 'paid' : 'pending'
+      })
+      .where(
+        and(
+          eq(staffEarnings.id, earning.id),
+          eq(staffEarnings.tenantId, params.tenantId)
+        )
+      );
+    if (paid) {
+      await postStaffEarningPaid({
+        tenantId: params.tenantId,
+        earningId: earning.id,
+        staffName: staff?.name || earning.userId,
+        amount: Number(earning.amount || 0),
+        method: provider,
+        paidBy: params.approver.name,
+        entryDate: executedAt
+      });
+    }
+  }
+  for (const payment of salaryRows) {
+    await db
+      .update(staffSalaryPayments)
+      .set({
+        status: paid ? 'paid' : 'pending',
+        paidAt: paid ? executedAt : null,
+        payoutReference: resultReference,
+        payoutProvider: provider,
+        payoutStatus: paid ? 'paid' : 'pending'
+      })
+      .where(
+        and(
+          eq(staffSalaryPayments.id, payment.id),
+          eq(staffSalaryPayments.tenantId, params.tenantId)
+        )
+      );
+    if (paid) {
+      await postSalaryPaymentPaid({
+        tenantId: params.tenantId,
+        salaryPaymentId: payment.id,
+        staffName: staff?.name || payment.userId,
+        amount: Number(payment.amount || 0),
+        method: provider,
+        paidBy: params.approver.name,
+        entryDate: executedAt
+      });
+    }
+  }
+
+  const [updatedApproval] = await db
+    .update(staffPaymentApprovals)
+    .set({
+      status: 'approved',
+      reviewedByUserId: params.approver.id,
+      reviewedByName: params.approver.name,
+      reviewedByRole: params.approver.designation || params.approver.role,
+      reviewedAt: claimIso,
+      decisionNote: params.note || null,
+      resultReference,
+      resultMessage: result.message || null,
+      updatedAt: executedAt
+    })
+    .where(
+      and(
+        eq(staffPaymentApprovals.id, claimed.id),
+        eq(staffPaymentApprovals.tenantId, params.tenantId)
+      )
+    )
+    .returning();
+
+  const targetCount = earningRows.length + salaryRows.length;
+  await db.insert(auditLogs).values({
+    id: `log-staff-payment-approved-${crypto.randomUUID()}`,
+    tenantId: params.tenantId,
+    userName: params.approver.name,
+    role: params.approver.designation || params.approver.role,
+    module: 'Staff Compensation',
+    action: paid ? 'Staff Payment Approved and Paid' : 'Staff Payment Approved and Submitted',
+    details: `Approval ${claimed.id}: ${claimed.paymentType} payment of ${formatCurrency(
+      amount,
+      tenant.currency || claimed.currency || 'GHS'
+    )} to ${staff?.name || claimed.userId} (${targetCount} record(s)) via ${provider}; requested by ${
+      claimed.requestedByName
+    }; reference ${resultReference}.${result.message ? ` ${result.message}` : ''}`,
+    timestamp: executedAt
+  });
+
+  return {
+    ok: true,
+    approval:
+      updatedApproval || {
+        ...claimed,
+        status: 'approved',
+        resultReference,
+        resultMessage: result.message || null,
+        updatedAt: executedAt
+      },
+    message: result.message || 'Payment approved and processed.',
+    payoutStatus: paid ? 'paid' : 'pending'
+  };
+}
+
 interface StaffPayoutRunSummary {
   tenantId: string;
   profilesDue: number;
@@ -14983,6 +15523,8 @@ interface StaffPayoutRunSummary {
   pendingAmount: number;
   manualDueAmount: number;
   skipped: number;
+  approvalRequests?: number;
+  requestedAmount?: number;
 }
 
 async function createDueSalaryPayments(
@@ -15057,7 +15599,12 @@ async function createDueSalaryPayments(
 export async function runDueStaffPayoutsForTenant(
   tenantId: string,
   actorName: string,
-  options: { createSalaryPayments?: boolean; now?: Date } = {}
+  options: {
+    createSalaryPayments?: boolean;
+    now?: Date;
+    requestedByUserId?: string;
+    requestedByRole?: string;
+  } = {}
 ): Promise<StaffPayoutRunSummary> {
   const now = options.now || new Date();
   if (options.createSalaryPayments) {
@@ -15076,19 +15623,6 @@ export async function runDueStaffPayoutsForTenant(
     db.select().from(staffSalaryPayments).where(eq(staffSalaryPayments.tenantId, tenantId))
   ]);
   const tenant = tenantRows[0];
-  if (!tenant) {
-    return {
-      tenantId,
-      profilesDue: 0,
-      procedurePayments: 0,
-      salaryPayments: 0,
-      paidAmount: 0,
-      pendingAmount: 0,
-      manualDueAmount: 0,
-      skipped: 0
-    };
-  }
-  const staffById = new Map(staffRows.map((staff) => [staff.id, staff]));
   const summary: StaffPayoutRunSummary = {
     tenantId,
     profilesDue: 0,
@@ -15097,8 +15631,16 @@ export async function runDueStaffPayoutsForTenant(
     paidAmount: 0,
     pendingAmount: 0,
     manualDueAmount: 0,
-    skipped: 0
+    skipped: 0,
+    approvalRequests: 0,
+    requestedAmount: 0
   };
+  if (!tenant) return summary;
+
+  const staffById = new Map(staffRows.map((staff) => [staff.id, staff]));
+  const requestedByUserId = options.requestedByUserId || 'system:payroll-scheduler';
+  const requestedByRole = options.requestedByRole || 'system';
+  const requestedByName = actorName || 'Payroll scheduler';
 
   const gatewayReady = (provider: string | null | undefined) =>
     provider === 'paystack'
@@ -15111,69 +15653,6 @@ export async function runDueStaffPayoutsForTenant(
             tenant.hubtelDisbursementAccount
         )
       : false;
-
-  let hubtelBlockedReason: string | null = null;
-  const sendPayout = async (params: {
-    provider: 'paystack' | 'hubtel';
-    amount: number;
-    network: string;
-    account: string;
-    recipientName: string;
-    email?: string;
-    reference: string;
-  }): Promise<GatewayPayoutResult> => {
-    if (params.provider === 'paystack') {
-      return paystackTransferPayout({
-        secretKey: tenant.paystackSecretKey!,
-        amount: params.amount,
-        currency: tenant.currency || 'GHS',
-        network: params.network,
-        accountNumber: params.account,
-        recipientName: params.recipientName,
-        email: params.email,
-        reference: params.reference
-      });
-    }
-    if (hubtelBlockedReason) {
-      return { ok: false, message: hubtelBlockedReason };
-    }
-    const balance = await getHubtelDisbursementBalance({
-      apiId: tenant.hubtelApiId!,
-      apiKey: tenant.hubtelApiKey!,
-      disbursementAccount: tenant.hubtelDisbursementAccount!
-    });
-    if (!balance.ok) {
-      hubtelBlockedReason = `Hubtel disbursement balance could not be verified: ${balance.message}`;
-      logEvent('info', 'staff_payout.hubtel_balance_blocked', {
-        tenantId,
-        reason: hubtelBlockedReason
-      });
-      return { ok: false, message: hubtelBlockedReason };
-    }
-    if (balance.amount + 0.005 < params.amount) {
-      hubtelBlockedReason = `Hubtel disbursement balance GHS ${balance.amount.toFixed(
-        2
-      )} is below the GHS ${params.amount.toFixed(2)} payout.`;
-      logEvent('info', 'staff_payout.hubtel_balance_blocked', {
-        tenantId,
-        balance: balance.amount,
-        requestedAmount: params.amount
-      });
-      return { ok: false, message: hubtelBlockedReason };
-    }
-    return hubtelTransferPayout({
-      apiId: tenant.hubtelApiId!,
-      apiKey: tenant.hubtelApiKey!,
-      disbursementAccount: tenant.hubtelDisbursementAccount!,
-      amount: params.amount,
-      network: params.network,
-      accountNumber: params.account,
-      recipientName: params.recipientName,
-      email: params.email,
-      reference: params.reference,
-      callbackUrl: `${config.appUrl || ''}/api/payments/hubtel/payout-callback`
-    });
-  };
 
   for (const profile of profiles) {
     const staff = staffById.get(profile.userId);
@@ -15202,14 +15681,12 @@ export async function runDueStaffPayoutsForTenant(
     if (!procedureDue && pendingSalary.length === 0) continue;
     summary.profilesDue += 1;
 
-    const provider =
+    const provider: StaffPayoutProvider =
       profile.payoutProvider === 'paystack' || profile.payoutProvider === 'hubtel'
         ? profile.payoutProvider
         : 'manual';
     const network = profile.payoutNetwork || staff?.payoutNetwork || '';
     const account = profile.payoutAccount || staff?.payoutAccount || '';
-    const recipientName = staff?.name || profile.userId;
-    const email = staff?.email;
 
     if (provider === 'manual') {
       if (procedureDue) {
@@ -15228,107 +15705,69 @@ export async function runDueStaffPayoutsForTenant(
       const amount = Number(
         profileEarnings.reduce((sum, earning) => sum + earning.amount, 0).toFixed(2)
       );
-      const reference = `STAFFPAY-${now.toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
-      const result = await sendPayout({
-        provider,
-        amount,
-        network,
-        account,
-        recipientName,
-        email,
-        reference
-      });
-      if (result.ok) {
-        const nowIso = now.toISOString();
-        for (const earning of profileEarnings) {
-          const paid = !result.pending;
-          await db
-            .update(staffEarnings)
-            .set({
-              status: paid ? 'paid' : 'earned',
-              paidAt: paid ? nowIso : null,
-              payoutReference: result.reference,
-              payoutProvider: provider,
-              payoutStatus: paid ? 'paid' : 'pending'
-            })
-            .where(eq(staffEarnings.id, earning.id));
-          if (paid) {
-            await postStaffEarningPaid({
-              tenantId,
-              earningId: earning.id,
-              staffName: recipientName,
-              amount: earning.amount,
-              method: provider,
-              paidBy: 'Automatic staff payout',
-              entryDate: nowIso
-            });
-          }
+      if (Number.isFinite(amount) && amount > 0) {
+        const { existing } = await createStaffPaymentApprovalRecord({
+          tenantId,
+          paymentType: 'earning_batch',
+          targetIds: profileEarnings.map((earning) => earning.id),
+          userId: profile.userId,
+          amount,
+          currency: tenant.currency || 'GHS',
+          provider,
+          payoutNetwork: network,
+          payoutAccount: account,
+          reference: `STAFFPAY-${now.toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`,
+          requestedByUserId,
+          requestedByName,
+          requestedByRole
+        });
+        if (!existing) {
+          summary.procedurePayments += profileEarnings.length;
+          summary.approvalRequests = (summary.approvalRequests || 0) + 1;
+          summary.requestedAmount = Number(((summary.requestedAmount || 0) + amount).toFixed(2));
         }
-        summary.procedurePayments += profileEarnings.length;
-        if (result.pending) summary.pendingAmount += amount;
-        else summary.paidAmount += amount;
-      } else {
-        summary.skipped += 1;
       }
     }
 
     for (const payment of pendingSalary) {
-      const reference = `SALPAY-${now.toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
-      const result = await sendPayout({
+      const amount = Number(payment.amount || 0);
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      const { existing } = await createStaffPaymentApprovalRecord({
+        tenantId,
+        paymentType: 'salary',
+        targetIds: [payment.id],
+        userId: profile.userId,
+        amount,
+        currency: tenant.currency || 'GHS',
         provider,
-        amount: payment.amount,
-        network,
-        account,
-        recipientName,
-        email,
-        reference
+        payoutNetwork: network,
+        payoutAccount: account,
+        reference: `SALPAY-${now.toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`,
+        requestedByUserId,
+        requestedByName,
+        requestedByRole
       });
-      if (!result.ok) {
-        summary.skipped += 1;
-        continue;
+      if (!existing) {
+        summary.salaryPayments += 1;
+        summary.approvalRequests = (summary.approvalRequests || 0) + 1;
+        summary.requestedAmount = Number(((summary.requestedAmount || 0) + amount).toFixed(2));
       }
-      const nowIso = now.toISOString();
-      const paid = !result.pending;
-      await db
-        .update(staffSalaryPayments)
-        .set({
-          status: paid ? 'paid' : 'pending',
-          paidAt: paid ? nowIso : null,
-          payoutReference: result.reference,
-          payoutProvider: provider,
-          payoutStatus: paid ? 'paid' : 'pending'
-        })
-        .where(eq(staffSalaryPayments.id, payment.id));
-      if (paid) {
-        await postSalaryPaymentPaid({
-          tenantId,
-          salaryPaymentId: payment.id,
-          staffName: recipientName,
-          amount: payment.amount,
-          method: provider,
-          paidBy: 'Automatic salary payout',
-          entryDate: nowIso
-        });
-      }
-      summary.salaryPayments += 1;
-      if (result.pending) summary.pendingAmount += payment.amount;
-      else summary.paidAmount += payment.amount;
     }
   }
 
-  if (
-    summary.procedurePayments > 0 ||
-    summary.salaryPayments > 0 ||
-    summary.skipped > 0
-  ) {
+  if ((summary.approvalRequests || 0) > 0) {
     await db.insert(auditLogs).values({
       id: `log-staff-auto-pay-${crypto.randomUUID()}`,
       tenantId,
       userName: actorName,
-      role: 'System',
+      role: requestedByRole,
       module: 'Staff Compensation',
-      action: 'Due Staff Payouts Processed',
-      details: `${summary.procedurePayments} procedure payment(s) and ${summary.salaryPayments} salary payment(s) processed; paid ${summary.paidAmount.toFixed(2)}, pending ${summary.pendingAmount.toFixed(2)}, manual due ${summary.manualDueAmount.toFixed(2)}, skipped ${summary.skipped}.`,
+      action: 'Due Staff Payment Approvals Requested',
+      details: `${summary.approvalRequests} payment approval request(s) totaling ${Number(
+        summary.requestedAmount || 0
+      ).toFixed(2)} created for ${
+        summary.procedurePayments
+      } procedure earning(s) and ${summary.salaryPayments} salary payment(s). No funds were disbursed; a facility administrator or super administrator must approve each request.`,
       timestamp: now.toISOString()
     });
   }
@@ -18879,25 +19318,31 @@ apiRouter.get('/staff-compensation', async (req: Request, res: Response) => {
       (await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.compensation.manage'));
 
     const tenantId = authUser.tenantId;
-    const [profileRows, rateRows, assignmentRows, earningRows, salaryRows] = await Promise.all([
-      db.select().from(staffCompensationProfiles).where(eq(staffCompensationProfiles.tenantId, tenantId)),
-      db.select().from(staffProcedureRates).where(eq(staffProcedureRates.tenantId, tenantId)),
-      db
-        .select()
-        .from(procedureAssignments)
-        .where(eq(procedureAssignments.tenantId, tenantId))
-        .orderBy(desc(procedureAssignments.assignedAt)),
-      db
-        .select()
-        .from(staffEarnings)
-        .where(eq(staffEarnings.tenantId, tenantId))
-        .orderBy(desc(staffEarnings.createdAt)),
-      db
-        .select()
-        .from(staffSalaryPayments)
-        .where(eq(staffSalaryPayments.tenantId, tenantId))
-        .orderBy(desc(staffSalaryPayments.createdAt))
-    ]);
+    const [profileRows, rateRows, assignmentRows, earningRows, salaryRows, approvalRows] =
+      await Promise.all([
+        db.select().from(staffCompensationProfiles).where(eq(staffCompensationProfiles.tenantId, tenantId)),
+        db.select().from(staffProcedureRates).where(eq(staffProcedureRates.tenantId, tenantId)),
+        db
+          .select()
+          .from(procedureAssignments)
+          .where(eq(procedureAssignments.tenantId, tenantId))
+          .orderBy(desc(procedureAssignments.assignedAt)),
+        db
+          .select()
+          .from(staffEarnings)
+          .where(eq(staffEarnings.tenantId, tenantId))
+          .orderBy(desc(staffEarnings.createdAt)),
+        db
+          .select()
+          .from(staffSalaryPayments)
+          .where(eq(staffSalaryPayments.tenantId, tenantId))
+          .orderBy(desc(staffSalaryPayments.createdAt)),
+        db
+          .select()
+          .from(staffPaymentApprovals)
+          .where(eq(staffPaymentApprovals.tenantId, tenantId))
+          .orderBy(desc(staffPaymentApprovals.createdAt))
+      ]);
 
     if (canViewAll) {
       res.json({
@@ -18905,7 +19350,8 @@ apiRouter.get('/staff-compensation', async (req: Request, res: Response) => {
         rates: rateRows,
         assignments: assignmentRows,
         earnings: earningRows,
-        salaryPayments: salaryRows
+        salaryPayments: salaryRows,
+        paymentApprovals: approvalRows
       });
       return;
     }
@@ -18915,7 +19361,10 @@ apiRouter.get('/staff-compensation', async (req: Request, res: Response) => {
       rates: rateRows.filter((row) => row.userId === authUser.id || row.role === authUser.role),
       assignments: assignmentRows.filter((row) => row.assignedUserId === authUser.id),
       earnings: earningRows.filter((row) => row.userId === authUser.id),
-      salaryPayments: salaryRows.filter((row) => row.userId === authUser.id)
+      salaryPayments: salaryRows.filter((row) => row.userId === authUser.id),
+      paymentApprovals: approvalRows.filter(
+        (row) => row.requestedByUserId === authUser.id || row.userId === authUser.id
+      )
     });
   } catch (err) {
     handleRouteError(res, 'load staff compensation', err);
@@ -19545,140 +19994,61 @@ apiRouter.post('/staff-compensation/earnings/:id/payout', async (req: Request, r
 
     const now = new Date().toISOString();
     const suppliedReference = asTrimmedString(req.body?.reference, 120);
-    let payoutReference =
-      suppliedReference || `PAY-${now.slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
-    let payoutStatus: 'paid' | 'pending' = 'paid';
-    let gatewayMessage = '';
-
-    if (provider === 'manual') {
-      if (suppliedReference.length < 3) {
-        sendError(
-          res,
-          400,
-          'Enter the bank, mobile-money or payroll reference for a manual payout.',
-          'reference_required'
-        );
-        return;
-      }
-    } else if (provider === 'paystack') {
-      if (!tenant?.paystackEnabled || !tenant.paystackSecretKey) {
-        sendError(res, 400, 'Paystack is not configured for this facility.', 'gateway_not_configured');
-        return;
-      }
-      if (!payoutNetwork || !payoutAccount) {
-        sendError(
-          res,
-          400,
-          'Add the staff member�s payout network and account number before using Paystack.',
-          'payout_details_required'
-        );
-        return;
-      }
-      const result = await paystackTransferPayout({
-        secretKey: tenant.paystackSecretKey,
-        amount,
-        currency: tenant.currency || 'GHS',
-        network: payoutNetwork,
-        accountNumber: payoutAccount,
-        recipientName: staff?.name || 'Staff member',
-        email: staff?.email,
-        reference: payoutReference
-      });
-      if (!result.ok) {
-        sendError(res, 502, result.message, 'gateway_failed');
-        return;
-      }
-      payoutReference = result.reference;
-      payoutStatus = result.pending ? 'pending' : 'paid';
-      gatewayMessage = result.message;
-    } else {
-      if (
-        !tenant?.hubtelEnabled ||
-        !tenant.hubtelApiId ||
-        !tenant.hubtelApiKey ||
-        !tenant.hubtelDisbursementAccount
-      ) {
-        sendError(res, 400, 'Hubtel is not configured for this facility.', 'gateway_not_configured');
-        return;
-      }
-      if (!payoutNetwork || !payoutAccount) {
-        sendError(
-          res,
-          400,
-          'Add the staff member�s payout network and account number before using Hubtel.',
-          'payout_details_required'
-        );
-        return;
-      }
-      const result = await hubtelTransferPayout({
-        apiId: tenant.hubtelApiId,
-        apiKey: tenant.hubtelApiKey,
-        disbursementAccount: tenant.hubtelDisbursementAccount,
-        amount,
-        network: payoutNetwork,
-        accountNumber: payoutAccount,
-        recipientName: staff?.name || 'Staff member',
-        email: staff?.email || undefined,
-        reference: payoutReference,
-        callbackUrl: `${config.appUrl || ''}/api/payments/hubtel/payout-callback`
-      });
-      if (!result.ok) {
-        sendError(res, 502, result.message, 'gateway_failed');
-        return;
-      }
-      payoutReference = result.reference;
-      payoutStatus = result.pending ? 'pending' : 'paid';
-      gatewayMessage = result.message;
+    const payoutReference =
+      suppliedReference ||
+      (provider === 'manual' ? '' : `PAY-${now.slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`);
+    const detailsCheck = validateStaffPayoutRequestDetails({
+      provider,
+      tenant,
+      payoutNetwork,
+      payoutAccount,
+      reference: payoutReference
+    });
+    if (!detailsCheck.ok) {
+      sendError(res, detailsCheck.status, detailsCheck.message, detailsCheck.code);
+      return;
     }
 
-    await db
-      .update(staffEarnings)
-      .set({
-        status: payoutStatus === 'paid' ? 'paid' : 'earned',
-        paidAt: payoutStatus === 'paid' ? now : null,
-        payoutReference,
-        payoutProvider: provider,
-        payoutStatus
-      })
-      .where(eq(staffEarnings.id, earning.id));
-    if (payoutStatus === 'paid') {
-      await postStaffEarningPaid({
-        tenantId: authUser.tenantId,
-        earningId: earning.id,
-        staffName: staff?.name || earning.userId,
-        amount,
-        method: provider,
-        paidBy: authUser.name,
-        entryDate: now
-      });
-    }
-    await db.insert(auditLogs).values({
-      id: `log-staff-payout-${crypto.randomUUID()}`,
+    const { approval, existing } = await createStaffPaymentApprovalRecord({
       tenantId: authUser.tenantId,
-      userName: authUser.name,
-      role: authUser.designation || authUser.role,
-      module: 'Staff Compensation',
-      action: payoutStatus === 'paid' ? 'Staff Earning Paid' : 'Staff Earning Payout Submitted',
-      details: `Earning ${earning.id} of ${amount} for ${
-        assignment?.serviceName || 'procedure'
-      } via ${provider}${payoutStatus === 'pending' ? ' (pending confirmation)' : ''}; reference ${payoutReference}.${
-        gatewayMessage ? ` ${gatewayMessage}` : ''
-      }`,
-      timestamp: now
+      paymentType: 'earning',
+      targetIds: [earning.id],
+      userId: earning.userId,
+      amount,
+      currency: tenant?.currency || 'GHS',
+      provider,
+      payoutNetwork,
+      payoutAccount,
+      reference: payoutReference,
+      requestedByUserId: authUser.id,
+      requestedByName: authUser.name,
+      requestedByRole: authUser.designation || authUser.role
     });
-    res.json({
+    if (!existing) {
+      await db.insert(auditLogs).values({
+        id: `log-staff-payout-request-${crypto.randomUUID()}`,
+        tenantId: authUser.tenantId,
+        userName: authUser.name,
+        role: authUser.designation || authUser.role,
+        module: 'Staff Compensation',
+        action: 'Staff Payment Approval Requested',
+        details: `Approval ${approval.id}: earning ${earning.id} of ${amount} for ${
+          assignment?.serviceName || 'procedure'
+        } via ${provider}; requested by ${authUser.name}. Awaiting facility administrator approval.`,
+        timestamp: now
+      });
+    }
+    res.status(existing ? 200 : 202).json({
       ok: true,
-      pending: payoutStatus === 'pending',
-      message: gatewayMessage,
-      earning: {
-        ...earning,
-        status: payoutStatus === 'paid' ? 'paid' : 'earned',
-        paidAt: payoutStatus === 'paid' ? now : null,
-        payoutReference,
-        payoutProvider: provider,
-        payoutStatus
-      }
+      pending: true,
+      awaitingApproval: true,
+      message: existing
+        ? 'This payout is already awaiting facility administrator approval.'
+        : 'Payout submitted for facility administrator approval.',
+      approval,
+      earning
     });
+    return;
   } catch (err) {
     handleRouteError(res, 'pay staff earning', err);
   }
@@ -19992,120 +20362,59 @@ apiRouter.post('/staff-compensation/salary-payments/:id/payout', async (req: Req
     }
     const nowIso = new Date().toISOString();
     const suppliedReference = asTrimmedString(req.body?.reference, 120);
-    let payoutReference =
-      suppliedReference || `SAL-${nowIso.slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
-    let payoutStatus: 'paid' | 'pending' = 'paid';
-    let gatewayMessage = '';
-    if (provider === 'manual') {
-      if (suppliedReference.length < 3) {
-        sendError(res, 400, 'Enter the bank, mobile-money or payroll reference for a manual payout.', 'reference_required');
-        return;
-      }
-    } else if (provider === 'paystack') {
-      if (!tenant?.paystackEnabled || !tenant.paystackSecretKey) {
-        sendError(res, 400, 'Paystack is not configured for this facility.', 'gateway_not_configured');
-        return;
-      }
-      if (!payoutNetwork || !payoutAccount) {
-        sendError(res, 400, 'Add the staff member�s payout network and account before using Paystack.', 'payout_details_required');
-        return;
-      }
-      const result = await paystackTransferPayout({
-        secretKey: tenant.paystackSecretKey,
-        amount,
-        currency: tenant.currency || 'GHS',
-        network: payoutNetwork,
-        accountNumber: payoutAccount,
-        recipientName: staff?.name || 'Staff member',
-        email: staff?.email,
-        reference: payoutReference
-      });
-      if (!result.ok) {
-        sendError(res, 502, result.message, 'gateway_failed');
-        return;
-      }
-      payoutReference = result.reference;
-      payoutStatus = result.pending ? 'pending' : 'paid';
-      gatewayMessage = result.message;
-    } else {
-      if (
-        !tenant?.hubtelEnabled ||
-        !tenant.hubtelApiId ||
-        !tenant.hubtelApiKey ||
-        !tenant.hubtelDisbursementAccount
-      ) {
-        sendError(res, 400, 'Hubtel is not configured for this facility.', 'gateway_not_configured');
-        return;
-      }
-      if (!payoutNetwork || !payoutAccount) {
-        sendError(res, 400, 'Add the staff member�s payout network and account before using Hubtel.', 'payout_details_required');
-        return;
-      }
-      const result = await hubtelTransferPayout({
-        apiId: tenant.hubtelApiId,
-        apiKey: tenant.hubtelApiKey,
-        disbursementAccount: tenant.hubtelDisbursementAccount,
-        amount,
-        network: payoutNetwork,
-        accountNumber: payoutAccount,
-        recipientName: staff?.name || 'Staff member',
-        email: staff?.email || undefined,
-        reference: payoutReference,
-        callbackUrl: `${config.appUrl || ''}/api/payments/hubtel/payout-callback`
-      });
-      if (!result.ok) {
-        sendError(res, 502, result.message, 'gateway_failed');
-        return;
-      }
-      payoutReference = result.reference;
-      payoutStatus = result.pending ? 'pending' : 'paid';
-      gatewayMessage = result.message;
-    }
-    await db
-      .update(staffSalaryPayments)
-      .set({
-        status: payoutStatus === 'paid' ? 'paid' : 'pending',
-        paidAt: payoutStatus === 'paid' ? nowIso : null,
-        payoutReference,
-        payoutProvider: provider,
-        payoutStatus
-      })
-      .where(eq(staffSalaryPayments.id, payment.id));
-    if (payoutStatus === 'paid') {
-      await postSalaryPaymentPaid({
-        tenantId: authUser.tenantId,
-        salaryPaymentId: payment.id,
-        staffName: staff?.name || payment.userId,
-        amount,
-        method: provider,
-        paidBy: authUser.name,
-        entryDate: nowIso
-      });
-    }
-    await db.insert(auditLogs).values({
-      id: `log-salary-payout-${crypto.randomUUID()}`,
-      tenantId: authUser.tenantId,
-      userName: authUser.name,
-      role: authUser.designation || authUser.role,
-      module: 'Staff Compensation',
-      action: payoutStatus === 'paid' ? 'Salary Payment Paid' : 'Salary Payout Submitted',
-      details: `${payment.kind} payment ${payment.id} of ${amount} via ${provider}; reference ${payoutReference}.${
-        gatewayMessage ? ` ${gatewayMessage}` : ''
-      }`,
-      timestamp: nowIso
+    const payoutReference =
+      suppliedReference ||
+      (provider === 'manual' ? '' : `SAL-${nowIso.slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`);
+    const detailsCheck = validateStaffPayoutRequestDetails({
+      provider,
+      tenant,
+      payoutNetwork,
+      payoutAccount,
+      reference: payoutReference
     });
-    res.json({
+    if (!detailsCheck.ok) {
+      sendError(res, detailsCheck.status, detailsCheck.message, detailsCheck.code);
+      return;
+    }
+
+    const { approval, existing } = await createStaffPaymentApprovalRecord({
+      tenantId: authUser.tenantId,
+      paymentType: 'salary',
+      targetIds: [payment.id],
+      userId: payment.userId,
+      amount,
+      currency: tenant?.currency || 'GHS',
+      provider,
+      payoutNetwork,
+      payoutAccount,
+      reference: payoutReference,
+      requestedByUserId: authUser.id,
+      requestedByName: authUser.name,
+      requestedByRole: authUser.designation || authUser.role
+    });
+    if (!existing) {
+      await db.insert(auditLogs).values({
+        id: `log-salary-payout-request-${crypto.randomUUID()}`,
+        tenantId: authUser.tenantId,
+        userName: authUser.name,
+        role: authUser.designation || authUser.role,
+        module: 'Staff Compensation',
+        action: 'Staff Payment Approval Requested',
+        details: `Approval ${approval.id}: ${payment.kind} payment ${payment.id} of ${amount} to ${
+          staff?.name || payment.userId
+        } via ${provider}; requested by ${authUser.name}. Awaiting facility administrator approval.`,
+        timestamp: nowIso
+      });
+    }
+    res.status(existing ? 200 : 202).json({
       ok: true,
-      pending: payoutStatus === 'pending',
-      message: gatewayMessage,
-      salaryPayment: {
-        ...payment,
-        status: payoutStatus === 'paid' ? 'paid' : 'pending',
-        paidAt: payoutStatus === 'paid' ? nowIso : null,
-        payoutReference,
-        payoutProvider: provider,
-        payoutStatus
-      }
+      pending: true,
+      awaitingApproval: true,
+      message: existing
+        ? 'This salary payout is already awaiting facility administrator approval.'
+        : 'Salary payout submitted for facility administrator approval.',
+      approval,
+      salaryPayment: payment
     });
   } catch (err) {
     handleRouteError(res, 'pay salary payment', err);
@@ -20248,6 +20557,135 @@ apiRouter.post('/staff-compensation/salary-payments/:id/void', async (req: Reque
   }
 });
 
+apiRouter.post('/staff-compensation/payment-approvals/:id/approve', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!isFinanceAdministrator(authUser)) {
+      sendError(
+        res,
+        403,
+        'Only a facility administrator or super administrator may approve staff payments.',
+        'permission_denied'
+      );
+      return;
+    }
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid payment approval ID.', 'invalid_request');
+      return;
+    }
+    const note = asTrimmedString(req.body?.note || req.body?.reason, 400) || null;
+    const result = await executeApprovedStaffPayment({
+      approvalId: id,
+      tenantId: authUser.tenantId,
+      approver: authUser,
+      note: note || undefined
+    });
+    if (!result.ok) {
+      sendError(res, result.status, result.message, result.code);
+      return;
+    }
+    res.json({
+      ok: true,
+      message: result.message,
+      payoutStatus: result.payoutStatus,
+      approval: result.approval
+    });
+  } catch (err) {
+    handleRouteError(res, 'approve staff payment', err);
+  }
+});
+
+apiRouter.post('/staff-compensation/payment-approvals/:id/reject', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!isFinanceAdministrator(authUser)) {
+      sendError(
+        res,
+        403,
+        'Only a facility administrator or super administrator may reject staff payments.',
+        'permission_denied'
+      );
+      return;
+    }
+    const id = req.params.id;
+    if (!assertValidId(id)) {
+      sendError(res, 400, 'Invalid payment approval ID.', 'invalid_request');
+      return;
+    }
+    const rows = await db
+      .select()
+      .from(staffPaymentApprovals)
+      .where(
+        and(
+          eq(staffPaymentApprovals.id, id),
+          eq(staffPaymentApprovals.tenantId, authUser.tenantId)
+        )
+      )
+      .limit(1);
+    const approval = rows[0];
+    if (!approval) {
+      sendError(res, 404, 'Payment approval request not found.', 'not_found');
+      return;
+    }
+    if (approval.status !== 'pending') {
+      sendError(res, 409, 'This payment approval request has already been processed.', 'approval_already_processed');
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const note = asTrimmedString(req.body?.note || req.body?.reason, 400) || null;
+    const [updated] = await db
+      .update(staffPaymentApprovals)
+      .set({
+        status: 'rejected',
+        reviewedByUserId: authUser.id,
+        reviewedByName: authUser.name,
+        reviewedByRole: authUser.designation || authUser.role,
+        reviewedAt: nowIso,
+        decisionNote: note,
+        updatedAt: nowIso
+      })
+      .where(
+        and(
+          eq(staffPaymentApprovals.id, approval.id),
+          eq(staffPaymentApprovals.tenantId, authUser.tenantId),
+          eq(staffPaymentApprovals.status, 'pending')
+        )
+      )
+      .returning();
+    if (!updated) {
+      sendError(res, 409, 'This payment approval request has already been processed.', 'approval_already_processed');
+      return;
+    }
+    await db.insert(auditLogs).values({
+      id: `log-staff-payment-rejected-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Staff Compensation',
+      action: 'Staff Payment Rejected',
+      details: `Approval ${approval.id}: ${approval.paymentType} payment of ${formatCurrency(
+        Number(approval.amount || 0),
+        approval.currency || 'GHS'
+      )} requested by ${approval.requestedByName} was rejected.${note ? ` Note: ${note}` : ''}`,
+      timestamp: nowIso
+    });
+    res.json({ ok: true, approval: updated });
+  } catch (err) {
+    handleRouteError(res, 'reject staff payment', err);
+  }
+});
+
 apiRouter.post('/staff-compensation/payouts/run-due', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -20264,7 +20702,9 @@ apiRouter.post('/staff-compensation/payouts/run-due', async (req: Request, res: 
       return;
     }
     const summary = await runDueStaffPayoutsForTenant(authUser.tenantId, authUser.name, {
-      createSalaryPayments: true
+      createSalaryPayments: true,
+      requestedByUserId: authUser.id,
+      requestedByRole: authUser.designation || authUser.role
     });
     res.json({ ok: true, ...summary });
   } catch (err) {

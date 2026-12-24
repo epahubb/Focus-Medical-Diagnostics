@@ -1072,6 +1072,48 @@ export const staffSalaryPayments = pgTable(
   ]
 );
 
+export const staffPaymentApprovals = pgTable(
+  'staff_payment_approvals',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    paymentType: text('payment_type').notNull(),
+    targetIds: jsonb('target_ids').$type<string[]>().notNull().default([]),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    amount: doublePrecision('amount').notNull().default(0),
+    currency: text('currency').notNull().default('GHS'),
+    provider: text('provider').notNull().default('manual'),
+    payoutNetwork: text('payout_network'),
+    payoutAccount: text('payout_account'),
+    reference: text('reference'),
+    status: text('status').notNull().default('pending'),
+    requestedByUserId: text('requested_by_user_id').notNull(),
+    requestedByName: text('requested_by_name').notNull(),
+    requestedByRole: text('requested_by_role'),
+    requestedAt: text('requested_at').notNull(),
+    reviewedByUserId: text('reviewed_by_user_id'),
+    reviewedByName: text('reviewed_by_name'),
+    reviewedByRole: text('reviewed_by_role'),
+    reviewedAt: text('reviewed_at'),
+    decisionNote: text('decision_note'),
+    resultReference: text('result_reference'),
+    resultMessage: text('result_message'),
+    dedupeKey: text('dedupe_key').notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (table) => [
+    index('idx_staff_pay_approval_tenant').on(table.tenantId),
+    index('idx_staff_pay_approval_tenant_status').on(table.tenantId, table.status),
+    index('idx_staff_pay_approval_user').on(table.userId),
+    index('idx_staff_pay_approval_requested_by').on(table.requestedByUserId)
+  ]
+);
+
 export const ledgerAccounts = pgTable(
   'ledger_accounts',
   {

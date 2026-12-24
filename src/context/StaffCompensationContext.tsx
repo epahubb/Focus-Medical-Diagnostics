@@ -6,6 +6,7 @@ import type {
   StaffCompensationOverview,
   StaffCompensationProfile,
   StaffEarning,
+  StaffPaymentApproval,
   StaffProcedureRate,
   StaffSalaryPayment
 } from '../types/staffCompensation';
@@ -16,6 +17,9 @@ interface ApiResult<T> {
   data?: T;
   error?: string;
   code?: string;
+  message?: string;
+  awaitingApproval?: boolean;
+  pending?: boolean;
 }
 
 interface StaffCompensationContextType {
@@ -24,6 +28,7 @@ interface StaffCompensationContextType {
   assignments: ProcedureAssignment[];
   earnings: StaffEarning[];
   salaryPayments: StaffSalaryPayment[];
+  paymentApprovals: StaffPaymentApproval[];
   staffDirectory: User[];
   loading: boolean;
   error: string;
@@ -66,8 +71,24 @@ interface StaffCompensationContextType {
       pendingAmount: number;
       manualDueAmount: number;
       skipped: number;
+      approvalRequests?: number;
+      requestedAmount?: number;
     }>
   >;
+  approvePaymentApproval: (
+    id: string,
+    note?: string
+  ) => Promise<
+    ApiResult<{
+      approval: StaffPaymentApproval;
+      message: string;
+      payoutStatus: 'paid' | 'pending';
+    }>
+  >;
+  rejectPaymentApproval: (
+    id: string,
+    note?: string
+  ) => Promise<ApiResult<StaffPaymentApproval>>;
   reconcilePayouts: () => Promise<
     ApiResult<{
       configured: boolean;
@@ -143,6 +164,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
   const [assignments, setAssignments] = useState<ProcedureAssignment[]>([]);
   const [earnings, setEarnings] = useState<StaffEarning[]>([]);
   const [salaryPayments, setSalaryPayments] = useState<StaffSalaryPayment[]>([]);
+  const [paymentApprovals, setPaymentApprovals] = useState<StaffPaymentApproval[]>([]);
   const [staffDirectory, setStaffDirectory] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -153,6 +175,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
     setAssignments(data?.assignments || []);
     setEarnings(data?.earnings || []);
     setSalaryPayments(data?.salaryPayments || []);
+    setPaymentApprovals(data?.paymentApprovals || []);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -276,7 +299,13 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
   };
 
   const payoutEarning: StaffCompensationContextType['payoutEarning'] = async (id, payload) => {
-    const result = await request<{ ok: boolean; earning: StaffEarning; pending?: boolean; message?: string }>(
+    const result = await request<{
+      ok: boolean;
+      earning: StaffEarning;
+      pending?: boolean;
+      awaitingApproval?: boolean;
+      message?: string;
+    }>(
       `/api/staff-compensation/earnings/${encodeURIComponent(id)}/payout`,
       'POST',
       payload || {}
@@ -286,7 +315,15 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
     }
     const earning = result.data.earning;
     setEarnings((prev) => prev.map((item) => (item.id === earning.id ? earning : item)));
-    return { ok: true, data: earning };
+    if (result.data.awaitingApproval) {
+      await refresh();
+    }
+    return {
+      ok: true,
+      data: earning,
+      message: result.data.message,
+      awaitingApproval: Boolean(result.data.awaitingApproval)
+    };
   };
 
   const confirmPayout: StaffCompensationContextType['confirmPayout'] = async (id, outcome) => {
@@ -314,12 +351,60 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
       pendingAmount: number;
       manualDueAmount: number;
       skipped: number;
+      approvalRequests?: number;
+      requestedAmount?: number;
     }>('/api/staff-compensation/payouts/run-due', 'POST', {});
     if (!result.ok || !result.data) {
       return { ok: false, error: result.error || 'Due payouts could not be processed.' };
     }
     await refresh();
     return { ok: true, data: result.data };
+  };
+
+  const approvePaymentApproval: StaffCompensationContextType['approvePaymentApproval'] = async (
+    id,
+    note
+  ) => {
+    const result = await request<{
+      ok: boolean;
+      approval: StaffPaymentApproval;
+      message?: string;
+      payoutStatus?: 'paid' | 'pending';
+    }>(
+      `/api/staff-compensation/payment-approvals/${encodeURIComponent(id)}/approve`,
+      'POST',
+      note ? { note } : {}
+    );
+    if (!result.ok || !result.data?.approval) {
+      await refresh();
+      return { ok: false, error: result.error || 'Staff payment approval could not be processed.' };
+    }
+    await refresh();
+    return {
+      ok: true,
+      data: {
+        approval: result.data.approval,
+        message: result.data.message || 'Payment approved and processed.',
+        payoutStatus: result.data.payoutStatus === 'pending' ? 'pending' : 'paid'
+      }
+    };
+  };
+
+  const rejectPaymentApproval: StaffCompensationContextType['rejectPaymentApproval'] = async (
+    id,
+    note
+  ) => {
+    const result = await request<{ ok: boolean; approval: StaffPaymentApproval }>(
+      `/api/staff-compensation/payment-approvals/${encodeURIComponent(id)}/reject`,
+      'POST',
+      note ? { note } : {}
+    );
+    if (!result.ok || !result.data?.approval) {
+      await refresh();
+      return { ok: false, error: result.error || 'Staff payment request could not be rejected.' };
+    }
+    await refresh();
+    return { ok: true, data: result.data.approval };
   };
 
   const reconcilePayouts: StaffCompensationContextType['reconcilePayouts'] = async () => {
@@ -372,6 +457,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
       ok: boolean;
       salaryPayment: StaffSalaryPayment;
       pending?: boolean;
+      awaitingApproval?: boolean;
       message?: string;
     }>(`/api/staff-compensation/salary-payments/${encodeURIComponent(id)}/payout`, 'POST', payload || {});
     if (!result.ok || !result.data?.salaryPayment) {
@@ -379,7 +465,15 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
     }
     const payment = result.data.salaryPayment;
     setSalaryPayments((prev) => prev.map((item) => (item.id === payment.id ? payment : item)));
-    return { ok: true, data: payment };
+    if (result.data.awaitingApproval) {
+      await refresh();
+    }
+    return {
+      ok: true,
+      data: payment,
+      message: result.data.message,
+      awaitingApproval: Boolean(result.data.awaitingApproval)
+    };
   };
 
   const confirmSalaryPayout: StaffCompensationContextType['confirmSalaryPayout'] = async (id, outcome) => {
@@ -419,6 +513,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
         assignments,
         earnings,
         salaryPayments,
+        paymentApprovals,
         staffDirectory,
         loading,
         error,
@@ -432,6 +527,8 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
         payoutEarning,
         confirmPayout,
         runDuePayouts,
+        approvePaymentApproval,
+        rejectPaymentApproval,
         reconcilePayouts,
         runSalaryPayroll,
         createSalaryAdjustment,

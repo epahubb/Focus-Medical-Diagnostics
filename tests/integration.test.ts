@@ -17,6 +17,8 @@ let server: ChildProcess;
 let serverLog = '';
 
 class Client {
+  private static nextClientId = 0;
+  private readonly forwardedFor = `198.51.${Math.floor(Client.nextClientId / 200)}.${(Client.nextClientId++ % 200) + 1}`;
   cookie = '';
   async request(
     method: string,
@@ -24,7 +26,9 @@ class Client {
     body?: unknown,
     options: { csrf?: boolean; raw?: boolean } = {}
   ) {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = {
+      'X-Forwarded-For': this.forwardedFor
+    };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (options.csrf !== false) headers['X-Requested-With'] = 'TeapCare-SPA';
     if (this.cookie) headers.cookie = this.cookie;
@@ -1471,18 +1475,90 @@ test('21 staff compensation profiles gate assignment and procedure earnings', as
     `/api/staff-compensation/salary-payments/${salaryPayment.id}/payout`,
     { reference: 'IT-SALARY-1' }
   );
-  assert.equal(salaryPayout.status, 200, JSON.stringify(salaryPayout.body));
-  assert.equal(salaryPayout.body.salaryPayment.status, 'paid');
-  assert.equal(salaryPayout.body.salaryPayment.payoutReference, 'IT-SALARY-1');
+  assert.equal(salaryPayout.status, 202, JSON.stringify(salaryPayout.body));
+  assert.equal(salaryPayout.body.awaitingApproval, true);
+  assert.equal(salaryPayout.body.approval.status, 'pending');
+  assert.equal(salaryPayout.body.salaryPayment.status, 'pending');
+  const salaryApprovalId = salaryPayout.body.approval.id;
 
   const duplicateSalaryPayout = await finance.post(
     `/api/staff-compensation/salary-payments/${salaryPayment.id}/payout`,
     { reference: 'IT-SALARY-2' }
   );
-  assert.equal(duplicateSalaryPayout.status, 409, 'a salary payment can only be paid once');
+  assert.equal(
+    duplicateSalaryPayout.status,
+    200,
+    'a repeated request reuses the pending approval instead of creating a second payout'
+  );
+  assert.equal(duplicateSalaryPayout.body.approval.id, salaryApprovalId);
+  assert.equal(duplicateSalaryPayout.body.approval.reference, 'IT-SALARY-1');
+
+  const financeApproval = await finance.post(
+    `/api/staff-compensation/payment-approvals/${salaryApprovalId}/approve`,
+    {}
+  );
+  assert.equal(
+    financeApproval.status,
+    403,
+    'finance staff may request a payout but cannot approve it'
+  );
+
+  const salaryApproved = await admin.post(
+    `/api/staff-compensation/payment-approvals/${salaryApprovalId}/approve`,
+    {}
+  );
+  assert.equal(salaryApproved.status, 200, JSON.stringify(salaryApproved.body));
+  assert.equal(salaryApproved.body.approval.status, 'approved');
+  assert.equal(salaryApproved.body.payoutStatus, 'paid');
+
+  const salaryAfterApproval = await admin.get('/api/staff-compensation');
+  const paidSalary = salaryAfterApproval.body.salaryPayments.find(
+    (item: any) => item.id === salaryPayment.id
+  );
+  assert.equal(paidSalary.status, 'paid');
+  assert.equal(paidSalary.payoutReference, 'IT-SALARY-1');
+  assert.ok(
+    salaryAfterApproval.body.paymentApprovals.some(
+      (item: any) => item.id === salaryApprovalId && item.status === 'approved'
+    ),
+    'the approved salary request is recorded in the approval table'
+  );
+
+  const approveAgain = await admin.post(
+    `/api/staff-compensation/payment-approvals/${salaryApprovalId}/approve`,
+    {}
+  );
+  assert.equal(approveAgain.status, 409, 'an approval request can only be processed once');
+
+  const bonusPayout = await finance.post(
+    `/api/staff-compensation/salary-payments/${bonus.body.salaryPayment.id}/payout`,
+    { reference: 'IT-BONUS-1' }
+  );
+  assert.equal(bonusPayout.status, 202, JSON.stringify(bonusPayout.body));
+  assert.equal(bonusPayout.body.approval.status, 'pending');
+  const bonusRejected = await admin.post(
+    `/api/staff-compensation/payment-approvals/${bonusPayout.body.approval.id}/reject`,
+    { note: 'Integration rejection' }
+  );
+  assert.equal(bonusRejected.status, 200, JSON.stringify(bonusRejected.body));
+  assert.equal(bonusRejected.body.approval.status, 'rejected');
+  const afterReject = await admin.get('/api/staff-compensation');
+  const bonusAfterReject = afterReject.body.salaryPayments.find(
+    (item: any) => item.id === bonus.body.salaryPayment.id
+  );
+  assert.equal(bonusAfterReject.status, 'pending', 'rejecting a request leaves the payment pending');
+  assert.equal(
+    afterReject.body.paymentApprovals.find(
+      (item: any) => item.id === bonusPayout.body.approval.id
+    )?.status,
+    'rejected'
+  );
 
   const runDue = await finance.post('/api/staff-compensation/payouts/run-due', {});
   assert.equal(runDue.status, 200, JSON.stringify(runDue.body));
+  assert.equal(runDue.body.paidAmount, 0, 'due payout automation must never disburse without approval');
+  assert.equal(runDue.body.pendingAmount, 0, 'due payout automation must not call a gateway');
+  assert.equal(typeof runDue.body.approvalRequests, 'number');
 
   const unconfiguredGateway = await finance.post(
     `/api/staff-compensation/earnings/${earning.id}/payout`,
@@ -1491,13 +1567,36 @@ test('21 staff compensation profiles gate assignment and procedure earnings', as
   assert.equal(unconfiguredGateway.status, 400, JSON.stringify(unconfiguredGateway.body));
   assert.equal(unconfiguredGateway.body.code, 'gateway_not_configured');
 
-  const payout = await finance.post(`/api/staff-compensation/earnings/${earning.id}/payout`, {
+  const payoutRequest = await finance.post(`/api/staff-compensation/earnings/${earning.id}/payout`, {
     reference: 'IT-COMP-PAY-1'
   });
-  assert.equal(payout.status, 200, JSON.stringify(payout.body));
-  assert.equal(payout.body.earning.status, 'paid');
-  assert.equal(payout.body.earning.payoutReference, 'IT-COMP-PAY-1');
-  assert.equal(payout.body.earning.payoutProvider, 'manual');
+  assert.equal(payoutRequest.status, 202, JSON.stringify(payoutRequest.body));
+  assert.equal(payoutRequest.body.awaitingApproval, true);
+  assert.equal(payoutRequest.body.approval.status, 'pending');
+  const earningApprovalId = payoutRequest.body.approval.id;
+
+  const beforeEarningApproval = await admin.get('/api/staff-compensation');
+  const unpaidEarning = beforeEarningApproval.body.earnings.find(
+    (item: any) => item.id === earning.id
+  );
+  assert.equal(unpaidEarning.status, 'earned', 'the earning stays unpaid while awaiting approval');
+  assert.equal(unpaidEarning.payoutReference, null);
+
+  const earningApproved = await admin.post(
+    `/api/staff-compensation/payment-approvals/${earningApprovalId}/approve`,
+    {}
+  );
+  assert.equal(earningApproved.status, 200, JSON.stringify(earningApproved.body));
+  assert.equal(earningApproved.body.approval.status, 'approved');
+  assert.equal(earningApproved.body.payoutStatus, 'paid');
+
+  const afterEarningApproval = await admin.get('/api/staff-compensation');
+  const paidEarning = afterEarningApproval.body.earnings.find(
+    (item: any) => item.id === earning.id
+  );
+  assert.equal(paidEarning.status, 'paid');
+  assert.equal(paidEarning.payoutReference, 'IT-COMP-PAY-1');
+  assert.equal(paidEarning.payoutProvider, 'manual');
 
   const secondPayout = await finance.post(`/api/staff-compensation/earnings/${earning.id}/payout`, {});
   assert.equal(secondPayout.status, 409, 'an earning can only be paid once');

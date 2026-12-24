@@ -9,6 +9,7 @@ import {
   Plus,
   Receipt,
   RefreshCw,
+  ShieldCheck,
   Trash2,
   TrendingUp,
   UserCheck,
@@ -119,6 +120,7 @@ export const StaffCompensationView: React.FC = () => {
     assignments,
     earnings,
     salaryPayments,
+    paymentApprovals,
     staffDirectory,
     loading,
     error,
@@ -131,6 +133,8 @@ export const StaffCompensationView: React.FC = () => {
     payoutEarning,
     confirmPayout: confirmGatewayPayout,
     runDuePayouts,
+    approvePaymentApproval,
+    rejectPaymentApproval,
     reconcilePayouts,
     runSalaryPayroll,
     createSalaryAdjustment,
@@ -141,6 +145,7 @@ export const StaffCompensationView: React.FC = () => {
 
   const activeUser = authenticatedUser || currentUser;
   const canDelete = ['super_admin', 'org_admin'].includes(activeUser.role);
+  const canApprovePayments = ['super_admin', 'org_admin'].includes(activeUser.role);
   useEffect(() => {
     void refresh();
     // Pull a fresh staff directory whenever the compensation workspace opens.
@@ -377,6 +382,14 @@ export const StaffCompensationView: React.FC = () => {
         isWithinDateRange(payment.paidAt || payment.createdAt, dateFrom, dateTo)
       ),
     [salaryPayments, dateFrom, dateTo]
+  );
+  const pendingPaymentApprovals = paymentApprovals.filter((approval) => approval.status === 'pending');
+  const filteredPaymentApprovals = useMemo(
+    () =>
+      paymentApprovals.filter((approval) =>
+        isWithinDateRange(approval.requestedAt, dateFrom, dateTo)
+      ),
+    [paymentApprovals, dateFrom, dateTo]
   );
 
   const profilePagination = useTablePagination(visibleProfiles, 10);
@@ -764,6 +777,10 @@ export const StaffCompensationView: React.FC = () => {
       setPayoutReference('');
       setPayoutNetwork('');
       setPayoutAccount('');
+      if (result.awaitingApproval) {
+        setMessage(result.message || 'Salary payout submitted for facility administrator approval.');
+        return;
+      }
       const pending = result.data?.payoutStatus === 'pending';
       setMessage(
         pending
@@ -788,6 +805,10 @@ export const StaffCompensationView: React.FC = () => {
     setPayoutReference('');
     setPayoutNetwork('');
     setPayoutAccount('');
+    if (result.awaitingApproval) {
+      setMessage(result.message || 'Payout submitted for facility administrator approval.');
+      return;
+    }
     const pending = result.data?.payoutStatus === 'pending';
     setMessage(
       pending
@@ -795,6 +816,39 @@ export const StaffCompensationView: React.FC = () => {
         : 'Staff earning marked paid.'
     );
     if (pending) void pollPendingPayoutStatuses();
+  };
+
+  const approveStaffPayment = async (approvalId: string) => {
+    setBusy(true);
+    setFormError('');
+    setMessage('');
+    const result = await approvePaymentApproval(approvalId);
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Payment approval could not be processed.');
+      return;
+    }
+    const data = result.data;
+    setMessage(
+      data?.payoutStatus === 'pending'
+        ? `Payment approved and submitted to the gateway; awaiting confirmation.${data?.message ? ` ${data.message}` : ''}`
+        : `Payment approved and paid.${data?.message ? ` ${data.message}` : ''}`
+    );
+  };
+
+  const rejectStaffPayment = async (approvalId: string) => {
+    const reason = window.prompt('Reason for rejecting this payment request (optional):');
+    if (reason === null) return;
+    setBusy(true);
+    setFormError('');
+    setMessage('');
+    const result = await rejectPaymentApproval(approvalId, reason.trim() || undefined);
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Payment request could not be rejected.');
+      return;
+    }
+    setMessage('Payment request rejected. No funds were moved and the payment record was left unchanged.');
   };
 
   const confirmPendingPayout = async (earningId: string, outcome: 'paid' | 'failed') => {
@@ -864,10 +918,20 @@ export const StaffCompensationView: React.FC = () => {
       setFormError(result.error || 'Due payouts could not be processed.');
       return;
     }
+    const requested = result.data?.approvalRequests || 0;
+    const requestedAmount = result.data?.requestedAmount || 0;
     setMessage(
-      `Processed ${result.data?.procedurePayments || 0} procedure and ${
-        result.data?.salaryPayments || 0
-      } salary payment(s). Paid ${currentTenant.currency} ${(result.data?.paidAmount || 0).toFixed(2)}, pending ${currentTenant.currency} ${(result.data?.pendingAmount || 0).toFixed(2)}, manual due ${currentTenant.currency} ${(result.data?.manualDueAmount || 0).toFixed(2)}.`
+      requested > 0
+        ? `Created ${requested} payout approval request(s) (${result.data?.procedurePayments || 0} procedure and ${
+            result.data?.salaryPayments || 0
+          } salary payment(s)) totaling ${currentTenant.currency} ${requestedAmount.toFixed(
+            2
+          )}. No funds were moved; a facility administrator or super administrator must approve ${
+            requested === 1 ? 'it' : 'them'
+          }. Manual due: ${currentTenant.currency} ${(result.data?.manualDueAmount || 0).toFixed(2)}.`
+        : `No new payout approval requests were created. Manual due: ${currentTenant.currency} ${(
+            result.data?.manualDueAmount || 0
+          ).toFixed(2)}.`
     );
   };
 
@@ -1002,7 +1066,7 @@ export const StaffCompensationView: React.FC = () => {
           </h2>
           <p className="text-xs text-slate-500">
             Permanent salaries, contract procedure fees, assignments, earnings and payouts in one controlled ledger.
-            Gateway payouts run automatically on the configured cadence; manual profiles remain pending for finance.
+            Every staff payout request, manual or gateway, requires facility administrator or super administrator approval before any funds move.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -1135,7 +1199,8 @@ export const StaffCompensationView: React.FC = () => {
                 { label: 'Salary pending', value: `${currentTenant.currency} ${salaryPendingTotal.toFixed(2)}`, hint: 'Awaiting salary payout', tone: 'warning' },
                 { label: 'Salary paid', value: `${currentTenant.currency} ${salaryPaidTotal.toFixed(2)}`, hint: 'Settled to date', tone: 'success' },
                 { label: 'Procedure outstanding', value: `${currentTenant.currency} ${earnedOutstanding.toFixed(2)}`, hint: 'Earned, not yet paid', tone: 'warning' },
-                { label: 'Procedure paid', value: `${currentTenant.currency} ${paidTotal.toFixed(2)}`, hint: 'Settled to date', tone: 'success' }
+                { label: 'Procedure paid', value: `${currentTenant.currency} ${paidTotal.toFixed(2)}`, hint: 'Settled to date', tone: 'success' },
+                { label: 'Pending approvals', value: String(pendingPaymentApprovals.length), hint: 'Awaiting administrator action', tone: pendingPaymentApprovals.length > 0 ? 'warning' : 'success' }
               ]
         }
       />
@@ -1568,6 +1633,121 @@ export const StaffCompensationView: React.FC = () => {
           onPageChange={assignmentPagination.setPage}
           onPageSizeChange={assignmentPagination.setPageSize}
         />
+      </section>
+
+      <section className={`${tab === 'payroll' ? '' : 'hidden'} overflow-hidden rounded-2xl border border-slate-200 bg-white`}>
+        <div className="flex flex-col gap-2 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <ShieldCheck className="h-4 w-4 text-emerald-700" /> Payment approval queue
+            </h3>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Every staff payout request, whether manual or gateway and whether initiated by a user or the payroll scheduler,
+              remains blocked until a facility administrator or super administrator approves it.
+            </p>
+          </div>
+          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+            {pendingPaymentApprovals.length} pending · {filteredPaymentApprovals.length} total
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1100px] text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Staff</th>
+                <th className="px-4 py-3">Request</th>
+                <th className="px-4 py-3 text-right">Amount</th>
+                <th className="px-4 py-3">Provider &amp; destination</th>
+                <th className="px-4 py-3">Requested by</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredPaymentApprovals.map((approval) => (
+                <tr key={approval.id} className="hover:bg-slate-50/60">
+                  <td className="px-4 py-3 font-semibold text-slate-800">{userName(approval.userId)}</td>
+                  <td className="px-4 py-3 text-slate-600">
+                    <div className="font-semibold capitalize">
+                      {approval.paymentType === 'earning_batch'
+                        ? `Procedure batch (${approval.targetIds.length})`
+                        : approval.paymentType}
+                    </div>
+                    <div className="font-mono text-[9px] text-slate-400">{approval.id}</div>
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono font-semibold text-slate-800">
+                    {approval.currency || currentTenant.currency} {Number(approval.amount || 0).toFixed(2)}
+                  </td>
+                  <td className="px-4 py-3 text-[10px] text-slate-500">
+                    <div className="font-semibold capitalize">{approval.provider}</div>
+                    {approval.payoutNetwork && <div>Network: {approval.payoutNetwork}</div>}
+                    {approval.payoutAccount && <div>Account: {approval.payoutAccount}</div>}
+                    {approval.reference && <div className="font-mono">Ref: {approval.reference}</div>}
+                  </td>
+                  <td className="px-4 py-3 text-[10px] text-slate-500">
+                    <div className="font-semibold text-slate-700">{approval.requestedByName}</div>
+                    <div>{new Date(approval.requestedAt).toLocaleString()}</div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase ${
+                        approval.status === 'approved'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : approval.status === 'pending' || approval.status === 'processing'
+                          ? 'border-amber-200 bg-amber-50 text-amber-800'
+                          : approval.status === 'rejected' || approval.status === 'failed'
+                          ? 'border-rose-200 bg-rose-50 text-rose-700'
+                          : 'border-slate-200 bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {approval.status}
+                    </span>
+                    {approval.reviewedByName && (
+                      <div className="mt-1 text-[9px] text-slate-400">
+                        {approval.reviewedByName}
+                        {approval.reviewedAt ? ` · ${new Date(approval.reviewedAt).toLocaleString()}` : ''}
+                      </div>
+                    )}
+                    {approval.decisionNote && (
+                      <div className="mt-1 max-w-[220px] text-[9px] text-slate-500">{approval.decisionNote}</div>
+                    )}
+                    {approval.resultReference && (
+                      <div className="mt-1 font-mono text-[9px] text-slate-400">Result ref: {approval.resultReference}</div>
+                    )}
+                    {approval.resultMessage && (
+                      <div className="mt-1 max-w-[240px] truncate text-[9px] text-slate-500" title={approval.resultMessage}>
+                        {approval.resultMessage}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                      {canApprovePayments && approval.status === 'pending' ? (
+                        <>
+                          <RowAction variant="success" onClick={() => void approveStaffPayment(approval.id)}>
+                            Approve
+                          </RowAction>
+                          <RowAction variant="danger" onClick={() => void rejectStaffPayment(approval.id)}>
+                            Reject
+                          </RowAction>
+                        </>
+                      ) : (
+                        <span className="text-[10px] text-slate-400">—</span>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {filteredPaymentApprovals.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-xs text-slate-400">
+                    No staff payment approval requests match the current filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section className={`${tab === 'payroll' ? '' : 'hidden'} overflow-hidden rounded-2xl border border-slate-200 bg-white`}>
@@ -2147,8 +2327,8 @@ export const StaffCompensationView: React.FC = () => {
       {payoutTarget && (
         <LeftDrawer
           open
-          title={payoutTarget.kind === 'salary' ? 'Pay salary payment' : 'Pay staff earning'}
-          subtitle="Choose a gateway to disburse automatically, or record a manual payroll reference."
+          title={payoutTarget.kind === 'salary' ? 'Request salary payment approval' : 'Request staff earning payout approval'}
+          subtitle="Submit a manual or gateway payout request. It will only be paid after a facility administrator or super administrator approves it."
           onClose={() => setPayoutTarget(null)}
           widthClassName="max-w-md"
         >
@@ -2182,7 +2362,7 @@ export const StaffCompensationView: React.FC = () => {
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setPayoutTarget(null)} className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">Cancel</button>
               <button type="button" onClick={() => void confirmPayout()} disabled={busy} className="rounded-xl bg-emerald-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60">
-                {payoutProvider === 'manual' ? 'Mark paid' : 'Send payout'}
+                Submit for approval
               </button>
             </div>
         </LeftDrawer>

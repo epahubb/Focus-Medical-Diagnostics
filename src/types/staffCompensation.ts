@@ -113,4 +113,43 @@ export interface StaffCompensationOverview {
   assignments: ProcedureAssignment[];
   earnings: StaffEarning[];
   salaryPayments: StaffSalaryPayment[];
+  paymentApprovals: StaffPaymentApproval[];
+}
+
+export type StaffPaymentApprovalType = 'earning' | 'earning_batch' | 'salary';
+export type StaffPaymentApprovalStatus =
+  | 'pending'
+  | 'processing'
+  | 'approved'
+  | 'rejected'
+  | 'failed'
+  | 'cancelled';
+
+export interface StaffPaymentApproval {
+  id: string;
+  tenantId: string;
+  paymentType: StaffPaymentApprovalType;
+  targetIds: string[];
+  userId: string;
+  amount: number;
+  currency: string;
+  provider: PayoutProvider;
+  payoutNetwork?: string | null;
+  payoutAccount?: string | null;
+  reference?: string | null;
+  status: StaffPaymentApprovalStatus;
+  requestedByUserId: string;
+  requestedByName: string;
+  requestedByRole?: string | null;
+  requestedAt: string;
+  reviewedByUserId?: string | null;
+  reviewedByName?: string | null;
+  reviewedByRole?: string | null;
+  reviewedAt?: string | null;
+  decisionNote?: string | null;
+  resultReference?: string | null;
+  resultMessage?: string | null;
+  dedupeKey: string;
+  createdAt: string;
+  updatedAt: string;
 }
