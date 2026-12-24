@@ -164,7 +164,6 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     labOrders,
     availableUsers,
     physicianAffiliations,
-    facilityInvitations,
     physicianReferrals,
     createFacilityInvitation,
     createCombinedInvoice,
@@ -267,29 +266,8 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         )
       );
 
-    const now = Date.now();
-    facilityInvitations
-      .filter(
-        (invitation) =>
-          invitation.tenantId === currentTenant.id &&
-          invitation.role === 'physician' &&
-          invitation.status === 'pending' &&
-          new Date(invitation.expiresAt).getTime() > now
-      )
-      .forEach((invitation) =>
-        addOption(
-          {
-            value: `inv:${invitation.id}`,
-            name: invitation.inviteeName,
-            meta: 'Invitation pending',
-            source: 'invited'
-          },
-          invitation.inviteeEmail
-        )
-      );
-
     return options;
-  }, [availableUsers, physicianAffiliations, facilityInvitations, currentTenant.id]);
+  }, [availableUsers, physicianAffiliations, currentTenant.id]);
 
   const pendingReferralRequests = useMemo(
     () =>
@@ -667,12 +645,12 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       (result.invitation?.token ? `${window.location.origin}/?invite=${result.invitation.token}` : '');
     setPhysicianInviteUrl(url);
     setPhysicianSuccess(
-      `${name} was invited to register as a referring physician. The secure link is valid for 7 days.`
+      `${name} was invited to register as a referring physician. The secure link is valid for 7 days. They can be selected for referrals after completing registration.`
     );
     setPhysicianName('');
     setPhysicianEmail('');
     setPhysicianPhone('');
-    if (result.invitation) setReferringPhysicianValue(`inv:${result.invitation.id}`);
+    setReferringPhysicianValue('');
   };
 
   const copyPhysicianInvite = async () => {
@@ -752,6 +730,12 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       : selectedReferrer?.value.startsWith('usr:')
       ? selectedReferrer.value.slice(4)
       : affiliatedPhysician?.physicianUserId || '';
+    if (selectedReferrer && !referralPhysicianUserId) {
+      setFormError(
+        'Select a registered or approved affiliated physician so the referral can be linked to their portal.'
+      );
+      return;
+    }
     if (selectedExams.length > 0) {
       if (lateralityRequired && !laterality) {
         setFormError('Select the examination side (left, right or bilateral).');
@@ -888,6 +872,13 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       commissionNote = referralResult.ok
         ? ' Referral commission recorded.'
         : ` Referral commission could not be recorded: ${referralResult.error || 'unknown error'}.`;
+      if (!referralResult.ok) {
+        setFormError(
+          `Request created, but the referral was not linked to ${referrerName || 'the physician'}: ${
+            referralResult.error || 'unknown error'
+          }`
+        );
+      }
     }
 
     const parts: string[] = [];
