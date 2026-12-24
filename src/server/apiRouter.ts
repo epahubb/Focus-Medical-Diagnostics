@@ -213,6 +213,7 @@ import { parseAgeEvidence } from './age.ts';
 import { buildReportVerificationCode } from '../utils/reportSecurity.ts';
 import { isProtectedFromImpersonation } from '../utils/impersonation.ts';
 import { resolveGhIpsBankCode } from '../utils/ghanaBankCodes.ts';
+import { extractHubtelErrorMessage } from '../utils/hubtelResponse.ts';
 import { findSimilarPhoneMatches } from '../utils/phoneSimilarity.ts';
 import {
   closeAccountingPeriod,
@@ -14163,14 +14164,28 @@ async function hubtelTransferPayout(params: {
       signal: controller.signal
     });
     const json = (await res.json().catch(() => null)) as
-      | { ResponseCode?: string; Data?: { TransactionId?: string; ClientReference?: string; Description?: string } }
+      | {
+          ResponseCode?: string;
+          responseCode?: string;
+          Message?: string;
+          message?: string;
+          Errors?: unknown;
+          Data?: { Description?: string; TransactionId?: string; ClientReference?: string } | string;
+          data?: { Description?: string; TransactionId?: string; ClientReference?: string } | string;
+        }
       | null;
-    const code = json?.ResponseCode;
+    const code = json?.ResponseCode ?? json?.responseCode;
     if (res.ok && (code === '0000' || code === '0001')) {
+      const data =
+        json?.Data && typeof json.Data === 'object'
+          ? json.Data
+          : json?.data && typeof json.data === 'object'
+          ? json.data
+          : undefined;
       return {
         ok: true,
         pending: code === '0001',
-        reference: json?.Data?.ClientReference || params.reference,
+        reference: data?.ClientReference || params.reference,
         message:
           code === '0000'
             ? 'Hubtel payout completed.'
@@ -14179,9 +14194,7 @@ async function hubtelTransferPayout(params: {
     }
     return {
       ok: false,
-      message:
-        json?.Data?.Description ||
-        (code ? `Hubtel returned response code ${code}.` : 'Hubtel payout failed.')
+      message: extractHubtelErrorMessage(json)
     };
   } catch (err) {
     return {

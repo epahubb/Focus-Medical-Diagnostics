@@ -1668,6 +1668,30 @@ test('radiology eligibility enforces laterality and active catalogue status', as
   assert.equal(inactive.checks.find((check) => check.id === 'exam-active')?.status, 'fail');
 });
 
+test('Hubtel payout errors surface the gateway message', async () => {
+  const { extractHubtelErrorMessage } = await import('../src/utils/hubtelResponse.ts');
+  assert.equal(
+    extractHubtelErrorMessage({
+      ResponseCode: '4000',
+      Message: 'Transaction amount is greater than limit. Please contact support for assistance.',
+      Errors: 'Transaction amount is greater than limit. Please contact support for assistance.'
+    }),
+    'Transaction amount is greater than limit. Please contact support for assistance.'
+  );
+  assert.equal(
+    extractHubtelErrorMessage({
+      ResponseCode: '4000',
+      Errors: [{ Field: 'Amount', Messages: 'Amount is not valid.' }]
+    }),
+    'Amount: Amount is not valid.'
+  );
+  assert.equal(
+    extractHubtelErrorMessage({ ResponseCode: '2001', Data: { Description: 'Name check failed' } }),
+    'Name check failed'
+  );
+  assert.equal(extractHubtelErrorMessage({ ResponseCode: '4075' }), 'Hubtel returned response code 4075.');
+});
+
 test('Hubtel bank payouts resolve Ghanaian banks to GhIPSS bank codes', async () => {
   const { resolveGhIpsBankCode } = await import('../src/utils/ghanaBankCodes.ts');
   assert.equal(resolveGhIpsBankCode('GCB'), '300304');
