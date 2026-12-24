@@ -212,6 +212,7 @@ import type { StaffSalaryPayment } from '../types/staffCompensation.ts';
 import { parseAgeEvidence } from './age.ts';
 import { buildReportVerificationCode } from '../utils/reportSecurity.ts';
 import { isProtectedFromImpersonation } from '../utils/impersonation.ts';
+import { resolveGhIpsBankCode } from '../utils/ghanaBankCodes.ts';
 import { findSimilarPhoneMatches } from '../utils/phoneSimilarity.ts';
 import {
   closeAccountingPeriod,
@@ -14114,10 +14115,17 @@ async function hubtelTransferPayout(params: {
 }): Promise<GatewayPayoutResult> {
   const auth = Buffer.from(`${params.apiId}:${params.apiKey}`).toString('base64');
   const mobile = isMobileMoneyNetwork(params.network);
+  const bankCode = mobile ? '' : resolveGhIpsBankCode(params.network);
+  if (!mobile && !bankCode) {
+    return {
+      ok: false,
+      message: `Unsupported Ghana bank "${params.network}". Select a supported bank name or enter its 6-digit GhIPSS bank code.`
+    };
+  }
   const endpoint = mobile
     ? `/api/merchants/${encodeURIComponent(params.disbursementAccount)}/send/mobilemoney`
     : `/api/merchants/${encodeURIComponent(params.disbursementAccount)}/send/bank/gh/${encodeURIComponent(
-        paystackBankCode(params.network)
+        bankCode
       )}`;
   const body = mobile
     ? {
@@ -14132,10 +14140,10 @@ async function hubtelTransferPayout(params: {
       }
     : {
         Amount: Number(params.amount.toFixed(2)),
-        PrimaryCallbackURL: params.callbackUrl,
-        Description: 'Staff commission payout',
-        BankAccountNumber: params.accountNumber,
+        BankAccountNumber: String(params.accountNumber || '').replace(/\s+/g, ''),
         BankAccountName: params.recipientName,
+        PrimaryCallbackUrl: params.callbackUrl,
+        Description: 'Staff commission payout',
         ClientReference: params.reference
       };
 

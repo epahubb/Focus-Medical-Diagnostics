@@ -1668,6 +1668,18 @@ test('radiology eligibility enforces laterality and active catalogue status', as
   assert.equal(inactive.checks.find((check) => check.id === 'exam-active')?.status, 'fail');
 });
 
+test('Hubtel bank payouts resolve Ghanaian banks to GhIPSS bank codes', async () => {
+  const { resolveGhIpsBankCode } = await import('../src/utils/ghanaBankCodes.ts');
+  assert.equal(resolveGhIpsBankCode('GCB'), '300304');
+  assert.equal(resolveGhIpsBankCode('Ecobank'), '300312');
+  assert.equal(resolveGhIpsBankCode('Fidelity'), '300323');
+  assert.equal(resolveGhIpsBankCode('Cal Bank'), '300313');
+  assert.equal(resolveGhIpsBankCode('Prudential'), '300317');
+  assert.equal(resolveGhIpsBankCode('300304'), '300304');
+  assert.equal(resolveGhIpsBankCode('Unknown Bank'), '');
+  assert.equal(resolveGhIpsBankCode('999999'), '');
+});
+
 test('date range filters use inclusive calendar days across tables', async () => {
   const { isWithinDateRange, toDateFilterKey } = await import('../src/utils/dateRange.ts');
   assert.equal(toDateFilterKey('2026-12-23T10:15:00.000Z'), '2026-12-23');
