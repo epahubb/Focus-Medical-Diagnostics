@@ -138,7 +138,14 @@ import {
   validateUpload,
   verifySignedDownloadToken
 } from './storage.ts';
-import { runDatabaseBackup, verifyBackupFile, listBackupFiles, pruneBackupFiles } from './backup.ts';
+import {
+  BACKUP_RETENTION_COUNT,
+  runDatabaseBackup,
+  shouldRunStartupBackup,
+  verifyBackupFile,
+  listBackupFiles,
+  pruneBackupFiles
+} from './backup.ts';
 import {
   deleteStudy,
   getOrthancStatistics,
@@ -19539,6 +19546,16 @@ apiRouter.get('/patients/:id/export', async (req: Request, res: Response) => {
   }
 });
 
+export async function runStartupDatabaseBackupIfDue(): Promise<void> {
+  if (!shouldRunStartupBackup()) {
+    logEvent('info', 'database_backup.startup_skipped', {
+      reason: 'A recent local backup already exists.'
+    });
+    return;
+  }
+  await runScheduledDatabaseBackup();
+}
+
 export async function runScheduledDatabaseBackup(): Promise<{
   ok: boolean;
   file?: string;
@@ -19548,7 +19565,7 @@ export async function runScheduledDatabaseBackup(): Promise<{
   error?: string;
 }> {
   const result = await runDatabaseBackup();
-  const pruned = result.ok ? pruneBackupFiles(30) : 0;
+  const pruned = result.ok ? pruneBackupFiles(BACKUP_RETENTION_COUNT) : 0;
   const tenantRows = await adminDb.select({ id: tenants.id }).from(tenants).limit(1);
   const auditTenantId = tenantRows[0]?.id || 'tenant-epahubb';
   try {
@@ -19599,7 +19616,7 @@ apiRouter.post('/system/backup', async (req: Request, res: Response) => {
       return;
     }
     const result = await runDatabaseBackup();
-    const pruned = result.ok ? pruneBackupFiles(30) : 0;
+    const pruned = result.ok ? pruneBackupFiles(BACKUP_RETENTION_COUNT) : 0;
     await db.insert(auditLogs).values({
       id: `log-backup-${crypto.randomUUID()}`,
       tenantId: authUser.tenantId,

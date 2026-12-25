@@ -160,8 +160,21 @@ export function listBackupFiles(): BackupFileInfo[] {
     .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
 }
 
-/** Keep the newest daily dumps and remove older files plus their checksums. */
-export function pruneBackupFiles(retain = 30): number {
+export const BACKUP_RETENTION_COUNT = 3;
+export const BACKUP_STARTUP_MIN_AGE_MS = 6 * 60 * 60 * 1000;
+
+export function shouldRunStartupBackup(
+  minAgeMs = BACKUP_STARTUP_MIN_AGE_MS,
+  now = Date.now()
+): boolean {
+  const latest = listBackupFiles()[0];
+  if (!latest) return true;
+  const modifiedAt = new Date(latest.modifiedAt).getTime();
+  return !Number.isFinite(modifiedAt) || now - modifiedAt >= minAgeMs;
+}
+
+/** Keep the newest local dumps and remove older files plus their checksums. */
+export function pruneBackupFiles(retain = BACKUP_RETENTION_COUNT): number {
   const dir = path.resolve(process.cwd(), config.backupDir);
   if (!fs.existsSync(dir)) return 0;
   const dumps = fs
