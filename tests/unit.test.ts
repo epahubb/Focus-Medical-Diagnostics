@@ -1715,6 +1715,15 @@ test('radiology eligibility enforces laterality and active catalogue status', as
   assert.equal(inactive.checks.find((check) => check.id === 'exam-active')?.status, 'fail');
 });
 
+test('patient MRN allocation advances past the highest numeric suffix', async () => {
+  const { nextPatientMrn } = await import('../src/server/patientMrn.ts');
+  assert.equal(
+    nextPatientMrn(['TPC-2026-1570', 'TPC-2026-0042', 'TPC-2025-9999', 'TPC-2026-ABC'], 2026),
+    'TPC-2026-1571'
+  );
+  assert.equal(nextPatientMrn([], 2026), 'TPC-2026-0001');
+});
+
 test('Hubtel payout errors surface the gateway message', async () => {
   const { extractHubtelErrorMessage } = await import('../src/utils/hubtelResponse.ts');
   assert.equal(

@@ -98,6 +98,7 @@ import {
   resolvePatientPortalId,
   resolveUserPublicId
 } from './publicIds.ts';
+import { allocatePatientMrn } from './patientMrn.ts';
 import {
   dispatchTenantNotification,
   patientPortalUrl,
@@ -6794,12 +6795,11 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
         );
 
         if (!matchedPatient) {
-          const count = tenantPatients.length + 1;
           const createdPatRow = {
             id: `pat-ref-${Date.now()}`,
             publicId: referralPatientPublicId,
             tenantId: targetTenant.id,
-            mrn: `TPC-${new Date().getFullYear()}-${String(count + Math.floor(Math.random() * 900)).padStart(4, '0')}`,
+            mrn: await allocatePatientMrn(tx),
             firstName: patientFirstName,
             middleName: null,
             lastName: patientLastName,
@@ -11915,8 +11915,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
       }
 
       if (!customerPatientId) {
-        const count = txPatients.length + 1;
-        const mrn = `TPC-${new Date().getFullYear()}-${count.toString().padStart(4, '0')}`;
+        const mrn = await allocatePatientMrn(tx);
         customerPatientId = `pat-mkt-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`;
         const defaultTenantId = verifiedItems[0].tenantId;
         createdPatient = {
@@ -13159,7 +13158,7 @@ apiRouter.post('/appointments', async (req: Request, res: Response) => {
           id: `pat-appt-${Date.now()}`,
           publicId: await resolvePatientPortalId(),
           tenantId: targetTenant.id,
-          mrn: `TPC-${new Date().getFullYear()}-${String(tenantPats.length + Math.floor(100 + Math.random() * 899)).padStart(4, '0')}`,
+          mrn: await allocatePatientMrn(tx),
           firstName: nameParts[0] || 'Patient',
           lastName: nameParts.slice(1).join(' ') || 'Client',
           dateOfBirth: 'Not Recorded',
@@ -13693,13 +13692,11 @@ apiRouter.post('/physician/patients', async (req: Request, res: Response) => {
 
     const computedAge = patientAge.age;
     const nowIso = new Date().toISOString();
-    const mrn = `TPC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
 
-    const newPatient: Patient = {
+    const newPatientBase: Omit<Patient, 'mrn'> = {
       id: `pat-md-${crypto.randomUUID()}`,
       publicId: await resolvePatientPortalId(),
       tenantId: requestedTenantId,
-      mrn,
       firstName,
       lastName,
       dateOfBirth,
@@ -13728,7 +13725,11 @@ apiRouter.post('/physician/patients', async (req: Request, res: Response) => {
       createdAt: nowIso
     };
 
-    await db.insert(patients).values(newPatient);
+    const newPatient = await db.transaction(async (tx) => {
+      const patient: Patient = { ...newPatientBase, mrn: await allocatePatientMrn(tx) };
+      await tx.insert(patients).values(patient);
+      return patient;
+    });
     res.status(201).json({ ok: true, patient: newPatient });
   } catch (err) {
     handleRouteError(res, 'register physician patient', err);
@@ -18928,7 +18929,7 @@ apiRouter.post('/public/accept-invitation', async (req: Request, res: Response) 
         const nameParts = finalName.split(/\s+/);
         const firstName = nameParts[0] || 'Patient';
         const lastName = nameParts.slice(1).join(' ') || 'Guest';
-        const mrn = `TPC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+        const mrn = await allocatePatientMrn(tx);
         linkedPatientId = `pat-inv-${Date.now()}`;
         await tx.insert(patients).values({
           id: linkedPatientId,

@@ -2759,6 +2759,7 @@ test('28b referring physicians submit investigation requests without invoices', 
     investigations: 'Chest X-ray PA view and Full Blood Count'
   });
   assert.equal(request.status, 201, JSON.stringify(request.body));
+  assert.match(request.body.patient.mrn, new RegExp(`^TPC-${new Date().getFullYear()}-\\d{4,}$`));
   assert.equal(request.body.referral.serviceSummary, 'Chest X-ray PA view and Full Blood Count');
   assert.equal(request.body.referral.quotationStatus, 'pending_quotation');
   assert.equal(request.body.referral.invoiceId, undefined);
