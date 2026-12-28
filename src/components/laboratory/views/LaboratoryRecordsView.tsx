@@ -139,7 +139,7 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
       <TableToolbar
         search={search}
         onSearchChange={setSearch}
-        placeholder="Search order, test, clinician or barcode…"
+        placeholder="Search patient, order, test, clinician or barcode…"
         resultCount={records.length}
         resultLabel="record"
         dateFrom={dateFrom}
@@ -225,10 +225,11 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
       ) : (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left text-xs">
+            <table className="w-full min-w-[1080px] text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Request</th>
+                  <th className="px-4 py-3">Patient</th>
                   <th className="px-4 py-3">Tests</th>
                   <th className="px-4 py-3">Clinician</th>
                   <th className="px-4 py-3">Priority</th>
@@ -240,6 +241,7 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
               <tbody className="divide-y divide-slate-100">
                 {pagination.paged.map((order) => {
                   const stage = orderMetaMap[order.id]?.approvalStage;
+                  const patient = patients.find((item) => item.id === order.patientId);
                   const releasedTests = labOrderReleasedTestIds(order);
                   const partial =
                     order.status === 'partially_released' ||
@@ -251,6 +253,14 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-800">{order.orderNumber}</div>
                         <div className="font-mono text-[10px] text-slate-400">{order.sampleBarcode}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-800">
+                          {patient ? fullPatientName(patient) : 'Unknown patient'}
+                        </div>
+                        {patient?.mrn && (
+                          <div className="font-mono text-[10px] text-slate-400">{patient.mrn}</div>
+                        )}
                       </td>
                       <td className="max-w-[260px] px-4 py-3 text-slate-700">
                         <div className="truncate">{order.testNames.join(', ')}</div>
@@ -292,7 +302,7 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
                 })}
                 {records.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-xs text-slate-400">
+                    <td colSpan={8} className="px-4 py-12 text-center text-xs text-slate-400">
                       No laboratory records match the current filters.
                     </td>
                   </tr>
