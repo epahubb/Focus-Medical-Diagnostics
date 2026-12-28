@@ -433,6 +433,8 @@ export const FinanceCorrectionModal: React.FC<Props> = ({ mode, invoice, receipt
                         will also be reversed.
                       </>
                     )}
+                    {' '}Any linked laboratory or imaging request, result/report entry and referral link will
+                    also be deleted so it no longer appears in report sections.
                   </>
                 ) : (
                   <>

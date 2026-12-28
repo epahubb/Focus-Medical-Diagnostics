@@ -4478,7 +4478,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     options
   ) => {
     const invoice = invoices.find((item) => item.id === invoiceId);
-    const result = await financeMutation<{ deletedInvoiceId: string }>(
+    const result = await financeMutation<{
+      deletedInvoiceId: string;
+      deletedLabOrderIds?: string[];
+      deletedRadiologyOrderIds?: string[];
+    }>(
       `/api/invoices/${encodeURIComponent(invoiceId)}`,
       'DELETE',
       { reason, cascadeReceipts: Boolean(options?.cascadeReceipts) }
@@ -4486,7 +4490,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!result.ok) {
       return { ok: false, error: result.error || 'The invoice could not be deleted.' };
     }
+    const deletedLabIds = new Set(result.data?.deletedLabOrderIds || []);
+    const deletedRadiologyIds = new Set(result.data?.deletedRadiologyOrderIds || []);
     setInvoices((prev) => prev.filter((item) => item.id !== invoiceId));
+    setLabOrders((prev) =>
+      prev.filter((order) => order.invoiceId !== invoiceId && !deletedLabIds.has(order.id))
+    );
+    setRadiologyOrders((prev) =>
+      prev.filter((order) => order.invoiceId !== invoiceId && !deletedRadiologyIds.has(order.id))
+    );
+    setPhysicianReferrals((prev) =>
+      prev.map((referral) => {
+        const unlinkInvoice = referral.invoiceId === invoiceId;
+        const unlinkLab = Boolean(referral.labOrderId && deletedLabIds.has(referral.labOrderId));
+        const unlinkRadiology = Boolean(
+          referral.radiologyOrderId && deletedRadiologyIds.has(referral.radiologyOrderId)
+        );
+        if (!unlinkInvoice && !unlinkLab && !unlinkRadiology) return referral;
+        return {
+          ...referral,
+          invoiceId: unlinkInvoice ? undefined : referral.invoiceId,
+          labOrderId: unlinkLab ? undefined : referral.labOrderId,
+          radiologyOrderId: unlinkRadiology ? undefined : referral.radiologyOrderId
+        };
+      })
+    );
     logAudit(
       'Delete Invoice',
       'Finance & Billing',

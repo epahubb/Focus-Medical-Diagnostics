@@ -11039,6 +11039,54 @@ apiRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
       return;
     }
 
+    const [linkedLabOrders, linkedRadiologyOrders] = await Promise.all([
+      db
+        .select()
+        .from(labOrders)
+        .where(and(eq(labOrders.tenantId, invoice.tenantId), eq(labOrders.invoiceId, invoice.id))),
+      db
+        .select()
+        .from(radiologyOrders)
+        .where(and(eq(radiologyOrders.tenantId, invoice.tenantId), eq(radiologyOrders.invoiceId, invoice.id)))
+    ]);
+    const linkedLabOrderIds = linkedLabOrders.map((order) => order.id);
+    const linkedRadiologyOrderIds = linkedRadiologyOrders.map((order) => order.id);
+
+    // A linked PACS study must be removable before deleting the invoice and its
+    // clinical records; otherwise RIS and PACS would disagree about the study.
+    for (const order of linkedRadiologyOrders) {
+      if (order.orthancStudyId && isPacsConfigured()) {
+        const pacsResult = await deleteStudy(order.orthancStudyId);
+        if (!pacsResult.ok && pacsResult.status !== 404) {
+          sendError(
+            res,
+            502,
+            'A linked imaging study could not be removed from PACS. Nothing was deleted; archive the study first or try again.',
+            'pacs_delete_failed',
+            { pacsError: pacsResult.error }
+          );
+          return;
+        }
+      }
+    }
+
+    const referralConditions = [eq(physicianReferrals.invoiceId, invoice.id)];
+    if (linkedLabOrderIds.length > 0) {
+      referralConditions.push(inArray(physicianReferrals.labOrderId, linkedLabOrderIds));
+    }
+    if (linkedRadiologyOrderIds.length > 0) {
+      referralConditions.push(inArray(physicianReferrals.radiologyOrderId, linkedRadiologyOrderIds));
+    }
+    const linkedReferralLinks = await db
+      .select({
+        id: physicianReferrals.id,
+        invoiceId: physicianReferrals.invoiceId,
+        labOrderId: physicianReferrals.labOrderId,
+        radiologyOrderId: physicianReferrals.radiologyOrderId
+      })
+      .from(physicianReferrals)
+      .where(or(...referralConditions));
+
     const archiveEvents = await db
       .select()
       .from(paymentEvents)
@@ -11051,7 +11099,12 @@ apiRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
       reason,
       deletedBy: authz.user.name,
       payload: invoice as unknown as Record<string, unknown>,
-      related: { paymentEvents: archiveEvents }
+      related: {
+        paymentEvents: archiveEvents,
+        labOrders: linkedLabOrders,
+        radiologyOrders: linkedRadiologyOrders,
+        referralLinks: linkedReferralLinks
+      }
     });
 
     if (receipts.length > 0) {
@@ -11098,9 +11151,43 @@ apiRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
       }
     }
 
-    await db
-      .delete(invoices)
-      .where(and(eq(invoices.id, id), eq(invoices.tenantId, invoice.tenantId)));
+    await db.transaction(async (tx) => {
+      if (linkedLabOrderIds.length > 0) {
+        await tx
+          .update(physicianReferrals)
+          .set({ labOrderId: null })
+          .where(inArray(physicianReferrals.labOrderId, linkedLabOrderIds));
+        await tx
+          .delete(labOrders)
+          .where(
+            and(
+              eq(labOrders.tenantId, invoice.tenantId),
+              inArray(labOrders.id, linkedLabOrderIds)
+            )
+          );
+      }
+      if (linkedRadiologyOrderIds.length > 0) {
+        await tx
+          .update(physicianReferrals)
+          .set({ radiologyOrderId: null })
+          .where(inArray(physicianReferrals.radiologyOrderId, linkedRadiologyOrderIds));
+        await tx
+          .delete(radiologyOrders)
+          .where(
+            and(
+              eq(radiologyOrders.tenantId, invoice.tenantId),
+              inArray(radiologyOrders.id, linkedRadiologyOrderIds)
+            )
+          );
+      }
+      await tx
+        .update(physicianReferrals)
+        .set({ invoiceId: null })
+        .where(eq(physicianReferrals.invoiceId, invoice.id));
+      await tx
+        .delete(invoices)
+        .where(and(eq(invoices.id, id), eq(invoices.tenantId, invoice.tenantId)));
+    });
 
     await postInvoiceReversed({
       tenantId: invoice.tenantId,
@@ -11121,6 +11208,10 @@ apiRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
       action: 'Invoice Deleted',
       details: `Invoice ${invoice.invoiceNumber} for ${invoice.patientName} deleted. Total ${invoice.total.toFixed(2)}${
         receipts.length ? `; ${receipts.length} receipt(s) also reversed` : ''
+      }${
+        linkedLabOrderIds.length + linkedRadiologyOrderIds.length > 0
+          ? `; ${linkedLabOrderIds.length} laboratory and ${linkedRadiologyOrderIds.length} imaging request(s)/report entries removed`
+          : ''
       }. Reason: ${reason}`,
       timestamp: new Date().toISOString()
     });
@@ -11136,7 +11227,9 @@ apiRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
       ok: true,
       deletedInvoiceId: invoice.id,
       invoiceNumber: invoice.invoiceNumber,
-      recycleBinId: archiveId
+      recycleBinId: archiveId,
+      deletedLabOrderIds: linkedLabOrderIds,
+      deletedRadiologyOrderIds: linkedRadiologyOrderIds
     });
   } catch (err) {
     handleRouteError(res, 'delete invoice', err);

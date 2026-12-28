@@ -165,6 +165,39 @@ export async function restoreDeletedRecord(params: {
           })
           .where(eq(paymentEvents.id, eventId));
       }
+      const linkedLabOrders = Array.isArray(related.labOrders)
+        ? (related.labOrders as Array<Record<string, unknown>>)
+        : [];
+      for (const order of linkedLabOrders) {
+        await db
+          .insert(labOrders)
+          .values(order as typeof labOrders.$inferInsert)
+          .onConflictDoNothing();
+      }
+      const linkedRadiologyOrders = Array.isArray(related.radiologyOrders)
+        ? (related.radiologyOrders as Array<Record<string, unknown>>)
+        : [];
+      for (const order of linkedRadiologyOrders) {
+        await db
+          .insert(radiologyOrders)
+          .values(order as typeof radiologyOrders.$inferInsert)
+          .onConflictDoNothing();
+      }
+      const referralLinks = Array.isArray(related.referralLinks)
+        ? (related.referralLinks as Array<Record<string, unknown>>)
+        : [];
+      for (const link of referralLinks) {
+        const referralId = String(link.id || '');
+        if (!referralId) continue;
+        await db
+          .update(physicianReferrals)
+          .set({
+            invoiceId: link.invoiceId ? String(link.invoiceId) : null,
+            labOrderId: link.labOrderId ? String(link.labOrderId) : null,
+            radiologyOrderId: link.radiologyOrderId ? String(link.radiologyOrderId) : null
+          })
+          .where(eq(physicianReferrals.id, referralId));
+      }
       const invoiceRecord = payload as typeof invoices.$inferInsert;
       await postInvoiceRestored({
         tenantId: archived.tenantId,

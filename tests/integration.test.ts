@@ -367,6 +367,50 @@ test('06b administrators can edit and delete invoices and receipts with a reason
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
 
+  const cascadeStamp = Date.now();
+  const linkedLabOrderId = `lo-invoice-delete-${cascadeStamp}`;
+  const linkedLabOrder = await admin.post('/api/lab-orders', {
+    id: linkedLabOrderId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    orderNumber: `LIS-INV-DEL-${cascadeStamp}`,
+    patientId: epahubbPatientId,
+    testIds: ['lab-fbc'],
+    testNames: ['Full Blood Count'],
+    doctorName: 'Correction Test Clinician',
+    clinicalIndication: 'Linked laboratory request for invoice deletion test.',
+    priority: 'routine',
+    status: 'ordered',
+    sampleBarcode: `SMP-INV-DEL-${cascadeStamp}`,
+    specimenType: 'Whole Blood (EDTA)',
+    results: {},
+    invoiceId,
+    createdAt: new Date().toISOString()
+  });
+  assert.equal(linkedLabOrder.status, 201, JSON.stringify(linkedLabOrder.body));
+
+  const linkedRadiologyOrderId = `ro-invoice-delete-${cascadeStamp}`;
+  const linkedRadiologyOrder = await admin.post('/api/radiology-orders', {
+    id: linkedRadiologyOrderId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    accessionNumber: `ACC-INV-DEL-${cascadeStamp}`,
+    studyInstanceUid: `1.2.826.0.1.3680043.10.992.${cascadeStamp}`,
+    patientId: epahubbPatientId,
+    examId: 'rad-cxr',
+    examName: 'Chest Radiograph PA & Lateral View',
+    modality: 'DX',
+    referringDoctor: 'Correction Test Clinician',
+    clinicalHistory: 'Linked imaging request for invoice deletion test.',
+    priority: 'routine',
+    status: 'scheduled',
+    scheduledDate: new Date().toISOString().slice(0, 10),
+    dicomSeries: [],
+    invoiceId,
+    createdAt: new Date().toISOString()
+  });
+  assert.equal(linkedRadiologyOrder.status, 201, JSON.stringify(linkedRadiologyOrder.body));
+
   const paid = await cashier.post(`/api/invoices/${invoiceId}/payments`, {
     amount: 40,
     method: 'cash'
@@ -481,12 +525,43 @@ test('06b administrators can edit and delete invoices and receipts with a reason
     reason: 'Invoice was created in error'
   });
   assert.equal(deletedInvoice.status, 200, JSON.stringify(deletedInvoice.body));
+  assert.deepEqual(deletedInvoice.body.deletedLabOrderIds, [linkedLabOrderId]);
+  assert.deepEqual(deletedInvoice.body.deletedRadiologyOrderIds, [linkedRadiologyOrderId]);
 
   const bootstrap = await admin.get('/api/bootstrap');
   assert.equal(
     bootstrap.body.invoices.find((invoice: any) => invoice.id === invoiceId),
     undefined,
     'the deleted invoice must not be returned from bootstrap'
+  );
+  assert.equal(
+    bootstrap.body.labOrders.find((order: any) => order.id === linkedLabOrderId),
+    undefined,
+    'linked laboratory result entries must be removed from reports with the deleted invoice'
+  );
+  assert.equal(
+    bootstrap.body.radiologyOrders.find((order: any) => order.id === linkedRadiologyOrderId),
+    undefined,
+    'linked imaging report entries must be removed from reports with the deleted invoice'
+  );
+
+  const restoredInvoice = await superClient.post(
+    `/api/platform/recycle-bin/${encodeURIComponent(deletedInvoice.body.recycleBinId)}/restore`,
+    {}
+  );
+  assert.equal(restoredInvoice.status, 200, JSON.stringify(restoredInvoice.body));
+  const restoredBootstrap = await admin.get('/api/bootstrap');
+  assert.ok(
+    restoredBootstrap.body.invoices.find((invoice: any) => invoice.id === invoiceId),
+    'restoring the archived invoice must restore the invoice'
+  );
+  assert.ok(
+    restoredBootstrap.body.labOrders.find((order: any) => order.id === linkedLabOrderId),
+    'restoring the archived invoice must restore linked laboratory requests'
+  );
+  assert.ok(
+    restoredBootstrap.body.radiologyOrders.find((order: any) => order.id === linkedRadiologyOrderId),
+    'restoring the archived invoice must restore linked imaging requests'
   );
 });
 
