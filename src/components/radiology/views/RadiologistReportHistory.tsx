@@ -16,11 +16,13 @@ import type { RadiologyOrder } from '../../../types';
 import { TablePagination } from '../../common/TablePagination';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { RowAction } from '../../common/RowAction';
+import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RadiologyReportViewerModal } from './RadiologyReportViewerModal';
 import { getReportingStatus } from '../../../utils/radiologyReporting';
 import { downloadPrivateDocument } from '../../../utils/documentDownload';
 import { isCardiacStudy } from '../../../utils/cardiology';
+import { confirmMessage } from '../../../utils/confirmDialog';
 
 type HistoryStatus = 'signed' | 'released' | 'amended';
 type SortKey = 'accession' | 'patient' | 'reportDate' | 'radiologist';
@@ -72,7 +74,8 @@ export const RadiologistReportHistory: React.FC<RadiologistReportHistoryProps> =
     currentUser,
     patients,
     radiologyOrders,
-    refreshBootstrap
+    refreshBootstrap,
+    deleteRadiologyOrder
   } = useApp();
   const { setSelectedViewerOrderId, setActiveMenu, pushToast } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
@@ -91,6 +94,33 @@ export const RadiologistReportHistory: React.FC<RadiologistReportHistoryProps> =
   const [refreshing, setRefreshing] = useState(false);
   const [viewing, setViewing] = useState<RadiologyOrder | null>(null);
   const [printing, setPrinting] = useState<RadiologyOrder | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+
+  const handleDeleteOrder = async (order: RadiologyOrder) => {
+    const patient = patients.find((item) => item.id === order.patientId);
+    const patientName = patient
+      ? `${patient.firstName} ${patient.lastName}`.trim()
+      : order.patientId;
+    const reportLabel = isCardiacStudy(order) ? 'cardiology report' : 'radiology report';
+    const confirmed = await confirmMessage({
+      title: 'Remove result',
+      message: `Remove ${reportLabel} ${order.accessionNumber} (${order.examName}) for ${patientName}? It will disappear from report sections immediately. Linked PACS images, where present, will also be removed. Any invoice remains unchanged.`,
+      confirmLabel: 'Remove result',
+      tone: 'danger'
+    });
+    if (!confirmed) return;
+    const result = await deleteRadiologyOrder(
+      order.id,
+      `Administrator removed ${order.accessionNumber} (${order.examName}) for ${patientName}.`
+    );
+    if (!result.ok) {
+      setDeleteError(result.error || 'The result could not be removed.');
+      return;
+    }
+    setDeleteError('');
+    if (viewing?.id === order.id) setViewing(null);
+    if (printing?.id === order.id) setPrinting(null);
+  };
 
   const verifiedOrders = useMemo(
     () =>
@@ -258,6 +288,12 @@ export const RadiologistReportHistory: React.FC<RadiologistReportHistoryProps> =
           {refreshing ? 'Refreshing…' : 'Refresh'}
         </button>
       </div>
+
+      {deleteError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-800">
+          {deleteError}
+        </div>
+      )}
 
       <TableSummaryCards
         cards={[
@@ -466,6 +502,12 @@ export const RadiologistReportHistory: React.FC<RadiologistReportHistoryProps> =
                           >
                             View Images
                           </RowAction>
+                          <SuperAdminDeleteButton
+                            confirmLocally
+                            label="Remove"
+                            title={`Remove report ${order.accessionNumber}`}
+                            onClick={() => void handleDeleteOrder(order)}
+                          />
                         </div>
                       </td>
                     </tr>

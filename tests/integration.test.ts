@@ -563,6 +563,51 @@ test('06b administrators can edit and delete invoices and receipts with a reason
     restoredBootstrap.body.radiologyOrders.find((order: any) => order.id === linkedRadiologyOrderId),
     'restoring the archived invoice must restore linked imaging requests'
   );
+
+  const linkedResultId = `lo-linked-result-${cascadeStamp}`;
+  const linkedResult = await admin.post('/api/lab-orders', {
+    id: linkedResultId,
+    tenantId: 'tenant-epahubb',
+    branchId: 'br-epahubb-main',
+    orderNumber: `LIS-LINKED-RESULT-${cascadeStamp}`,
+    patientId: epahubbPatientId,
+    testIds: ['lab-fbc'],
+    testNames: ['Full Blood Count'],
+    doctorName: 'Correction Test Clinician',
+    clinicalIndication: 'Administrator removal of a result attached to an invoice.',
+    priority: 'routine',
+    status: 'verified',
+    sampleBarcode: `SMP-LINKED-RESULT-${cascadeStamp}`,
+    specimenType: 'Whole Blood (EDTA)',
+    results: {
+      'lab-fbc': [
+        {
+          parameterId: 'hgb',
+          parameterName: 'Haemoglobin',
+          value: 12.5,
+          unit: 'g/dL',
+          flag: 'normal'
+        }
+      ]
+    },
+    invoiceId,
+    createdAt: new Date().toISOString()
+  });
+  assert.equal(linkedResult.status, 201, JSON.stringify(linkedResult.body));
+  const removedResult = await admin.request('DELETE', `/api/lab-orders/${linkedResultId}`, {
+    reason: 'Administrator removed an erroneous result while keeping the invoice'
+  });
+  assert.equal(removedResult.status, 200, JSON.stringify(removedResult.body));
+  const afterResultRemoval = await admin.get('/api/bootstrap');
+  assert.equal(
+    afterResultRemoval.body.labOrders.find((order: any) => order.id === linkedResultId),
+    undefined,
+    'administrators must be able to delete a laboratory result even when linked to an invoice'
+  );
+  assert.ok(
+    afterResultRemoval.body.invoices.find((invoice: any) => invoice.id === invoiceId),
+    'removing the result alone must not delete the invoice'
+  );
 });
 
 test('07 unverified Paystack references are rejected without changing balances', async () => {

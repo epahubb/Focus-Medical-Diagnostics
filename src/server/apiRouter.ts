@@ -9929,19 +9929,18 @@ apiRouter.delete('/lab-orders/:id', async (req: Request, res: Response) => {
       sendError(res, 403, ACCESS_DENIED_MESSAGE, 'tenant_forbidden');
       return;
     }
-    if (order.invoiceId) {
-      sendError(
-        res,
-        409,
-        'This laboratory request is attached to an invoice. Delete or void the invoice first.',
-        'invoice_attached'
-      );
-      return;
-    }
-
     const reason =
       asTrimmedString(req.body?.reason, 400) ||
       'Administrative deletion from the laboratory worklist.';
+
+    await cancelOpenAssignmentsForOrder({
+      tenantId: order.tenantId,
+      module: 'lab',
+      orderId: order.id,
+      reason: 'Laboratory request deleted by administrator',
+      actorName: authz.user.name,
+      includeEarned: true
+    });
 
     const archiveId = await archiveDeletedRecord({
       tenantId: order.tenantId,

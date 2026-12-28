@@ -6,10 +6,12 @@ import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { TableToolbar } from '../../common/TableToolbar';
 import { RowAction } from '../../common/RowAction';
+import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import type { LabNavMenu } from '../../../types/laboratory';
 import type { LabOrder } from '../../../types';
 import { isWithinDateRange } from '../../../utils/dateRange';
+import { confirmMessage } from '../../../utils/confirmDialog';
 import {
   APPROVAL_STAGE_LABELS,
   LAB_PRIORITY_LABELS,
@@ -28,7 +30,7 @@ interface Props {
 }
 
 export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' }) => {
-  const { currentTenant, currentUser, authenticatedUser, labOrders, patients } = useApp();
+  const { currentTenant, currentUser, authenticatedUser, labOrders, patients, deleteLabOrder } = useApp();
   const { specimens, orderMetaMap, criticalAlerts } = useLaboratory();
   const activeUser = authenticatedUser || currentUser;
   const isPatient = activeUser.role === 'patient';
@@ -39,6 +41,29 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
   const [dateTo, setDateTo] = useState('');
   const [printOrder, setPrintOrder] = useState<LabOrder | null>(null);
   const [expandedSpecimen, setExpandedSpecimen] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+
+  const handleDeleteOrder = async (order: LabOrder) => {
+    const patient = patients.find((item) => item.id === order.patientId);
+    const patientName = patient ? fullPatientName(patient) : order.patientId;
+    const confirmed = await confirmMessage({
+      title: 'Remove laboratory result',
+      message: `Remove laboratory record ${order.orderNumber} (${order.testNames.join(', ') || 'Laboratory tests'}) for ${patientName}? It will disappear from report sections immediately. Any invoice remains unchanged.`,
+      confirmLabel: 'Remove result',
+      tone: 'danger'
+    });
+    if (!confirmed) return;
+    const result = await deleteLabOrder(
+      order.id,
+      `Administrator removed ${order.orderNumber} for ${patientName}.`
+    );
+    if (!result.ok) {
+      setDeleteError(result.error || 'The laboratory result could not be removed.');
+      return;
+    }
+    setDeleteError('');
+    setPrintOrder((current) => (current?.id === order.id ? null : current));
+  };
 
   React.useEffect(() => {
     setSearch(searchQuery);
@@ -126,6 +151,12 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
         </h2>
         <p className="text-xs text-slate-500">{description}</p>
       </div>
+
+      {deleteError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-800">
+          {deleteError}
+        </div>
+      )}
 
       <TableSummaryCards
         cards={[
@@ -287,7 +318,7 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
                       </td>
                       <td className="px-4 py-3 font-mono text-[10px] text-slate-500">{formatLabDate(order.createdAt)}</td>
                       <td className="px-4 py-3">
-                        <div className="flex justify-end">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
                           {hasReleasedLabReport(order) ? (
                             <RowAction variant="success" icon={<FileText className="h-3 w-3" />} onClick={() => setPrintOrder(order)}>
                               {partial ? 'View released report' : 'View Report'}
@@ -295,6 +326,12 @@ export const LaboratoryRecordsView: React.FC<Props> = ({ menu, searchQuery = '' 
                           ) : (
                             <span className="text-[10px] text-slate-400">Pending</span>
                           )}
+                          <SuperAdminDeleteButton
+                            confirmLocally
+                            label="Remove"
+                            title={`Remove laboratory record ${order.orderNumber}`}
+                            onClick={() => void handleDeleteOrder(order)}
+                          />
                         </div>
                       </td>
                     </tr>

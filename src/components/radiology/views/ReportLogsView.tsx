@@ -17,10 +17,13 @@ import { RowAction } from '../../common/RowAction';
 import { TableSummaryCards } from '../../common/TableSummaryCards';
 import { TablePagination, useTablePagination } from '../../common/TablePagination';
 import { RightDrawer } from '../../common/RightDrawer';
+import { SuperAdminDeleteButton } from '../../common/SuperAdminDeleteButton';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
 import { RichText } from '../../common/RichText';
 import { hasNarrativeContent, splitLegacyCombinedFindings } from '../../../utils/richText';
 import { isWithinDateRange } from '../../../utils/dateRange';
+import { confirmMessage } from '../../../utils/confirmDialog';
+import { isCardiacStudy } from '../../../utils/cardiology';
 import {
   hasReleasedLabReport,
   releasedLabResults
@@ -97,7 +100,15 @@ function downloadCsv(filename: string, rows: string[][]) {
 }
 
 export const ReportLogsView: React.FC = () => {
-  const { currentTenant, radiologyOrders, labOrders, patients, auditLogs } = useApp();
+  const {
+    currentTenant,
+    radiologyOrders,
+    labOrders,
+    patients,
+    auditLogs,
+    deleteLabOrder,
+    deleteRadiologyOrder
+  } = useApp();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ReportFilter>('all');
   const [modalityFilter, setModalityFilter] = useState('all');
@@ -105,6 +116,35 @@ export const ReportLogsView: React.FC = () => {
   const [dateTo, setDateTo] = useState('');
   const [selected, setSelected] = useState<ReportLogEntry | null>(null);
   const [printOpen, setPrintOpen] = useState(false);
+  const [actionError, setActionError] = useState('');
+
+  const handleDeleteEntry = async (entry: ReportLogEntry) => {
+    const patient = patientName(entry.patientId);
+    const sourceLabel =
+      entry.source === 'lab'
+        ? 'laboratory result'
+        : entry.radiologyOrder && isCardiacStudy(entry.radiologyOrder)
+        ? 'cardiology report'
+        : 'radiology report';
+    const confirmed = await confirmMessage({
+      title: 'Remove result',
+      message: `Remove ${sourceLabel} ${entry.reference} (${entry.examName}) for ${patient}? It will disappear from report sections immediately. Linked PACS images, where present, will also be removed. Any invoice remains unchanged.`,
+      confirmLabel: 'Remove result',
+      tone: 'danger'
+    });
+    if (!confirmed) return;
+    const reason = `Administrator removed ${entry.reference} (${entry.examName}) for ${patient}.`;
+    const result =
+      entry.source === 'lab'
+        ? await deleteLabOrder(entry.id, reason)
+        : await deleteRadiologyOrder(entry.id, reason);
+    if (!result.ok) {
+      setActionError(result.error || 'The result could not be removed.');
+      return;
+    }
+    setActionError('');
+    setSelected((current) => (current?.key === entry.key ? null : current));
+  };
 
   const tenantRadiologyOrders = useMemo(
     () => radiologyOrders.filter((order) => order.tenantId === currentTenant.id),
@@ -347,6 +387,12 @@ export const ReportLogsView: React.FC = () => {
         </button>
       </div>
 
+      {actionError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-800">
+          {actionError}
+        </div>
+      )}
+
       <TableSummaryCards
         cards={[
           {
@@ -435,7 +481,7 @@ export const ReportLogsView: React.FC = () => {
                 <th className="px-4 py-3 text-center font-semibold">Status</th>
                 <th className="px-4 py-3 text-right font-semibold">Verified</th>
                 <th className="px-4 py-3 text-right font-semibold">Versions</th>
-                <th className="px-4 py-3 text-right font-semibold">Log</th>
+                <th className="px-4 py-3 text-right font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -508,14 +554,22 @@ export const ReportLogsView: React.FC = () => {
                           : 0
                         : entry.reportVersions.length}
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <RowAction
-                        variant="secondary"
-                        icon={<FileClock className="h-3 w-3" />}
-                        onClick={() => setSelected(entry)}
-                      >
-                        Open
-                      </RowAction>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        <RowAction
+                          variant="secondary"
+                          icon={<FileClock className="h-3 w-3" />}
+                          onClick={() => setSelected(entry)}
+                        >
+                          Open
+                        </RowAction>
+                        <SuperAdminDeleteButton
+                          confirmLocally
+                          label="Remove"
+                          title={`Remove ${entry.reference} result`}
+                          onClick={() => void handleDeleteEntry(entry)}
+                        />
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -563,6 +617,12 @@ export const ReportLogsView: React.FC = () => {
                   >
                     <Printer className="h-3.5 w-3.5" /> PDF / Print
                   </button>
+                  <SuperAdminDeleteButton
+                    confirmLocally
+                    label="Remove result"
+                    title={`Remove ${selected.reference} result`}
+                    onClick={() => void handleDeleteEntry(selected)}
+                  />
                   <button
                     type="button"
                     onClick={() => setSelected(null)}
