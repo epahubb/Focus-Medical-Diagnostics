@@ -20,9 +20,17 @@ export const REPORT_TEMPLATE_DEFAULT_HEADINGS: Record<ReportTemplateSectionKey, 
   clinical_indications: 'Clinical Indication',
   techniques: 'Technique',
   findings: 'Detailed Findings',
-  impression: 'Impression (Diagnostic Conclusion)',
+  impression: 'Impression',
   recommendations: 'Recommendations / Follow-Up'
 };
+
+const LEGACY_IMPRESSION_HEADING = /^impression\s*\(\s*diagnostic conclusion\s*\)$/i;
+
+function normalizeLegacyHeading(value: string): string {
+  return LEGACY_IMPRESSION_HEADING.test(value.trim())
+    ? REPORT_TEMPLATE_DEFAULT_HEADINGS.impression
+    : value;
+}
 
 export const REPORT_TEMPLATE_PLACEHOLDERS: Record<ReportTemplateSectionKey, string> = {
   clinical_indications: 'Reason for the examination and relevant clinical history...',
@@ -101,7 +109,8 @@ export function sanitizeReportTemplateSections(raw: unknown): RadiologyReportTem
     byKey.set(sectionKey, {
       key: sectionKey,
       heading:
-        cleanText(record.heading, MAX_HEADING) || REPORT_TEMPLATE_DEFAULT_HEADINGS[sectionKey],
+        normalizeLegacyHeading(cleanText(record.heading, MAX_HEADING)) ||
+        REPORT_TEMPLATE_DEFAULT_HEADINGS[sectionKey],
       content: cleanRichText(record.content),
       placeholder: cleanText(record.placeholder, MAX_HEADING) || REPORT_TEMPLATE_PLACEHOLDERS[sectionKey]
     });
@@ -279,7 +288,7 @@ export function getTemplateSectionMap(
     const section = template?.sections.find((item) => item.key === key);
     map[key] = {
       key,
-      heading: section?.heading || REPORT_TEMPLATE_DEFAULT_HEADINGS[key],
+      heading: normalizeLegacyHeading(section?.heading || '') || REPORT_TEMPLATE_DEFAULT_HEADINGS[key],
       content: section?.content || '',
       placeholder: section?.placeholder || REPORT_TEMPLATE_PLACEHOLDERS[key]
     };
@@ -385,17 +394,28 @@ export function resolveReportHeadings(
   template?: RadiologyReportTemplate | null
 ): Record<ReportTemplateSectionKey, string> {
   const current = getTemplateSectionMap(template);
+  const resolve = (value: string | undefined, fallback: string) =>
+    normalizeLegacyHeading(value || '') || fallback;
   return {
-    clinical_indications:
-      snapshot?.clinical_indications || current.clinical_indications.heading || REPORT_TEMPLATE_DEFAULT_HEADINGS.clinical_indications,
-    techniques:
-      snapshot?.techniques || current.techniques.heading || REPORT_TEMPLATE_DEFAULT_HEADINGS.techniques,
-    findings: snapshot?.findings || current.findings.heading || REPORT_TEMPLATE_DEFAULT_HEADINGS.findings,
-    impression:
-      snapshot?.impression || current.impression.heading || REPORT_TEMPLATE_DEFAULT_HEADINGS.impression,
-    recommendations:
-      snapshot?.recommendations ||
-      current.recommendations.heading ||
-      REPORT_TEMPLATE_DEFAULT_HEADINGS.recommendations
+    clinical_indications: resolve(
+      snapshot?.clinical_indications,
+      current.clinical_indications.heading || REPORT_TEMPLATE_DEFAULT_HEADINGS.clinical_indications
+    ),
+    techniques: resolve(
+      snapshot?.techniques,
+      current.techniques.heading || REPORT_TEMPLATE_DEFAULT_HEADINGS.techniques
+    ),
+    findings: resolve(
+      snapshot?.findings,
+      current.findings.heading || REPORT_TEMPLATE_DEFAULT_HEADINGS.findings
+    ),
+    impression: resolve(
+      snapshot?.impression,
+      current.impression.heading || REPORT_TEMPLATE_DEFAULT_HEADINGS.impression
+    ),
+    recommendations: resolve(
+      snapshot?.recommendations,
+      current.recommendations.heading || REPORT_TEMPLATE_DEFAULT_HEADINGS.recommendations
+    )
   };
 }

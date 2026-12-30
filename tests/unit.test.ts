@@ -1876,6 +1876,11 @@ test('procedure report templates sanitize defaults, headings and content', async
   );
   assert.equal(headings.findings, 'Signed Findings Snapshot');
   assert.equal(headings.impression, 'Impression');
+  const legacy = resolveReportHeadings(
+    { impression: 'Impression (Diagnostic Conclusion)' },
+    active
+  );
+  assert.equal(legacy.impression, 'Impression');
 });
 
 
