@@ -228,6 +228,18 @@ interface AppContextType {
   saveMyRadiologyReportTemplates: (
     templates: RadiologyReportTemplate[]
   ) => Promise<{ ok: boolean; error?: string; state?: RadiologyReportTemplatesState }>;
+  uploadRadiologyImage: (payload: {
+    originalName: string;
+    mimeType: string;
+    base64: string;
+  }) => Promise<{
+    ok: boolean;
+    error?: string;
+    id?: string;
+    url?: string;
+    sizeBytes?: number;
+    storageBackend?: string;
+  }>;
   currentPortal: PortalType;
   setCurrentPortal: (portal: PortalType) => void;
   currentUser: User;
@@ -1368,6 +1380,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const state = result.data.state;
     setModuleState((prev) => ({ ...prev, rad_report_templates: state }));
     return { ok: true, state };
+  };
+
+  const uploadRadiologyImage: AppContextType['uploadRadiologyImage'] = async (payload) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      image: {
+        id: string;
+        url: string;
+        sizeBytes: number;
+        storageBackend?: string;
+      };
+    }>('/api/radiology-images', 'POST', payload);
+    if (!result.ok || !result.data?.image) {
+      return { ok: false, error: result.error || 'Radiology image could not be uploaded.' };
+    }
+    return {
+      ok: true,
+      id: result.data.image.id,
+      url: result.data.image.url,
+      sizeBytes: result.data.image.sizeBytes,
+      storageBackend: result.data.image.storageBackend
+    };
   };
 
   const labTestCatalog: CatalogLabTestItem[] = React.useMemo(() => {
@@ -4960,6 +4994,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveRadExamCatalog,
         saveRadiologyReportTemplates,
         saveMyRadiologyReportTemplates,
+        uploadRadiologyImage,
         currentPortal,
         setCurrentPortal,
         currentUser,

@@ -127,17 +127,19 @@ const DiagnosticImageReportModalLegacy: React.FC<DiagnosticImageReportModalProps
     setSliceIdx(0);
   }, [order.id]);
 
-  // Preload any uploaded DICOM / raster images for this series
+  // Preload any uploaded DICOM / raster images for this series. New uploads
+  // reference authenticated object-storage URLs; legacy inline data URLs remain supported.
   useEffect(() => {
     slices.forEach((sl) => {
-      if (!sl.imageDataUrl) return;
-      if (imageCacheRef.current.has(sl.imageDataUrl)) return;
+      const source = sl.imageUrl || sl.imageDataUrl;
+      if (!source) return;
+      if (imageCacheRef.current.has(source)) return;
       const img = new Image();
       img.onload = () => {
-        imageCacheRef.current.set(sl.imageDataUrl!, img);
+        imageCacheRef.current.set(source, img);
         setImageReadyTick((t) => t + 1);
       };
-      img.src = sl.imageDataUrl;
+      img.src = source;
     });
   }, [order.id, selectedSeriesIdx, slices.length]);
 
@@ -169,8 +171,9 @@ const DiagnosticImageReportModalLegacy: React.FC<DiagnosticImageReportModalProps
         ? 'sagittal'
         : 'axial';
 
-    const cachedImg = currentSlice?.imageDataUrl
-      ? imageCacheRef.current.get(currentSlice.imageDataUrl) || null
+    const currentImageSource = currentSlice?.imageUrl || currentSlice?.imageDataUrl;
+    const cachedImg = currentImageSource
+      ? imageCacheRef.current.get(currentImageSource) || null
       : null;
 
     const ww = currentSeries?.defaultWindowWidth || 1500;
@@ -763,7 +766,7 @@ const DiagnosticImageReportModalLegacy: React.FC<DiagnosticImageReportModalProps
               <div className="grid grid-cols-2 gap-2">
                 {order.keyImages.map((ki) => (
                   <div key={ki.id} className="rounded-lg border border-slate-200 overflow-hidden bg-slate-950">
-                    <img src={ki.dataUrl} alt={ki.caption} className="w-full h-24 object-contain bg-black" />
+                    <img src={ki.imageUrl || ki.dataUrl} alt={ki.caption} className="w-full h-24 object-contain bg-black" />
                     <div className="px-2 py-1 text-[10px] font-mono text-slate-200 truncate">{ki.caption}</div>
                   </div>
                 ))}

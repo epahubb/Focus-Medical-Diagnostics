@@ -329,6 +329,9 @@ interface RadiologyContextType {
       mas: number;
       seriesDescription: string;
       uploadedImageDataUrl?: string;
+      uploadedImageUrl?: string;
+      uploadedImageFileId?: string;
+      uploadedImageSizeBytes?: number;
       ultrasoundMeasurements?: UltrasoundMeasurement[];
       preliminaryNotes?: string;
       compressionSyntax?: NonNullable<RadiologyOrder['compressionSyntax']>;
@@ -373,7 +376,13 @@ interface RadiologyContextType {
     payload: {
       seriesDescription: string;
       sourceAeTitle?: string;
-      images: Array<{ dataUrl: string; description: string }>;
+      images: Array<{
+        dataUrl?: string;
+        url?: string;
+        fileId?: string;
+        sizeBytes?: number;
+        description: string;
+      }>;
     }
   ) => void;
 
@@ -1292,6 +1301,9 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       mas: number;
       seriesDescription: string;
       uploadedImageDataUrl?: string;
+      uploadedImageUrl?: string;
+      uploadedImageFileId?: string;
+      uploadedImageSizeBytes?: number;
       ultrasoundMeasurements?: UltrasoundMeasurement[];
       preliminaryNotes?: string;
       compressionSyntax?: NonNullable<RadiologyOrder['compressionSyntax']>;
@@ -1340,7 +1352,10 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       order.assignedRadiologistId || payload.assignedRadiologistId || matchedRadUser?.id;
 
     const existingSeries = order.dicomSeries || [];
-    const newSeries = payload.uploadedImageDataUrl
+    const hasUploadedImage = Boolean(
+      payload.uploadedImageUrl || payload.uploadedImageDataUrl
+    );
+    const newSeries = hasUploadedImage
       ? [
           {
             seriesUid: `${order.studyInstanceUid}.${existingSeries.length + 1}`,
@@ -1357,7 +1372,12 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 kvp: payload.kvp,
                 mas: payload.mas,
                 renderPreset: 'uploaded_image' as const,
-                imageDataUrl: payload.uploadedImageDataUrl
+                ...(payload.uploadedImageUrl
+                  ? { imageUrl: payload.uploadedImageUrl }
+                  : { imageDataUrl: payload.uploadedImageDataUrl }),
+                ...(payload.uploadedImageFileId
+                  ? { imageFileId: payload.uploadedImageFileId }
+                  : {})
               }
             ]
           },
@@ -1368,9 +1388,11 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // The browser completes the local acquisition. A DICOM object is only
     // marked archived after the server confirms an Orthanc ingest, so this
     // step must never claim a PACS transfer that did not happen.
-    const uploadedBytes = payload.uploadedImageDataUrl
-      ? Math.round(payload.uploadedImageDataUrl.length * 0.75)
-      : 0;
+    const uploadedBytes =
+      payload.uploadedImageSizeBytes ||
+      (payload.uploadedImageDataUrl
+        ? Math.round(payload.uploadedImageDataUrl.length * 0.75)
+        : 0);
     const rawMb = uploadedBytes > 0 ? Number((uploadedBytes / (1024 * 1024)).toFixed(2)) : order.rawSizeMb;
 
     updateRadiologyOrder({
@@ -1773,7 +1795,13 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     payload: {
       seriesDescription: string;
       sourceAeTitle?: string;
-      images: Array<{ dataUrl: string; description: string }>;
+      images: Array<{
+        dataUrl?: string;
+        url?: string;
+        fileId?: string;
+        sizeBytes?: number;
+        description: string;
+      }>;
     }
   ) => {
     const order = radiologyOrders.find((o) => o.id === orderId);
@@ -1793,14 +1821,17 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         kvp: 120,
         mas: 180,
         renderPreset: 'uploaded_image' as const,
-        imageDataUrl: img.dataUrl
+        ...(img.url ? { imageUrl: img.url } : { imageDataUrl: img.dataUrl }),
+        ...(img.fileId ? { imageFileId: img.fileId } : {})
       }))
     };
+    const totalBytes = payload.images.reduce((sum, img) => sum + Number(img.sizeBytes || 0), 0);
     updateRadiologyOrder({
       ...order,
       pacsArchived: true,
       status: order.status === 'scheduled' || order.status === 'checked_in' ? 'acquired' : order.status,
       acquiredAt: order.acquiredAt || new Date().toISOString(),
+      rawSizeMb: totalBytes > 0 ? Number((totalBytes / (1024 * 1024)).toFixed(2)) : order.rawSizeMb,
       dicomSeries: [newSeries, ...existingSeries]
     });
     appendPacsLog({

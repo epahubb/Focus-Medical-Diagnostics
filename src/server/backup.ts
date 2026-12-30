@@ -4,6 +4,12 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { config } from './config.ts';
 import { stripSslQueryParams } from '../db/connectionString.ts';
+import {
+  buildObjectKey,
+  isObjectStorageConfigured,
+  objectStorageProvider,
+  putObject
+} from './objectStorage.ts';
 
 export interface BackupResult {
   ok: boolean;
@@ -11,6 +17,8 @@ export interface BackupResult {
   bytes?: number;
   sha256?: string;
   durationMs?: number;
+  remoteKey?: string;
+  storageBackend?: string;
   error?: string;
 }
 
@@ -98,15 +106,48 @@ export async function runDatabaseBackup(): Promise<BackupResult> {
           return;
         }
         const hash = crypto.createHash('sha256');
-        hash.update(fs.readFileSync(file));
+        const dumpBytes = fs.readFileSync(file);
+        hash.update(dumpBytes);
         const sha256 = hash.digest('hex');
         fs.writeFileSync(`${file}.sha256`, `${sha256}  ${path.basename(file)}\n`, { mode: 0o600 });
+        if (isObjectStorageConfigured()) {
+          const remoteKey = buildObjectKey('backups', 'database', path.basename(file));
+          void putObject(remoteKey, dumpBytes, 'application/octet-stream')
+            .then(() => {
+              const checksumBytes = Buffer.from(
+                `${sha256}  ${path.basename(file)}\n`,
+                'utf8'
+              );
+              return putObject(`${remoteKey}.sha256`, checksumBytes, 'text/plain; charset=utf-8');
+            })
+            .then(() => {
+              resolve({
+                ok: true,
+                file,
+                bytes: stat.size,
+                sha256,
+                durationMs: Date.now() - started,
+                remoteKey,
+                storageBackend: objectStorageProvider()
+              });
+            })
+            .catch((uploadErr) => {
+              resolve({
+                ok: false,
+                error: `Local backup created but object storage upload failed: ${
+                  uploadErr instanceof Error ? uploadErr.message : 'unknown error'
+                }`
+              });
+            });
+          return;
+        }
         resolve({
           ok: true,
           file,
           bytes: stat.size,
           sha256,
-          durationMs: Date.now() - started
+          durationMs: Date.now() - started,
+          storageBackend: 'local'
         });
       } catch (err) {
         resolve({ ok: false, error: err instanceof Error ? err.message : 'backup_verification_failed' });
@@ -162,6 +203,15 @@ export function listBackupFiles(): BackupFileInfo[] {
 
 export const BACKUP_RETENTION_COUNT = 3;
 export const BACKUP_STARTUP_MIN_AGE_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * When off-site object storage is configured, all backups are uploaded there
+ * and only the newest local copy is retained on the Railway volume. This keeps
+ * the app volume small while preserving multiple off-site backup versions.
+ */
+export function effectiveBackupRetentionCount(): number {
+  return isObjectStorageConfigured() ? 1 : BACKUP_RETENTION_COUNT;
+}
 
 export function shouldRunStartupBackup(
   minAgeMs = BACKUP_STARTUP_MIN_AGE_MS,

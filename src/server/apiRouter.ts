@@ -140,7 +140,7 @@ import {
   verifySignedDownloadToken
 } from './storage.ts';
 import {
-  BACKUP_RETENTION_COUNT,
+  effectiveBackupRetentionCount,
   runDatabaseBackup,
   shouldRunStartupBackup,
   verifyBackupFile,
@@ -235,6 +235,7 @@ import {
   sanitizeRadiologyReportTemplate,
   sanitizeRadiologyReportTemplatesState
 } from '../utils/radiologyReportTemplates.ts';
+import { objectStorageHealth } from './objectStorage.ts';
 import { findSimilarPhoneMatches } from '../utils/phoneSimilarity.ts';
 import {
   closeAccountingPeriod,
@@ -1436,7 +1437,12 @@ apiRouter.get('/health', async (_req: Request, res: Response) => {
 apiRouter.get('/ready', async (_req: Request, res: Response) => {
   try {
     await ensureDbReady();
-    const [db, redis, clamav] = await Promise.all([databaseHealthCheck(), redisHealth(), clamavHealth()]);
+    const [db, redis, clamav, objectStorage] = await Promise.all([
+      databaseHealthCheck(),
+      redisHealth(),
+      clamavHealth(),
+      objectStorageHealth()
+    ]);
     const problems: string[] = [];
     if (!db.ok) problems.push('database_unavailable');
     if (config.redis.url && !redis.ok) problems.push('redis_unavailable_fail_closed');
@@ -1444,12 +1450,16 @@ apiRouter.get('/ready', async (_req: Request, res: Response) => {
     if (process.env.CLAMAV_REQUIRED === 'true' && !clamav.ok) {
       problems.push('malware_scanner_unavailable_fail_closed');
     }
+    if (objectStorage.configured && !objectStorage.ok) {
+      problems.push('object_storage_unavailable');
+    }
     const ready = db.ok && problems.length === 0;
     res.status(ready ? 200 : 503).json({
       ready,
       database: { ok: db.ok, driver: db.driver, latencyMs: db.latencyMs },
       redis,
       clamav,
+      objectStorage,
       siem: siemHealth(),
       problems,
       pacsConfigured: isPacsConfigured()
@@ -19744,6 +19754,82 @@ apiRouter.post('/documents', async (req: Request, res: Response) => {
   }
 });
 
+apiRouter.post('/radiology-images', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const allowedPermissions = await Promise.all([
+      hasTenantPermission(authUser.role, authUser.tenantId, 'radiology.study.acquire'),
+      hasTenantPermission(authUser.role, authUser.tenantId, 'radiology.report.draft'),
+      hasTenantPermission(authUser.role, authUser.tenantId, 'radiology.report.verify'),
+      hasTenantPermission(authUser.role, authUser.tenantId, 'radiology.order.create'),
+      hasTenantPermission(authUser.role, authUser.tenantId, 'facility.settings.manage')
+    ]);
+    if (!allowedPermissions.some(Boolean)) {
+      sendError(res, 403, 'Your role cannot upload radiology images.', 'permission_denied');
+      return;
+    }
+    const originalName = asTrimmedString(req.body?.originalName, 200) || 'radiology-image';
+    const mimeType = asTrimmedString(req.body?.mimeType, 80).toLowerCase();
+    const base64 = typeof req.body?.base64 === 'string' ? req.body.base64 : '';
+    if (!base64 || !mimeType) {
+      sendError(res, 400, 'mimeType and base64 image content are required.', 'invalid_request');
+      return;
+    }
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mimeType)) {
+      sendError(res, 400, 'Only PNG, JPEG and WebP radiology images are accepted.', 'invalid_upload');
+      return;
+    }
+    const maxImageBytes = Math.min(config.storage.maxFileBytes, 25 * 1024 * 1024);
+    if (base64.length > Math.ceil((maxImageBytes * 4) / 3) + 1024) {
+      sendError(res, 413, 'Radiology image exceeds the 25 MB upload limit.', 'payload_too_large');
+      return;
+    }
+    const data = Buffer.from(base64, 'base64');
+    const problem = validateUpload({ originalName, mimeType, size: data.length, data });
+    if (problem) {
+      sendError(res, 400, problem, 'invalid_upload');
+      return;
+    }
+    const stored = await storeFile({
+      tenantId: authUser.tenantId,
+      ownerUserId: authUser.id,
+      category: 'radiology-image',
+      originalName,
+      mimeType,
+      data
+    });
+    await db.insert(auditLogs).values({
+      id: `log-rad-image-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Radiology Images',
+      action: 'Radiology Image Uploaded',
+      details: `${originalName}; ${stored.sizeBytes} bytes; backend ${stored.storageBackend || 'local'}; sha256 ${stored.sha256.slice(0, 12)}.`,
+      timestamp: new Date().toISOString()
+    });
+    res.status(201).json({
+      ok: true,
+      image: {
+        id: stored.id,
+        url: `/api/documents/${encodeURIComponent(stored.id)}`,
+        mimeType: stored.mimeType,
+        sizeBytes: stored.sizeBytes,
+        sha256: stored.sha256,
+        scanVerdict: stored.scanVerdict,
+        storageBackend: stored.storageBackend || 'local'
+      }
+    });
+  } catch (err) {
+    handleRouteError(res, 'upload radiology image', err);
+  }
+});
+
 apiRouter.get('/documents/:id', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -19774,6 +19860,10 @@ apiRouter.get('/documents/:id', async (req: Request, res: Response) => {
     const record = await getFileRecord(id);
     if (!record || record.tenantId !== tenantId) {
       sendError(res, 404, 'Document not found.', 'not_found');
+      return;
+    }
+    if (record.category === 'radiology-image' && !token && actingUser?.role === 'patient') {
+      sendError(res, 403, 'Patients cannot access staff radiology upload images directly.', 'permission_denied');
       return;
     }
     if (record.category === 'radiology-external-report' && !token) {
@@ -20160,7 +20250,7 @@ export async function runScheduledDatabaseBackup(): Promise<{
   error?: string;
 }> {
   const result = await runDatabaseBackup();
-  const pruned = result.ok ? pruneBackupFiles(BACKUP_RETENTION_COUNT) : 0;
+  const pruned = result.ok ? pruneBackupFiles(effectiveBackupRetentionCount()) : 0;
   const tenantRows = await adminDb.select({ id: tenants.id }).from(tenants).limit(1);
   const auditTenantId = tenantRows[0]?.id || 'tenant-epahubb';
   try {
@@ -20211,7 +20301,7 @@ apiRouter.post('/system/backup', async (req: Request, res: Response) => {
       return;
     }
     const result = await runDatabaseBackup();
-    const pruned = result.ok ? pruneBackupFiles(BACKUP_RETENTION_COUNT) : 0;
+    const pruned = result.ok ? pruneBackupFiles(effectiveBackupRetentionCount()) : 0;
     await db.insert(auditLogs).values({
       id: `log-backup-${crypto.randomUUID()}`,
       tenantId: authUser.tenantId,

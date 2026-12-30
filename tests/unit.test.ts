@@ -755,6 +755,39 @@ test('upload validation rejects executables and spoofed MIME types', async () =>
   );
 });
 
+test('object storage client signs S3-compatible requests with AWS Signature V4', async () => {
+  const { buildAwsSignedHeaders } = await import('../src/server/objectStorage.ts');
+  const fixedNow = new Date('2026-12-30T12:00:00.000Z');
+  const signed = buildAwsSignedHeaders({
+    method: 'PUT',
+    url: 'https://account123.r2.cloudflarestorage.com/fmd-bucket/fmdghana/tenants/t1/file-a.png',
+    body: Buffer.from('hello r2'),
+    contentType: 'image/png',
+    region: 'auto',
+    accessKeyId: 'TESTACCESS',
+    secretAccessKey: 'TESTSECRET',
+    now: fixedNow
+  });
+  assert.match(signed.headers.Authorization, /^AWS4-HMAC-SHA256 Credential=TESTACCESS\/20261230\/auto\/s3\/aws4_request,/);
+  assert.match(signed.headers.Authorization, /SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date/);
+  assert.equal(signed.headers['x-amz-date'], '20261230T120000Z');
+  assert.equal(
+    signed.headers['x-amz-content-sha256'],
+    'f18d11218e7814319b7a555383d8eaa42b97ae6ec36594f37f1e256b0a386b12'
+  );
+  const second = buildAwsSignedHeaders({
+    method: 'PUT',
+    url: 'https://account123.r2.cloudflarestorage.com/fmd-bucket/fmdghana/tenants/t1/file-a.png',
+    body: Buffer.from('hello r2'),
+    contentType: 'image/png',
+    region: 'auto',
+    accessKeyId: 'TESTACCESS',
+    secretAccessKey: 'TESTSECRET',
+    now: fixedNow
+  });
+  assert.equal(signed.headers.Authorization, second.headers.Authorization);
+});
+
 test('configuration refuses placeholder secrets in production', async () => {
   const { configurationProblems } = await import('../src/server/config.ts');
   const problems = configurationProblems({
@@ -810,6 +843,18 @@ test('configuration refuses placeholder secrets in production', async () => {
     corsOrigins: [],
     orthanc: { url: '', username: '', password: '', timeoutMs: 1000 },
     storage: { dir: './x', maxFileBytes: 1024, signedUrlTtlSeconds: 60 },
+    objectStorage: {
+      provider: 'local',
+      endpoint: '',
+      region: 'auto',
+      bucket: '',
+      accessKeyId: '',
+      secretAccessKey: '',
+      prefix: 'fmdghana',
+      timeoutMs: 20000,
+      configured: false,
+      partial: false
+    },
     backupDir: './b',
     logging: { level: 'info' }
   });

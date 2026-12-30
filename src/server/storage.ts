@@ -7,6 +7,15 @@ import { db } from '../db/index.ts';
 import { fileObjects } from '../db/schema.ts';
 import { config } from './config.ts';
 import { randomBase32, signPurposeToken, verifyPurposeToken } from './security.ts';
+import {
+  buildObjectKey,
+  deleteObject,
+  getObject,
+  isObjectStorageConfigured,
+  objectStorageProvider,
+  putObject,
+  type ObjectStorageProvider
+} from './objectStorage.ts';
 
 const ALLOWED_MIME = new Map<string, Buffer[]>([
   ['image/png', [Buffer.from([0x89, 0x50, 0x4e, 0x47])]],
@@ -40,6 +49,7 @@ export interface StoredFileRecord {
   sizeBytes: number;
   sha256: string;
   scanVerdict: string;
+  storageBackend?: ObjectStorageProvider;
 }
 
 function storageRoot(): string {
@@ -220,30 +230,50 @@ export async function storeFile(input: StoredFileInput): Promise<StoredFileRecor
   const id = `file-${randomBase32(16)}`;
   const ext = path.extname(input.originalName || '').toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 8);
   const storedName = `${id}${ext}`;
-  const tenantDir = path.join(storageRoot(), input.tenantId.replace(/[^a-zA-Z0-9_-]/g, ''));
-  fs.mkdirSync(tenantDir, { recursive: true, mode: 0o700 });
+  const tenantSlug = input.tenantId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const objectKey = buildObjectKey('tenants', tenantSlug, storedName);
+  const useObjectStorage = isObjectStorageConfigured();
+  const tenantDir = path.join(storageRoot(), tenantSlug);
   const target = path.join(tenantDir, storedName);
   if (!target.startsWith(tenantDir + path.sep)) throw new Error('Invalid storage path.');
 
-  fs.writeFileSync(target, input.data, { mode: 0o600 });
+  if (useObjectStorage) {
+    await putObject(objectKey, input.data, input.mimeType);
+  } else {
+    fs.mkdirSync(tenantDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(target, input.data, { mode: 0o600 });
+  }
   const digest = crypto.createHash('sha256').update(input.data).digest('hex');
   const now = new Date().toISOString();
 
-  await db.insert(fileObjects).values({
-    id,
-    tenantId: input.tenantId,
-    ownerUserId: input.ownerUserId || null,
-    category: input.category,
-    originalName: input.originalName.slice(0, 200),
-    storedName,
-    mimeType: input.mimeType,
-    sizeBytes: input.data.length,
-    sha256: digest,
-    scannedAt: now,
-    scanVerdict: scan.verdict,
-    inlineData: input.retainInline ? input.data.toString('base64') : null,
-    createdAt: now
-  });
+  try {
+    await db.insert(fileObjects).values({
+      id,
+      tenantId: input.tenantId,
+      ownerUserId: input.ownerUserId || null,
+      category: input.category,
+      originalName: input.originalName.slice(0, 200),
+      storedName,
+      mimeType: input.mimeType,
+      sizeBytes: input.data.length,
+      sha256: digest,
+      scannedAt: now,
+      scanVerdict: scan.verdict,
+      inlineData: input.retainInline && !useObjectStorage ? input.data.toString('base64') : null,
+      createdAt: now
+    });
+  } catch (err) {
+    if (useObjectStorage) {
+      await deleteObject(objectKey).catch(() => undefined);
+    } else {
+      try {
+        fs.unlinkSync(target);
+      } catch {
+        // ignore cleanup failure
+      }
+    }
+    throw err;
+  }
 
   return {
     id,
@@ -252,7 +282,8 @@ export async function storeFile(input: StoredFileInput): Promise<StoredFileRecor
     mimeType: input.mimeType,
     sizeBytes: input.data.length,
     sha256: digest,
-    scanVerdict: scan.verdict
+    scanVerdict: scan.verdict,
+    storageBackend: objectStorageProvider()
   };
 }
 
@@ -302,10 +333,27 @@ export async function readFileForTenant(
   if (!record) return null;
 
   let data: Buffer | null = null;
-  try {
-    data = fs.readFileSync(resolveStoredPath(record));
-  } catch {
-    data = null;
+  let objectStorageError: Error | null = null;
+  if (isObjectStorageConfigured()) {
+    const objectKey = buildObjectKey(
+      'tenants',
+      record.tenantId.replace(/[^a-zA-Z0-9_-]/g, ''),
+      record.storedName
+    );
+    try {
+      data = await getObject(objectKey);
+    } catch (err) {
+      objectStorageError = err instanceof Error ? err : new Error('Object storage download failed.');
+    }
+  }
+
+  // Legacy files remain readable from local/inline storage after R2 is enabled.
+  if (!data) {
+    try {
+      data = fs.readFileSync(resolveStoredPath(record));
+    } catch {
+      data = null;
+    }
   }
 
   // Durable fallback for clinical reports when container-local private storage
@@ -314,6 +362,7 @@ export async function readFileForTenant(
     data = Buffer.from(record.inlineData, 'base64');
   }
   if (!data) {
+    if (objectStorageError) throw objectStorageError;
     throw new Error('Stored file is missing from private storage.');
   }
 
@@ -340,6 +389,14 @@ export async function deleteFileForTenant(id: string, tenantId: string): Promise
     .limit(1);
   const record = rows[0];
   if (!record) return false;
+  if (isObjectStorageConfigured()) {
+    const objectKey = buildObjectKey(
+      'tenants',
+      record.tenantId.replace(/[^a-zA-Z0-9_-]/g, ''),
+      record.storedName
+    );
+    await deleteObject(objectKey).catch(() => undefined);
+  }
   try {
     fs.unlinkSync(resolveStoredPath(record));
   } catch {

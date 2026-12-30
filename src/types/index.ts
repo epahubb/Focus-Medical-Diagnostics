@@ -475,7 +475,11 @@ export interface DicomSlice {
     | 'fluoroscopy'
     | 'dexa'
     | 'uploaded_image';
+  /** Legacy inline image data; new uploads store an object-backed URL instead. */
   imageDataUrl?: string;
+  /** Authenticated object-storage document URL for diagnostic image frames. */
+  imageUrl?: string;
+  imageFileId?: string;
 }
 
 export interface DicomStudySeries {
@@ -710,7 +714,9 @@ export interface DicomKeyImageRecord {
   seriesDescription: string;
   sliceIndex: number;
   caption: string;
-  dataUrl: string;
+  dataUrl?: string;
+  imageUrl?: string;
+  imageFileId?: string;
   author: string;
   createdAt: string;
 }

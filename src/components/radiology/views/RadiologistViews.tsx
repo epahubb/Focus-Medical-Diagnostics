@@ -682,7 +682,11 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                     <div className="grid grid-cols-2 gap-2">
                       {selectedOrder.keyImages.map((ki) => (
                         <div key={ki.id} className="rounded-lg border border-slate-200 overflow-hidden bg-slate-950">
-                          <img src={ki.dataUrl} alt={ki.caption} className="w-full h-16 object-cover" />
+                          <img
+                            src={ki.imageUrl || ki.dataUrl}
+                            alt={ki.caption}
+                            className="w-full h-16 object-cover"
+                          />
                           <div className="px-1.5 py-1 text-[10px] font-mono text-slate-200 truncate">{ki.caption}</div>
                         </div>
                       ))}

@@ -3993,5 +3993,42 @@ test('42 non-contract staff can be paid in bulk with approval and void cleanup',
   assert.equal(voidedPayment.status, 'void');
 });
 
+test('43 radiology image uploads use secure document storage instead of DB base64', async () => {
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from('diagnostic image frame')
+  ]).toString('base64');
+  const uploaded = await admin.post('/api/radiology-images', {
+    originalName: 'frame-1.png',
+    mimeType: 'image/png',
+    base64: png
+  });
+  assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
+  assert.match(uploaded.body.image.id, /^file-/);
+  assert.equal(uploaded.body.image.url, `/api/documents/${uploaded.body.image.id}`);
+  assert.equal(uploaded.body.image.sizeBytes > 0, true);
+  assert.equal(
+    ['local', 'r2', 's3'].includes(uploaded.body.image.storageBackend),
+    true
+  );
+
+  const download = await admin.get(uploaded.body.image.url);
+  assert.equal(download.status, 200, JSON.stringify(download.body));
+  const anonymous = await fetch(`${base}${uploaded.body.image.url}`);
+  assert.equal(anonymous.status, 401, 'radiology image URLs must require authentication');
+  const rejected = await admin.post('/api/radiology-images', {
+    originalName: 'bad.svg',
+    mimeType: 'image/svg+xml',
+    base64: Buffer.from('<svg></svg>').toString('base64')
+  });
+  assert.equal(rejected.status, 400);
+
+  const ready = await fetch(`${base}/api/ready`);
+  const readyBody = await ready.json();
+  assert.equal(readyBody.objectStorage.configured, false);
+  assert.equal(readyBody.objectStorage.provider, 'local');
+});
+
 
 

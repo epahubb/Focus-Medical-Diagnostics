@@ -198,6 +198,18 @@ export interface AppConfig {
     maxFileBytes: number;
     signedUrlTtlSeconds: number;
   };
+  objectStorage: {
+    provider: 'local' | 'r2' | 's3';
+    endpoint: string;
+    region: string;
+    bucket: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+    prefix: string;
+    timeoutMs: number;
+    configured: boolean;
+    partial: boolean;
+  };
   backupDir: string;
   logging: {
     level: 'debug' | 'info' | 'warn' | 'error';
@@ -366,6 +378,37 @@ function buildConfig(): AppConfig {
       maxFileBytes: int('MAX_UPLOAD_BYTES', 25 * 1024 * 1024, 1024, 200 * 1024 * 1024),
       signedUrlTtlSeconds: int('SIGNED_URL_TTL_SECONDS', 300, 30, 3600)
     },
+    objectStorage: (() => {
+      const r2AccountId = env('R2_ACCOUNT_ID');
+      const r2Endpoint = env('R2_ENDPOINT') || (r2AccountId ? `https://${r2AccountId}.r2.cloudflarestorage.com` : '');
+      const endpoint = (r2Endpoint || env('S3_ENDPOINT')).replace(/\/+$/, '');
+      const bucket = env('R2_BUCKET') || env('S3_BUCKET');
+      const accessKeyId = env('R2_ACCESS_KEY_ID') || env('S3_ACCESS_KEY_ID');
+      const secretAccessKey = env('R2_SECRET_ACCESS_KEY') || env('S3_SECRET_ACCESS_KEY');
+      const region = env('R2_REGION') || env('S3_REGION') || (r2Endpoint ? 'auto' : 'us-east-1');
+      const prefix = (env('OBJECT_STORAGE_PREFIX') || 'fmdghana')
+        .replace(/^\/+|\/+$/g, '')
+        .slice(0, 80);
+      const configured = Boolean(endpoint && bucket && accessKeyId && secretAccessKey);
+      const partial = Boolean(endpoint || bucket || accessKeyId || secretAccessKey) && !configured;
+      const provider: AppConfig['objectStorage']['provider'] = configured
+        ? r2Endpoint || endpoint.includes('.r2.cloudflarestorage.com')
+          ? 'r2'
+          : 's3'
+        : 'local';
+      return {
+        provider,
+        endpoint,
+        region,
+        bucket,
+        accessKeyId,
+        secretAccessKey,
+        prefix,
+        timeoutMs: int('OBJECT_STORAGE_TIMEOUT_MS', 20_000, 1000, 120_000),
+        configured,
+        partial
+      };
+    })(),
     backupDir: env('BACKUP_DIR') || './data/backups',
     logging: {
       level: (env('LOG_LEVEL').toLowerCase() as AppConfig['logging']['level']) || 'info'
@@ -450,6 +493,11 @@ export function configurationProblems(cfg: AppConfig = config): string[] {
   }
   if (cfg.redis.failMode !== 'closed') {
     problems.push('RATE_LIMIT_FAIL_MODE must be closed for authentication/payment endpoints in production.');
+  }
+  if (cfg.objectStorage?.partial) {
+    problems.push(
+      'Object storage configuration is incomplete. Set R2_ACCOUNT_ID (or R2_ENDPOINT), R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY together, or leave all unset to use local storage.'
+    );
   }
   if (process.env.CLAMAV_REQUIRED === 'true' && !process.env.CLAMAV_HOST?.trim()) {
     problems.push(

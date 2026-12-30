@@ -41,7 +41,7 @@ interface Props {
 }
 
 export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
-  const { currentTenant, patients, radiologyOrders } = useApp();
+  const { currentTenant, patients, radiologyOrders, uploadRadiologyImage } = useApp();
   const {
     storagePools,
     updatePoolAllocation,
@@ -1865,10 +1865,27 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                         if (!files.length || !targetOrderId) return;
                         try {
                           const imgs = await Promise.all(
-                            files.map(async (file) => ({
-                              dataUrl: await readOriginalImageDataUrl(file),
-                              description: file.name
-                            }))
+                            files.map(async (file) => {
+                              const dataUrl = await readOriginalImageDataUrl(file);
+                              const match = /^data:([^;]+);base64,(.+)$/s.exec(dataUrl);
+                              if (!match) throw new Error('Unsupported image encoding.');
+                              const uploaded = await uploadRadiologyImage({
+                                originalName: file.name,
+                                mimeType: match[1],
+                                base64: match[2]
+                              });
+                              if (!uploaded.ok || !uploaded.url || !uploaded.id) {
+                                throw new Error(
+                                  uploaded.error || 'Diagnostic image upload failed.'
+                                );
+                              }
+                              return {
+                                url: uploaded.url,
+                                fileId: uploaded.id,
+                                sizeBytes: uploaded.sizeBytes,
+                                description: file.name
+                              };
+                            })
                           );
                           importImagesToStudySeries(targetOrderId, {
                             seriesDescription: `${m.modality} Acquisition (${m.aeTitle})`,
@@ -1876,8 +1893,13 @@ export const PacsAdminViews: React.FC<Props> = ({ menu, searchQuery = '' }) => {
                             images: imgs
                           });
                           openStudyInDicomViewer(targetOrderId, true);
-                        } catch {
-                          pushToast('error', 'Failed to process selected diagnostic images');
+                        } catch (err) {
+                          pushToast(
+                            'error',
+                            err instanceof Error
+                              ? err.message
+                              : 'Failed to process selected diagnostic images'
+                          );
                         }
                       }}
                     />

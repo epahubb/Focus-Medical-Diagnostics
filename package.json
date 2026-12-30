@@ -25,7 +25,8 @@
     "backup": "node scripts/backup.mjs",
     "verify-backup": "node scripts/verify-backup.mjs",
     "restore": "node scripts/restore.mjs",
-    "db:purge-demo": "node scripts/purge-demo-data.mjs"
+    "db:purge-demo": "node scripts/purge-demo-data.mjs",
+    "storage:migrate-r2": "tsx scripts/migrate-storage-to-r2.ts"
   },
   "dependencies": {
     "@cornerstonejs/core": "^5.24.0",

@@ -30,7 +30,15 @@ interface Props {
 }
 
 export const RadiographerViews: React.FC<Props> = ({ menu }) => {
-  const { currentTenant, authenticatedUser, currentUser, patients, radiologyOrders, availableUsers } = useApp();
+  const {
+    currentTenant,
+    authenticatedUser,
+    currentUser,
+    patients,
+    radiologyOrders,
+    availableUsers,
+    uploadRadiologyImage
+  } = useApp();
   const activeUser = authenticatedUser || currentUser;
   const { acquireAndPushToPacs, setActiveMenu, settings } = useRadiology();
 
@@ -49,6 +57,11 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
   );
   const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string>('');
   const [uploadedFileName, setUploadedFileName] = useState<string>('');
+  const [uploadedImageUrl, setUploadedImageUrl] = useState<string>('');
+  const [uploadedImageFileId, setUploadedImageFileId] = useState<string>('');
+  const [uploadedImageSizeBytes, setUploadedImageSizeBytes] = useState<number>(0);
+  const [imageUploadBusy, setImageUploadBusy] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState('');
   const [techNotes, setTechNotes] = useState('');
   const [assignedRadiologistName, setAssignedRadiologistName] = useState('');
   const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
@@ -119,11 +132,41 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadedFileName(file.name);
+    setImageUploadError('');
+    setUploadedImageUrl('');
+    setUploadedImageFileId('');
+    setUploadedImageSizeBytes(0);
     try {
-      const compressedUrl = await readOriginalImageDataUrl(file);
-      if (compressedUrl) setUploadedPreviewUrl(compressedUrl);
+      const dataUrl = await readOriginalImageDataUrl(file);
+      if (!dataUrl) return;
+      setUploadedPreviewUrl(dataUrl);
+      const match = /^data:([^;]+);base64,(.+)$/s.exec(dataUrl);
+      if (!match) {
+        setImageUploadError('Only PNG, JPEG or WebP diagnostic image frames can be uploaded.');
+        setUploadedPreviewUrl('');
+        return;
+      }
+      setImageUploadBusy(true);
+      const uploaded = await uploadRadiologyImage({
+        originalName: file.name,
+        mimeType: match[1],
+        base64: match[2]
+      });
+      setImageUploadBusy(false);
+      if (!uploaded.ok || !uploaded.url || !uploaded.id) {
+        setImageUploadError(
+          uploaded.error || 'The diagnostic image could not be uploaded to secure storage.'
+        );
+        setUploadedPreviewUrl('');
+        return;
+      }
+      setUploadedImageUrl(uploaded.url);
+      setUploadedImageFileId(uploaded.id);
+      setUploadedImageSizeBytes(uploaded.sizeBytes || file.size);
     } catch {
-      // ignore read failure
+      setImageUploadBusy(false);
+      setUploadedPreviewUrl('');
+      setImageUploadError('The selected image could not be read or uploaded.');
     }
   };
 
@@ -260,6 +303,16 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
                   Choose Image File
                   <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
                 </label>
+                {imageUploadBusy && (
+                  <div className="text-[11px] font-semibold text-[#2589FF]">
+                    Uploading image to secure storage...
+                  </div>
+                )}
+                {imageUploadError && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-2 text-[11px] font-semibold text-rose-800">
+                    {imageUploadError}
+                  </div>
+                )}
                 {uploadedPreviewUrl && (
                   <div className="pt-2">
                     <img
@@ -267,6 +320,13 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
                       alt="Uploaded scan preview"
                       className="max-h-36 mx-auto rounded-xl border border-slate-200 object-contain"
                     />
+                    {uploadedImageUrl && (
+                      <div className="mt-1 text-[10px] font-semibold text-emerald-700">
+                        Stored securely ({uploadedImageSizeBytes
+                          ? `${(uploadedImageSizeBytes / 1024).toFixed(0)} KB`
+                          : 'upload complete'})
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -312,13 +372,19 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
                   <MonitorPlay className="w-3.5 h-3.5" /> Preview in Viewer
                 </button>
                 <button
+                  disabled={imageUploadBusy}
                   onClick={() => {
                     acquireAndPushToPacs(selectedOrder.id, {
                       operatorName: activeUser.name,
                       kvp,
                       mas,
                       seriesDescription: seriesDesc,
-                      uploadedImageDataUrl: uploadedPreviewUrl || undefined,
+                      uploadedImageUrl:
+                        !imageUploadBusy && uploadedImageUrl ? uploadedImageUrl : undefined,
+                      uploadedImageFileId:
+                        !imageUploadBusy && uploadedImageFileId ? uploadedImageFileId : undefined,
+                      uploadedImageSizeBytes:
+                        !imageUploadBusy && uploadedImageSizeBytes ? uploadedImageSizeBytes : undefined,
                       preliminaryNotes: techNotes || undefined,
                       compressionSyntax: syntax,
                       assignedRadiologistName: assignedRadiologistName || undefined,
@@ -328,8 +394,12 @@ export const RadiographerViews: React.FC<Props> = ({ menu }) => {
                     });
                     setUploadedPreviewUrl('');
                     setUploadedFileName('');
+                    setUploadedImageUrl('');
+                    setUploadedImageFileId('');
+                    setUploadedImageSizeBytes(0);
+                    setImageUploadError('');
                   }}
-                  className="px-5 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl font-bold flex items-center gap-1.5"
+                  className="px-5 py-2 bg-[#2589FF] hover:bg-blue-600 text-white rounded-xl font-bold flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <UploadCloud className="w-4 h-4" /> Complete Acquisition &amp; Assign Radiologist
                 </button>
