@@ -4,8 +4,11 @@ import path from 'node:path';
 const root = process.cwd();
 
 await build({
-  entryPoints: [path.join(root, 'server.ts')],
-  outfile: path.join(root, 'dist-server', 'server.js'),
+  entryPoints: {
+    server: path.join(root, 'server.ts'),
+    'migrate-storage-to-r2': path.join(root, 'scripts', 'migrate-storage-to-r2.ts')
+  },
+  outdir: path.join(root, 'dist-server'),
   bundle: true,
   platform: 'node',
   format: 'esm',
@@ -20,3 +23,4 @@ await build({
 });
 
 console.log('Server bundled to dist-server/server.js');
+console.log('Storage migration bundled to dist-server/migrate-storage-to-r2.js');

@@ -117,11 +117,19 @@ A migration script moves existing legacy records to R2:
 It is **dry-run by default** and verifies SHA-256 checksums before removing any
 legacy copy.
 
-Inside the Railway service shell:
+Inside the Railway service shell (the production image includes the bundled
+migration runner; `tsx` is not installed in production):
+
+```bash
+npm run storage:migrate-r2:built
+# review the summary, then:
+node dist-server/migrate-storage-to-r2.js --confirm
+```
+
+For a local TypeScript checkout you can also use:
 
 ```bash
 npm run storage:migrate-r2
-# review the summary, then:
 npm run storage:migrate-r2 -- --confirm
 ```
 
