@@ -11,15 +11,16 @@ Refusing to start: insecure or incomplete configuration.
 
 is the production fail-closed check working as designed. The Dockerfile sets
 `NODE_ENV=production`, so Railway must be given a real PostgreSQL database,
-strong secrets, Redis, and a malware scanner. The application will not fall
-back to SQLite, PGlite, demo data or a default secret in production.
+strong secrets and Redis. A malware scanner is optional (currently disabled by
+risk acceptance). The application will not fall back to SQLite, PGlite, demo
+data or a default secret in production.
 
 This guide deploys a production-shaped stack:
 
 - the application (this repository, Dockerfile)
 - PostgreSQL
 - Redis (distributed rate limiting)
-- ClamAV (malware scanning for uploads)
+- ClamAV is optional and currently disabled; see `docs/SECURITY_RISK_ACCEPTANCE_CLAMAV.md`
 
 No real patient data should be loaded until the checklist in
 `PRODUCTION_READINESS.md` and `SECURITY_AUDIT.md` has been completed.
@@ -32,11 +33,12 @@ Create one Railway project and add these services:
 
 1. **PostgreSQL** — Railway's PostgreSQL template.
 2. **Redis** — Railway's Redis template.
-3. **ClamAV** — `New → Docker Image`, image `clamav/clamav:stable`, service name `clamav`.
-   - Do **not** enable public networking.
-   - Add a volume at `/var/lib/clamav` so virus definitions survive redeploys.
-4. **Application** — `New → GitHub Repo`, select `epahubb/Focus-Medical-Diagnostics`.
+3. **Application** — `New → GitHub Repo`, select `epahubb/Focus-Medical-Diagnostics`.
    Railway will detect the `Dockerfile`.
+
+Optional ClamAV (only when malware scanning is required): add image
+`clamav/clamav:stable`, service name `clamav`, keep it private, and mount a
+volume at `/var/lib/clamav`. Leave `CLAMAV_REQUIRED=false` to run without it.
 
 The application service needs a volume for private clinical files and backups:
 
@@ -136,10 +138,12 @@ PGSSL_REJECT_UNAUTHORIZED=false
 REDIS_URL=${{Redis.REDIS_URL}}
 RATE_LIMIT_FAIL_MODE=closed
 
-# ClamAV. Use the private Railway domain, never a public port.
-CLAMAV_HOST=${{clamav.RAILWAY_PRIVATE_DOMAIN}}
+# ClamAV is optional. Leave disabled to run without malware scanning; uploads
+# are stored with scanVerdict=unscanned. To re-enable fail-closed scanning, set
+# CLAMAV_HOST=${{clamav.RAILWAY_PRIVATE_DOMAIN}} and CLAMAV_REQUIRED=true.
+CLAMAV_HOST=
 CLAMAV_PORT=3310
-CLAMAV_REQUIRED=true
+CLAMAV_REQUIRED=false
 
 # Secrets from step 3.
 SESSION_SECRET=REPLACE_WITH_48_BYTE_HEX
@@ -261,9 +265,9 @@ The runtime role exists but the startup grant step did not run. Check that
 
 ### `/api/ready` reports malware scanner unavailable
 
-ClamAV is still downloading definitions, is not reachable at
-`CLAMAV_HOST:3310`, or the service is in a different Railway environment.
-Keep it on the private network and check its logs.
+This only fails readiness when `CLAMAV_REQUIRED=true`. Check that the optional
+ClamAV service is running, reachable at `CLAMAV_HOST:3310`, and healthy. In the
+current production deployment ClamAV is disabled by risk acceptance.
 
 ### Uploaded files disappear after a redeploy
 
@@ -282,6 +286,6 @@ in **Radiology Admin → Branding & Appearance** (or update the tenant record).
 - `NODE_ENV=development` or `staging` to bypass the configuration check
 - `ALLOW_EMBEDDED_DB=true` with PGlite on a public Railway service
 - reusing `DATABASE_URL` as `DATABASE_ADMIN_URL`
-- disabling Redis or ClamAV checks
+- disabling Redis checks (ClamAV is optional and controlled by `CLAMAV_REQUIRED`)
 - storing real patient data on an ephemeral Railway filesystem without backups
 - loading demo data into a production database

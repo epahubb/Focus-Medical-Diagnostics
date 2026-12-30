@@ -116,9 +116,9 @@ RLS_TEST_CA='/path/to/ca.pem' npm run test:rls
 
 `REDIS_URL` is required in production. Sensitive scopes fail closed when Redis is unavailable. Use a private Redis/Valkey service with TLS/auth; never expose it publicly. Test with two app instances sharing the same Redis and alternating login/OTP requests until the shared 429 appears.
 
-## 5c. ClamAV
+## 5c. ClamAV (optional)
 
-`CLAMAV_HOST` is required in production; uploads fail closed if scanning is unavailable. Run clamd on a private network, keep definitions updated (freshclam), monitor `/api/ready`, and retain quarantine separately with restricted access. EICAR is the only malware test file that should be used.
+Malware scanning is optional and currently disabled under `docs/SECURITY_RISK_ACCEPTANCE_CLAMAV.md`; uploads are recorded with `scanVerdict=unscanned`. To re-enable scanning, run clamd on a private network, set `CLAMAV_HOST`/`CLAMAV_PORT` and `CLAMAV_REQUIRED=true`, keep definitions updated (freshclam), monitor `/api/ready`, and retain quarantine separately with restricted access. EICAR is the only malware test file that should be used.
 
 ## 5d. SIEM
 

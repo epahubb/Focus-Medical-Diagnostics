@@ -12,7 +12,7 @@ The application is implemented to fail safely when these are absent. None of the
 | HTTPS reverse proxy/load balancer | TLS termination, HSTS, secure cookies | Required |
 | Private encrypted volume for `PRIVATE_STORAGE_DIR` | Patient documents and PACS archive copies | Required |
 | Encrypted backup storage (off-site/cross-region) | RPO/RTO and disaster recovery | Required |
-| ClamAV daemon reachable at `CLAMAV_HOST` | Production uploads fail closed without it | Required for file uploads |
+| ClamAV daemon reachable at `CLAMAV_HOST` | Optional malware scanning; currently disabled by accepted risk (`docs/SECURITY_RISK_ACCEPTANCE_CLAMAV.md`) | Optional / disabled |
 | SIEM/log shipping and alerting | Incident detection and audit retention | Required |
 | Redis or edge WAF (optional) | Distributed rate limiting across instances | Recommended |
 

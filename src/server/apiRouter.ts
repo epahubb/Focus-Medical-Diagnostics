@@ -1418,7 +1418,9 @@ apiRouter.get('/ready', async (_req: Request, res: Response) => {
     if (!db.ok) problems.push('database_unavailable');
     if (config.redis.url && !redis.ok) problems.push('redis_unavailable_fail_closed');
     if (config.isProduction && !config.redis.url) problems.push('redis_not_configured');
-    if (config.isProduction && !clamav.ok) problems.push('malware_scanner_unavailable_fail_closed');
+    if (process.env.CLAMAV_REQUIRED === 'true' && !clamav.ok) {
+      problems.push('malware_scanner_unavailable_fail_closed');
+    }
     const ready = db.ok && problems.length === 0;
     res.status(ready ? 200 : 503).json({
       ready,

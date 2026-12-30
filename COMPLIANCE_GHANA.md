@@ -31,7 +31,7 @@ In a typical deployment:
 | Correction | Patient/staff profile and record update endpoints; amendments leave immutable clinical versions |
 | Retention | Facility-level retention fields; operational retention must be configured per facility |
 | Security in transit | HTTPS required in production; PostgreSQL TLS verification; Orthanc HTTPS expected |
-| File protection | Private storage, signed short-lived URLs, checksums, malware-scanning fail-closed |
+| File protection | Private storage, signed short-lived URLs, checksums, upload validation; ClamAV malware scanning disabled by risk acceptance (30 Dec 2026) |
 | Breach readiness | Structured logs, incident guide, session revocation and key rotation procedures |
 | Vendor controls | Server-side secrets, per-facility integration keys, no provider secrets in responses |
 
@@ -71,7 +71,7 @@ Follow `SECURITY_INCIDENT_RESPONSE.md`. Determine whether the incident is notifi
 - mNotify: facility-owned keys, server-side use, message content minimisation (avoid clinical detail in SMS).
 - Orthanc/PACS support vendors: least-privilege access, NDAs, remote-access logging, time-bound access.
 - Hosting/database: encryption at rest, TLS, private networking, backups, access logging.
-- ClamAV: keep signatures updated; monitor scan failures.
+- ClamAV: optional malware scanning, currently disabled by risk acceptance (`docs/SECURITY_RISK_ACCEPTANCE_CLAMAV.md`). If re-enabled, keep signatures updated and monitor scan failures.
 
 ## 9. Privacy notice content still required
 

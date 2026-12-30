@@ -65,6 +65,7 @@ services:
       retries: 10
       start_period: 180s
     networks: [backend]
+    profiles: ["clamav"]
 
   orthanc:
     image: orthancteam/orthanc:latest
@@ -93,7 +94,9 @@ services:
       DB_RUNTIME_ROLE: teapcare_app
       PGSSL_MODE: require
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      CLAMAV_HOST: clamav:3310
+      CLAMAV_HOST: ${CLAMAV_HOST:-}
+      CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+      CLAMAV_REQUIRED: ${CLAMAV_REQUIRED:-false}
       # Production requires HTTPS. Terminate TLS at a sidecar/proxy and set the
       # externally reachable URL; do not expose Orthanc HTTP directly.
       ORTHANC_URL: ${ORTHANC_PUBLIC_URL:?set https Orthanc URL}
@@ -106,7 +109,6 @@ services:
       db-init: { condition: service_completed_successfully }
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
-      clamav: { condition: service_healthy }
       orthanc: { condition: service_started }
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/ready || exit 1"]

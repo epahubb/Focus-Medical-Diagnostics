@@ -84,7 +84,7 @@ npm start
 
 Set `SERVE_STATIC=true` and the production database/security variables in the deployment environment.
 
-For Railway, follow `docs/RAILWAY.md`. Railway must provide PostgreSQL, Redis and ClamAV; the application intentionally refuses to start in production without them.
+For Railway, follow `docs/RAILWAY.md`. Railway must provide PostgreSQL and Redis; ClamAV malware scanning is optional and currently disabled under the documented risk acceptance (`docs/SECURITY_RISK_ACCEPTANCE_CLAMAV.md`).
 
 ## Branding & appearance
 

@@ -451,8 +451,10 @@ export function configurationProblems(cfg: AppConfig = config): string[] {
   if (cfg.redis.failMode !== 'closed') {
     problems.push('RATE_LIMIT_FAIL_MODE must be closed for authentication/payment endpoints in production.');
   }
-  if (!process.env.CLAMAV_HOST?.trim()) {
-    problems.push('CLAMAV_HOST is required in production; uploaded files fail closed without malware scanning.');
+  if (process.env.CLAMAV_REQUIRED === 'true' && !process.env.CLAMAV_HOST?.trim()) {
+    problems.push(
+      'CLAMAV_HOST is required when CLAMAV_REQUIRED=true; uploaded files fail closed without malware scanning.'
+    );
   }
   if (!cfg.database.adminUrl || cfg.database.adminUrl === cfg.database.url) {
     problems.push(

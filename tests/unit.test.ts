@@ -815,6 +815,11 @@ test('configuration refuses placeholder secrets in production', async () => {
   });
   assert.ok(problems.some((p) => p.includes('SESSION_SECRET')));
   assert.ok(problems.some((p) => p.includes('REPORT_SIGNING_KEY')));
+  assert.equal(
+    problems.some((p) => p.includes('CLAMAV_HOST')),
+    false,
+    'ClamAV must remain optional unless CLAMAV_REQUIRED=true'
+  );
 });
 
 test('facility geolocation validates coordinates and orders facilities by distance', async () => {

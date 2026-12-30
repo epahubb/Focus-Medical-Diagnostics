@@ -129,7 +129,13 @@ function clamdCommand(command: string, payload?: Buffer, timeoutMs = 15_000): Pr
 }
 
 export async function clamavHealth(): Promise<{ configured: boolean; ok: boolean; detail?: string }> {
-  if (!clamavTarget()) return { configured: false, ok: false, detail: 'clamav_not_configured' };
+  if (!clamavTarget()) {
+    return {
+      configured: false,
+      ok: false,
+      detail: process.env.CLAMAV_REQUIRED === 'true' ? 'clamav_not_configured' : 'clamav_disabled'
+    };
+  }
   try {
     const response = await clamdCommand('PING', undefined, 3000);
     return { configured: true, ok: /PONG/i.test(response), detail: response.slice(0, 80) };
@@ -157,10 +163,7 @@ export async function scanBuffer(data: Buffer): Promise<{ verdict: 'clean' | 'un
   if (!clamavTarget()) {
     return {
       verdict: 'unscanned',
-      detail:
-        config.isProduction || config.env === 'staging' || process.env.CLAMAV_REQUIRED === 'true'
-          ? 'clamav_not_configured'
-          : 'not_configured'
+      detail: process.env.CLAMAV_REQUIRED === 'true' ? 'clamav_not_configured' : 'clamav_disabled'
     };
   }
 
@@ -207,8 +210,7 @@ export async function storeFile(input: StoredFileInput): Promise<StoredFileRecor
       `The uploaded file failed malware scanning and was quarantined (${quarantineId}). It has not been stored or released.`
     );
   }
-  const failClosed =
-    config.isProduction || config.env === 'staging' || process.env.CLAMAV_REQUIRED === 'true';
+  const failClosed = process.env.CLAMAV_REQUIRED === 'true';
   if (failClosed && scan.verdict !== 'clean') {
     throw new Error(
       `Uploads are temporarily unavailable because malware scanning could not be completed (${scan.detail || 'scanner_unavailable'}). The file was not stored.`
