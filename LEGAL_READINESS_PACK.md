@@ -16,7 +16,7 @@ Primary references for counsel to verify (current versions, amendments and guida
 | Paystack | Payment subprocessor | Payment processing, fraud controls, transaction records |
 | mNotify / SMS provider | Communications subprocessor | SMS delivery, sender ID, message retention |
 | Orthanc/PACS vendor/support | Imaging subprocessor | Image storage, retrieval, backup, remote support |
-| ClamAV | Security component (self-hosted) | Malware scanning; no patient data sent externally |
+| ClamAV | Optional security component (self-hosted); currently disabled by risk acceptance | Malware scanning; no patient data sent externally |
 
 Roles must be fixed in the facility agreement. A facility may require a data-processing agreement before go-live.
 
@@ -182,7 +182,7 @@ Full operational detail: `SECURITY_INCIDENT_RESPONSE.md`.
 | mNotify/SMS provider | SMS | Phone, minimum message | Ghana | Sender ID, DPA | [date] |
 | [Hosting/object storage] | App/storage/backups | All data | [region] | Encryption, access control | [date] |
 | [Orthanc support vendor] | PACS support | Imaging | [location] | NDA, time-bound access, audit | [date] |
-| ClamAV | Malware scanning | File bytes (self-hosted) | Facility/cloud | No external transfer | [date] |
+| ClamAV | Optional malware scanning (currently disabled by risk acceptance) | File bytes (self-hosted if enabled) | Facility/cloud | No external transfer | [date] |
 
 Update before enabling a new provider; do not claim completeness until contracts are signed.
 

@@ -20,7 +20,7 @@ This guide covers a controlled production deployment of the current codebase. It
 - `pg_dump` and `pg_restore` from the PostgreSQL client tools (for backups)
 - HTTPS reverse proxy/load balancer
 - Orthanc PACS node (optional but required for imaging storage)
-- ClamAV daemon (required for file uploads in production)
+- ClamAV daemon (optional malware scanning; currently disabled by risk acceptance in production)
 - Paystack account and facility keys (if online payments are enabled)
 - mNotify account (if SMS notifications/password resets are required)
 
@@ -290,7 +290,7 @@ Configure Orthanc's own backup/replication and use `POST /api/pacs/hybrid-node/b
 
 - `PRIVATE_STORAGE_DIR` must be a private, encrypted volume not served by the web server.
 - Downloads require an authenticated session or a short-lived signed URL (`SIGNED_URL_TTL_SECONDS`).
-- `CLAMAV_HOST` must be reachable in production; uploads fail closed otherwise.
+- `CLAMAV_REQUIRED=true` requires `CLAMAV_HOST` to be reachable; the current production deployment disables scanning (`CLAMAV_REQUIRED=false`) under `docs/SECURITY_RISK_ACCEPTANCE_CLAMAV.md`.
 - Back up the storage directory together with the database; the database stores metadata/checksums, not file bytes.
 
 ## 12. Rollback
@@ -322,7 +322,7 @@ Configure Orthanc's own backup/replication and use `POST /api/pacs/hybrid-node/b
 - [ ] DICOM viewer renders a real study with pixel spacing and no calibration warning
 - [ ] Multi-frame study scrolls frames and shows the correct frame counter
 - [ ] Clinical acceptance pack signed on the target workstation before diagnostic use
-- [ ] ClamAV reachable, clean upload succeeds, EICAR is rejected/quarantined, scanner-down upload is refused
+- [ ] Only if scanning is re-enabled: ClamAV reachable, clean upload succeeds, EICAR is rejected/quarantined, scanner-down upload is refused
 - [ ] RLS tests pass against the production role; cross-tenant API tests pass
 - [ ] Distributed rate limit shared across two instances
 - [ ] SIEM destination received a real redacted event
@@ -335,7 +335,7 @@ Do not go live for clinical use until:
 - The diagnostic viewer is clinically accepted on the target workstation using `docs/CLINICAL_ACCEPTANCE_PACK.md` (real pixel rendering is implemented; clinical sign-off is not).
 - Orthanc, registered modality AE titles and the facility network are accepted, including C-STORE and retrieval from the facility’s own equipment.
 - Paystack live verification/webhooks are tested with real sandbox keys and a public HTTPS webhook.
-- ClamAV definitions, quarantine retention and monitoring are operational.
+- ClamAV definitions, quarantine retention and monitoring are operational only when malware scanning is enabled (currently disabled by risk acceptance).
 - A managed PostgreSQL provider is validated for TLS, PITR, failover and production-size restore.
 - A production SIEM destination, retention and alert routing are operational.
 - Legal/data-protection review is complete and signed.

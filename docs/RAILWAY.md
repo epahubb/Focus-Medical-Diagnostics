@@ -207,7 +207,7 @@ SIEM_ENABLED=false
 1. Generate a public domain for the Application service.
 2. Set `APP_URL` to that `https://` domain (or use the
    `${{RAILWAY_PUBLIC_DOMAIN}}` reference above).
-3. Deploy. ClamAV may take several minutes to download its first definitions.
+3. Deploy. If optional ClamAV scanning is enabled, it may take several minutes to download its first definitions.
 4. Check the health endpoints:
 
 ```text
@@ -216,7 +216,7 @@ https://YOUR-DOMAIN/api/ready
 ```
 
 `/api/health` checks the process and database. `/api/ready` also checks Redis
-and ClamAV. In production, uploads fail closed while ClamAV is unavailable.
+The application refuses to start without PostgreSQL and Redis. Malware scanning is optional; ClamAV is currently disabled by risk acceptance, so uploads are stored with `scanVerdict=unscanned`. If `CLAMAV_REQUIRED=true` and ClamAV is unavailable, uploads fail closed.
 
 5. Sign in with `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD`, or use the
    first-time setup panel if no administrator password was supplied.

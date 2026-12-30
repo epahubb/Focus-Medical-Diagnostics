@@ -302,7 +302,7 @@ These are **not** claimed as resolved:
 3. **Live Paystack verification/webhooks not tested.** Requires Paystack account, facility keys, a public HTTPS webhook URL and test transactions. No provider credentials were available.
 4. **Password reset delivery** requires an SMS (mNotify) or email provider. The backend issues a 30-minute signed token and sends via mNotify when configured; otherwise delivery is unavailable and only a generic response is returned.
 5. **MFA enrolment UI** is implemented in the session controls; usability should be reviewed with facility administrators during onboarding.
-6. **Malware scanning** requires ClamAV. Production uploads fail closed until `CLAMAV_HOST` is reachable. DICOM objects are validated structurally but not virus-scanned.
+6. **Malware scanning** is optional; it is currently disabled in production under `docs/SECURITY_RISK_ACCEPTANCE_CLAMAV.md`. If re-enabled, uploads fail closed when ClamAV is unavailable. DICOM objects are validated structurally but not virus-scanned.
 7. **Row-Level Security (RLS)** is not enabled. Tenant isolation is enforced in application code and tests. RLS would require a per-request database role/session-variable design and a full query audit.
 8. **Distributed rate limiting** is in-memory per process; multi-instance deployments should use Redis or an edge WAF. Account lockout is persisted in PostgreSQL and is shared.
 9. **No SIEM/central log pipeline.** Structured JSON logs are emitted but shipping/monitoring/alerting must be configured by operations.

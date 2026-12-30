@@ -65,7 +65,7 @@ Legend: **[x]** verified in this repository, **[ ]** requires deployment/infrast
 - [x] Upload auditing and deletion auditing
 - [x] Consent records, withdrawal, export
 - [x] Duplicate patient detection
-- [~] Malware scanning (ClamAV required; production uploads fail closed without it)
+- [~] Malware scanning disabled by accepted risk (`docs/SECURITY_RISK_ACCEPTANCE_CLAMAV.md`); file validation, private storage and checksums remain active
 - [ ] Encrypted-at-rest storage volume (infrastructure)
 - [ ] Retention automation and legal-hold workflow
 
