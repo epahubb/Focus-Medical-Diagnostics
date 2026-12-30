@@ -3665,6 +3665,70 @@ test('39 procedure report templates are admin-managed and validated', async () =
   const stored = bootstrap.body.moduleState.rad_report_templates;
   assert.ok(stored && Array.isArray(stored.templates));
   assert.ok(stored.templates.some((item: any) => item.id === 'rtpl-test-default'));
+
+  const usersResponse = await admin.get('/api/users');
+  const physician = usersResponse.body.users.find((user: any) => user.role === 'physician');
+  assert.ok(physician, 'expected a physician for targeted template tests');
+
+  const targeted = await admin.put('/api/radiology/report-templates', {
+    templates: [
+      ...saved.body.state.templates,
+      {
+        id: 'rtpl-test-physician-style',
+        procedureId,
+        procedureName: 'Test Chest X-Ray',
+        modality: 'X-Ray',
+        name: 'Physician A Chest Style',
+        status: 'active',
+        audience: 'specific',
+        physicianIds: [physician.id],
+        isDefault: true,
+        sections: [{ key: 'findings', heading: 'Findings', content: 'Physician A style.' }]
+      }
+    ]
+  });
+  assert.equal(targeted.status, 200, JSON.stringify(targeted.body));
+  const physicianStyle = targeted.body.state.templates.find(
+    (item: any) => item.id === 'rtpl-test-physician-style'
+  );
+  assert.equal(physicianStyle.audience, 'specific');
+  assert.deepEqual(physicianStyle.physicianIds, [physician.id]);
+  assert.equal(physicianStyle.isDefault, true, 'a specific default coexists with the global default');
+
+  const conflict = await admin.put('/api/radiology/report-templates', {
+    templates: [
+      ...targeted.body.state.templates,
+      {
+        id: 'rtpl-test-global-conflict',
+        procedureId,
+        name: 'Second Global Default',
+        status: 'active',
+        audience: 'all',
+        isDefault: true,
+        sections: []
+      }
+    ]
+  });
+  assert.equal(conflict.status, 400, JSON.stringify(conflict.body));
+  assert.equal(conflict.body.code, 'duplicate_default');
+
+  const missingPhysician = await admin.put('/api/radiology/report-templates', {
+    templates: [
+      ...saved.body.state.templates,
+      {
+        id: 'rtpl-test-missing-physician',
+        procedureId,
+        name: 'Unassigned Specific Template',
+        status: 'active',
+        audience: 'specific',
+        physicianIds: [],
+        isDefault: false,
+        sections: []
+      }
+    ]
+  });
+  assert.equal(missingPhysician.status, 400, JSON.stringify(missingPhysician.body));
+  assert.equal(missingPhysician.body.code, 'physician_required');
 });
 
 test('40 facility admins can edit referring physician requests with audit history', async () => {

@@ -572,6 +572,10 @@ export interface RadiologyReportTemplate {
   name: string;
   description?: string;
   status: 'active' | 'inactive';
+  /** Who may see and use this template. Missing legacy values normalize to 'all'. */
+  audience: 'all' | 'specific';
+  /** Reporting clinician user IDs when audience is 'specific'. */
+  physicianIds: string[];
   isDefault: boolean;
   sections: RadiologyReportTemplateSection[];
   version: number;

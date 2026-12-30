@@ -1883,4 +1883,102 @@ test('procedure report templates sanitize defaults, headings and content', async
   assert.equal(legacy.impression, 'Impression');
 });
 
+test('procedure report templates target all or selected physicians with specific defaults overriding', async () => {
+  const {
+    findReportTemplateDefaultConflict,
+    getActiveTemplatesForProcedure,
+    reportTemplateAudienceOverlap,
+    resolveDefaultReportTemplate,
+    sanitizeRadiologyReportTemplatesState
+  } = await import('../src/utils/radiologyReportTemplates.ts');
+
+  const state = sanitizeRadiologyReportTemplatesState({
+    templates: [
+      {
+        id: 'tpl-global',
+        procedureId: 'exam-us-pelvis',
+        name: 'Facility Pelvic US',
+        status: 'active',
+        isDefault: true,
+        sections: []
+      },
+      {
+        id: 'tpl-a',
+        procedureId: 'exam-us-pelvis',
+        name: 'Dr A Pelvic US',
+        status: 'active',
+        audience: 'specific',
+        physicianIds: ['usr-a', 'usr-a', ' usr-a '],
+        isDefault: true,
+        sections: []
+      },
+      {
+        id: 'tpl-b',
+        procedureId: 'exam-us-pelvis',
+        name: 'Dr B Pelvic US',
+        status: 'active',
+        audience: 'specific',
+        physicianIds: ['usr-b'],
+        isDefault: false,
+        sections: []
+      }
+    ]
+  });
+  const globalTemplate = state.templates.find((item) => item.id === 'tpl-global')!;
+  const aTemplate = state.templates.find((item) => item.id === 'tpl-a')!;
+  assert.equal(globalTemplate.audience, 'all', 'legacy templates remain visible to all clinicians');
+  assert.deepEqual(globalTemplate.physicianIds, []);
+  assert.equal(aTemplate.audience, 'specific');
+  assert.deepEqual(aTemplate.physicianIds, ['usr-a']);
+  assert.equal(findReportTemplateDefaultConflict(state.templates), null);
+  assert.equal(reportTemplateAudienceOverlap(globalTemplate, aTemplate), false);
+
+  const order = { examId: 'exam-us-pelvis' } as RadiologyOrder;
+  assert.equal(resolveDefaultReportTemplate(order, state, 'usr-a')?.id, 'tpl-a');
+  assert.equal(resolveDefaultReportTemplate(order, state, 'usr-b')?.id, 'tpl-global');
+  assert.equal(resolveDefaultReportTemplate(order, state, 'usr-c')?.id, 'tpl-global');
+  assert.equal(resolveDefaultReportTemplate(order, state)?.id, 'tpl-global');
+
+  const forA = getActiveTemplatesForProcedure(state, 'exam-us-pelvis', 'usr-a').map((item) => item.id);
+  assert.deepEqual(forA.sort(), ['tpl-a', 'tpl-global']);
+  const forB = getActiveTemplatesForProcedure(state, 'exam-us-pelvis', 'usr-b').map((item) => item.id);
+  assert.deepEqual(forB.sort(), ['tpl-b', 'tpl-global']);
+
+  const sharedConflict = sanitizeRadiologyReportTemplatesState({
+    templates: [
+      {
+        id: 'tpl-one',
+        procedureId: 'exam-shared',
+        name: 'One',
+        status: 'active',
+        audience: 'specific',
+        physicianIds: ['usr-a'],
+        isDefault: true,
+        sections: []
+      },
+      {
+        id: 'tpl-two',
+        procedureId: 'exam-shared',
+        name: 'Two',
+        status: 'active',
+        audience: 'specific',
+        physicianIds: ['usr-a', 'usr-b'],
+        isDefault: true,
+        sections: []
+      }
+    ]
+  });
+  const conflict = findReportTemplateDefaultConflict(sharedConflict.templates);
+  assert.ok(conflict);
+  assert.equal(conflict.procedureId, 'exam-shared');
+
+  const globalConflict = sanitizeRadiologyReportTemplatesState({
+    templates: [
+      { id: 'g1', procedureId: 'exam-g', name: 'G1', status: 'active', isDefault: true, sections: [] },
+      { id: 'g2', procedureId: 'exam-g', name: 'G2', status: 'active', isDefault: true, sections: [] }
+    ]
+  });
+  assert.ok(findReportTemplateDefaultConflict(globalConflict.templates));
+});
+
 

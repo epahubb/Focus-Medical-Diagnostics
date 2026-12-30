@@ -229,6 +229,7 @@ import { isProtectedFromImpersonation } from '../utils/impersonation.ts';
 import { resolveGhIpsBankCode } from '../utils/ghanaBankCodes.ts';
 import { extractHubtelErrorMessage, resolveAmbiguousHubtelPayout } from '../utils/hubtelResponse.ts';
 import {
+  findReportTemplateDefaultConflict,
   parseRadiologyReportTemplatesState,
   sanitizeRadiologyReportTemplatesState
 } from '../utils/radiologyReportTemplates.ts';
@@ -7697,18 +7698,24 @@ apiRouter.put('/radiology/report-templates', async (req: Request, res: Response)
       { templates: rawTemplates },
       { existing, actor: authz.user.name, updatedAt: new Date().toISOString() }
     );
-    const defaultCounts = new Map<string, number>();
-    for (const template of state.templates) {
-      if (template.isDefault) {
-        defaultCounts.set(template.procedureId, (defaultCounts.get(template.procedureId) || 0) + 1);
-      }
-    }
-    const duplicateDefault = Array.from(defaultCounts.entries()).find(([, count]) => count > 1);
-    if (duplicateDefault) {
+    const missingPhysicians = state.templates.find(
+      (template) => template.audience === 'specific' && template.physicianIds.length === 0
+    );
+    if (missingPhysicians) {
       sendError(
         res,
         400,
-        'Only one active default template is allowed per procedure.',
+        `Select at least one reporting clinician for template "${missingPhysicians.name}".`,
+        'physician_required'
+      );
+      return;
+    }
+    const defaultConflict = findReportTemplateDefaultConflict(state.templates);
+    if (defaultConflict) {
+      sendError(
+        res,
+        400,
+        'Default templates cannot target the same clinician twice for the same procedure. Keep one global default and/or one default per clinician.',
         'duplicate_default'
       );
       return;
@@ -7729,7 +7736,12 @@ apiRouter.put('/radiology/report-templates', async (req: Request, res: Response)
       });
     const defaultProcedureIds = state.templates
       .filter((template) => template.isDefault)
-      .map((template) => template.procedureName || template.procedureId);
+      .map(
+        (template) =>
+          `${template.procedureName || template.procedureId}${
+            template.audience === 'specific' ? ` [${template.physicianIds.length} clinician(s)]` : ' [all]'
+          }`
+      );
     await db.insert(auditLogs).values({
       id: `log-report-templates-${crypto.randomUUID()}`,
       tenantId: authz.user.tenantId,

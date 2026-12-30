@@ -47,6 +47,9 @@ const MAX_NAME = 160;
 const MAX_DESCRIPTION = 500;
 const MAX_CONTENT = 20_000;
 const MAX_ID = 120;
+const MAX_PHYSICIANS = 200;
+
+export const REPORTING_CLINICIAN_ROLES = ['radiologist', 'cardiologist', 'sonographer'] as const;
 
 const MODALITIES = new Set([
   'X-Ray',
@@ -77,6 +80,20 @@ function cleanText(value: unknown, max: number): string {
 function cleanRichText(value: unknown): string {
   if (typeof value !== 'string') return '';
   return sanitizeRichText(value.replace(/\r\n?/g, '\n')).trim().slice(0, MAX_CONTENT);
+}
+
+function sanitizePhysicianIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const value of raw) {
+    const id = cleanText(value, MAX_ID);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+    if (ids.length >= MAX_PHYSICIANS) break;
+  }
+  return ids;
 }
 
 function makeTemplateId(): string {
@@ -142,11 +159,18 @@ export function sanitizeRadiologyReportTemplate(
   const id = requestedId || existing?.id || makeTemplateId();
   const modalityRaw = cleanText(record.modality, 40);
   const sections = sanitizeReportTemplateSections(record.sections);
+  const audience: RadiologyReportTemplate['audience'] =
+    record.audience === 'specific' ? 'specific' : 'all';
+  const physicianIds =
+    audience === 'specific' ? sanitizePhysicianIds(record.physicianIds) : [];
+  const description = cleanText(record.description, MAX_DESCRIPTION);
   const contentSnapshot = JSON.stringify({
     procedureId,
     name,
-    description: cleanText(record.description, MAX_DESCRIPTION),
+    description,
     status,
+    audience,
+    physicianIds,
     sections
   });
   const previousSnapshot = existing
@@ -155,6 +179,8 @@ export function sanitizeRadiologyReportTemplate(
         name: existing.name,
         description: existing.description || '',
         status: existing.status,
+        audience: existing.audience || 'all',
+        physicianIds: existing.audience === 'specific' ? existing.physicianIds || [] : [],
         sections: existing.sections
       })
     : '';
@@ -167,9 +193,14 @@ export function sanitizeRadiologyReportTemplate(
     procedureName: cleanText(record.procedureName, 160) || existing?.procedureName || undefined,
     modality: modalityRaw && MODALITIES.has(modalityRaw) ? (modalityRaw as RadiologyReportTemplate['modality']) : (cleanText(record.modality, 40) as RadiologyReportTemplate['modality']) || existing?.modality,
     name,
-    description: cleanText(record.description, MAX_DESCRIPTION) || undefined,
+    description: description || undefined,
     status,
-    isDefault: status === 'active' && record.isDefault === true,
+    audience,
+    physicianIds,
+    isDefault:
+      status === 'active' &&
+      record.isDefault === true &&
+      (audience === 'all' || physicianIds.length > 0),
     sections,
     version,
     createdAt: existing?.createdAt || cleanText(record.createdAt, 40) || now,
@@ -202,7 +233,6 @@ export function sanitizeRadiologyReportTemplatesState(
   const rawList = Array.isArray(record.templates) ? record.templates : [];
   const existingById = new Map((options?.existing?.templates || []).map((item) => [item.id, item]));
   const seenIds = new Set<string>();
-  const defaultProcedureIds = new Set<string>();
   const templates: RadiologyReportTemplate[] = [];
   for (const item of rawList.slice(0, MAX_TEMPLATES)) {
     const rawRecord = item && typeof item === 'object' ? (item as Record<string, unknown>) : null;
@@ -213,13 +243,6 @@ export function sanitizeRadiologyReportTemplatesState(
     if (!sanitized) continue;
     if (seenIds.has(sanitized.id)) sanitized.id = makeTemplateId();
     seenIds.add(sanitized.id);
-    if (sanitized.isDefault) {
-      if (defaultProcedureIds.has(sanitized.procedureId)) {
-        sanitized.isDefault = false;
-      } else {
-        defaultProcedureIds.add(sanitized.procedureId);
-      }
-    }
     templates.push(sanitized);
   }
   const now = options?.updatedAt || new Date().toISOString();
@@ -247,37 +270,119 @@ export function parseRadiologyReportTemplatesState(raw: unknown): RadiologyRepor
   };
 }
 
+export function reportTemplateAppliesToPhysician(
+  template: Pick<RadiologyReportTemplate, 'status' | 'audience' | 'physicianIds'>,
+  physicianUserId?: string | null
+): boolean {
+  if (template.status !== 'active') return false;
+  if (template.audience !== 'specific') return true;
+  if (!physicianUserId) return false;
+  return (template.physicianIds || []).includes(physicianUserId);
+}
+
+/**
+ * Two default templates conflict when they target the same procedure and
+ * overlap in audience. A global default (all clinicians) and a physician-
+ * specific default may coexist because the specific default takes precedence.
+ */
+export function reportTemplateAudienceOverlap(
+  a: Pick<RadiologyReportTemplate, 'procedureId' | 'audience' | 'physicianIds'>,
+  b: Pick<RadiologyReportTemplate, 'procedureId' | 'audience' | 'physicianIds'>
+): boolean {
+  if (a.procedureId !== b.procedureId) return false;
+  const aAudience = a.audience || 'all';
+  const bAudience = b.audience || 'all';
+  if (aAudience === 'all' && bAudience === 'all') return true;
+  if (aAudience === 'specific' && bAudience === 'specific') {
+    const other = new Set(b.physicianIds || []);
+    return (a.physicianIds || []).some((id) => other.has(id));
+  }
+  return false;
+}
+
+export function findReportTemplateDefaultConflict(
+  templates: RadiologyReportTemplate[]
+): { procedureId: string; templateIds: string[] } | null {
+  const activeDefaults = templates.filter(
+    (template) => template.status === 'active' && template.isDefault
+  );
+  for (let i = 0; i < activeDefaults.length; i += 1) {
+    for (let j = i + 1; j < activeDefaults.length; j += 1) {
+      const first = activeDefaults[i];
+      const second = activeDefaults[j];
+      if (reportTemplateAudienceOverlap(first, second)) {
+        return { procedureId: first.procedureId, templateIds: [first.id, second.id] };
+      }
+    }
+  }
+  return null;
+}
+
 export function findDefaultReportTemplate(
   templates: RadiologyReportTemplate[],
-  procedureId: string | undefined | null
+  procedureId: string | undefined | null,
+  physicianUserId?: string | null
 ): RadiologyReportTemplate | null {
   if (!procedureId) return null;
-  return (
-    templates.find(
-      (template) =>
-        template.procedureId === procedureId &&
-        template.status === 'active' &&
-        template.isDefault
-    ) || null
+  const applicableDefaults = templates.filter(
+    (template) =>
+      template.procedureId === procedureId &&
+      template.status === 'active' &&
+      template.isDefault &&
+      reportTemplateAppliesToPhysician(template, physicianUserId)
   );
+  if (physicianUserId) {
+    const physicianDefault = applicableDefaults.find(
+      (template) =>
+        template.audience === 'specific' &&
+        (template.physicianIds || []).includes(physicianUserId)
+    );
+    if (physicianDefault) return physicianDefault;
+  }
+  return applicableDefaults.find((template) => template.audience !== 'specific') || null;
 }
 
 export function resolveDefaultReportTemplate(
   order: Pick<RadiologyOrder, 'examId'> | null | undefined,
-  state: Pick<RadiologyReportTemplatesState, 'templates'> | null | undefined
+  state: Pick<RadiologyReportTemplatesState, 'templates'> | null | undefined,
+  physicianUserId?: string | null
 ): RadiologyReportTemplate | null {
   if (!order || !state) return null;
-  return findDefaultReportTemplate(state.templates || [], order.examId);
+  return findDefaultReportTemplate(state.templates || [], order.examId, physicianUserId);
 }
 
 export function getActiveTemplatesForProcedure(
   state: Pick<RadiologyReportTemplatesState, 'templates'> | null | undefined,
-  procedureId: string | undefined | null
+  procedureId: string | undefined | null,
+  physicianUserId?: string | null
 ): RadiologyReportTemplate[] {
   if (!procedureId || !state) return [];
   return (state.templates || [])
-    .filter((template) => template.procedureId === procedureId && template.status === 'active')
-    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name));
+    .filter(
+      (template) =>
+        template.procedureId === procedureId &&
+        reportTemplateAppliesToPhysician(template, physicianUserId)
+    )
+    .sort((a, b) => {
+      const aSpecific = Boolean(
+        physicianUserId &&
+          a.audience === 'specific' &&
+          (a.physicianIds || []).includes(physicianUserId)
+      );
+      const bSpecific = Boolean(
+        physicianUserId &&
+          b.audience === 'specific' &&
+          (b.physicianIds || []).includes(physicianUserId)
+      );
+      const aDefaultForUser = a.isDefault && (a.audience !== 'specific' || aSpecific);
+      const bDefaultForUser = b.isDefault && (b.audience !== 'specific' || bSpecific);
+      return (
+        Number(bSpecific && bDefaultForUser) - Number(aSpecific && aDefaultForUser) ||
+        Number(b.isDefault) - Number(a.isDefault) ||
+        Number(b.audience === 'specific') - Number(a.audience === 'specific') ||
+        a.name.localeCompare(b.name)
+      );
+    });
 }
 
 export function getTemplateSectionMap(

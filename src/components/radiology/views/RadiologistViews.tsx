@@ -279,7 +279,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
     const isAssigned = isStudyAssignedToClinician(selectedOrder, activeUser);
     const defaultTemplate =
       isAssigned && selectedOrder.status !== 'verified'
-        ? resolveDefaultReportTemplate(selectedOrder, radiologyReportTemplates)
+        ? resolveDefaultReportTemplate(selectedOrder, radiologyReportTemplates, activeUser.id)
         : null;
     if (!defaultTemplate) {
       const noneKey = `none:${selectedOrder.id}`;
@@ -416,7 +416,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
           (selectedOrder.reportVersions && selectedOrder.reportVersions.length > 0))
     );
     const activeTemplatesForOrder = selectedOrder
-      ? getActiveTemplatesForProcedure(radiologyReportTemplates, selectedOrder.examId)
+      ? getActiveTemplatesForProcedure(radiologyReportTemplates, selectedOrder.examId, activeUser.id)
       : [];
     const headings = resolveReportHeadings(sectionHeadings, activeTemplate);
     const templateMeta = {
@@ -726,7 +726,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                   <span className="text-xs font-bold text-slate-800">Templates:</span>
                   {activeTemplatesForOrder.length === 0 ? (
                     <span className="text-[10px] font-medium text-slate-400">
-                      No active approved templates for this procedure.
+                      No active approved templates are assigned to you for this procedure.
                     </span>
                   ) : (
                     activeTemplatesForOrder.map((tpl) => (

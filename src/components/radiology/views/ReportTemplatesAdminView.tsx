@@ -11,7 +11,8 @@ import {
   Save,
   Search,
   Star,
-  Trash2
+  Trash2,
+  Users
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
@@ -19,8 +20,10 @@ import { roleHasPermission } from '../../../config/rbacCatalog';
 import { LeftDrawer } from '../../common/LeftDrawer';
 import { RichTextEditor } from '../../common/RichTextEditor';
 import {
+  REPORTING_CLINICIAN_ROLES,
   REPORT_TEMPLATE_DEFAULT_HEADINGS,
   REPORT_TEMPLATE_SECTION_KEYS,
+  reportTemplateAudienceOverlap,
   sanitizeReportTemplateSections
 } from '../../../utils/radiologyReportTemplates';
 import type {
@@ -48,6 +51,8 @@ function emptyTemplate(procedure?: { id: string; code: string; name: string; mod
     name: '',
     description: '',
     status: 'active',
+    audience: 'all',
+    physicianIds: [],
     isDefault: false,
     sections: sanitizeReportTemplateSections([]),
     version: 1,
@@ -62,6 +67,7 @@ export const ReportTemplatesAdminView: React.FC = () => {
     currentTenant,
     authenticatedUser,
     currentUser,
+    availableUsers,
     radiologyReportTemplates,
     saveRadiologyReportTemplates,
     refreshBootstrap
@@ -77,9 +83,43 @@ export const ReportTemplatesAdminView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<RadiologyReportTemplate | null>(null);
   const [isNew, setIsNew] = useState(false);
+  const [clinicianSearch, setClinicianSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  const reportingClinicians = useMemo(
+    () =>
+      availableUsers
+        .filter(
+          (user) =>
+            user.tenantId === currentTenant.id &&
+            user.status !== 'deleted' &&
+            user.status !== 'suspended' &&
+            (REPORTING_CLINICIAN_ROLES as readonly string[]).includes(user.role)
+        )
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [availableUsers, currentTenant.id]
+  );
+  const clinicianById = useMemo(
+    () => new Map(availableUsers.map((user) => [user.id, user])),
+    [availableUsers]
+  );
+  const clinicianLabel = (userId: string) => {
+    const user = clinicianById.get(userId);
+    if (!user) return userId;
+    return `${user.name}${user.publicId ? ` (ID ${user.publicId})` : ''}`;
+  };
+  const filteredClinicians = useMemo(() => {
+    const term = clinicianSearch.trim().toLowerCase();
+    if (!term) return reportingClinicians;
+    return reportingClinicians.filter((user) =>
+      [user.name, user.publicId || '', user.designation || '', user.email || '', user.role]
+        .join(' ')
+        .toLowerCase()
+        .includes(term)
+    );
+  }, [reportingClinicians, clinicianSearch]);
 
   useEffect(() => {
     setDraft(radiologyReportTemplates.templates);
@@ -115,6 +155,16 @@ export const ReportTemplatesAdminView: React.FC = () => {
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [examCatalogue, draft]);
 
+  const templateAudienceLabel = (template: RadiologyReportTemplate) => {
+    if (template.audience !== 'specific') return 'All reporting clinicians';
+    const ids = template.physicianIds || [];
+    if (ids.length === 0) return 'Specific clinicians (none selected)';
+    const labels = ids.map((id) => clinicianLabel(id));
+    return labels.length <= 2
+      ? `Specific: ${labels.join(', ')}`
+      : `Specific: ${labels.slice(0, 2).join(', ')} +${labels.length - 2} more`;
+  };
+
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     if (!term) return draft;
@@ -127,13 +177,16 @@ export const ReportTemplatesAdminView: React.FC = () => {
         template.procedureId,
         template.modality || '',
         template.status,
-        template.isDefault ? 'default' : ''
+        template.isDefault ? 'default' : '',
+        template.audience === 'specific' ? 'specific' : 'all clinicians',
+        ...(template.physicianIds || []).map((id) => clinicianLabel(id))
       ]
         .join(' ')
         .toLowerCase()
         .includes(term)
     );
-  }, [draft, search]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, search, clinicianById]);
 
   const procedureGroups = useMemo(() => {
     const map = new Map<
@@ -168,6 +221,7 @@ export const ReportTemplatesAdminView: React.FC = () => {
     const first = procedureOptions[0];
     setEditing(emptyTemplate(first));
     setIsNew(true);
+    setClinicianSearch('');
     setError('');
     setSuccess('');
   };
@@ -175,11 +229,25 @@ export const ReportTemplatesAdminView: React.FC = () => {
   const openEdit = (template: RadiologyReportTemplate) => {
     setEditing({
       ...template,
+      audience: template.audience === 'specific' ? 'specific' : 'all',
+      physicianIds: template.audience === 'specific' ? [...(template.physicianIds || [])] : [],
       sections: sanitizeReportTemplateSections(template.sections)
     });
     setIsNew(false);
+    setClinicianSearch('');
     setError('');
     setSuccess('');
+  };
+
+  const toggleEditingPhysician = (userId: string) => {
+    setEditing((prev) => {
+      if (!prev) return prev;
+      const ids = prev.physicianIds || [];
+      return {
+        ...prev,
+        physicianIds: ids.includes(userId) ? ids.filter((id) => id !== userId) : [...ids, userId]
+      };
+    });
   };
 
   const updateEditingSection = (key: ReportTemplateSectionKey, patch: Partial<RadiologyReportTemplateSection>) => {
@@ -219,6 +287,13 @@ export const ReportTemplatesAdminView: React.FC = () => {
       setError('Enter a template name (at least 2 characters).');
       return;
     }
+    const audience: RadiologyReportTemplate['audience'] =
+      editing.audience === 'specific' ? 'specific' : 'all';
+    const physicianIds = Array.from(new Set(editing.physicianIds || []));
+    if (audience === 'specific' && physicianIds.length === 0) {
+      setError('Select at least one reporting clinician for a clinician-specific template.');
+      return;
+    }
     const now = new Date().toISOString();
     const normalized: RadiologyReportTemplate = {
       ...editing,
@@ -226,7 +301,12 @@ export const ReportTemplatesAdminView: React.FC = () => {
       name: editing.name.trim(),
       description: editing.description?.trim() || undefined,
       status: editing.status === 'inactive' ? 'inactive' : 'active',
-      isDefault: editing.status === 'active' && editing.isDefault,
+      audience,
+      physicianIds: audience === 'specific' ? physicianIds : [],
+      isDefault:
+        editing.status === 'active' &&
+        editing.isDefault &&
+        (audience === 'all' || physicianIds.length > 0),
       sections: sanitizeReportTemplateSections(editing.sections),
       updatedAt: now,
       updatedBy: activeUser.name,
@@ -240,7 +320,9 @@ export const ReportTemplatesAdminView: React.FC = () => {
         ? next.map((item) =>
             item.id === normalized.id
               ? item
-              : item.procedureId === normalized.procedureId && item.isDefault
+              : item.isDefault &&
+                item.status === 'active' &&
+                reportTemplateAudienceOverlap(item, normalized)
               ? { ...item, isDefault: false }
               : item
           )
@@ -248,6 +330,7 @@ export const ReportTemplatesAdminView: React.FC = () => {
     });
     setEditing(null);
     setIsNew(false);
+    setClinicianSearch('');
     setDirty(true);
     setError('');
     setSuccess('Template staged. Save template changes to publish it.');
@@ -256,11 +339,19 @@ export const ReportTemplatesAdminView: React.FC = () => {
   const setDefault = (templateId: string) => {
     setDraft((prev) => {
       const target = prev.find((item) => item.id === templateId);
-      if (!target || target.status !== 'active') return prev;
+      if (
+        !target ||
+        target.status !== 'active' ||
+        (target.audience === 'specific' && (target.physicianIds || []).length === 0)
+      ) {
+        return prev;
+      }
       return prev.map((item) =>
         item.id === templateId
           ? { ...item, isDefault: true }
-          : item.procedureId === target.procedureId && item.isDefault
+          : item.isDefault &&
+            item.status === 'active' &&
+            reportTemplateAudienceOverlap(item, target)
           ? { ...item, isDefault: false }
           : item
       );
@@ -292,6 +383,8 @@ export const ReportTemplatesAdminView: React.FC = () => {
       id: makeId(),
       name: `${template.name} (copy)`,
       status: 'inactive',
+      audience: template.audience === 'specific' ? 'specific' : 'all',
+      physicianIds: [...(template.physicianIds || [])],
       isDefault: false,
       sections: template.sections.map((section) => ({ ...section })),
       version: 1,
@@ -344,8 +437,9 @@ export const ReportTemplatesAdminView: React.FC = () => {
             <FileText className="h-5 w-5 text-[#2589FF]" /> Procedure Report Templates
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Create procedure-specific report templates with custom headings and standard content. Only one active
-            default template per procedure is auto-loaded when a radiologist opens a new report.
+            Create procedure-specific report templates with custom headings and standard content. Target each
+            template to all reporting clinicians or selected physicians. A clinician-specific default overrides the
+            facility-wide default for that clinician when a report is opened.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -419,7 +513,7 @@ export const ReportTemplatesAdminView: React.FC = () => {
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search template, procedure, modality or status..."
+            placeholder="Search template, procedure, modality, physician name/ID or status..."
             className="w-full rounded-xl border border-slate-200 py-2 pl-8 pr-3 text-xs font-semibold focus:border-[#2589FF] focus:outline-none"
           />
         </div>
@@ -476,6 +570,21 @@ export const ReportTemplatesAdminView: React.FC = () => {
                             <Star className="h-2.5 w-2.5 fill-sky-500 text-sky-500" /> Default
                           </span>
                         )}
+                        <span
+                          title={
+                            template.audience === 'specific'
+                              ? (template.physicianIds || []).map((id) => clinicianLabel(id)).join(', ')
+                              : 'Visible to every reporting clinician'
+                          }
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-bold ${
+                            template.audience === 'specific'
+                              ? 'border-violet-200 bg-violet-50 text-violet-700'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          <Users className="h-2.5 w-2.5" />
+                          {templateAudienceLabel(template)}
+                        </span>
                         <span className="font-mono text-[9px] text-slate-400">v{template.version}</span>
                       </div>
                       {template.description && (
@@ -497,15 +606,18 @@ export const ReportTemplatesAdminView: React.FC = () => {
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
-                      {template.status === 'active' && !template.isDefault && (
-                        <button
-                          type="button"
-                          onClick={() => setDefault(template.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[10px] font-bold text-sky-800 hover:bg-sky-100"
-                        >
-                          <Star className="h-3 w-3" /> Set default
-                        </button>
-                      )}
+                      {template.status === 'active' &&
+                        !template.isDefault &&
+                        (template.audience !== 'specific' ||
+                          (template.physicianIds || []).length > 0) && (
+                          <button
+                            type="button"
+                            onClick={() => setDefault(template.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[10px] font-bold text-sky-800 hover:bg-sky-100"
+                          >
+                            <Star className="h-3 w-3" /> Set default
+                          </button>
+                        )}
                       <button
                         type="button"
                         onClick={() => toggleStatus(template.id)}
@@ -565,6 +677,7 @@ export const ReportTemplatesAdminView: React.FC = () => {
           onClose={() => {
             setEditing(null);
             setIsNew(false);
+            setClinicianSearch('');
           }}
           title={isNew ? 'New procedure report template' : 'Edit procedure report template'}
           subtitle="Customize section headings and the standard narrative loaded into the reporting editor."
@@ -631,13 +744,133 @@ export const ReportTemplatesAdminView: React.FC = () => {
               >
                 <input
                   type="checkbox"
-                  disabled={editing.status !== 'active'}
+                  disabled={
+                    editing.status !== 'active' ||
+                    (editing.audience === 'specific' && (editing.physicianIds || []).length === 0)
+                  }
                   checked={editing.isDefault}
                   onChange={(event) => setEditing({ ...editing, isDefault: event.target.checked })}
                   className="h-3.5 w-3.5 accent-sky-600"
                 />
-                Default for procedure
+                {editing.audience === 'specific' ? 'Default for selected clinicians' : 'Default for all clinicians'}
               </label>
+            </div>
+
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/40 p-4">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                <Users className="h-3.5 w-3.5 text-[#2589FF]" /> Who can use this template?
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditing({
+                      ...editing,
+                      audience: 'all',
+                      physicianIds: [],
+                      isDefault: editing.status === 'active' && editing.isDefault
+                    })
+                  }
+                  className={`rounded-xl border px-3 py-2 text-left text-[11px] font-bold ${
+                    editing.audience !== 'specific'
+                      ? 'border-[#2589FF] bg-blue-50 text-[#1b6fd6]'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                  }`}
+                >
+                  All reporting clinicians
+                  <div className="mt-0.5 text-[10px] font-medium text-slate-500">
+                    Visible to every radiologist, cardiologist and sonographer in this facility.
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditing({
+                      ...editing,
+                      audience: 'specific',
+                      physicianIds: editing.physicianIds || []
+                    })
+                  }
+                  className={`rounded-xl border px-3 py-2 text-left text-[11px] font-bold ${
+                    editing.audience === 'specific'
+                      ? 'border-violet-400 bg-violet-50 text-violet-800'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                  }`}
+                >
+                  Specific clinicians
+                  <div className="mt-0.5 text-[10px] font-medium text-slate-500">
+                    Visible only to the selected reporting clinicians.
+                  </div>
+                </button>
+              </div>
+              {editing.audience === 'specific' && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-violet-700">
+                      Selected clinicians ({(editing.physicianIds || []).length})
+                    </span>
+                    {(editing.physicianIds || []).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setEditing({ ...editing, physicianIds: [], isDefault: false })}
+                        className="text-[10px] font-bold text-slate-500 hover:text-rose-600"
+                      >
+                        Clear selection
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      value={clinicianSearch}
+                      onChange={(event) => setClinicianSearch(event.target.value)}
+                      placeholder="Search reporting clinician by name, physician ID or role..."
+                      className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs font-semibold focus:border-[#2589FF] focus:outline-none"
+                    />
+                  </div>
+                  <div className="max-h-52 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white">
+                    {filteredClinicians.length === 0 && (
+                      <div className="p-3 text-[11px] text-slate-400">
+                        {reportingClinicians.length === 0
+                          ? 'No reporting clinicians exist in this facility yet.'
+                          : 'No reporting clinicians match this search.'}
+                      </div>
+                    )}
+                    {filteredClinicians.map((user) => {
+                      const checked = (editing.physicianIds || []).includes(user.id);
+                      return (
+                        <label
+                          key={user.id}
+                          className={`flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[11px] ${
+                            checked ? 'bg-violet-50/70' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleEditingPhysician(user.id)}
+                            className="h-3.5 w-3.5 accent-violet-600"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-bold text-slate-800">
+                              {user.name}
+                              {user.publicId ? (
+                                <span className="ml-1.5 font-mono text-[10px] font-semibold text-slate-400">
+                                  ID {user.publicId}
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className="block truncate text-[10px] text-slate-500">
+                              {user.designation || user.role.replace(/_/g, ' ')}
+                              {user.email ? ` · ${user.email}` : ''}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-4">
@@ -697,6 +930,7 @@ export const ReportTemplatesAdminView: React.FC = () => {
               onClick={() => {
                 setEditing(null);
                 setIsNew(false);
+                setClinicianSearch('');
               }}
               className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
             >
