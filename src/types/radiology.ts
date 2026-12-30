@@ -52,6 +52,7 @@ export type RadiologyNavMenu =
   | 'rad_assigned'
   | 'rad_viewer'
   | 'rad_reporting'
+  | 'rad_templates'
   | 'rad_verified'
   | 'rad_history'
   | 'rad_commissions'

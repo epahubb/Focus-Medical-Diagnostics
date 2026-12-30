@@ -135,11 +135,13 @@ export const StaffCompensationView: React.FC = () => {
     runDuePayouts,
     approvePaymentApproval,
     rejectPaymentApproval,
+    bulkApprovePaymentApprovals,
     reconcilePayouts,
     runSalaryPayroll,
     createSalaryAdjustment,
     payoutSalaryPayment,
     requestSalaryPayout,
+    bulkRequestSalaryPayout,
     confirmSalaryPayout,
     voidSalaryPayment
   } = useStaffCompensation();
@@ -264,6 +266,15 @@ export const StaffCompensationView: React.FC = () => {
   const [payoutProvider, setPayoutProvider] = useState<PayoutProvider>('manual');
   const [payoutNetwork, setPayoutNetwork] = useState('');
   const [payoutAccount, setPayoutAccount] = useState('');
+  const [bulkSalaryIds, setBulkSalaryIds] = useState<string[]>([]);
+  const [bulkSalaryOpen, setBulkSalaryOpen] = useState(false);
+  const [bulkProvider, setBulkProvider] = useState<PayoutProvider>('manual');
+  const [bulkReference, setBulkReference] = useState('');
+  const [bulkNetwork, setBulkNetwork] = useState('');
+  const [bulkAccount, setBulkAccount] = useState('');
+  const [bulkError, setBulkError] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [selectedApprovalIds, setSelectedApprovalIds] = useState<string[]>([]);
 
   const userName = (id?: string) => directoryUsers.find((user) => user.id === id)?.name || id || '—';
   const staffOptionLabel = (user: (typeof staffUsers)[number]) =>
@@ -379,19 +390,32 @@ export const StaffCompensationView: React.FC = () => {
   );
   const filteredSalaryPayments = useMemo(
     () =>
-      salaryPayments.filter((payment) =>
-        isWithinDateRange(payment.paidAt || payment.createdAt, dateFrom, dateTo)
+      salaryPayments.filter(
+        (payment) =>
+          payment.status !== 'void' &&
+          isWithinDateRange(payment.paidAt || payment.createdAt, dateFrom, dateTo)
       ),
     [salaryPayments, dateFrom, dateTo]
   );
   const pendingPaymentApprovals = paymentApprovals.filter((approval) => approval.status === 'pending');
-  const filteredPaymentApprovals = useMemo(
-    () =>
-      paymentApprovals.filter((approval) =>
-        isWithinDateRange(approval.requestedAt, dateFrom, dateTo)
-      ),
-    [paymentApprovals, dateFrom, dateTo]
-  );
+  const filteredPaymentApprovals = useMemo(() => {
+    const voidedSalaryIds = new Set(
+      salaryPayments.filter((payment) => payment.status === 'void').map((payment) => payment.id)
+    );
+    return paymentApprovals.filter((approval) => {
+      if (
+        approval.paymentType === 'salary' &&
+        approval.status === 'rejected' &&
+        approval.targetIds.some((id) => voidedSalaryIds.has(id))
+      ) {
+        return false;
+      }
+      return isWithinDateRange(approval.requestedAt, dateFrom, dateTo);
+    });
+  }, [paymentApprovals, salaryPayments, dateFrom, dateTo]);
+  const selectableApprovalIds = filteredPaymentApprovals
+    .filter((approval) => approval.status === 'pending')
+    .map((approval) => approval.id);
 
   const profilePagination = useTablePagination(visibleProfiles, 10);
   const ratePagination = useTablePagination(filteredRates, 10);
@@ -946,6 +970,108 @@ export const StaffCompensationView: React.FC = () => {
     openSalaryRequestPayout(profile.userId);
   };
 
+  const onDemandSalaryProfiles = profiles.filter(canRequestOnDemandSalary);
+
+  const toggleBulkSalaryId = (userId: string) => {
+    setBulkSalaryIds((prev) =>
+      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
+    );
+  };
+
+  const openBulkSalaryPayout = () => {
+    if (bulkSalaryIds.length === 0) {
+      setFormError('Select at least one non-contract staff member to pay.');
+      return;
+    }
+    setFormError('');
+    setBulkError('');
+    setBulkProvider('manual');
+    setBulkReference('');
+    setBulkNetwork('');
+    setBulkAccount('');
+    setBulkSalaryOpen(true);
+  };
+
+  const submitBulkSalaryPayout = async () => {
+    if (bulkSalaryIds.length === 0) return;
+    if (bulkProvider === 'manual' && bulkReference.trim().length < 3) {
+      setBulkError('Enter the bank, mobile-money or payroll reference for the bulk payout.');
+      return;
+    }
+    setBulkBusy(true);
+    setBulkError('');
+    setFormError('');
+    setMessage('');
+    const result = await bulkRequestSalaryPayout(bulkSalaryIds, {
+      provider: bulkProvider,
+      reference: bulkReference.trim() || undefined,
+      payoutNetwork: bulkNetwork.trim() || undefined,
+      payoutAccount: bulkAccount.trim() || undefined
+    });
+    setBulkBusy(false);
+    if (!result.ok || !result.data) {
+      setBulkError(result.error || 'Bulk salary payouts could not be requested.');
+      return;
+    }
+    const data = result.data;
+    const skippedMessages = data.results
+      .filter((item) => !item.ok)
+      .map((item) => item.message || item.code || 'Skipped')
+      .slice(0, 5);
+    if (data.requestedCount > 0 || data.existingCount > 0) {
+      setBulkSalaryOpen(false);
+      setBulkSalaryIds([]);
+      setMessage(
+        data.message ||
+          `${data.requestedCount} salary payout request(s) submitted for facility administrator approval.`
+      );
+      if (skippedMessages.length > 0) {
+        setFormError(`Skipped ${data.failedCount}: ${skippedMessages.join(' | ')}`);
+      }
+      return;
+    }
+    setBulkError(
+      data.message ||
+        `No salary payout requests could be submitted.${
+          skippedMessages.length ? ` ${skippedMessages.join(' | ')}` : ''
+        }`
+    );
+  };
+
+  const approveSelectedPaymentApprovals = async () => {
+    const ids = selectedApprovalIds.filter((id) =>
+      paymentApprovals.some((approval) => approval.id === id && approval.status === 'pending')
+    );
+    if (ids.length === 0) return;
+    if (!window.confirm(`Approve ${ids.length} selected staff payment request(s)? Funds will be disbursed according to each request.`)) {
+      return;
+    }
+    setBusy(true);
+    setFormError('');
+    setMessage('');
+    const result = await bulkApprovePaymentApprovals(ids);
+    setBusy(false);
+    if (!result.ok || !result.data) {
+      setFormError(result.error || 'Selected payment requests could not be approved.');
+      return;
+    }
+    setSelectedApprovalIds([]);
+    setMessage(
+      `${result.data.approved} payment request(s) approved.${
+        result.data.failed > 0 ? ` ${result.data.failed} could not be approved.` : ''
+      }`
+    );
+    if (result.data.failed > 0) {
+      setFormError(
+        result.data.results
+          .filter((item) => !item.ok)
+          .map((item) => item.message || item.code || item.id)
+          .slice(0, 5)
+          .join(' | ')
+      );
+    }
+  };
+
   const runDueStaffPayouts = async () => {
     setBusy(true);
     setFormError('');
@@ -1191,7 +1317,11 @@ export const StaffCompensationView: React.FC = () => {
           [
             { id: 'workers' as const, label: 'Workers', count: profiles.length },
             { id: 'work' as const, label: 'Work & Earnings', count: assignments.length },
-            { id: 'payroll' as const, label: 'Payroll', count: salaryPayments.length },
+            {
+              id: 'payroll' as const,
+              label: 'Payroll',
+              count: salaryPayments.filter((payment) => payment.status !== 'void').length
+            },
             { id: 'performance' as const, label: 'Performance', count: assignments.length }
           ]
         ).map((item) => (
@@ -1692,14 +1822,45 @@ export const StaffCompensationView: React.FC = () => {
               remains blocked until a facility administrator or super administrator approves it.
             </p>
           </div>
-          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
-            {pendingPaymentApprovals.length} pending · {filteredPaymentApprovals.length} total
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+              {pendingPaymentApprovals.length} pending · {filteredPaymentApprovals.length} total
+            </span>
+            {canApprovePayments && (
+              <button
+                type="button"
+                onClick={() => void approveSelectedPaymentApprovals()}
+                disabled={busy || selectedApprovalIds.length === 0}
+                className="rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                Approve selected ({selectedApprovalIds.filter((id) => selectableApprovalIds.includes(id)).length})
+              </button>
+            )}
+          </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1100px] text-left text-xs">
+          <table className="w-full min-w-[1140px] text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
               <tr>
+                <th className="w-10 px-4 py-3">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all pending staff payment approvals in view"
+                    disabled={!canApprovePayments || selectableApprovalIds.length === 0}
+                    checked={
+                      selectableApprovalIds.length > 0 &&
+                      selectableApprovalIds.every((id) => selectedApprovalIds.includes(id))
+                    }
+                    onChange={(event) =>
+                      setSelectedApprovalIds(
+                        event.target.checked
+                          ? Array.from(new Set([...selectedApprovalIds, ...selectableApprovalIds]))
+                          : selectedApprovalIds.filter((id) => !selectableApprovalIds.includes(id))
+                      )
+                    }
+                    className="h-3.5 w-3.5 accent-emerald-700"
+                  />
+                </th>
                 <th className="px-4 py-3">Staff</th>
                 <th className="px-4 py-3">Request</th>
                 <th className="px-4 py-3 text-right">Amount</th>
@@ -1712,6 +1873,23 @@ export const StaffCompensationView: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {filteredPaymentApprovals.map((approval) => (
                 <tr key={approval.id} className="hover:bg-slate-50/60">
+                  <td className="px-4 py-3">
+                    {canApprovePayments && approval.status === 'pending' ? (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select payment approval ${approval.id}`}
+                        checked={selectedApprovalIds.includes(approval.id)}
+                        onChange={(event) =>
+                          setSelectedApprovalIds((prev) =>
+                            event.target.checked
+                              ? Array.from(new Set([...prev, approval.id]))
+                              : prev.filter((id) => id !== approval.id)
+                          )
+                        }
+                        className="h-3.5 w-3.5 accent-emerald-700"
+                      />
+                    ) : null}
+                  </td>
                   <td className="px-4 py-3 font-semibold text-slate-800">{userName(approval.userId)}</td>
                   <td className="px-4 py-3 text-slate-600">
                     <div className="font-semibold capitalize">
@@ -1786,7 +1964,7 @@ export const StaffCompensationView: React.FC = () => {
               ))}
               {filteredPaymentApprovals.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-xs text-slate-400">
+                  <td colSpan={8} className="px-4 py-10 text-center text-xs text-slate-400">
                     No staff payment approval requests match the current filters.
                   </td>
                 </tr>
@@ -1805,23 +1983,54 @@ export const StaffCompensationView: React.FC = () => {
             {filteredSalaryPayments.length} payment(s)
           </span>
         </div>
-        {profiles.filter(canRequestOnDemandSalary).length > 0 && (
+        {onDemandSalaryProfiles.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-emerald-50/50 px-4 py-3">
             <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-800">
               Non-contract staff salary pay
             </span>
-            {profiles
-              .filter(canRequestOnDemandSalary)
-              .map((profile) => (
-                <button
-                  key={profile.userId}
-                  type="button"
-                  onClick={() => paySalaryForProfile(profile)}
-                  className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100"
-                >
-                  Pay {userName(profile.userId)} ({currentTenant.currency} {profile.baseSalary.toFixed(2)})
-                </button>
-              ))}
+            <label className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[10px] font-bold text-emerald-800">
+              <input
+                type="checkbox"
+                checked={onDemandSalaryProfiles.every((profile) =>
+                  bulkSalaryIds.includes(profile.userId)
+                )}
+                onChange={(event) =>
+                  setBulkSalaryIds(
+                    event.target.checked
+                      ? onDemandSalaryProfiles.map((profile) => profile.userId)
+                      : []
+                  )
+                }
+                className="h-3 w-3 accent-emerald-700"
+              />
+              Select all
+            </label>
+            {onDemandSalaryProfiles.map((profile) => (
+              <label
+                key={profile.userId}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold ${
+                  bulkSalaryIds.includes(profile.userId)
+                    ? 'border-emerald-400 bg-emerald-100 text-emerald-900'
+                    : 'border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={bulkSalaryIds.includes(profile.userId)}
+                  onChange={() => toggleBulkSalaryId(profile.userId)}
+                  className="h-3 w-3 accent-emerald-700"
+                />
+                {userName(profile.userId)} ({currentTenant.currency} {profile.baseSalary.toFixed(2)})
+              </label>
+            ))}
+            <button
+              type="button"
+              onClick={openBulkSalaryPayout}
+              disabled={bulkSalaryIds.length === 0 || busy}
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+            >
+              <HandCoins className="h-3 w-3" /> Pay selected ({bulkSalaryIds.length})
+            </button>
           </div>
         )}
         <div className="overflow-x-auto">
@@ -2391,6 +2600,121 @@ export const StaffCompensationView: React.FC = () => {
                 Save adjustment
               </button>
             </div>
+        </LeftDrawer>
+      )}
+
+      {bulkSalaryOpen && (
+        <LeftDrawer
+          open
+          title="Bulk pay non-contract staff"
+          subtitle="Submit salary payout requests for the selected staff. Each request requires facility administrator or super administrator approval before funds move."
+          onClose={() => {
+            if (bulkBusy) return;
+            setBulkSalaryOpen(false);
+            setBulkError('');
+          }}
+          widthClassName="max-w-md"
+        >
+          <div className="grid grid-cols-1 gap-3">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-[11px]">
+              <div className="font-bold uppercase tracking-wide text-emerald-800">
+                {bulkSalaryIds.length} staff selected
+              </div>
+              <div className="mt-1 max-h-24 space-y-0.5 overflow-y-auto text-emerald-900">
+                {onDemandSalaryProfiles
+                  .filter((profile) => bulkSalaryIds.includes(profile.userId))
+                  .map((profile) => (
+                    <div key={profile.userId} className="flex justify-between gap-2">
+                      <span className="truncate">{userName(profile.userId)}</span>
+                      <span className="font-mono font-semibold">
+                        {currentTenant.currency} {profile.baseSalary.toFixed(2)}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+              <div className="mt-2 flex justify-between border-t border-emerald-200 pt-1.5 font-mono font-bold text-emerald-900">
+                <span>Total</span>
+                <span>
+                  {currentTenant.currency}{' '}
+                  {onDemandSalaryProfiles
+                    .filter((profile) => bulkSalaryIds.includes(profile.userId))
+                    .reduce((sum, profile) => sum + Number(profile.baseSalary || 0), 0)
+                    .toFixed(2)}
+                </span>
+              </div>
+            </div>
+            <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+              Payout method
+              <select
+                value={bulkProvider}
+                onChange={(event) => setBulkProvider(event.target.value as PayoutProvider)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+              >
+                <option value="manual">Manual / payroll reference</option>
+                <option value="paystack">Paystack transfer</option>
+                <option value="hubtel">Hubtel disbursement</option>
+              </select>
+            </label>
+            {bulkProvider !== 'manual' && (
+              <>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Default payout network (for staff missing their own)
+                  <input
+                    value={bulkNetwork}
+                    onChange={(event) => setBulkNetwork(event.target.value)}
+                    placeholder="MTN, Telecel, bank name or code"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                  />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Default payout account (for staff missing their own)
+                  <input
+                    value={bulkAccount}
+                    onChange={(event) => setBulkAccount(event.target.value)}
+                    placeholder="Mobile-money number or bank account"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                  />
+                </label>
+              </>
+            )}
+            <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+              {bulkProvider === 'manual' ? 'Bulk payment reference *' : 'Reference prefix (optional)'}
+              <input
+                value={bulkReference}
+                onChange={(event) => setBulkReference(event.target.value)}
+                placeholder={
+                  bulkProvider === 'manual'
+                    ? 'Bank, MoMo or payroll batch reference'
+                    : 'Optional; unique suffix added per staff'
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+              />
+            </label>
+            {bulkError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-[11px] font-semibold text-rose-800">
+                {bulkError}
+              </div>
+            )}
+          </div>
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setBulkSalaryOpen(false)}
+              disabled={bulkBusy}
+              className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitBulkSalaryPayout()}
+              disabled={bulkBusy}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60"
+            >
+              {bulkBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <HandCoins className="h-3.5 w-3.5" />}
+              Submit {bulkSalaryIds.length} payout request{bulkSalaryIds.length === 1 ? '' : 's'}
+            </button>
+          </div>
         </LeftDrawer>
       )}
 

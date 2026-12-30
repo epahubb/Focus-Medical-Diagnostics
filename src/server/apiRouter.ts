@@ -193,6 +193,7 @@ import type {
   PhysicianReferral,
   Prescription,
   RadiologyOrder,
+  RadiologyReportTemplate,
   SubscribedModule,
   SubscriptionPlanConfig,
   SystemBranding,
@@ -231,6 +232,7 @@ import { extractHubtelErrorMessage, resolveAmbiguousHubtelPayout } from '../util
 import {
   findReportTemplateDefaultConflict,
   parseRadiologyReportTemplatesState,
+  sanitizeRadiologyReportTemplate,
   sanitizeRadiologyReportTemplatesState
 } from '../utils/radiologyReportTemplates.ts';
 import { findSimilarPhoneMatches } from '../utils/phoneSimilarity.ts';
@@ -7757,6 +7759,151 @@ apiRouter.put('/radiology/report-templates', async (req: Request, res: Response)
     res.json({ ok: true, state });
   } catch (err) {
     handleRouteError(res, 'save radiology report templates', err);
+  }
+});
+
+apiRouter.put('/radiology/my-report-templates', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    const canReport =
+      ['radiologist', 'cardiologist', 'sonographer', 'super_admin', 'org_admin'].includes(
+        authUser.role
+      ) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'radiology.report.draft')) ||
+      (await hasTenantPermission(authUser.role, authUser.tenantId, 'radiology.report.verify'));
+    if (!canReport) {
+      sendError(
+        res,
+        403,
+        'Only reporting clinicians may manage their personal report templates.',
+        'permission_denied'
+      );
+      return;
+    }
+    const target = resolveStateWriteTarget(authUser, req, 'rad_report_templates');
+    if (!target.ok) {
+      res.status(target.status).json({ error: target.error });
+      return;
+    }
+    const existingRows = await db
+      .select()
+      .from(moduleState)
+      .where(eq(moduleState.key, target.dbKey))
+      .limit(1);
+    const existing = parseRadiologyReportTemplatesState(existingRows[0]?.payload);
+    const body = req.body as { templates?: unknown } | undefined;
+    const rawTemplates = Array.isArray(body?.templates) ? body.templates : null;
+    if (!rawTemplates) {
+      sendError(res, 400, 'Templates must be provided as a list.', 'invalid_request');
+      return;
+    }
+    if (rawTemplates.length > 250) {
+      sendError(res, 400, 'Too many personal templates.', 'invalid_request');
+      return;
+    }
+    const existingById = new Map(existing.templates.map((template) => [template.id, template]));
+    const seenIds = new Set<string>();
+    const nextOwnTemplates: RadiologyReportTemplate[] = [];
+    for (const raw of rawTemplates) {
+      if (!raw || typeof raw !== 'object') {
+        sendError(res, 400, 'Each template must be an object.', 'invalid_request');
+        return;
+      }
+      const rawRecord = raw as Record<string, unknown>;
+      const requestedId = asTrimmedString(rawRecord.id, 120);
+      if (requestedId) {
+        const current = existingById.get(requestedId);
+        if (current && current.ownerUserId !== authUser.id) {
+          sendError(
+            res,
+            403,
+            'You can only edit or delete your own personal templates.',
+            'template_not_owned'
+          );
+          return;
+        }
+        if (seenIds.has(requestedId)) {
+          sendError(res, 400, 'Duplicate template identifier in request.', 'invalid_request');
+          return;
+        }
+        seenIds.add(requestedId);
+      }
+      const existingOwned = requestedId ? existingById.get(requestedId) : undefined;
+      const sanitized = sanitizeRadiologyReportTemplate(
+        {
+          ...rawRecord,
+          audience: 'specific',
+          physicianIds: [authUser.id],
+          ownerUserId: authUser.id,
+          source: 'clinician'
+        },
+        existingOwned,
+        authUser.name
+      );
+      if (!sanitized) {
+        sendError(
+          res,
+          400,
+          'Each template needs a procedure and a template name.',
+          'invalid_request'
+        );
+        return;
+      }
+      sanitized.audience = 'specific';
+      sanitized.physicianIds = [authUser.id];
+      sanitized.ownerUserId = authUser.id;
+      sanitized.source = 'clinician';
+      if (!seenIds.has(sanitized.id)) seenIds.add(sanitized.id);
+      nextOwnTemplates.push(sanitized);
+    }
+    const mergedTemplates = [
+      ...existing.templates.filter((template) => template.ownerUserId !== authUser.id),
+      ...nextOwnTemplates
+    ];
+    const defaultConflict = findReportTemplateDefaultConflict(mergedTemplates);
+    if (defaultConflict) {
+      sendError(
+        res,
+        400,
+        'A default template already applies to you for this procedure. Choose a different template or ask the facility administrator to update the shared template default.',
+        'duplicate_default'
+      );
+      return;
+    }
+    const updatedAt = new Date().toISOString();
+    const state = {
+      version: 1 as const,
+      updatedAt,
+      updatedBy: authUser.name,
+      templates: mergedTemplates
+    };
+    await db
+      .insert(moduleState)
+      .values({ key: target.dbKey, payload: state, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: moduleState.key,
+        set: { payload: state, updatedAt: new Date() }
+      });
+    await db.insert(auditLogs).values({
+      id: `log-personal-report-templates-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Radiology Reporting',
+      action: 'Updated Personal Report Templates',
+      details: `${nextOwnTemplates.length} personal template(s) saved: ${
+        nextOwnTemplates.map((template) => template.name).slice(0, 6).join(', ') || 'none'
+      }.`,
+      timestamp: updatedAt
+    });
+    res.json({ ok: true, state });
+  } catch (err) {
+    handleRouteError(res, 'save personal report templates', err);
   }
 });
 
@@ -21260,6 +21407,335 @@ apiRouter.post('/staff-compensation/profiles/:userId/salary-payout', async (req:
   }
 });
 
+apiRouter.post('/staff-compensation/salary-payouts/bulk', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!(await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.earnings.payout'))) {
+      sendError(res, 403, 'Your role cannot request salary payouts.', 'permission_denied');
+      return;
+    }
+    const rawUserIds: unknown[] = Array.isArray(req.body?.userIds) ? req.body.userIds : [];
+    const userIds: string[] = Array.from(
+      new Set<string>(
+        rawUserIds
+          .map((value) => asTrimmedString(value, 120))
+          .filter((value): value is string => Boolean(value))
+      )
+    );
+    if (userIds.length === 0) {
+      sendError(res, 400, 'Select at least one non-contract staff member.', 'invalid_request');
+      return;
+    }
+    if (userIds.length > 100) {
+      sendError(res, 400, 'Select no more than 100 staff members at a time.', 'invalid_request');
+      return;
+    }
+    const providerRaw = asTrimmedString(req.body?.provider, 20).toLowerCase();
+    if (providerRaw && !['manual', 'paystack', 'hubtel'].includes(providerRaw)) {
+      sendError(res, 400, 'Choose manual, Paystack or Hubtel.', 'invalid_provider');
+      return;
+    }
+    const sharedProviderRaw = ['manual', 'paystack', 'hubtel'].includes(providerRaw)
+      ? (providerRaw as StaffPayoutProvider)
+      : null;
+    const sharedNetwork = asTrimmedString(req.body?.payoutNetwork, 80);
+    const sharedAccount = asTrimmedString(req.body?.payoutAccount, 120);
+    const sharedReference = asTrimmedString(req.body?.reference, 120);
+    const tenantRows = await db.select().from(tenants).where(eq(tenants.id, authUser.tenantId)).limit(1);
+    const tenant = tenantRows[0];
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const results: Array<{
+      userId: string;
+      ok: boolean;
+      code?: string;
+      message?: string;
+      salaryPayment?: unknown;
+      approval?: unknown;
+      existing?: boolean;
+    }> = [];
+    let requestedCount = 0;
+    let existingApprovalCount = 0;
+    let failedCount = 0;
+
+    for (let index = 0; index < userIds.length; index += 1) {
+      const userId = userIds[index];
+      try {
+        if (!assertValidId(userId)) {
+          failedCount += 1;
+          results.push({ userId, ok: false, code: 'invalid_request', message: 'Invalid staff identifier.' });
+          continue;
+        }
+        const [staffRows, profileRows] = await Promise.all([
+          db
+            .select()
+            .from(users)
+            .where(and(eq(users.id, userId), eq(users.tenantId, authUser.tenantId)))
+            .limit(1),
+          db
+            .select()
+            .from(staffCompensationProfiles)
+            .where(
+              and(
+                eq(staffCompensationProfiles.tenantId, authUser.tenantId),
+                eq(staffCompensationProfiles.userId, userId)
+              )
+            )
+            .limit(1)
+        ]);
+        const staff = staffRows[0];
+        const profile = profileRows[0];
+        if (!staff) {
+          failedCount += 1;
+          results.push({ userId, ok: false, code: 'not_found', message: 'Staff account not found.' });
+          continue;
+        }
+        if (!profile) {
+          failedCount += 1;
+          results.push({
+            userId,
+            ok: false,
+            code: 'profile_required',
+            message: `${staff.name}: set up a staff compensation profile first.`
+          });
+          continue;
+        }
+        if (profile.employmentType !== 'permanent') {
+          failedCount += 1;
+          results.push({
+            userId,
+            ok: false,
+            code: 'not_permanent_staff',
+            message: `${staff.name}: on-demand salary payout is for non-contract staff.`
+          });
+          continue;
+        }
+        if (!profile.active) {
+          failedCount += 1;
+          results.push({
+            userId,
+            ok: false,
+            code: 'profile_inactive',
+            message: `${staff.name}: compensation profile is inactive.`
+          });
+          continue;
+        }
+        if (profile.payBasis !== 'salary' && profile.payBasis !== 'salary_plus_per_procedure') {
+          failedCount += 1;
+          results.push({
+            userId,
+            ok: false,
+            code: 'salary_not_configured',
+            message: `${staff.name}: profile has no salary component.`
+          });
+          continue;
+        }
+        if (!Number.isFinite(Number(profile.baseSalary)) || Number(profile.baseSalary) <= 0) {
+          failedCount += 1;
+          results.push({
+            userId,
+            ok: false,
+            code: 'invalid_salary',
+            message: `${staff.name}: base salary is not configured.`
+          });
+          continue;
+        }
+        const period = completedSalaryPeriodFor(
+          profile.salaryFrequency === 'biweekly' ? 'biweekly' : 'monthly',
+          now
+        );
+        const existingRows = await db
+          .select()
+          .from(staffSalaryPayments)
+          .where(
+            and(
+              eq(staffSalaryPayments.tenantId, authUser.tenantId),
+              eq(staffSalaryPayments.userId, userId),
+              eq(staffSalaryPayments.kind, 'salary'),
+              eq(staffSalaryPayments.periodStart, period.start)
+            )
+          );
+        const existingPayment = existingRows.find((row) => row.status !== 'void');
+        if (existingPayment) {
+          if (existingPayment.payoutStatus === 'pending') {
+            failedCount += 1;
+            results.push({
+              userId,
+              ok: false,
+              code: 'payout_pending',
+              message: `${staff.name}: gateway payout is already pending confirmation.`
+            });
+            continue;
+          }
+          if (existingPayment.status !== 'pending') {
+            failedCount += 1;
+            results.push({
+              userId,
+              ok: false,
+              code: 'salary_already_paid',
+              message: `${staff.name}: already paid for the latest completed salary period.`
+            });
+            continue;
+          }
+        }
+        const provider: StaffPayoutProvider =
+          sharedProviderRaw ||
+          (profile.payoutProvider === 'paystack' || profile.payoutProvider === 'hubtel'
+            ? profile.payoutProvider
+            : 'manual');
+        const payoutNetwork =
+          sharedNetwork || profile.payoutNetwork || staff.payoutNetwork || '';
+        const payoutAccount =
+          sharedAccount || profile.payoutAccount || staff.payoutAccount || '';
+        const payoutReference =
+          provider === 'manual'
+            ? sharedReference
+            : sharedReference
+            ? `${sharedReference}-${index + 1}`
+            : `SAL-${nowIso.slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
+        const detailsCheck = validateStaffPayoutRequestDetails({
+          provider,
+          tenant,
+          payoutNetwork,
+          payoutAccount,
+          reference: payoutReference
+        });
+        if (!detailsCheck.ok) {
+          failedCount += 1;
+          results.push({
+            userId,
+            ok: false,
+            code: detailsCheck.code,
+            message: `${staff.name}: ${detailsCheck.message}`
+          });
+          continue;
+        }
+        let createdPayment: StaffSalaryPayment | null = null;
+        if (!existingPayment) {
+          const nextPayment: StaffSalaryPayment = {
+            id: `sal-${crypto.randomUUID()}`,
+            tenantId: authUser.tenantId,
+            userId,
+            kind: 'salary',
+            amount: Number(profile.baseSalary.toFixed(2)),
+            periodStart: period.start,
+            periodEnd: period.end,
+            status: 'pending',
+            payoutReference: null,
+            payoutProvider: null,
+            payoutStatus: null,
+            notes: `Salary period ${period.start} to ${period.end}`,
+            createdAt: nowIso,
+            paidAt: null
+          };
+          await db
+            .insert(staffSalaryPayments)
+            .values(nextPayment as typeof staffSalaryPayments.$inferInsert);
+          await postSalaryPaymentAccrued({
+            tenantId: authUser.tenantId,
+            salaryPaymentId: nextPayment.id,
+            staffName: staff.name,
+            amount: nextPayment.amount,
+            kind: 'salary',
+            createdBy: authUser.name,
+            entryDate: nowIso
+          });
+          createdPayment = nextPayment;
+        }
+        const payment = existingPayment || createdPayment;
+        if (!payment) {
+          failedCount += 1;
+          results.push({
+            userId,
+            ok: false,
+            code: 'salary_payment_failed',
+            message: `${staff.name}: salary payment could not be created.`
+          });
+          continue;
+        }
+        const paymentAmount = Number(payment.amount || 0);
+        if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+          failedCount += 1;
+          results.push({
+            userId,
+            ok: false,
+            code: 'invalid_amount',
+            message: `${staff.name}: salary payment has no payable amount.`
+          });
+          continue;
+        }
+        const { approval, existing } = await createStaffPaymentApprovalRecord({
+          tenantId: authUser.tenantId,
+          paymentType: 'salary',
+          targetIds: [payment.id],
+          userId,
+          amount: paymentAmount,
+          currency: tenant?.currency || 'GHS',
+          provider,
+          payoutNetwork,
+          payoutAccount,
+          reference: payoutReference,
+          requestedByUserId: authUser.id,
+          requestedByName: authUser.name,
+          requestedByRole: authUser.designation || authUser.role
+        });
+        if (existing) existingApprovalCount += 1;
+        else requestedCount += 1;
+        results.push({
+          userId,
+          ok: true,
+          existing,
+          salaryPayment: payment,
+          approval
+        });
+      } catch (err) {
+        failedCount += 1;
+        results.push({
+          userId,
+          ok: false,
+          code: 'salary_payout_failed',
+          message: err instanceof Error ? err.message : 'Salary payout request failed.'
+        });
+      }
+    }
+
+    await db.insert(auditLogs).values({
+      id: `log-salary-bulk-payout-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Staff Compensation',
+      action: 'Bulk Salary Payout Requested',
+      details: `Bulk non-contract salary payout: ${requestedCount} new approval request(s), ${existingApprovalCount} already awaiting approval, ${failedCount} skipped.`,
+      timestamp: nowIso
+    });
+    res.status(requestedCount > 0 ? 202 : 200).json({
+      ok: true,
+      pending: true,
+      awaitingApproval: true,
+      requestedCount,
+      existingCount: existingApprovalCount,
+      failedCount,
+      results,
+      message:
+        requestedCount > 0
+          ? `${requestedCount} salary payout request(s) submitted for facility administrator approval.${
+              failedCount > 0 ? ` ${failedCount} skipped.` : ''
+            }`
+          : existingApprovalCount > 0
+          ? `${existingApprovalCount} salary payout request(s) were already awaiting approval.`
+          : 'No salary payout requests could be submitted.'
+    });
+  } catch (err) {
+    handleRouteError(res, 'bulk request salary payouts', err);
+  }
+});
+
 apiRouter.post('/staff-compensation/salary/adjustments', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -21582,6 +22058,34 @@ apiRouter.post('/staff-compensation/salary-payments/:id/void', async (req: Reque
       createdBy: authUser.name,
       entryDate: nowIso
     });
+    const pendingApprovals = await db
+      .select()
+      .from(staffPaymentApprovals)
+      .where(
+        and(
+          eq(staffPaymentApprovals.tenantId, authUser.tenantId),
+          eq(staffPaymentApprovals.paymentType, 'salary'),
+          eq(staffPaymentApprovals.status, 'pending')
+        )
+      );
+    const linkedApprovals = pendingApprovals.filter((approval) =>
+      (approval.targetIds || []).includes(payment.id)
+    );
+    for (const approval of linkedApprovals) {
+      await db
+        .update(staffPaymentApprovals)
+        .set({
+          status: 'rejected',
+          reviewedByUserId: authUser.id,
+          reviewedByName: authUser.name,
+          reviewedByRole: authUser.designation || authUser.role,
+          reviewedAt: nowIso,
+          decisionNote: `Automatically cancelled because salary payment ${payment.id} was voided.`,
+          resultMessage: 'Salary payment voided before approval.',
+          updatedAt: nowIso
+        })
+        .where(eq(staffPaymentApprovals.id, approval.id));
+    }
     await db.insert(auditLogs).values({
       id: `log-salary-void-${crypto.randomUUID()}`,
       tenantId: authUser.tenantId,
@@ -21589,7 +22093,9 @@ apiRouter.post('/staff-compensation/salary-payments/:id/void', async (req: Reque
       role: authUser.designation || authUser.role,
       module: 'Staff Compensation',
       action: 'Salary Payment Voided',
-      details: `${payment.kind} payment ${payment.id} of ${payment.amount} reversed.`,
+      details: `${payment.kind} payment ${payment.id} of ${payment.amount} reversed; ${
+        linkedApprovals.length
+      } pending approval request(s) cancelled.`,
       timestamp: nowIso
     });
     res.json({ ok: true, salaryPayment: { ...payment, status: 'void', payoutStatus: 'failed' } });
@@ -21639,6 +22145,87 @@ apiRouter.post('/staff-compensation/payment-approvals/:id/approve', async (req: 
     });
   } catch (err) {
     handleRouteError(res, 'approve staff payment', err);
+  }
+});
+
+apiRouter.post('/staff-compensation/payment-approvals/bulk-approve', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!isFinanceAdministrator(authUser)) {
+      sendError(
+        res,
+        403,
+        'Only a facility administrator or super administrator may approve staff payments.',
+        'permission_denied'
+      );
+      return;
+    }
+    const rawIds: unknown[] = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const ids: string[] = Array.from(
+      new Set<string>(
+        rawIds
+          .map((value) => asTrimmedString(value, 120))
+          .filter((value): value is string => Boolean(value))
+      )
+    );
+    if (ids.length === 0) {
+      sendError(res, 400, 'Select at least one payment approval request.', 'invalid_request');
+      return;
+    }
+    if (ids.length > 100) {
+      sendError(res, 400, 'Select no more than 100 approval requests at a time.', 'invalid_request');
+      return;
+    }
+    const note = asTrimmedString(req.body?.note || req.body?.reason, 400) || null;
+    const results: Array<{
+      id: string;
+      ok: boolean;
+      code?: string;
+      message?: string;
+      approval?: unknown;
+      payoutStatus?: 'paid' | 'pending';
+    }> = [];
+    let approved = 0;
+    let failed = 0;
+    for (const id of ids) {
+      if (!assertValidId(id)) {
+        failed += 1;
+        results.push({ id, ok: false, code: 'invalid_request', message: 'Invalid payment approval ID.' });
+        continue;
+      }
+      const result = await executeApprovedStaffPayment({
+        approvalId: id,
+        tenantId: authUser.tenantId,
+        approver: authUser,
+        note: note || undefined
+      });
+      if (!result.ok) {
+        failed += 1;
+        results.push({
+          id,
+          ok: false,
+          code: result.code,
+          message: result.message
+        });
+      } else {
+        approved += 1;
+        results.push({
+          id,
+          ok: true,
+          approval: result.approval,
+          payoutStatus: result.payoutStatus,
+          message: result.message
+        });
+      }
+    }
+    res.json({ ok: true, approved, failed, results });
+  } catch (err) {
+    handleRouteError(res, 'bulk approve staff payments', err);
   }
 });
 

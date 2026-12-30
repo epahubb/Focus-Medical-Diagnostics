@@ -163,6 +163,14 @@ export function sanitizeRadiologyReportTemplate(
     record.audience === 'specific' ? 'specific' : 'all';
   const physicianIds =
     audience === 'specific' ? sanitizePhysicianIds(record.physicianIds) : [];
+  const ownerUserId =
+    (existing?.ownerUserId && cleanText(existing.ownerUserId, MAX_ID)) ||
+    cleanText(record.ownerUserId, MAX_ID) ||
+    undefined;
+  const source: RadiologyReportTemplate['source'] =
+    existing?.source === 'clinician' || record.source === 'clinician' || Boolean(ownerUserId)
+      ? 'clinician'
+      : 'admin';
   const description = cleanText(record.description, MAX_DESCRIPTION);
   const contentSnapshot = JSON.stringify({
     procedureId,
@@ -197,6 +205,8 @@ export function sanitizeRadiologyReportTemplate(
     status,
     audience,
     physicianIds,
+    ownerUserId,
+    source,
     isDefault:
       status === 'active' &&
       record.isDefault === true &&

@@ -225,6 +225,9 @@ interface AppContextType {
   saveRadiologyReportTemplates: (
     templates: RadiologyReportTemplate[]
   ) => Promise<{ ok: boolean; error?: string; state?: RadiologyReportTemplatesState }>;
+  saveMyRadiologyReportTemplates: (
+    templates: RadiologyReportTemplate[]
+  ) => Promise<{ ok: boolean; error?: string; state?: RadiologyReportTemplatesState }>;
   currentPortal: PortalType;
   setCurrentPortal: (portal: PortalType) => void;
   currentUser: User;
@@ -1339,6 +1342,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return {
         ok: false,
         error: result.error || 'Procedure report templates could not be saved.'
+      };
+    }
+    const state = result.data.state;
+    setModuleState((prev) => ({ ...prev, rad_report_templates: state }));
+    return { ok: true, state };
+  };
+
+  const saveMyRadiologyReportTemplates: AppContextType['saveMyRadiologyReportTemplates'] = async (
+    templates
+  ) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      state: RadiologyReportTemplatesState;
+    }>('/api/radiology/my-report-templates', 'PUT', {
+      templates,
+      tenantId: currentTenant?.id
+    });
+    if (!result.ok || !result.data?.state) {
+      return {
+        ok: false,
+        error: result.error || 'Personal report templates could not be saved.'
       };
     }
     const state = result.data.state;
@@ -4609,6 +4633,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const updated = result.data.invoice;
     setInvoices((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    void refreshBootstrap().catch(() => undefined);
     logAudit(
       'Delete Receipt',
       'Finance & Billing',
@@ -4934,6 +4959,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveLabTestCatalog,
         saveRadExamCatalog,
         saveRadiologyReportTemplates,
+        saveMyRadiologyReportTemplates,
         currentPortal,
         setCurrentPortal,
         currentUser,

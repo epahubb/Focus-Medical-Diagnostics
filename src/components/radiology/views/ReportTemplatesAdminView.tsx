@@ -421,6 +421,8 @@ export const ReportTemplatesAdminView: React.FC = () => {
       status: 'inactive',
       audience: template.audience === 'specific' ? 'specific' : 'all',
       physicianIds: [...(template.physicianIds || [])],
+      ownerUserId: undefined,
+      source: 'admin',
       isDefault: false,
       sections: template.sections.map((section) => ({ ...section })),
       version: 1,
@@ -642,6 +644,11 @@ export const ReportTemplatesAdminView: React.FC = () => {
                           <Users className="h-2.5 w-2.5" />
                           {templateAudienceLabel(template)}
                         </span>
+                        {template.ownerUserId && (
+                          <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[9px] font-bold uppercase text-violet-700">
+                            Personal: {clinicianLabel(template.ownerUserId)}
+                          </span>
+                        )}
                         {isTemplateStaged(template) && (
                           <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[9px] font-bold uppercase text-amber-800">
                             Unsaved

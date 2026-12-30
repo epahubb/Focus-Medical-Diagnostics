@@ -576,6 +576,9 @@ export interface RadiologyReportTemplate {
   audience: 'all' | 'specific';
   /** Reporting clinician user IDs when audience is 'specific'. */
   physicianIds: string[];
+  /** Set when the template is owned by a reporting clinician's personal library. */
+  ownerUserId?: string;
+  source?: 'admin' | 'clinician';
   isDefault: boolean;
   sections: RadiologyReportTemplateSection[];
   version: number;

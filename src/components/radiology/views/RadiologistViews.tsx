@@ -47,6 +47,7 @@ import { ClinicalWorkspaceDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { RadiologistWorklist } from './RadiologistWorklist';
 import { RadiologistReportHistory } from './RadiologistReportHistory';
+import { MyReportTemplatesView } from './MyReportTemplatesView';
 import { RadiologyExternalReportModal } from './RadiologyExternalReportModal';
 import { downloadPrivateDocument } from '../../../utils/documentDownload';
 import {
@@ -784,6 +785,13 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                       Loaded: {activeTemplate.name} v{activeTemplate.version}
                     </span>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveMenu('rad_templates')}
+                    className="rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-[10px] font-bold text-violet-800 hover:bg-violet-100"
+                  >
+                    My templates / Upload
+                  </button>
                 </div>
 
                 {/* Voice Dictation Controls */}
@@ -1120,6 +1128,9 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
     );
   }
 
+  if (menu === 'rad_templates') {
+    return <MyReportTemplatesView />;
+  }
   if (menu === 'rad_commissions') {
     return <ReportingCommissionsView title="My Reporting Commissions" />;
   }

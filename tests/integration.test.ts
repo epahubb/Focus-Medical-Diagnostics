@@ -3801,5 +3801,197 @@ test('40 facility admins can edit referring physician requests with audit histor
   assert.equal(invalid.status, 400, 'invalid priority edits must be rejected');
 });
 
+test('41 reporting clinicians manage private personal templates with ownership controls', async () => {
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const stamp = Date.now();
+  const email = `personal.templates.${stamp}@example.com`;
+  const created = await admin.post('/api/users', {
+    name: 'Dr Personal Template',
+    email,
+    role: 'radiologist',
+    designation: 'Radiologist',
+    password: STRONG,
+    phone: '+233240001277',
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const clinicianId = created.body.user.id as string;
+  const clinician = await login(email, STRONG);
+  const procedureId = `exam-personal-tpl-${stamp}`;
+
+  const saved = await clinician.put('/api/radiology/my-report-templates', {
+    templates: [
+      {
+        id: `rtpl-personal-${stamp}`,
+        procedureId,
+        procedureCode: 'US-PELVIS',
+        procedureName: 'Pelvic Ultrasound',
+        modality: 'Ultrasound',
+        name: 'My Personal Pelvic Style',
+        status: 'active',
+        isDefault: true,
+        sections: [
+          { key: 'findings', heading: 'My Findings Heading', content: 'My standard findings.' },
+          { key: 'impression', heading: 'Impression', content: 'My standard impression.' }
+        ]
+      }
+    ]
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const personal = saved.body.state.templates.find(
+    (item: any) => item.id === `rtpl-personal-${stamp}`
+  );
+  assert.equal(personal.audience, 'specific');
+  assert.deepEqual(personal.physicianIds, [clinicianId]);
+  assert.equal(personal.ownerUserId, clinicianId);
+  assert.equal(personal.source, 'clinician');
+  assert.equal(personal.isDefault, true);
+
+  // Admin can add a shared global default for the same procedure without conflicting.
+  const adminBootstrap = await admin.get('/api/bootstrap');
+  const existingState = adminBootstrap.body.moduleState.rad_report_templates || {
+    templates: []
+  };
+  const adminSaved = await admin.put('/api/radiology/report-templates', {
+    templates: [
+      ...(existingState.templates || []),
+      {
+        id: `rtpl-shared-${stamp}`,
+        procedureId,
+        procedureName: 'Pelvic Ultrasound',
+        modality: 'Ultrasound',
+        name: 'Facility Pelvic Standard',
+        status: 'active',
+        audience: 'all',
+        physicianIds: [],
+        isDefault: true,
+        sections: [{ key: 'findings', heading: 'Findings', content: 'Facility findings.' }]
+      }
+    ]
+  });
+  assert.equal(adminSaved.status, 200, JSON.stringify(adminSaved.body));
+  const shared = adminSaved.body.state.templates.find(
+    (item: any) => item.id === `rtpl-shared-${stamp}`
+  );
+  assert.equal(shared.source, 'admin');
+  assert.equal(shared.ownerUserId, undefined);
+
+  // A clinician cannot edit or delete an administrator-owned/shared template through the personal endpoint.
+  const denied = await clinician.put('/api/radiology/my-report-templates', {
+    templates: [
+      {
+        ...shared,
+        name: 'Hijacked shared template'
+      }
+    ]
+  });
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  assert.equal(denied.body.code, 'template_not_owned');
+
+  // Two personal defaults for the same clinician/procedure are rejected.
+  const conflict = await clinician.put('/api/radiology/my-report-templates', {
+    templates: [
+      { ...personal },
+      {
+        ...personal,
+        id: `rtpl-personal-second-${stamp}`,
+        name: 'Second Personal Pelvic Style',
+        isDefault: true
+      }
+    ]
+  });
+  assert.equal(conflict.status, 400, JSON.stringify(conflict.body));
+  assert.equal(conflict.body.code, 'duplicate_default');
+});
+
+test('42 non-contract staff can be paid in bulk with approval and void cleanup', async () => {
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const stamp = Date.now();
+  const createStaff = async (suffix: string, role: string) => {
+    const email = `bulk.salary.${suffix}.${stamp}@example.com`;
+    const response = await admin.post('/api/users', {
+      name: `Bulk Salary ${suffix}`,
+      email,
+      role,
+      designation: 'Staff',
+      password: STRONG,
+      phone: `+23324000${String(stamp).slice(-4)}${suffix === 'a' ? '1' : suffix === 'b' ? '2' : '3'}`,
+      tenantId: 'tenant-epahubb'
+    });
+    assert.equal(response.status, 201, JSON.stringify(response.body));
+    return response.body.user.id as string;
+  };
+  const userIdA = await createStaff('a', 'radiographer');
+  const userIdB = await createStaff('b', 'radiographer');
+  const userIdC = await createStaff('c', 'radiographer');
+  for (const userId of [userIdA, userIdB, userIdC]) {
+    const profile = await admin.put(`/api/staff-compensation/profiles/${userId}`, {
+      employmentType: 'permanent',
+      payBasis: 'salary',
+      baseSalary: 2500,
+      salaryFrequency: 'monthly',
+      payoutFrequency: 'monthly',
+      payoutProvider: 'manual',
+      defaultProcedureFee: 0,
+      active: true
+    });
+    assert.equal(profile.status, 200, JSON.stringify(profile.body));
+  }
+
+  const bulk = await admin.post('/api/staff-compensation/salary-payouts/bulk', {
+    userIds: [userIdA, userIdB],
+    provider: 'manual',
+    reference: `BULK-SAL-${stamp}`
+  });
+  assert.equal(bulk.status, 202, JSON.stringify(bulk.body));
+  assert.equal(bulk.body.requestedCount, 2);
+  assert.equal(bulk.body.failedCount, 0);
+  const approvalIds = bulk.body.results
+    .filter((item: any) => item.ok)
+    .map((item: any) => item.approval.id);
+  assert.equal(approvalIds.length, 2);
+
+  const approved = await admin.post('/api/staff-compensation/payment-approvals/bulk-approve', {
+    ids: approvalIds,
+    note: 'Bulk salary integration approval'
+  });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(approved.body.approved, 2);
+  assert.equal(approved.body.failed, 0);
+
+  const overview = await admin.get('/api/staff-compensation');
+  for (const userId of [userIdA, userIdB]) {
+    const paid = overview.body.salaryPayments.find(
+      (item: any) => item.userId === userId && item.kind === 'salary'
+    );
+    assert.equal(paid.status, 'paid');
+    assert.equal(paid.payoutReference, `BULK-SAL-${stamp}`);
+  }
+
+  const pendingVoid = await admin.post('/api/staff-compensation/salary-payouts/bulk', {
+    userIds: [userIdC],
+    provider: 'manual',
+    reference: `VOID-SAL-${stamp}`
+  });
+  assert.equal(pendingVoid.status, 202, JSON.stringify(pendingVoid.body));
+  const paymentC = pendingVoid.body.results[0].salaryPayment;
+  const approvalC = pendingVoid.body.results[0].approval;
+  const voided = await admin.post(
+    `/api/staff-compensation/salary-payments/${paymentC.id}/void`,
+    {}
+  );
+  assert.equal(voided.status, 200, JSON.stringify(voided.body));
+  assert.equal(voided.body.salaryPayment.status, 'void');
+  const afterVoid = await admin.get('/api/staff-compensation');
+  const cancelledApproval = afterVoid.body.paymentApprovals.find(
+    (item: any) => item.id === approvalC.id
+  );
+  assert.equal(cancelledApproval.status, 'rejected');
+  const voidedPayment = afterVoid.body.salaryPayments.find(
+    (item: any) => item.id === paymentC.id
+  );
+  assert.equal(voidedPayment.status, 'void');
+});
+
 
 

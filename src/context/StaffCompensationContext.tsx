@@ -89,6 +89,23 @@ interface StaffCompensationContextType {
     id: string,
     note?: string
   ) => Promise<ApiResult<StaffPaymentApproval>>;
+  bulkApprovePaymentApprovals: (
+    ids: string[],
+    note?: string
+  ) => Promise<
+    ApiResult<{
+      approved: number;
+      failed: number;
+      results: Array<{
+        id: string;
+        ok: boolean;
+        code?: string;
+        message?: string;
+        approval?: StaffPaymentApproval;
+        payoutStatus?: 'paid' | 'pending';
+      }>;
+    }>
+  >;
   reconcilePayouts: () => Promise<
     ApiResult<{
       configured: boolean;
@@ -125,6 +142,31 @@ interface StaffCompensationContextType {
       payoutAccount?: string;
     }
   ) => Promise<ApiResult<StaffSalaryPayment>>;
+  bulkRequestSalaryPayout: (
+    userIds: string[],
+    payload?: {
+      reference?: string;
+      provider?: 'manual' | 'paystack' | 'hubtel';
+      payoutNetwork?: string;
+      payoutAccount?: string;
+    }
+  ) => Promise<
+    ApiResult<{
+      requestedCount: number;
+      existingCount: number;
+      failedCount: number;
+      message?: string;
+      results: Array<{
+        userId: string;
+        ok: boolean;
+        code?: string;
+        message?: string;
+        salaryPayment?: StaffSalaryPayment;
+        approval?: StaffPaymentApproval;
+        existing?: boolean;
+      }>;
+    }>
+  >;
   confirmSalaryPayout: (
     id: string,
     outcome: 'paid' | 'failed'
@@ -513,6 +555,55 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
     };
   };
 
+  const bulkRequestSalaryPayout: StaffCompensationContextType['bulkRequestSalaryPayout'] = async (
+    userIds,
+    payload
+  ) => {
+    const result = await request<{
+      requestedCount: number;
+      existingCount: number;
+      failedCount: number;
+      message?: string;
+      results: Array<{
+        userId: string;
+        ok: boolean;
+        code?: string;
+        message?: string;
+        salaryPayment?: StaffSalaryPayment;
+        approval?: StaffPaymentApproval;
+        existing?: boolean;
+      }>;
+    }>('/api/staff-compensation/salary-payouts/bulk', 'POST', { userIds, ...(payload || {}) });
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Bulk salary payouts could not be requested.' };
+    }
+    await refresh();
+    return { ok: true, data: result.data, message: result.data.message };
+  };
+
+  const bulkApprovePaymentApprovals: StaffCompensationContextType['bulkApprovePaymentApprovals'] = async (
+    ids,
+    note
+  ) => {
+    const result = await request<{
+      approved: number;
+      failed: number;
+      results: Array<{
+        id: string;
+        ok: boolean;
+        code?: string;
+        message?: string;
+        approval?: StaffPaymentApproval;
+        payoutStatus?: 'paid' | 'pending';
+      }>;
+    }>('/api/staff-compensation/payment-approvals/bulk-approve', 'POST', { ids, note });
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Selected payment requests could not be approved.' };
+    }
+    await refresh();
+    return { ok: true, data: result.data };
+  };
+
   const confirmSalaryPayout: StaffCompensationContextType['confirmSalaryPayout'] = async (id, outcome) => {
     const result = await request<{ ok: boolean; salaryPayment: StaffSalaryPayment }>(
       `/api/staff-compensation/salary-payments/${encodeURIComponent(id)}/confirm-payout`,
@@ -539,6 +630,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
     }
     const payment = result.data.salaryPayment;
     setSalaryPayments((prev) => prev.map((item) => (item.id === payment.id ? payment : item)));
+    await refresh();
     return { ok: true, data: payment };
   };
 
@@ -566,11 +658,13 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
         runDuePayouts,
         approvePaymentApproval,
         rejectPaymentApproval,
+        bulkApprovePaymentApprovals,
         reconcilePayouts,
         runSalaryPayroll,
         createSalaryAdjustment,
         payoutSalaryPayment,
         requestSalaryPayout,
+        bulkRequestSalaryPayout,
         confirmSalaryPayout,
         voidSalaryPayment
       }}
