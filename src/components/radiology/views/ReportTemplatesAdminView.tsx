@@ -81,6 +81,40 @@ export const ReportTemplatesAdminView: React.FC = () => {
   const [draft, setDraft] = useState<RadiologyReportTemplate[]>([]);
   const [dirty, setDirty] = useState(false);
   const [search, setSearch] = useState('');
+
+  const savedTemplatesById = useMemo(
+    () => new Map(radiologyReportTemplates.templates.map((template) => [template.id, template])),
+    [radiologyReportTemplates.templates]
+  );
+  const templateFingerprint = (template: RadiologyReportTemplate) =>
+    JSON.stringify({
+      procedureId: template.procedureId,
+      procedureCode: template.procedureCode || '',
+      procedureName: template.procedureName || '',
+      modality: template.modality || '',
+      name: template.name,
+      description: template.description || '',
+      status: template.status,
+      audience: template.audience || 'all',
+      physicianIds: template.audience === 'specific' ? template.physicianIds || [] : [],
+      isDefault: template.isDefault,
+      sections: template.sections
+    });
+  const isTemplateStaged = (template: RadiologyReportTemplate) => {
+    const saved = savedTemplatesById.get(template.id);
+    if (!saved) return true;
+    return templateFingerprint(saved) !== templateFingerprint(template);
+  };
+
+  useEffect(() => {
+    if (!dirty) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [dirty]);
   const [editing, setEditing] = useState<RadiologyReportTemplate | null>(null);
   const [isNew, setIsNew] = useState(false);
   const [clinicianSearch, setClinicianSearch] = useState('');
@@ -333,7 +367,9 @@ export const ReportTemplatesAdminView: React.FC = () => {
     setClinicianSearch('');
     setDirty(true);
     setError('');
-    setSuccess('Template staged. Save template changes to publish it.');
+    setSuccess(
+      'Changes staged locally only. They are NOT saved or visible to radiologists until you click Save template changes.'
+    );
   };
 
   const setDefault = (templateId: string) => {
@@ -421,6 +457,15 @@ export const ReportTemplatesAdminView: React.FC = () => {
     setSuccess('Procedure report templates saved. Radiologists will auto-load the active default for each procedure.');
   };
 
+  const discardChanges = () => {
+    if (!dirty) return;
+    if (!window.confirm('Discard all unsaved template changes and restore the last saved templates?')) return;
+    setDraft(radiologyReportTemplates.templates);
+    setDirty(false);
+    setError('');
+    setSuccess('Unsaved template changes discarded.');
+  };
+
   if (!canManage) {
     return (
       <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
@@ -445,7 +490,10 @@ export const ReportTemplatesAdminView: React.FC = () => {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => void refreshBootstrap()}
+            onClick={() => {
+              if (dirty && !window.confirm('Discard unsaved template changes and refresh from the server?')) return;
+              void refreshBootstrap();
+            }}
             className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF]"
           >
             Refresh
@@ -457,6 +505,15 @@ export const ReportTemplatesAdminView: React.FC = () => {
           >
             <Plus className="h-3.5 w-3.5" /> New template
           </button>
+          {dirty && (
+            <button
+              type="button"
+              onClick={discardChanges}
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+            >
+              Discard changes
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void saveAll()}
@@ -464,7 +521,7 @@ export const ReportTemplatesAdminView: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
           >
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-            Save template changes
+            {dirty ? 'Save template changes' : 'All changes saved'}
           </button>
         </div>
       </div>
@@ -481,8 +538,8 @@ export const ReportTemplatesAdminView: React.FC = () => {
       )}
       {dirty && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
-          You have unpublished template changes. Click <strong>Save template changes</strong> to make them available
-          to radiologists.
+          You have <strong>unsaved draft changes</strong>. They are not stored and are not visible to radiologists.
+          Click <strong>Save template changes</strong> to publish them, or <strong>Discard changes</strong> to cancel.
         </div>
       )}
 
@@ -585,6 +642,11 @@ export const ReportTemplatesAdminView: React.FC = () => {
                           <Users className="h-2.5 w-2.5" />
                           {templateAudienceLabel(template)}
                         </span>
+                        {isTemplateStaged(template) && (
+                          <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[9px] font-bold uppercase text-amber-800">
+                            Unsaved
+                          </span>
+                        )}
                         <span className="font-mono text-[9px] text-slate-400">v{template.version}</span>
                       </div>
                       {template.description && (
@@ -924,25 +986,31 @@ export const ReportTemplatesAdminView: React.FC = () => {
               })}
             </div>
           </div>
-          <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 p-4">
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(null);
-                setIsNew(false);
-                setClinicianSearch('');
-              }}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={saveEditingTemplate}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
-            >
-              <Save className="h-3.5 w-3.5" /> {isNew ? 'Add template' : 'Update template'}
-            </button>
+          <div className="space-y-3 border-t border-slate-200 p-4">
+            <p className="text-[10px] font-semibold text-amber-800">
+              Staging changes here does not save them. After closing this panel, click{' '}
+              <strong>Save template changes</strong> at the top of the page to publish them to radiologists.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setIsNew(false);
+                  setClinicianSearch('');
+                }}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={saveEditingTemplate}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
+              >
+                <Save className="h-3.5 w-3.5" /> {isNew ? 'Stage new template' : 'Stage changes'}
+              </button>
+            </div>
           </div>
         </LeftDrawer>
       )}
