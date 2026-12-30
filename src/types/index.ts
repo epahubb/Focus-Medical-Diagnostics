@@ -547,6 +547,46 @@ export interface RadiologyExternalReport {
   notes?: string;
 }
 
+export type ReportTemplateSectionKey =
+  | 'clinical_indications'
+  | 'techniques'
+  | 'findings'
+  | 'impression'
+  | 'recommendations';
+
+export type ReportTemplateHeadings = Partial<Record<ReportTemplateSectionKey, string>>;
+
+export interface RadiologyReportTemplateSection {
+  key: ReportTemplateSectionKey;
+  heading: string;
+  content: string;
+  placeholder?: string;
+}
+
+export interface RadiologyReportTemplate {
+  id: string;
+  procedureId: string;
+  procedureCode?: string;
+  procedureName?: string;
+  modality?: RadiologyModality;
+  name: string;
+  description?: string;
+  status: 'active' | 'inactive';
+  isDefault: boolean;
+  sections: RadiologyReportTemplateSection[];
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface RadiologyReportTemplatesState {
+  version: 1;
+  updatedAt: string;
+  updatedBy: string;
+  templates: RadiologyReportTemplate[];
+}
+
 export interface RadiologyReportVersion {
   version: number;
   clinicalIndication?: string;
@@ -558,6 +598,9 @@ export interface RadiologyReportVersion {
   timestamp: string;
   status: 'draft' | 'pending_verification' | 'verified' | 'released' | 'amended';
   amendmentReason?: string;
+  reportTemplateId?: string;
+  reportTemplateVersion?: number;
+  sectionHeadings?: ReportTemplateHeadings;
 }
 
 export interface DicomViewerAnnotation {
@@ -1083,6 +1126,7 @@ export interface WebsiteCallbackRequest {
 export interface PhysicianAffiliation {
   id: string;
   physicianUserId: string;
+  physicianPublicId?: string;
   physicianName: string;
   physicianEmail: string;
   licenseNumber: string;
@@ -1109,6 +1153,7 @@ export interface PhysicianReferral {
   id: string;
   referralNumber: string;
   physicianUserId: string;
+  physicianPublicId?: string;
   physicianName: string;
   physicianEmail: string;
   licenseNumber: string;

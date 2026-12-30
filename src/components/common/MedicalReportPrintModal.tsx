@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { LabOrder, RadiologyOrder, Patient, Prescription, Tenant } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { resolveReportHeadings } from '../../utils/radiologyReportTemplates';
 import { QrCodeSvg } from './QrCodeSvg';
 import { RichText } from './RichText';
 import { hasNarrativeContent, splitLegacyCombinedFindings } from '../../utils/richText';
@@ -118,7 +119,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
   receiptData,
   onClose
 }) => {
-  const { availableUsers, authenticatedUser, currentUser, systemBranding } = useApp();
+  const { availableUsers, authenticatedUser, currentUser, systemBranding, radiologyReportTemplates } = useApp();
   const [showVerifyTool, setShowVerifyTool] = useState(false);
   const [includeLetterhead, setIncludeLetterhead] = useState(true);
   const [downloadingExternal, setDownloadingExternal] = useState(false);
@@ -391,6 +392,19 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     radiologyOrder?.clinicalHistory,
     radiologyOrder?.technique
   );
+  const radiologyLatestVersion =
+    radiologyOrder?.reportVersions && radiologyOrder.reportVersions.length > 0
+      ? radiologyOrder.reportVersions[radiologyOrder.reportVersions.length - 1]
+      : undefined;
+  const radiologySnapshotTemplate = radiologyLatestVersion?.reportTemplateId
+    ? radiologyReportTemplates.templates.find(
+        (template) => template.id === radiologyLatestVersion.reportTemplateId
+      ) || null
+    : null;
+  const radiologyHeadings = resolveReportHeadings(
+    radiologyLatestVersion?.sectionHeadings,
+    radiologySnapshotTemplate
+  );
 
   const clinicalSummary =
     labOrder?.clinicalIndication ||
@@ -637,7 +651,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             {clinicalSummary && (
               <section className="mt-3 break-inside-avoid border-l-2 border-[#0f2744] bg-slate-50 px-2.5 py-1.5">
                 <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                  Clinical indication
+                  {radiologyHeadings.clinical_indications}
                 </div>
                 <RichText
                   value={clinicalSummary}
@@ -758,7 +772,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 {radiologyNarrative.technique && (
                   <div>
                     <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                      Technique
+                      {radiologyHeadings.techniques}
                     </div>
                     <RichText
                       value={radiologyNarrative.technique}
@@ -769,7 +783,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
                 <div>
                   <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                    Findings
+                    {radiologyHeadings.findings}
                   </div>
                   <RichText
                     value={radiologyNarrative.findings}
@@ -780,7 +794,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
                 <div>
                   <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                    Impression
+                    {radiologyHeadings.impression}
                   </div>
                   <RichText
                     value={radiologyOrder.impression}
@@ -792,7 +806,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
                 {hasNarrativeContent(radiologyOrder.recommendations) && (
                   <div>
                     <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                      Recommendation
+                      {radiologyHeadings.recommendations}
                     </div>
                     <RichText
                       value={radiologyOrder.recommendations}

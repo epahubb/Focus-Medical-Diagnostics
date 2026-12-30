@@ -9,6 +9,7 @@ import {
   Eye,
   Loader2,
   Percent,
+  Pencil,
   Printer,
   RefreshCw,
   Save,
@@ -42,6 +43,7 @@ type CommissionType = 'percentage' | 'fixed';
 interface PhysicianCommissionRow {
   key: string;
   name: string;
+  physicianPublicId: string;
   designation: string;
   licenseNumber: string;
   procedures: number;
@@ -86,6 +88,7 @@ export const ReferralCommissionDesk: React.FC = () => {
     currentTenant,
     physicianReferrals,
     settleReferralCommission,
+    updateReferralQuotation,
     refreshBootstrap,
     saveFacilityProfile,
     authenticatedUser,
@@ -134,6 +137,20 @@ export const ReferralCommissionDesk: React.FC = () => {
   const [bulkReference, setBulkReference] = useState('');
   const [bulkSettling, setBulkSettling] = useState(false);
   const [bulkError, setBulkError] = useState('');
+  const [editTarget, setEditTarget] = useState<{
+    id: string;
+    referralNumber: string;
+    patientName: string;
+    physicianName: string;
+    physicianPublicId: string;
+    clinicalIndication: string;
+    priority: PhysicianReferral['priority'];
+    serviceSummary: string;
+    appointmentDate: string;
+    commissionStatus: string;
+  } | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState('');
 
   const [policyOpen, setPolicyOpen] = useState(false);
   const [policyMode, setPolicyMode] = useState<ReferralCommissionMode>(
@@ -176,6 +193,8 @@ export const ReferralCommissionDesk: React.FC = () => {
         referral.referralNumber,
         referral.patientName,
         referral.physicianName,
+        referral.physicianPublicId || '',
+        referral.licenseNumber || '',
         referral.serviceSummary,
         status,
         (referral.totalCost || 0).toFixed(2),
@@ -242,9 +261,11 @@ export const ReferralCommissionDesk: React.FC = () => {
         const procedureNames = (referral.commissionBreakdown || [])
           .map((line) => line.serviceName)
           .join(' ');
+        const physicianUser = userById.get(referral.physicianUserId);
         return [
           referral.physicianName,
-          referral.licenseNumber,
+          referral.physicianPublicId || physicianUser?.publicId || '',
+          referral.licenseNumber || physicianUser?.licenseNumber || '',
           referral.referralNumber,
           referral.patientName,
           referral.serviceSummary,
@@ -261,6 +282,7 @@ export const ReferralCommissionDesk: React.FC = () => {
         const current = map.get(key) || {
           key,
           name: referral.physicianName || 'Unassigned clinician',
+          physicianPublicId: referral.physicianPublicId || user?.publicId || '',
           designation: user?.designation || user?.role || 'Referring Clinician',
           licenseNumber: referral.licenseNumber || user?.licenseNumber || '',
           procedures: 0,
@@ -334,6 +356,7 @@ export const ReferralCommissionDesk: React.FC = () => {
       rowsToCsv([
         [
           'Physician',
+          'Physician ID',
           'Designation',
           'License',
           'Procedures',
@@ -346,6 +369,7 @@ export const ReferralCommissionDesk: React.FC = () => {
         ],
         ...physicianRows.map((row) => [
           row.name,
+          row.physicianPublicId,
           row.designation,
           row.licenseNumber,
           row.procedures,
@@ -371,9 +395,68 @@ export const ReferralCommissionDesk: React.FC = () => {
         : [],
     [detailPhysicianKey, referrals]
   );
+  const openReferralEdit = (referral: PhysicianReferral) => {
+    setEditTarget({
+      id: referral.id,
+      referralNumber: referral.referralNumber,
+      patientName: referral.patientName,
+      physicianName: referral.physicianName,
+      physicianPublicId:
+        referral.physicianPublicId || userById.get(referral.physicianUserId)?.publicId || '',
+      clinicalIndication: referral.clinicalIndication || '',
+      priority: referral.priority || 'routine',
+      serviceSummary: referral.serviceSummary || '',
+      appointmentDate:
+        referral.appointmentDate && !Number.isNaN(new Date(referral.appointmentDate).getTime())
+          ? new Date(referral.appointmentDate).toISOString().slice(0, 16)
+          : '',
+      commissionStatus: referral.commissionStatus || 'pending'
+    });
+    setEditError('');
+  };
+
+  const submitReferralEdit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editTarget) return;
+    if (editTarget.clinicalIndication.trim().length < 2) {
+      setEditError('Enter the clinical indication or relevant history.');
+      return;
+    }
+    if (editTarget.serviceSummary.trim().length < 2) {
+      setEditError('Enter the requested service or investigations.');
+      return;
+    }
+    let appointmentIso: string | null = null;
+    if (editTarget.appointmentDate.trim()) {
+      const parsed = new Date(editTarget.appointmentDate);
+      if (Number.isNaN(parsed.getTime())) {
+        setEditError('Enter a valid appointment date and time, or leave it blank.');
+        return;
+      }
+      appointmentIso = parsed.toISOString();
+    }
+    setEditBusy(true);
+    setEditError('');
+    const result = await updateReferralQuotation(editTarget.id, {
+      clinicalIndication: editTarget.clinicalIndication.trim(),
+      priority: editTarget.priority,
+      serviceSummary: editTarget.serviceSummary.trim(),
+      appointmentDate: appointmentIso
+    });
+    setEditBusy(false);
+    if (!result.ok) {
+      setEditError(result.error || 'The referral request could not be updated.');
+      return;
+    }
+    pushToast('success', `Referral ${editTarget.referralNumber} updated`);
+    setEditTarget(null);
+  };
+
   const detailUser = detailPhysicianKey ? userById.get(detailPhysicianKey) : undefined;
   const detailPhysicianName =
     detailReferrals[0]?.physicianName || detailUser?.name || 'Referring clinician';
+  const detailPhysicianPublicId =
+    detailReferrals[0]?.physicianPublicId || detailUser?.publicId || '';
   const detailLicenseNumber =
     detailReferrals[0]?.licenseNumber || detailUser?.licenseNumber || '';
 
@@ -433,7 +516,11 @@ export const ReferralCommissionDesk: React.FC = () => {
     filtered.forEach((referral) => {
       const key = referral.physicianUserId;
       const current = byPhysician.get(key) || {
-        id: referral.licenseNumber || referral.physicianUserId,
+        id:
+          referral.physicianPublicId ||
+          userById.get(referral.physicianUserId)?.publicId ||
+          referral.licenseNumber ||
+          referral.physicianUserId,
         doctorName: referral.physicianName,
         commission: 0,
         total: 0,
@@ -796,7 +883,7 @@ export const ReferralCommissionDesk: React.FC = () => {
               <input
                 value={physicianSearch}
                 onChange={(event) => setPhysicianSearch(event.target.value)}
-                placeholder="Search physician, patient, referral or procedure"
+                placeholder="Search physician, physician ID, patient, referral or procedure"
                 className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 focus:border-[#2589FF] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               />
             </div>
@@ -878,7 +965,14 @@ export const ReferralCommissionDesk: React.FC = () => {
                   className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40"
                 >
                   <td className="px-4 py-3">
-                    <div className="font-semibold text-slate-900 dark:text-white">{row.name}</div>
+                    <div className="font-semibold text-slate-900 dark:text-white">
+                      {row.name}
+                      {row.physicianPublicId && (
+                        <span className="ml-1.5 font-mono text-[10px] font-bold text-slate-400">
+                          ID {row.physicianPublicId}
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[10px] capitalize text-slate-500 dark:text-slate-400">
                       {row.designation}
                       {row.licenseNumber ? ` · ${row.licenseNumber}` : ''}
@@ -941,7 +1035,7 @@ export const ReferralCommissionDesk: React.FC = () => {
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search referral, patient, clinician, procedure or amount…"
+                  placeholder="Search referral, patient, clinician, physician ID, procedure or amount…"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-8 pr-3 text-xs font-semibold text-slate-800 outline-none focus:border-[#2589FF] focus:bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
@@ -1106,6 +1200,7 @@ export const ReferralCommissionDesk: React.FC = () => {
                             {referral.physicianName}
                           </div>
                           <div className="font-mono text-[10px] text-slate-400">
+                            {referral.physicianPublicId ? `ID ${referral.physicianPublicId} · ` : ''}
                             {referral.licenseNumber || 'Licence on file'}
                           </div>
                         </td>
@@ -1125,21 +1220,30 @@ export const ReferralCommissionDesk: React.FC = () => {
                         </td>
                         <td className="px-4 py-3">{statusChip(status)}</td>
                         <td className="px-4 py-3 text-right">
-                          {status === 'earned' ? (
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
                             <RowAction
-                              variant="success"
-                              icon={<CheckCircle2 className="h-3 w-3" />}
-                              onClick={() => openSettlement(referral)}
+                              variant="secondary"
+                              icon={<Pencil className="h-3 w-3" />}
+                              onClick={() => openReferralEdit(referral)}
                             >
-                              Settle
+                              Edit
                             </RowAction>
-                          ) : status === 'paid' ? (
-                            <span className="text-[10px] font-semibold text-slate-400">Settled</span>
-                          ) : (
-                            <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                              Awaiting invoice
-                            </span>
-                          )}
+                            {status === 'earned' ? (
+                              <RowAction
+                                variant="success"
+                                icon={<CheckCircle2 className="h-3 w-3" />}
+                                onClick={() => openSettlement(referral)}
+                              >
+                                Settle
+                              </RowAction>
+                            ) : status === 'paid' ? (
+                              <span className="text-[10px] font-semibold text-slate-400">Settled</span>
+                            ) : (
+                              <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                Awaiting invoice
+                              </span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1351,6 +1455,12 @@ export const ReferralCommissionDesk: React.FC = () => {
               <div className="flex justify-between gap-2 py-1">
                 <span className="text-slate-500">Clinician</span>
                 <span className="font-bold text-slate-800 dark:text-slate-100">{selected.physicianName}</span>
+              </div>
+              <div className="flex justify-between gap-2 py-1">
+                <span className="text-slate-500">Physician ID</span>
+                <span className="font-mono text-slate-800 dark:text-slate-100">
+                  {selected.physicianPublicId || detailPhysicianPublicId || '—'}
+                </span>
               </div>
               <div className="flex justify-between gap-2 py-1">
                 <span className="text-slate-500">Licence</span>
@@ -1734,9 +1844,115 @@ export const ReferralCommissionDesk: React.FC = () => {
         </div>
       </LeftDrawer>
 
+      <LeftDrawer
+        open={Boolean(editTarget)}
+        title="Edit referral request"
+        subtitle={
+          editTarget
+            ? `${editTarget.referralNumber} · ${editTarget.patientName} · ${editTarget.physicianName}${
+                editTarget.physicianPublicId ? ` (ID ${editTarget.physicianPublicId})` : ''
+              }`
+            : undefined
+        }
+        onClose={() => {
+          if (editBusy) return;
+          setEditTarget(null);
+          setEditError('');
+        }}
+      >
+        {editTarget && (
+          <form onSubmit={submitReferralEdit} className="flex min-h-0 flex-1 flex-col">
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {editError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
+                  {editError}
+                </div>
+              )}
+              <label className="block space-y-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Clinical indication / relevant history *
+                <textarea
+                  value={editTarget.clinicalIndication}
+                  onChange={(event) =>
+                    setEditTarget({ ...editTarget, clinicalIndication: event.target.value })
+                  }
+                  rows={4}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+              </label>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Priority
+                  <select
+                    value={editTarget.priority}
+                    onChange={(event) =>
+                      setEditTarget({
+                        ...editTarget,
+                        priority: event.target.value as PhysicianReferral['priority']
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  >
+                    <option value="routine">Routine</option>
+                    <option value="urgent">Urgent</option>
+                    <option value="stat">STAT</option>
+                  </select>
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Appointment date &amp; time
+                  <input
+                    type="datetime-local"
+                    value={editTarget.appointmentDate}
+                    onChange={(event) =>
+                      setEditTarget({ ...editTarget, appointmentDate: event.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Requested service / investigations *
+                <textarea
+                  value={editTarget.serviceSummary}
+                  onChange={(event) =>
+                    setEditTarget({ ...editTarget, serviceSummary: event.target.value })
+                  }
+                  rows={3}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+              </label>
+              {editTarget.commissionStatus === 'paid' && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-900">
+                  This commission is settled. Clinical and appointment details remain editable, but quotation
+                  and commission amounts are locked.
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-100 p-4 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                disabled={editBusy}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={editBusy}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-60"
+              >
+                {editBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Pencil className="h-3.5 w-3.5" />}
+                Save changes
+              </button>
+            </div>
+          </form>
+        )}
+      </LeftDrawer>
+
       {detailPhysicianKey && detailReferrals.length > 0 && (
         <PhysicianCommissionDetailModal
           physicianName={detailPhysicianName}
+          physicianPublicId={detailPhysicianPublicId}
           designation={detailUser?.designation || 'Referring Clinician'}
           licenseNumber={detailLicenseNumber}
           referrals={detailReferrals}

@@ -20,6 +20,8 @@ import {
   MarketplaceFulfilmentMode,
   MarketplaceOrderItem,
   RadiologyExamItem,
+  RadiologyReportTemplate,
+  RadiologyReportTemplatesState,
   RadiologyContrastReadiness,
   RadiologyEligibilityCheck,
   RadiologyEligibilityStatus,
@@ -42,6 +44,7 @@ import {
   MessagingSettingsInput
 } from '../types';
 import { resolveStaffProfile } from '../utils/reportSecurity';
+import { parseRadiologyReportTemplatesState } from '../utils/radiologyReportTemplates';
 import {
   DEFAULT_SUBSCRIPTION_PLANS
 } from '../config/clinicalCatalogs';
@@ -216,8 +219,12 @@ interface AppContextType {
   syncLisStateLocal: (key: string, payload: unknown) => void;
   labTestCatalog: CatalogLabTestItem[];
   radExamCatalog: RadiologyExamItem[];
+  radiologyReportTemplates: RadiologyReportTemplatesState;
   saveLabTestCatalog: (items: LisTestDefinition[]) => Promise<boolean>;
   saveRadExamCatalog: (items: RadiologyExamItem[]) => Promise<boolean>;
+  saveRadiologyReportTemplates: (
+    templates: RadiologyReportTemplate[]
+  ) => Promise<{ ok: boolean; error?: string; state?: RadiologyReportTemplatesState }>;
   currentPortal: PortalType;
   setCurrentPortal: (portal: PortalType) => void;
   currentUser: User;
@@ -581,7 +588,10 @@ interface AppContextType {
       quotationNotes?: string;
       quotationStatus?: PhysicianReferral['quotationStatus'];
       commissionStatus?: PhysicianReferral['commissionStatus'];
-      appointmentDate?: string;
+      clinicalIndication?: string;
+      priority?: PhysicianReferral['priority'];
+      serviceSummary?: string;
+      appointmentDate?: string | null;
     }
   ) => Promise<{ ok: boolean; error?: string; referral?: PhysicianReferral }>;
   settleReferralCommission: (
@@ -1315,6 +1325,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return result.ok;
   };
 
+  const saveRadiologyReportTemplates: AppContextType['saveRadiologyReportTemplates'] = async (
+    templates
+  ) => {
+    const result = await apiRequestWithResult<{
+      ok: boolean;
+      state: RadiologyReportTemplatesState;
+    }>('/api/radiology/report-templates', 'PUT', {
+      templates,
+      tenantId: currentTenant?.id
+    });
+    if (!result.ok || !result.data?.state) {
+      return {
+        ok: false,
+        error: result.error || 'Procedure report templates could not be saved.'
+      };
+    }
+    const state = result.data.state;
+    setModuleState((prev) => ({ ...prev, rad_report_templates: state }));
+    return { ok: true, state };
+  };
+
   const labTestCatalog: CatalogLabTestItem[] = React.useMemo(() => {
     const raw = lisStateMap['tests'];
     if (Array.isArray(raw) && raw.length > 0) {
@@ -1330,6 +1361,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     return [];
   }, [moduleState]);
+
+  const radiologyReportTemplates: RadiologyReportTemplatesState = React.useMemo(
+    () => parseRadiologyReportTemplatesState(moduleState['rad_report_templates']),
+    [moduleState]
+  );
 
   const refreshBootstrap = async (tenantOverrideId?: string) => {
     const targetTid = tenantOverrideId || effectiveTenantId;
@@ -2543,7 +2579,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       invoice?: Invoice | null;
     }>(`/api/physician/referrals/${referralId}`, 'PATCH', payload);
     if (!result.ok || !result.data?.referral) {
-      return { ok: false, error: result.error || 'Unable to update referral quotation.' };
+      return { ok: false, error: result.error || 'Unable to update referral request.' };
     }
     const d = result.data;
     setPhysicianReferrals((prev) => prev.map((r) => (r.id === referralId ? d.referral : r)));
@@ -3688,6 +3724,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       amendmentReason?: string;
       clinicalIndication?: string;
       technique?: string;
+      reportTemplateId?: string;
+      reportTemplateVersion?: number;
+      sectionHeadings?: import('../types').ReportTemplateHeadings;
     }
   ) => {
     const now = new Date().toISOString();
@@ -3753,7 +3792,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             author: radiologist,
             timestamp: now,
             status: isAmendment ? 'amended' : 'verified',
-            amendmentReason: options?.amendmentReason
+            amendmentReason: options?.amendmentReason,
+            reportTemplateId: options?.reportTemplateId,
+            reportTemplateVersion: options?.reportTemplateVersion,
+            sectionHeadings: options?.sectionHeadings
           }
         ]
       };
@@ -3831,7 +3873,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             author: radiologist,
             timestamp: now,
             status: isAmendment ? 'amended' : 'verified',
-            amendmentReason: options?.amendmentReason
+            amendmentReason: options?.amendmentReason,
+            reportTemplateId: options?.reportTemplateId,
+            reportTemplateVersion: options?.reportTemplateVersion,
+            sectionHeadings: options?.sectionHeadings
           }
         ]
       };
@@ -4885,8 +4930,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncLisStateLocal,
         labTestCatalog,
         radExamCatalog,
+        radiologyReportTemplates,
         saveLabTestCatalog,
         saveRadExamCatalog,
+        saveRadiologyReportTemplates,
         currentPortal,
         setCurrentPortal,
         currentUser,

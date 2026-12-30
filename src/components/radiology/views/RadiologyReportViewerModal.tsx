@@ -6,6 +6,7 @@ import { ExternalDocumentPreview } from '../../common/ExternalDocumentPreview';
 import { RichText } from '../../common/RichText';
 import { RightDrawer } from '../../common/RightDrawer';
 import { hasNarrativeContent, splitLegacyCombinedFindings } from '../../../utils/richText';
+import { resolveReportHeadings } from '../../../utils/radiologyReportTemplates';
 import { isCardiacStudy } from '../../../utils/cardiology';
 import { radiologyReporterRoleLabel, resolveStaffProfile } from '../../../utils/reportSecurity';
 import type { Patient, RadiologyOrder, Tenant } from '../../../types';
@@ -37,7 +38,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
   const status = getReportingStatus(order);
   const versions = order.reportVersions || [];
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
-  const { availableUsers, authenticatedUser, currentUser } = useApp();
+  const { availableUsers, authenticatedUser, currentUser, radiologyReportTemplates } = useApp();
   const selectedVersionRecord = selectedVersion
     ? versions.find((version) => version.version === selectedVersion)
     : undefined;
@@ -58,6 +59,11 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
     displayOrder.clinicalHistory,
     displayOrder.technique
   );
+  const headingVersion = selectedVersionRecord || (versions.length > 0 ? versions[versions.length - 1] : undefined);
+  const snapshotTemplate = headingVersion?.reportTemplateId
+    ? radiologyReportTemplates.templates.find((template) => template.id === headingVersion.reportTemplateId) || null
+    : null;
+  const headings = resolveReportHeadings(headingVersion?.sectionHeadings, snapshotTemplate);
   const radiologist =
     displayOrder.verifiedBy || displayOrder.reportedBy || displayOrder.assignedRadiologist || 'Radiologist';
   const staffPool = availableUsers.length > 0 ? availableUsers : [authenticatedUser || currentUser];
@@ -148,7 +154,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
 
           <section>
             <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-              Clinical Indication
+              {headings.clinical_indications}
             </h3>
             <RichText
               value={narrative.clinicalHistory}
@@ -160,7 +166,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
           {narrative.technique && (
             <section>
               <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                Technique
+                {headings.techniques}
               </h3>
               <RichText
                 value={narrative.technique}
@@ -173,7 +179,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
             <>
               <section>
                 <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                  Findings
+                  {headings.findings}
                 </h3>
                 <RichText
                   value={narrative.findings}
@@ -184,7 +190,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
 
               <section>
                 <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                  Impression
+                  {headings.impression}
                 </h3>
                 <RichText
                   value={displayOrder.impression}
@@ -196,7 +202,7 @@ export const RadiologyReportViewerModal: React.FC<Props> = ({
               {hasNarrativeContent(displayOrder.recommendations) && (
                 <section>
                   <h3 className="border-b border-slate-100 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                    Recommendations
+                    {headings.recommendations}
                   </h3>
                   <RichText
                     value={displayOrder.recommendations}

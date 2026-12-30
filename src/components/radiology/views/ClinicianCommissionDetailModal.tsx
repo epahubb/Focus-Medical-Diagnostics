@@ -9,6 +9,7 @@ import type { PhysicianReferral } from '../../../types';
 export interface ClinicianCommissionSummary {
   physicianUserId: string;
   physicianName: string;
+  physicianPublicId?: string;
   physicianEmail: string;
   licenseNumber: string;
   referrals: PhysicianReferral[];
@@ -198,7 +199,14 @@ export const ClinicianCommissionDetailModal: React.FC<ClinicianCommissionDetailM
             <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
               Referring clinician
             </div>
-            <h3 className="mt-0.5 text-lg font-bold text-slate-900">{clinician.physicianName}</h3>
+            <h3 className="mt-0.5 text-lg font-bold text-slate-900">
+              {clinician.physicianName}
+              {clinician.physicianPublicId ? (
+                <span className="ml-2 font-mono text-[11px] font-bold text-slate-400">
+                  ID {clinician.physicianPublicId}
+                </span>
+              ) : null}
+            </h3>
             <p className="mt-0.5 text-[11px] text-slate-500">
               {clinician.licenseNumber}
               {clinician.physicianEmail ? ` · ${clinician.physicianEmail}` : ''}

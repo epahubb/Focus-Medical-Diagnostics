@@ -318,7 +318,7 @@ export const CardiologyCommunicationsView: React.FC = () => {
                   <option value="">Select recipient…</option>
                   {(recipientType === 'physician' ? physicianUsers : facilityUsers).map((user) => (
                     <option key={user.id} value={user.id}>
-                      {user.name} · {user.role.replace(/_/g, ' ')}
+                      {user.name}{user.publicId ? ` (ID ${user.publicId})` : ''} · {user.role.replace(/_/g, ' ')}
                     </option>
                   ))}
                 </select>

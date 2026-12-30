@@ -449,6 +449,7 @@ export const ROUTE_GUARDS: RouteGuard[] = [
   { method: 'PUT', test: /^\/subscription-plans$/, permission: 'platform.plan.manage' },
   { method: 'PUT', test: /^\/facility\/role-permissions$/, permission: 'facility.user.manage' },
   { method: 'PUT', test: /^\/facility\/notification-templates$/, permission: 'facility.settings.manage' },
+  { method: 'PUT', test: /^\/radiology\/report-templates$/, permission: 'facility.settings.manage' },
   { method: 'PUT', test: /^\/facility\/messaging-settings$/, permission: 'facility.settings.manage' },
   { method: 'PUT', test: /^\/facility\/payment-settings$/, permission: 'facility.payments.manage' },
   { method: 'POST', test: /^\/accounting\/accounts$/, permission: 'finance.accounting.manage' },

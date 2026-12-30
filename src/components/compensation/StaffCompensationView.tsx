@@ -139,6 +139,7 @@ export const StaffCompensationView: React.FC = () => {
     runSalaryPayroll,
     createSalaryAdjustment,
     payoutSalaryPayment,
+    requestSalaryPayout,
     confirmSalaryPayout,
     voidSalaryPayment
   } = useStaffCompensation();
@@ -249,7 +250,7 @@ export const StaffCompensationView: React.FC = () => {
   const [message, setMessage] = useState('');
   const [formError, setFormError] = useState('');
   const [payoutTarget, setPayoutTarget] = useState<{
-    kind: 'earning' | 'salary';
+    kind: 'earning' | 'salary' | 'salary_request';
     id: string;
     userId: string;
   } | null>(null);
@@ -761,13 +762,17 @@ export const StaffCompensationView: React.FC = () => {
     if (!payoutTarget) return;
     setBusy(true);
     setFormError('');
-    if (payoutTarget.kind === 'salary') {
-      const result = await payoutSalaryPayment(payoutTarget.id, {
+    if (payoutTarget.kind === 'salary' || payoutTarget.kind === 'salary_request') {
+      const payload = {
         reference: payoutReference.trim() || undefined,
         provider: payoutProvider,
         payoutNetwork: payoutNetwork.trim() || undefined,
         payoutAccount: payoutAccount.trim() || undefined
-      });
+      };
+      const result =
+        payoutTarget.kind === 'salary_request'
+          ? await requestSalaryPayout(payoutTarget.userId, payload)
+          : await payoutSalaryPayment(payoutTarget.id, payload);
       setBusy(false);
       if (!result.ok) {
         setFormError(result.error || 'Salary payout could not be recorded.');
@@ -907,6 +912,38 @@ export const StaffCompensationView: React.FC = () => {
     setPayoutNetwork(profile?.payoutNetwork || '');
     setPayoutAccount(profile?.payoutAccount || '');
     setFormError('');
+  };
+
+  const openSalaryRequestPayout = (userId: string) => {
+    const profile = profiles.find((item) => item.userId === userId);
+    setPayoutTarget({ kind: 'salary_request', id: userId, userId });
+    setPayoutReference('');
+    setPayoutProvider(profile?.payoutProvider || 'manual');
+    setPayoutNetwork(profile?.payoutNetwork || '');
+    setPayoutAccount(profile?.payoutAccount || '');
+    setFormError('');
+  };
+
+  const canRequestOnDemandSalary = (profile: StaffCompensationProfile) =>
+    canPayout &&
+    profile.employmentType === 'permanent' &&
+    profile.active &&
+    (profile.payBasis === 'salary' || profile.payBasis === 'salary_plus_per_procedure') &&
+    Number(profile.baseSalary) > 0;
+
+  const paySalaryForProfile = (profile: StaffCompensationProfile) => {
+    const pendingRow = salaryPayments.find(
+      (payment) =>
+        payment.userId === profile.userId &&
+        payment.kind === 'salary' &&
+        payment.status === 'pending' &&
+        payment.payoutStatus !== 'pending'
+    );
+    if (pendingRow) {
+      openSalaryPayout(pendingRow.id, profile.userId);
+      return;
+    }
+    openSalaryRequestPayout(profile.userId);
   };
 
   const runDueStaffPayouts = async () => {
@@ -1351,6 +1388,15 @@ export const StaffCompensationView: React.FC = () => {
                       >
                         Open
                       </RowAction>
+                      {canRequestOnDemandSalary(profile) && (
+                        <RowAction
+                          variant="success"
+                          icon={<HandCoins className="h-3 w-3" />}
+                          onClick={() => paySalaryForProfile(profile)}
+                        >
+                          Pay
+                        </RowAction>
+                      )}
                       {canManageProfiles && (
                         <RowAction variant="secondary" icon={<Pencil className="h-3 w-3" />} onClick={() => openProfile(profile)}>
                           Edit
@@ -1759,6 +1805,25 @@ export const StaffCompensationView: React.FC = () => {
             {filteredSalaryPayments.length} payment(s)
           </span>
         </div>
+        {profiles.filter(canRequestOnDemandSalary).length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-emerald-50/50 px-4 py-3">
+            <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-800">
+              Non-contract staff salary pay
+            </span>
+            {profiles
+              .filter(canRequestOnDemandSalary)
+              .map((profile) => (
+                <button
+                  key={profile.userId}
+                  type="button"
+                  onClick={() => paySalaryForProfile(profile)}
+                  className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100"
+                >
+                  Pay {userName(profile.userId)} ({currentTenant.currency} {profile.baseSalary.toFixed(2)})
+                </button>
+              ))}
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[980px] text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
@@ -1884,6 +1949,11 @@ export const StaffCompensationView: React.FC = () => {
             profileContractActive(selectedWorker) &&
             selectedWorker.payBasis !== 'salary'
           }
+          canPaySalary={canRequestOnDemandSalary(selectedWorker)}
+          onPaySalary={() => {
+            setSelectedWorkerId(null);
+            paySalaryForProfile(selectedWorker);
+          }}
           onEditProfile={() => {
             setSelectedWorkerId(null);
             openProfile(selectedWorker);
@@ -2327,7 +2397,13 @@ export const StaffCompensationView: React.FC = () => {
       {payoutTarget && (
         <LeftDrawer
           open
-          title={payoutTarget.kind === 'salary' ? 'Request salary payment approval' : 'Request staff earning payout approval'}
+          title={
+            payoutTarget.kind === 'salary'
+              ? 'Request salary payment approval'
+              : payoutTarget.kind === 'salary_request'
+              ? 'Request non-contract staff salary payout'
+              : 'Request staff earning payout approval'
+          }
           subtitle="Submit a manual or gateway payout request. It will only be paid after a facility administrator or super administrator approves it."
           onClose={() => setPayoutTarget(null)}
           widthClassName="max-w-md"

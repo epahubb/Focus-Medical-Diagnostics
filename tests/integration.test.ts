@@ -3541,5 +3541,201 @@ test('34 superadmin can test SMS, WhatsApp and email delivery channels', async (
   assert.equal(email.body.delivered, false, 'unconfigured SMTP must report queued, not fake delivery');
 });
 
+test('38 non-contract staff receive an approval-gated on-demand salary payout option', async () => {
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const physician = await login('physician@teapcare.test');
+  const stamp = Date.now();
+  const email = `salary.ondemand.${stamp}@example.com`;
+  const created = await admin.post('/api/users', {
+    name: 'On Demand Salary Staff',
+    email,
+    role: 'radiographer',
+    designation: 'Radiographer',
+    password: STRONG,
+    phone: '+233240001299',
+    tenantId: 'tenant-epahubb'
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const userId = created.body.user.id as string;
+
+  const profile = await admin.put(`/api/staff-compensation/profiles/${userId}`, {
+    employmentType: 'permanent',
+    payBasis: 'salary',
+    baseSalary: 4200,
+    salaryFrequency: 'monthly',
+    payoutFrequency: 'monthly',
+    payoutProvider: 'manual',
+    defaultProcedureFee: 0,
+    active: true
+  });
+  assert.equal(profile.status, 200, JSON.stringify(profile.body));
+
+  const denied = await physician.post(`/api/staff-compensation/profiles/${userId}/salary-payout`, {
+    reference: 'DENIED-REF'
+  });
+  assert.equal(denied.status, 403, 'roles without payout permission cannot request a salary payout');
+
+  const requested = await admin.post(`/api/staff-compensation/profiles/${userId}/salary-payout`, {
+    reference: 'ONDEMAND-SAL-1'
+  });
+  assert.equal(requested.status, 202, JSON.stringify(requested.body));
+  assert.equal(requested.body.awaitingApproval, true);
+  assert.equal(requested.body.salaryPayment.status, 'pending');
+  assert.equal(requested.body.approval.status, 'pending');
+  assert.equal(requested.body.approval.paymentType, 'salary');
+  assert.equal(requested.body.approval.amount, 4200);
+
+  const duplicate = await admin.post(`/api/staff-compensation/profiles/${userId}/salary-payout`, {
+    reference: 'ONDEMAND-SAL-2'
+  });
+  assert.equal(duplicate.status, 200, JSON.stringify(duplicate.body));
+  assert.equal(duplicate.body.approval.id, requested.body.approval.id);
+
+  const approved = await admin.post(
+    `/api/staff-compensation/payment-approvals/${requested.body.approval.id}/approve`,
+    {}
+  );
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(approved.body.payoutStatus, 'paid');
+
+  const overview = await admin.get('/api/staff-compensation');
+  const paid = overview.body.salaryPayments.find(
+    (item: any) => item.id === requested.body.salaryPayment.id
+  );
+  assert.equal(paid.status, 'paid');
+  assert.equal(paid.payoutReference, 'ONDEMAND-SAL-1');
+
+  const duplicatePeriod = await admin.post(`/api/staff-compensation/profiles/${userId}/salary-payout`, {
+    reference: 'ONDEMAND-SAL-3'
+  });
+  assert.equal(duplicatePeriod.status, 409, JSON.stringify(duplicatePeriod.body));
+  assert.equal(duplicatePeriod.body.code, 'salary_already_paid');
+});
+
+test('39 procedure report templates are admin-managed and validated', async () => {
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const receptionist = await login('reception@teapcare.test');
+  const procedureId = `rad-tpl-${Date.now()}`;
+  const baseSection = { key: 'clinical_indications', heading: 'Referral Indication', content: 'Cough and fever' };
+
+  const denied = await receptionist.put('/api/radiology/report-templates', {
+    templates: []
+  });
+  assert.equal(denied.status, 403, 'non-admin roles cannot manage report templates');
+
+  const saved = await admin.put('/api/radiology/report-templates', {
+    templates: [
+      {
+        id: 'rtpl-test-default',
+        procedureId,
+        procedureCode: 'CXR-TEST',
+        procedureName: 'Test Chest X-Ray',
+        modality: 'X-Ray',
+        name: 'Normal Chest Default',
+        status: 'active',
+        isDefault: true,
+        sections: [
+          baseSection,
+          { key: 'techniques', heading: 'Acquisition', content: 'PA erect.' },
+          { key: 'findings', heading: 'Radiological Findings', content: 'Clear lungs.' },
+          { key: 'impression', heading: 'Conclusion', content: 'Normal study.' },
+          { key: 'recommendations', heading: 'Follow Up', content: '<script>alert(1)</script>Routine.' }
+        ]
+      },
+      {
+        id: 'rtpl-test-inactive',
+        procedureId,
+        name: 'Old Chest Template',
+        status: 'inactive',
+        isDefault: true,
+        sections: [{ key: 'findings', heading: 'Findings', content: 'Old content.' }]
+      }
+    ]
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(saved.body.state.templates.length, 2);
+  const active = saved.body.state.templates.find((item: any) => item.id === 'rtpl-test-default');
+  assert.equal(active.isDefault, true);
+  assert.equal(active.sections.find((s: any) => s.key === 'clinical_indications').heading, 'Referral Indication');
+  assert.equal(active.sections.find((s: any) => s.key === 'recommendations').content.includes('<script'), false);
+  const inactive = saved.body.state.templates.find((item: any) => item.id === 'rtpl-test-inactive');
+  assert.equal(inactive.isDefault, false, 'inactive templates can never be defaults');
+
+  const bootstrap = await admin.get('/api/bootstrap');
+  const stored = bootstrap.body.moduleState.rad_report_templates;
+  assert.ok(stored && Array.isArray(stored.templates));
+  assert.ok(stored.templates.some((item: any) => item.id === 'rtpl-test-default'));
+});
+
+test('40 facility admins can edit referring physician requests with audit history', async () => {
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const physician = await login('physician@teapcare.test');
+  const physicianBootstrap = await physician.get('/api/bootstrap');
+  const physicianUser = physicianBootstrap.body.users.find((user: any) => user.role === 'physician');
+  assert.ok(physicianUser, 'physician public ID should be available');
+
+  let affiliation = physicianBootstrap.body.physicianAffiliations.find(
+    (item: any) => item.tenantId === 'tenant-epahubb'
+  );
+  if (!affiliation) {
+    const created = await physician.post('/api/physician/affiliations', { tenantId: 'tenant-epahubb' });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    affiliation = created.body.affiliation;
+  }
+  if (affiliation.status !== 'approved') {
+    const approved = await admin.request('PATCH', `/api/physician/affiliations/${affiliation.id}`, {
+      status: 'approved'
+    });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  }
+
+  const stamp = Date.now();
+  const request = await physician.post('/api/physician/referrals', {
+    tenantId: 'tenant-epahubb',
+    patientFirstName: 'Referral Edit',
+    patientLastName: `Patient ${stamp}`,
+    patientPhone: `+23325${String(stamp).slice(-7)}`,
+    patientEmail: `referral.edit.${stamp}@example.test`,
+    patientGender: 'Male',
+    patientAge: 41,
+    clinicalIndication: 'Initial indication.',
+    priority: 'routine',
+    investigations: 'Chest X-ray and ECG'
+  });
+  assert.equal(request.status, 201, JSON.stringify(request.body));
+  assert.equal(request.body.referral.physicianPublicId, physicianUser.publicId);
+
+  const appointmentDate = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const edited = await admin.request(
+    'PATCH',
+    `/api/physician/referrals/${encodeURIComponent(request.body.referral.id)}`,
+    {
+      clinicalIndication: 'Updated chest pain history.',
+      priority: 'urgent',
+      serviceSummary: 'Chest X-ray PA and Troponin',
+      appointmentDate
+    }
+  );
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(edited.body.referral.clinicalIndication, 'Updated chest pain history.');
+  assert.equal(edited.body.referral.priority, 'urgent');
+  assert.equal(edited.body.referral.serviceSummary, 'Chest X-ray PA and Troponin');
+  assert.equal(edited.body.referral.appointmentDate, appointmentDate);
+
+  const bootstrap = await admin.get('/api/bootstrap');
+  const stored = bootstrap.body.physicianReferrals.find(
+    (item: any) => item.id === request.body.referral.id
+  );
+  assert.equal(stored.clinicalIndication, 'Updated chest pain history.');
+  assert.equal(stored.physicianPublicId, physicianUser.publicId);
+
+  const invalid = await admin.request(
+    'PATCH',
+    `/api/physician/referrals/${encodeURIComponent(request.body.referral.id)}`,
+    { priority: 'impossible' }
+  );
+  assert.equal(invalid.status, 400, 'invalid priority edits must be rejected');
+});
+
 
 

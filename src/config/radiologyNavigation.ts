@@ -85,6 +85,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_maintenance', label: 'System Maintenance', icon: ShieldAlert, permission: 'platform.maintenance.manage', group: 'Administration' },
     { id: 'admin_branding', label: 'Branding & Appearance', icon: Palette, group: 'Administration' },
     { id: 'admin_facility', label: 'Facility Settings', icon: Building, group: 'Administration' },
+    { id: 'admin_report_templates', label: 'Report Templates', icon: FileText, permission: 'facility.settings.manage', group: 'Administration' },
     { id: 'admin_users', label: 'Users & Impersonation', icon: Users, group: 'Administration' },
     { id: 'admin_security', label: 'Account Security', icon: ShieldCheck, group: 'Administration' },
     { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog, group: 'Administration' }
@@ -98,6 +99,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_modalities', label: 'Modalities & Equipment', icon: Cpu, superAdminOnly: true, group: 'Clinical' },
     { id: 'admin_study_assignment', label: 'Radiologist Assignment', icon: UserCheck, permission: 'radiology.study.assign', group: 'Clinical' },
     { id: 'admin_procedures', label: 'Procedures & Pricing', icon: Receipt, group: 'Clinical' },
+    { id: 'admin_report_templates', label: 'Report Templates', icon: FileText, permission: 'facility.settings.manage', group: 'Clinical' },
     { id: 'admin_users', label: 'Users & Impersonation', icon: Users, group: 'Administration' },
     { id: 'admin_security', label: 'Account Security', icon: ShieldCheck, group: 'Administration' },
     { id: 'admin_rbac', label: 'Access Control (RBAC)', icon: UserCog, group: 'Administration' },

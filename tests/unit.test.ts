@@ -1808,4 +1808,74 @@ test('date range filters use inclusive calendar days across tables', async () =>
   assert.equal(isWithinDateRange('', '', ''), true);
 });
 
+test('procedure report templates sanitize defaults, headings and content', async () => {
+  const {
+    buildTemplateFieldValues,
+    resolveDefaultReportTemplate,
+    resolveReportHeadings,
+    sanitizeRadiologyReportTemplatesState
+  } = await import('../src/utils/radiologyReportTemplates.ts');
+
+  const state = sanitizeRadiologyReportTemplatesState(
+    {
+      templates: [
+        {
+          id: 'tpl-1',
+          procedureId: 'exam-ct-head',
+          name: 'CT Head Normal',
+          status: 'active',
+          isDefault: true,
+          sections: [
+            { key: 'clinical_indications', heading: 'Indication', content: 'Headache.' },
+            { key: 'techniques', heading: 'Technique', content: 'Non-contrast axial CT.' },
+            { key: 'findings', heading: 'Findings', content: 'No acute infarct.' },
+            { key: 'impression', heading: 'Impression', content: 'Normal CT head.' },
+            {
+              key: 'recommendations',
+              heading: 'Recommendation',
+              content: '<script>alert(1)</script>Clinical correlation.'
+            }
+          ]
+        },
+        {
+          id: 'tpl-2',
+          procedureId: 'exam-ct-head',
+          name: 'CT Head Inactive',
+          status: 'inactive',
+          isDefault: true,
+          sections: []
+        }
+      ]
+    },
+    { actor: 'Admin' }
+  );
+  assert.equal(state.templates.length, 2);
+  const active = state.templates[0];
+  assert.equal(active.isDefault, true);
+  assert.equal(active.sections.length, 5);
+  assert.equal(active.sections.find((section) => section.key === 'recommendations')?.content.includes('<script'), false);
+  assert.equal(state.templates[1].isDefault, false, 'inactive templates cannot be defaults');
+
+  const resolved = resolveDefaultReportTemplate({ examId: 'exam-ct-head' } as RadiologyOrder, state);
+  assert.equal(resolved?.id, 'tpl-1');
+  assert.equal(
+    resolveDefaultReportTemplate({ examId: 'exam-missing' } as RadiologyOrder, state),
+    null
+  );
+
+  const values = buildTemplateFieldValues(active, {
+    existingClinicalIndication: 'Referral history must be preserved.',
+    preserveExistingClinicalIndication: true
+  });
+  assert.equal(values.clinicalIndication, 'Referral history must be preserved.');
+  assert.equal(values.findings, 'No acute infarct.');
+
+  const headings = resolveReportHeadings(
+    { findings: 'Signed Findings Snapshot' },
+    active
+  );
+  assert.equal(headings.findings, 'Signed Findings Snapshot');
+  assert.equal(headings.impression, 'Impression');
+});
+
 

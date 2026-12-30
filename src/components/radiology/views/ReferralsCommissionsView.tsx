@@ -43,6 +43,7 @@ export const ReferralsCommissionsView: React.FC = () => {
     authenticatedUser,
     currentUser,
     physicianReferrals,
+    availableUsers,
     saveFacilityProfile,
     updateReferralQuotation,
     settleReferralCommission,
@@ -167,6 +168,12 @@ export const ReferralsCommissionsView: React.FC = () => {
     () => physicianReferrals.filter((referral) => referral.tenantId === currentTenant.id),
     [physicianReferrals, currentTenant.id]
   );
+  const physicianPublicIdByUserId = useMemo(
+    () => new Map(availableUsers.map((user) => [user.id, user.publicId || ''])),
+    [availableUsers]
+  );
+  const referralPublicId = (referral: (typeof tenantReferrals)[number]) =>
+    referral.physicianPublicId || physicianPublicIdByUserId.get(referral.physicianUserId) || '';
 
   const filteredReferrals = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -181,6 +188,8 @@ export const ReferralsCommissionsView: React.FC = () => {
           referral.referralNumber,
           referral.patientName,
           referral.physicianName,
+          referral.physicianPublicId || physicianPublicIdByUserId.get(referral.physicianUserId) || '',
+          referral.licenseNumber,
           referral.serviceSummary,
           referral.priority,
           referral.commissionStatus || 'pending'
@@ -189,7 +198,7 @@ export const ReferralsCommissionsView: React.FC = () => {
           .some((value) => String(value).toLowerCase().includes(term));
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [tenantReferrals, statusFilter, search, dateFrom, dateTo]);
+  }, [tenantReferrals, statusFilter, search, dateFrom, dateTo, physicianPublicIdByUserId]);
 
   const referralPagination = useTablePagination(filteredReferrals, 10);
   const referralSelection = useTableSelection(referralPagination.paged);
@@ -208,6 +217,8 @@ export const ReferralsCommissionsView: React.FC = () => {
         byPhysician.set(referral.physicianUserId, {
           physicianUserId: referral.physicianUserId,
           physicianName: referral.physicianName,
+          physicianPublicId:
+            referral.physicianPublicId || physicianPublicIdByUserId.get(referral.physicianUserId) || '',
           physicianEmail: referral.physicianEmail,
           licenseNumber: referral.licenseNumber,
           referrals: [referral],
@@ -219,7 +230,7 @@ export const ReferralsCommissionsView: React.FC = () => {
       (a, b) =>
         b.referrals.length - a.referrals.length || a.physicianName.localeCompare(b.physicianName)
     );
-  }, [filteredReferrals]);
+  }, [filteredReferrals, physicianPublicIdByUserId]);
   const statementRows = useMemo(() => {
     const byPhysician = new Map<
       string,
@@ -228,7 +239,11 @@ export const ReferralsCommissionsView: React.FC = () => {
     filteredReferrals.forEach((referral) => {
       const key = referral.physicianUserId;
       const current = byPhysician.get(key) || {
-        id: referral.licenseNumber || referral.physicianUserId,
+        id:
+          referral.physicianPublicId ||
+          physicianPublicIdByUserId.get(referral.physicianUserId) ||
+          referral.licenseNumber ||
+          referral.physicianUserId,
         doctorName: referral.physicianName,
         commission: 0,
         total: 0,
@@ -863,8 +878,8 @@ export const ReferralsCommissionsView: React.FC = () => {
           onSearchChange={setSearch}
           placeholder={
             view === 'clinicians'
-              ? 'Search clinician, license number, patient or service…'
-              : 'Search referral, patient, clinician or service…'
+              ? 'Search clinician, physician ID, license number, patient or service…'
+              : 'Search referral, patient, clinician, physician ID or service…'
           }
           filters={[
             {
@@ -1037,7 +1052,14 @@ export const ReferralsCommissionsView: React.FC = () => {
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-800">{referral.physicianName}</div>
+                        <div className="font-semibold text-slate-800">
+                          {referral.physicianName}
+                          {referralPublicId(referral) && (
+                            <span className="ml-1.5 font-mono text-[10px] font-bold text-slate-400">
+                              ID {referralPublicId(referral)}
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] text-slate-500">{referral.licenseNumber}</div>
                       </td>
                       <td className="px-4 py-3">
@@ -1298,7 +1320,14 @@ export const ReferralsCommissionsView: React.FC = () => {
                     return (
                       <tr key={clinician.physicianUserId} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3">
-                          <div className="font-bold text-slate-900">{clinician.physicianName}</div>
+                          <div className="font-bold text-slate-900">
+                            {clinician.physicianName}
+                            {clinician.physicianPublicId && (
+                              <span className="ml-1.5 font-mono text-[10px] font-bold text-slate-400">
+                                ID {clinician.physicianPublicId}
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[10px] text-slate-500">
                             {clinician.licenseNumber}
                             {clinician.physicianEmail ? ` · ${clinician.physicianEmail}` : ''}

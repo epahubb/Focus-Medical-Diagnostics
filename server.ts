@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   apiRouter,
   runScheduledDatabaseBackup,
+  runScheduledHubtelPaymentReconciliation,
   runScheduledStaffPayroll,
   runStartupDatabaseBackupIfDue
 } from './src/server/apiRouter.ts';
@@ -473,6 +474,15 @@ async function startServer() {
     });
   }, 15 * 60 * 1000);
   sessionSweeper.unref();
+
+  const hubtelReconciliationScheduler = setInterval(() => {
+    runScheduledHubtelPaymentReconciliation().catch((err) => {
+      logEvent('warn', 'hubtel.reconciliation_sweep_failed', {
+        message: err instanceof Error ? err.message : 'unknown'
+      });
+    });
+  }, 10 * 60 * 1000);
+  hubtelReconciliationScheduler.unref();
 
   const staffPayrollScheduler = setInterval(() => {
     runScheduledStaffPayroll().catch((err) => {

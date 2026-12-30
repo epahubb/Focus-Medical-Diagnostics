@@ -16,6 +16,7 @@ interface CommissionLine {
   referralNumber: string;
   patientName: string;
   physicianName: string;
+  physicianPublicId: string;
   createdAt: string;
   procedure: string;
   serviceCode: string;
@@ -69,6 +70,7 @@ export const CommissionEarnedDetailModal: React.FC<CommissionEarnedDetailModalPr
           referralNumber: referral.referralNumber,
           patientName: referral.patientName,
           physicianName: referral.physicianName,
+          physicianPublicId: referral.physicianPublicId || '',
           createdAt: referral.createdAt,
           procedure: line.serviceName || referral.serviceSummary,
           serviceCode: line.serviceCode,
@@ -188,7 +190,14 @@ export const CommissionEarnedDetailModal: React.FC<CommissionEarnedDetailModalPr
                         <td className="px-3 py-2.5 font-semibold text-slate-800">
                           {line.patientName}
                         </td>
-                        <td className="px-3 py-2.5 text-slate-600">{line.physicianName}</td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          <div>{line.physicianName}</div>
+                          {line.physicianPublicId && (
+                            <div className="font-mono text-[9px] text-slate-400">
+                              ID {line.physicianPublicId}
+                            </div>
+                          )}
+                        </td>
                         <td className="px-3 py-2.5">
                           <div className="font-medium text-slate-800">{line.procedure}</div>
                           {line.serviceCode && (

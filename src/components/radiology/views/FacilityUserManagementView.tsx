@@ -371,6 +371,7 @@ export const FacilityUserManagementView: React.FC = () => {
       if (!term) return true;
       return [
         affiliation.physicianName,
+        affiliation.physicianPublicId || '',
         affiliation.physicianEmail,
         affiliation.licenseNumber,
         affiliation.specialty,
@@ -1192,7 +1193,7 @@ export const FacilityUserManagementView: React.FC = () => {
           <TableToolbar
             search={affiliationSearch}
             onSearchChange={setAffiliationSearch}
-            placeholder="Search physician, licence, specialty, email or phone…"
+            placeholder="Search physician, physician ID, licence, specialty, email or phone…"
             resultCount={filteredAffiliations.length}
             resultLabel="referring physician"
             onClear={() => {
@@ -1240,7 +1241,14 @@ export const FacilityUserManagementView: React.FC = () => {
                 {affiliationPagination.paged.map((affiliation) => (
                   <div key={affiliation.id} className="flex flex-col gap-2 px-3 py-2.5 text-[11px] sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <div className="font-bold text-slate-800">{affiliation.physicianName}</div>
+                      <div className="font-bold text-slate-800">
+                        {affiliation.physicianName}
+                        {affiliation.physicianPublicId && (
+                          <span className="ml-2 font-mono text-[10px] font-bold text-slate-400">
+                            ID {affiliation.physicianPublicId}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[10px] text-slate-500">
                         {affiliation.licenseNumber || 'Licence pending'} · {affiliation.specialty} ·{' '}
                         {affiliation.physicianEmail}

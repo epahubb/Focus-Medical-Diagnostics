@@ -15,6 +15,7 @@ type SettlementMethod =
 
 interface PhysicianCommissionDetailModalProps {
   physicianName: string;
+  physicianPublicId?: string;
   designation?: string;
   licenseNumber?: string;
   referrals: PhysicianReferral[];
@@ -44,6 +45,7 @@ export const PhysicianCommissionDetailModal: React.FC<
   PhysicianCommissionDetailModalProps
 > = ({
   physicianName,
+  physicianPublicId,
   designation,
   licenseNumber,
   referrals,
@@ -207,7 +209,13 @@ export const PhysicianCommissionDetailModal: React.FC<
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 bg-slate-50 px-5 py-4">
           <div className="min-w-0">
             <h2 className="truncate text-base font-extrabold text-slate-900">
-              {physicianName} — referral commission detail
+              {physicianName}
+              {physicianPublicId ? (
+                <span className="ml-2 font-mono text-[11px] font-bold text-slate-400">
+                  ID {physicianPublicId}
+                </span>
+              ) : null}{' '}
+              — referral commission detail
             </h2>
             <p className="mt-0.5 text-[11px] text-slate-500">
               {settledProcedures}/{totalProcedures} procedures settled ·{' '}

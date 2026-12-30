@@ -116,6 +116,15 @@ interface StaffCompensationContextType {
       payoutAccount?: string;
     }
   ) => Promise<ApiResult<StaffSalaryPayment>>;
+  requestSalaryPayout: (
+    userId: string,
+    payload?: {
+      reference?: string;
+      provider?: 'manual' | 'paystack' | 'hubtel';
+      payoutNetwork?: string;
+      payoutAccount?: string;
+    }
+  ) => Promise<ApiResult<StaffSalaryPayment>>;
   confirmSalaryPayout: (
     id: string,
     outcome: 'paid' | 'failed'
@@ -476,6 +485,34 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
     };
   };
 
+  const requestSalaryPayout: StaffCompensationContextType['requestSalaryPayout'] = async (userId, payload) => {
+    const result = await request<{
+      ok: boolean;
+      salaryPayment: StaffSalaryPayment;
+      pending?: boolean;
+      awaitingApproval?: boolean;
+      message?: string;
+    }>(`/api/staff-compensation/profiles/${encodeURIComponent(userId)}/salary-payout`, 'POST', payload || {});
+    if (!result.ok || !result.data?.salaryPayment) {
+      return { ok: false, error: result.error || 'Salary payout could not be requested.' };
+    }
+    const payment = result.data.salaryPayment;
+    setSalaryPayments((prev) =>
+      prev.some((item) => item.id === payment.id)
+        ? prev.map((item) => (item.id === payment.id ? payment : item))
+        : [payment, ...prev]
+    );
+    if (result.data.awaitingApproval) {
+      await refresh();
+    }
+    return {
+      ok: true,
+      data: payment,
+      message: result.data.message,
+      awaitingApproval: Boolean(result.data.awaitingApproval)
+    };
+  };
+
   const confirmSalaryPayout: StaffCompensationContextType['confirmSalaryPayout'] = async (id, outcome) => {
     const result = await request<{ ok: boolean; salaryPayment: StaffSalaryPayment }>(
       `/api/staff-compensation/salary-payments/${encodeURIComponent(id)}/confirm-payout`,
@@ -533,6 +570,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
         runSalaryPayroll,
         createSalaryAdjustment,
         payoutSalaryPayment,
+        requestSalaryPayout,
         confirmSalaryPayout,
         voidSalaryPayment
       }}

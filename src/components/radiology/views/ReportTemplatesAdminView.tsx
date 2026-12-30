@@ -1,0 +1,717 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Copy,
+  FileText,
+  Loader2,
+  Pencil,
+  Plus,
+  Power,
+  Save,
+  Search,
+  Star,
+  Trash2
+} from 'lucide-react';
+import { useApp } from '../../../context/AppContext';
+import { useRadiology } from '../../../context/RadiologyContext';
+import { roleHasPermission } from '../../../config/rbacCatalog';
+import { LeftDrawer } from '../../common/LeftDrawer';
+import { RichTextEditor } from '../../common/RichTextEditor';
+import {
+  REPORT_TEMPLATE_DEFAULT_HEADINGS,
+  REPORT_TEMPLATE_SECTION_KEYS,
+  sanitizeReportTemplateSections
+} from '../../../utils/radiologyReportTemplates';
+import type {
+  RadiologyReportTemplate,
+  RadiologyReportTemplateSection,
+  ReportTemplateSectionKey
+} from '../../../types';
+
+function makeId() {
+  const uuid =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  return `rtpl-${uuid}`;
+}
+
+function emptyTemplate(procedure?: { id: string; code: string; name: string; modality: string }): RadiologyReportTemplate {
+  const now = new Date().toISOString();
+  return {
+    id: '',
+    procedureId: procedure?.id || '',
+    procedureCode: procedure?.code,
+    procedureName: procedure?.name,
+    modality: (procedure?.modality as RadiologyReportTemplate['modality']) || undefined,
+    name: '',
+    description: '',
+    status: 'active',
+    isDefault: false,
+    sections: sanitizeReportTemplateSections([]),
+    version: 1,
+    createdAt: now,
+    updatedAt: now,
+    updatedBy: ''
+  };
+}
+
+export const ReportTemplatesAdminView: React.FC = () => {
+  const {
+    currentTenant,
+    authenticatedUser,
+    currentUser,
+    radiologyReportTemplates,
+    saveRadiologyReportTemplates,
+    refreshBootstrap
+  } = useApp();
+  const { examCatalogue } = useRadiology();
+  const activeUser = authenticatedUser || currentUser;
+  const canManage =
+    ['super_admin', 'org_admin', 'branch_admin'].includes(activeUser.role) &&
+    roleHasPermission(activeUser.role, 'facility.settings.manage', currentTenant.rolePermissions);
+
+  const [draft, setDraft] = useState<RadiologyReportTemplate[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<RadiologyReportTemplate | null>(null);
+  const [isNew, setIsNew] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  useEffect(() => {
+    setDraft(radiologyReportTemplates.templates);
+    setDirty(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [radiologyReportTemplates.updatedAt, currentTenant.id]);
+
+  useEffect(() => {
+    void refreshBootstrap();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const procedureOptions = useMemo(() => {
+    const map = new Map<string, { id: string; code: string; name: string; modality: string }>();
+    for (const exam of examCatalogue) {
+      map.set(exam.id, {
+        id: exam.id,
+        code: exam.code,
+        name: exam.name,
+        modality: exam.modality
+      });
+    }
+    for (const template of draft) {
+      if (!map.has(template.procedureId)) {
+        map.set(template.procedureId, {
+          id: template.procedureId,
+          code: template.procedureCode || template.procedureId,
+          name: template.procedureName || template.procedureId,
+          modality: template.modality || ''
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [examCatalogue, draft]);
+
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return draft;
+    return draft.filter((template) =>
+      [
+        template.name,
+        template.description || '',
+        template.procedureName || '',
+        template.procedureCode || '',
+        template.procedureId,
+        template.modality || '',
+        template.status,
+        template.isDefault ? 'default' : ''
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(term)
+    );
+  }, [draft, search]);
+
+  const procedureGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        procedureId: string;
+        procedureName: string;
+        modality: string;
+        templates: RadiologyReportTemplate[];
+        hasActiveDefault: boolean;
+      }
+    >();
+    for (const template of draft) {
+      const key = template.procedureId;
+      const existing = map.get(key) || {
+        procedureId: key,
+        procedureName: template.procedureName || key,
+        modality: template.modality || '',
+        templates: [],
+        hasActiveDefault: false
+      };
+      existing.templates.push(template);
+      if (template.isDefault && template.status === 'active') existing.hasActiveDefault = true;
+      map.set(key, existing);
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.procedureName.localeCompare(b.procedureName)
+    );
+  }, [draft]);
+
+  const openNew = () => {
+    const first = procedureOptions[0];
+    setEditing(emptyTemplate(first));
+    setIsNew(true);
+    setError('');
+    setSuccess('');
+  };
+
+  const openEdit = (template: RadiologyReportTemplate) => {
+    setEditing({
+      ...template,
+      sections: sanitizeReportTemplateSections(template.sections)
+    });
+    setIsNew(false);
+    setError('');
+    setSuccess('');
+  };
+
+  const updateEditingSection = (key: ReportTemplateSectionKey, patch: Partial<RadiologyReportTemplateSection>) => {
+    setEditing((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        sections: prev.sections.map((section) =>
+          section.key === key ? { ...section, ...patch } : section
+        )
+      };
+    });
+  };
+
+  const applyProcedureToEditing = (procedureId: string) => {
+    const option = procedureOptions.find((item) => item.id === procedureId);
+    setEditing((prev) =>
+      prev
+        ? {
+            ...prev,
+            procedureId,
+            procedureCode: option?.code || prev.procedureCode,
+            procedureName: option?.name || prev.procedureName,
+            modality: (option?.modality as RadiologyReportTemplate['modality']) || prev.modality
+          }
+        : prev
+    );
+  };
+
+  const saveEditingTemplate = () => {
+    if (!editing) return;
+    if (!editing.procedureId) {
+      setError('Choose a procedure for this template.');
+      return;
+    }
+    if (editing.name.trim().length < 2) {
+      setError('Enter a template name (at least 2 characters).');
+      return;
+    }
+    const now = new Date().toISOString();
+    const normalized: RadiologyReportTemplate = {
+      ...editing,
+      id: editing.id || makeId(),
+      name: editing.name.trim(),
+      description: editing.description?.trim() || undefined,
+      status: editing.status === 'inactive' ? 'inactive' : 'active',
+      isDefault: editing.status === 'active' && editing.isDefault,
+      sections: sanitizeReportTemplateSections(editing.sections),
+      updatedAt: now,
+      updatedBy: activeUser.name,
+      version: editing.version || 1
+    };
+    setDraft((prev) => {
+      const next = prev.some((item) => item.id === normalized.id)
+        ? prev.map((item) => (item.id === normalized.id ? normalized : item))
+        : [...prev, normalized];
+      return normalized.isDefault
+        ? next.map((item) =>
+            item.id === normalized.id
+              ? item
+              : item.procedureId === normalized.procedureId && item.isDefault
+              ? { ...item, isDefault: false }
+              : item
+          )
+        : next;
+    });
+    setEditing(null);
+    setIsNew(false);
+    setDirty(true);
+    setError('');
+    setSuccess('Template staged. Save template changes to publish it.');
+  };
+
+  const setDefault = (templateId: string) => {
+    setDraft((prev) => {
+      const target = prev.find((item) => item.id === templateId);
+      if (!target || target.status !== 'active') return prev;
+      return prev.map((item) =>
+        item.id === templateId
+          ? { ...item, isDefault: true }
+          : item.procedureId === target.procedureId && item.isDefault
+          ? { ...item, isDefault: false }
+          : item
+      );
+    });
+    setDirty(true);
+    setSuccess('');
+  };
+
+  const toggleStatus = (templateId: string) => {
+    setDraft((prev) =>
+      prev.map((item) => {
+        if (item.id !== templateId) return item;
+        const nextStatus = item.status === 'active' ? 'inactive' : 'active';
+        return {
+          ...item,
+          status: nextStatus,
+          isDefault: nextStatus === 'active' ? item.isDefault : false
+        };
+      })
+    );
+    setDirty(true);
+    setSuccess('');
+  };
+
+  const duplicateTemplate = (template: RadiologyReportTemplate) => {
+    const now = new Date().toISOString();
+    const copy: RadiologyReportTemplate = {
+      ...template,
+      id: makeId(),
+      name: `${template.name} (copy)`,
+      status: 'inactive',
+      isDefault: false,
+      sections: template.sections.map((section) => ({ ...section })),
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      updatedBy: activeUser.name
+    };
+    setDraft((prev) => [...prev, copy]);
+    setDirty(true);
+    setSuccess('Template duplicated as inactive. Edit and save changes to publish it.');
+  };
+
+  const deleteTemplate = (template: RadiologyReportTemplate) => {
+    if (!window.confirm(`Delete report template "${template.name}"?`)) return;
+    setDraft((prev) => prev.filter((item) => item.id !== template.id));
+    setDirty(true);
+    setSuccess('');
+  };
+
+  const saveAll = async () => {
+    setSaving(true);
+    setError('');
+    setSuccess('');
+    const result = await saveRadiologyReportTemplates(draft);
+    setSaving(false);
+    if (!result.ok) {
+      setError(result.error || 'Report templates could not be saved.');
+      return;
+    }
+    if (result.state) {
+      setDraft(result.state.templates);
+    }
+    setDirty(false);
+    setSuccess('Procedure report templates saved. Radiologists will auto-load the active default for each procedure.');
+  };
+
+  if (!canManage) {
+    return (
+      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs font-semibold text-rose-800">
+        Only a facility administrator or platform super administrator may manage reporting templates.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-black text-slate-900">
+            <FileText className="h-5 w-5 text-[#2589FF]" /> Procedure Report Templates
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Create procedure-specific report templates with custom headings and standard content. Only one active
+            default template per procedure is auto-loaded when a radiologist opens a new report.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void refreshBootstrap()}
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#2589FF]"
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={openNew}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-600"
+          >
+            <Plus className="h-3.5 w-3.5" /> New template
+          </button>
+          <button
+            type="button"
+            onClick={() => void saveAll()}
+            disabled={saving || !dirty}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+          >
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            Save template changes
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {error}
+        </div>
+      )}
+      {success && (
+        <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> {success}
+        </div>
+      )}
+      {dirty && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
+          You have unpublished template changes. Click <strong>Save template changes</strong> to make them available
+          to radiologists.
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Templates</div>
+          <div className="mt-1 font-mono text-xl font-black text-slate-900">{draft.length}</div>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Active templates</div>
+          <div className="mt-1 font-mono text-xl font-black text-emerald-700">
+            {draft.filter((item) => item.status === 'active').length}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+            Procedures with active default
+          </div>
+          <div className="mt-1 font-mono text-xl font-black text-sky-700">
+            {procedureGroups.filter((group) => group.hasActiveDefault).length}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+        <div className="relative min-w-[240px] flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search template, procedure, modality or status..."
+            className="w-full rounded-xl border border-slate-200 py-2 pl-8 pr-3 text-xs font-semibold focus:border-[#2589FF] focus:outline-none"
+          />
+        </div>
+        <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+          {filtered.length} of {draft.length}
+        </span>
+      </div>
+
+      {procedureGroups
+        .filter((group) => group.templates.some((template) => filtered.includes(template)))
+        .map((group) => (
+          <div key={group.procedureId} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/60 px-4 py-3">
+              <div>
+                <div className="text-sm font-bold text-slate-900">
+                  {group.procedureName}{' '}
+                  <span className="font-mono text-[10px] font-semibold text-slate-400">
+                    {group.procedureId}
+                  </span>
+                </div>
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                  {group.modality || 'Modality not set'} · {group.templates.length} template
+                  {group.templates.length === 1 ? '' : 's'}
+                </div>
+              </div>
+              {!group.hasActiveDefault && (
+                <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-800">
+                  No active default — radiologists will not auto-load a template
+                </span>
+              )}
+            </div>
+            <div className="divide-y divide-slate-100">
+              {group.templates
+                .filter((template) => filtered.includes(template))
+                .map((template) => (
+                  <div
+                    key={template.id}
+                    className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900">{template.name}</span>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase ${
+                            template.status === 'active'
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-slate-200 bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {template.status}
+                        </span>
+                        {template.isDefault && template.status === 'active' && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[9px] font-bold uppercase text-sky-700">
+                            <Star className="h-2.5 w-2.5 fill-sky-500 text-sky-500" /> Default
+                          </span>
+                        )}
+                        <span className="font-mono text-[9px] text-slate-400">v{template.version}</span>
+                      </div>
+                      {template.description && (
+                        <p className="mt-1 max-w-2xl text-[11px] text-slate-500">{template.description}</p>
+                      )}
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {template.sections.map((section) => (
+                          <span
+                            key={section.key}
+                            className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${
+                              section.content.trim()
+                                ? 'border-slate-200 bg-slate-50 text-slate-600'
+                                : 'border-dashed border-slate-200 text-slate-400'
+                            }`}
+                          >
+                            {section.heading}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                      {template.status === 'active' && !template.isDefault && (
+                        <button
+                          type="button"
+                          onClick={() => setDefault(template.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[10px] font-bold text-sky-800 hover:bg-sky-100"
+                        >
+                          <Star className="h-3 w-3" /> Set default
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => toggleStatus(template.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Power className="h-3 w-3" /> {template.status === 'active' ? 'Deactivate' : 'Activate'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => duplicateTemplate(template)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Copy className="h-3 w-3" /> Duplicate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(template)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Pencil className="h-3 w-3" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteTemplate(template)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </div>
+        ))}
+
+      {draft.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+          <FileText className="mx-auto h-8 w-8 text-slate-300" />
+          <h3 className="mt-3 text-sm font-bold text-slate-800">No report templates yet</h3>
+          <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+            Create a template for each imaging procedure, add standard clinical indications, techniques, findings,
+            impression and recommendations, then set the approved one as the procedure default.
+          </p>
+          <button
+            type="button"
+            onClick={openNew}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
+          >
+            <Plus className="h-3.5 w-3.5" /> New template
+          </button>
+        </div>
+      )}
+
+      {editing && (
+        <LeftDrawer
+          open
+          onClose={() => {
+            setEditing(null);
+            setIsNew(false);
+          }}
+          title={isNew ? 'New procedure report template' : 'Edit procedure report template'}
+          subtitle="Customize section headings and the standard narrative loaded into the reporting editor."
+          widthClassName="max-w-3xl"
+        >
+          <div className="flex-1 space-y-4 overflow-y-auto p-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Procedure *
+                <select
+                  value={editing.procedureId}
+                  onChange={(event) => applyProcedureToEditing(event.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="">Select a procedure...</option>
+                  {procedureOptions.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      [{option.modality || 'Procedure'}] {option.code} — {option.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Template name *
+                <input
+                  value={editing.name}
+                  onChange={(event) => setEditing({ ...editing, name: event.target.value })}
+                  placeholder="e.g. Normal Chest X-Ray Adult"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Description
+                <input
+                  value={editing.description || ''}
+                  onChange={(event) => setEditing({ ...editing, description: event.target.value })}
+                  placeholder="Optional note for administrators"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                />
+              </label>
+              <label className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={editing.status === 'active'}
+                  onChange={(event) =>
+                    setEditing({
+                      ...editing,
+                      status: event.target.checked ? 'active' : 'inactive',
+                      isDefault: event.target.checked ? editing.isDefault : false
+                    })
+                  }
+                  className="h-3.5 w-3.5 accent-emerald-600"
+                />
+                Active
+              </label>
+              <label
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-[11px] font-bold ${
+                  editing.status === 'active'
+                    ? 'border-sky-200 bg-sky-50 text-sky-800'
+                    : 'border-slate-200 bg-slate-50 text-slate-400'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  disabled={editing.status !== 'active'}
+                  checked={editing.isDefault}
+                  onChange={(event) => setEditing({ ...editing, isDefault: event.target.checked })}
+                  className="h-3.5 w-3.5 accent-sky-600"
+                />
+                Default for procedure
+              </label>
+            </div>
+
+            <div className="space-y-4">
+              {REPORT_TEMPLATE_SECTION_KEYS.map((key) => {
+                const section =
+                  editing.sections.find((item) => item.key === key) || {
+                    key,
+                    heading: REPORT_TEMPLATE_DEFAULT_HEADINGS[key],
+                    content: '',
+                    placeholder: ''
+                  };
+                return (
+                  <div key={key} className="rounded-2xl border border-slate-200 bg-slate-50/40 p-4">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                        Section heading
+                        <input
+                          value={section.heading}
+                          onChange={(event) =>
+                            updateEditingSection(key, { heading: event.target.value })
+                          }
+                          placeholder={REPORT_TEMPLATE_DEFAULT_HEADINGS[key]}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
+                        />
+                      </label>
+                      <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                        Editor placeholder
+                        <input
+                          value={section.placeholder || ''}
+                          onChange={(event) =>
+                            updateEditingSection(key, { placeholder: event.target.value })
+                          }
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
+                        />
+                      </label>
+                    </div>
+                    <div className="mt-3">
+                      <div className="mb-1.5 text-[11px] font-semibold text-slate-600">
+                        Standard content
+                      </div>
+                      <RichTextEditor
+                        value={section.content}
+                        onChange={(value) => updateEditingSection(key, { content: value })}
+                        rows={key === 'findings' ? 6 : 3}
+                        ariaLabel={`${section.heading || REPORT_TEMPLATE_DEFAULT_HEADINGS[key]} template content`}
+                        placeholder={section.placeholder || REPORT_TEMPLATE_DEFAULT_HEADINGS[key]}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 p-4">
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(null);
+                setIsNew(false);
+              }}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={saveEditingTemplate}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
+            >
+              <Save className="h-3.5 w-3.5" /> {isNew ? 'Add template' : 'Update template'}
+            </button>
+          </div>
+        </LeftDrawer>
+      )}
+    </div>
+  );
+};

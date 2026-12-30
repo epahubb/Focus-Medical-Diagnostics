@@ -15,7 +15,7 @@ import {
   Lock
 } from 'lucide-react';
 import { RadiologyNavMenu } from '../../../types/radiology';
-import { RadiologyOrder } from '../../../types';
+import { RadiologyOrder, RadiologyReportTemplate, ReportTemplateHeadings } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { isStudyAssignedToClinician, useRadiology } from '../../../context/RadiologyContext';
 
@@ -35,6 +35,14 @@ import {
   hasNarrativeContent,
   splitLegacyCombinedFindings
 } from '../../../utils/richText';
+import {
+  buildTemplateFieldValues,
+  getActiveTemplatesForProcedure,
+  getTemplateHeadings,
+  hasExistingReportDraft,
+  resolveDefaultReportTemplate,
+  resolveReportHeadings
+} from '../../../utils/radiologyReportTemplates';
 import { ClinicalWorkspaceDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { RadiologistWorklist } from './RadiologistWorklist';
@@ -138,6 +146,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
     currentUser,
     patients,
     radiologyOrders,
+    radiologyReportTemplates,
     verifyRadiologyOrder,
     updateRadiologyOrder,
     refreshBootstrap
@@ -180,6 +189,24 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
   const [amendmentReason, setAmendmentReason] = useState('');
   const [printOrder, setPrintOrder] = useState<RadiologyOrder | null>(null);
   const [uploadReportOrder, setUploadReportOrder] = useState<RadiologyOrder | null>(null);
+  const [activeTemplate, setActiveTemplate] = useState<RadiologyReportTemplate | null>(null);
+  const [sectionHeadings, setSectionHeadings] = useState<ReportTemplateHeadings | null>(null);
+  const autoLoadedTemplateRef = useRef('');
+  const lastAutoOrderIdRef = useRef<string | null>(null);
+  const localFieldsRef = useRef({
+    clinicalIndication: '',
+    technique: '',
+    findings: '',
+    impression: '',
+    recommendations: ''
+  });
+  localFieldsRef.current = {
+    clinicalIndication,
+    technique,
+    findings,
+    impression,
+    recommendations
+  };
 
   // Voice Dictation state
   const [isDictating, setIsDictating] = useState(false);
@@ -219,6 +246,80 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
     selectedOrder?.impression,
     selectedOrder?.recommendations,
     selectedOrder?.isCriticalFinding
+  ]);
+
+  useEffect(() => {
+    if (menu !== 'rad_reporting' || !selectedOrder) return;
+    const isNewSelection = lastAutoOrderIdRef.current !== selectedOrder.id;
+    if (isNewSelection) lastAutoOrderIdRef.current = selectedOrder.id;
+    const local = localFieldsRef.current;
+    const localHasContent =
+      hasNarrativeContent(local.technique) ||
+      hasNarrativeContent(local.findings) ||
+      hasNarrativeContent(local.impression) ||
+      hasNarrativeContent(local.recommendations);
+    if (!isNewSelection && localHasContent) return;
+    const versions = selectedOrder.reportVersions || [];
+    const latestVersion = versions.length > 0 ? versions[versions.length - 1] : undefined;
+    const templateList = radiologyReportTemplates.templates || [];
+    const snapshotTemplate = latestVersion?.reportTemplateId
+      ? templateList.find((template) => template.id === latestVersion.reportTemplateId) || null
+      : null;
+    if (hasExistingReportDraft(selectedOrder)) {
+      const existingKey = `existing:${selectedOrder.id}:${latestVersion?.timestamp || ''}:${
+        latestVersion?.reportTemplateId || ''
+      }`;
+      if (autoLoadedTemplateRef.current !== existingKey) {
+        autoLoadedTemplateRef.current = existingKey;
+        setActiveTemplate(snapshotTemplate);
+        setSectionHeadings(resolveReportHeadings(latestVersion?.sectionHeadings, snapshotTemplate));
+      }
+      return;
+    }
+    const isAssigned = isStudyAssignedToClinician(selectedOrder, activeUser);
+    const defaultTemplate =
+      isAssigned && selectedOrder.status !== 'verified'
+        ? resolveDefaultReportTemplate(selectedOrder, radiologyReportTemplates)
+        : null;
+    if (!defaultTemplate) {
+      const noneKey = `none:${selectedOrder.id}`;
+      if (autoLoadedTemplateRef.current !== noneKey) {
+        autoLoadedTemplateRef.current = noneKey;
+        setActiveTemplate(null);
+        setSectionHeadings({});
+      }
+      return;
+    }
+    const key = `${selectedOrder.id}:${defaultTemplate.id}:${defaultTemplate.version}:${defaultTemplate.updatedAt}`;
+    if (autoLoadedTemplateRef.current === key) return;
+    autoLoadedTemplateRef.current = key;
+    const values = buildTemplateFieldValues(defaultTemplate, {
+      existingClinicalIndication: selectedOrder.clinicalHistory,
+      preserveExistingClinicalIndication: true
+    });
+    setClinicalIndication(values.clinicalIndication);
+    setTechnique(values.technique);
+    setFindings(values.findings);
+    setImpression(values.impression);
+    setRecommendations(values.recommendations);
+    setActiveTemplate(defaultTemplate);
+    setSectionHeadings(getTemplateHeadings(defaultTemplate));
+    pushToast('info', `Loaded approved default template: ${defaultTemplate.name}`);
+  }, [
+    menu,
+    selectedOrder?.id,
+    selectedOrder?.examId,
+    selectedOrder?.status,
+    selectedOrder?.clinicalHistory,
+    selectedOrder?.technique,
+    selectedOrder?.findings,
+    selectedOrder?.impression,
+    selectedOrder?.recommendations,
+    selectedOrder?.reportVersions,
+    selectedOrder?.externalReport,
+    radiologyReportTemplates,
+    activeUser,
+    pushToast
   ]);
 
   const stopDictation = () => {
@@ -314,6 +415,19 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
           selectedOrder.externalReport ||
           (selectedOrder.reportVersions && selectedOrder.reportVersions.length > 0))
     );
+    const activeTemplatesForOrder = selectedOrder
+      ? getActiveTemplatesForProcedure(radiologyReportTemplates, selectedOrder.examId)
+      : [];
+    const headings = resolveReportHeadings(sectionHeadings, activeTemplate);
+    const templateMeta = {
+      ...(activeTemplate
+        ? {
+            reportTemplateId: activeTemplate.id,
+            reportTemplateVersion: activeTemplate.version
+          }
+        : {}),
+      sectionHeadings: headings
+    };
 
     return (
       <div className="space-y-5">
@@ -610,24 +724,66 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-bold text-slate-800">Templates:</span>
-                  {Object.entries(
-                    activeUser.role === 'cardiologist'
-                      ? CARDIOLOGY_TEMPLATES
-                      : STRUCTURED_TEMPLATES
-                  ).map(([key, tpl]) => (
-                    <button
-                      key={key}
-                      disabled={!canEdit}
-                      onClick={() => {
-                        setFindings(tpl.findings);
-                        setImpression(tpl.impression);
-                        setRecommendations(tpl.recommendations);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-[#F6F8FC] hover:bg-blue-50 text-slate-700 hover:text-[#2589FF] text-[11px] font-semibold border border-slate-200/70 disabled:opacity-40"
-                    >
-                      {tpl.label}
-                    </button>
-                  ))}
+                  {activeTemplatesForOrder.length === 0 ? (
+                    <span className="text-[10px] font-medium text-slate-400">
+                      No active approved templates for this procedure.
+                    </span>
+                  ) : (
+                    activeTemplatesForOrder.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        disabled={!canEdit}
+                        title={tpl.description || `Apply ${tpl.name}`}
+                        onClick={() => {
+                          if (!selectedOrder) return;
+                          const localHasContent =
+                            hasNarrativeContent(clinicalIndication) ||
+                            hasNarrativeContent(technique) ||
+                            hasNarrativeContent(findings) ||
+                            hasNarrativeContent(impression) ||
+                            hasNarrativeContent(recommendations);
+                          const isSameApplied =
+                            autoLoadedTemplateRef.current.startsWith(
+                              `${selectedOrder.id}:${tpl.id}:${tpl.version}:`
+                            );
+                          if (localHasContent && !isSameApplied) {
+                            const confirmed = window.confirm(
+                              `Replace the current report content with template "${tpl.name}"?`
+                            );
+                            if (!confirmed) return;
+                          }
+                          const values = buildTemplateFieldValues(tpl, {
+                            existingClinicalIndication:
+                              clinicalIndication || selectedOrder.clinicalHistory,
+                            preserveExistingClinicalIndication: true
+                          });
+                          setClinicalIndication(values.clinicalIndication);
+                          setTechnique(values.technique);
+                          setFindings(values.findings);
+                          setImpression(values.impression);
+                          setRecommendations(values.recommendations);
+                          setActiveTemplate(tpl);
+                          setSectionHeadings(getTemplateHeadings(tpl));
+                          autoLoadedTemplateRef.current = `${selectedOrder.id}:${tpl.id}:${tpl.version}:${tpl.updatedAt}`;
+                          pushToast('info', `Applied template: ${tpl.name}`);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border disabled:opacity-40 ${
+                          activeTemplate?.id === tpl.id
+                            ? 'border-[#2589FF] bg-blue-50 text-[#2589FF]'
+                            : 'border-slate-200/70 bg-[#F6F8FC] text-slate-700 hover:bg-blue-50 hover:text-[#2589FF]'
+                        }`}
+                      >
+                        {tpl.name}
+                        {tpl.isDefault ? ' ★' : ''}
+                      </button>
+                    ))
+                  )}
+                  {activeTemplate && (
+                    <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[9px] font-bold uppercase text-sky-700">
+                      Loaded: {activeTemplate.name} v{activeTemplate.version}
+                    </span>
+                  )}
                 </div>
 
                 {/* Voice Dictation Controls */}
@@ -655,26 +811,32 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1.5">Clinical Indication</label>
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">{headings.clinical_indications}</label>
                 <RichTextEditor
                   value={clinicalIndication}
                   onChange={setClinicalIndication}
                   rows={2}
                   disabled={!canEdit}
-                  ariaLabel="Clinical indication"
-                  placeholder="Reason for the examination and relevant clinical history..."
+                  ariaLabel={headings.clinical_indications}
+                  placeholder={
+                    activeTemplate?.sections.find((section) => section.key === 'clinical_indications')?.placeholder ||
+                    'Reason for the examination and relevant clinical history...'
+                  }
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1.5">Technique</label>
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">{headings.techniques}</label>
                 <RichTextEditor
                   value={technique}
                   onChange={setTechnique}
                   rows={2}
                   disabled={!canEdit}
-                  ariaLabel="Technique"
-                  placeholder="Sequence, contrast, positioning or acquisition technique..."
+                  ariaLabel={headings.techniques}
+                  placeholder={
+                    activeTemplate?.sections.find((section) => section.key === 'techniques')?.placeholder ||
+                    'Sequence, contrast, positioning or acquisition technique...'
+                  }
                 />
               </div>
 
@@ -705,39 +867,48 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1.5">Detailed Findings</label>
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">{headings.findings}</label>
                 <RichTextEditor
                   value={findings}
                   onChange={setFindings}
                   rows={7}
                   disabled={!canEdit}
-                  ariaLabel="Detailed findings"
-                  placeholder="Enter structured anatomical observations, measurements, and comparison with prior studies..."
+                  ariaLabel={headings.findings}
+                  placeholder={
+                    activeTemplate?.sections.find((section) => section.key === 'findings')?.placeholder ||
+                    'Enter structured anatomical observations, measurements, and comparison with prior studies...'
+                  }
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1.5">Impression (Diagnostic Conclusion)</label>
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">{headings.impression}</label>
                 <RichTextEditor
                   value={impression}
                   onChange={setImpression}
                   rows={3}
                   disabled={!canEdit}
-                  ariaLabel="Impression"
-                  placeholder="Primary radiological diagnosis / BI-RADS or critical conclusion..."
+                  ariaLabel={headings.impression}
+                  placeholder={
+                    activeTemplate?.sections.find((section) => section.key === 'impression')?.placeholder ||
+                    'Primary radiological diagnosis / BI-RADS or critical conclusion...'
+                  }
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1.5">Recommendations / Follow-Up</label>
+                  <label className="block text-xs font-bold text-slate-800 mb-1.5">{headings.recommendations}</label>
                   <RichTextEditor
                     value={recommendations}
                     onChange={setRecommendations}
                     rows={2}
                     disabled={!canEdit}
-                    ariaLabel="Recommendations"
-                    placeholder="Recommended clinical correlation or repeat interval..."
+                    ariaLabel={headings.recommendations}
+                    placeholder={
+                      activeTemplate?.sections.find((section) => section.key === 'recommendations')?.placeholder ||
+                      'Recommended clinical correlation or repeat interval...'
+                    }
                   />
                 </div>
                 <div className="flex items-end pb-1">
@@ -824,7 +995,8 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                         onClick={() =>
                           saveDraftReport(selectedOrder.id, findings, impression, recommendations, isCriticalFinding, {
                             clinicalIndication,
-                            technique
+                            technique,
+                            ...templateMeta
                           })
                         }
                         className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold"
@@ -840,7 +1012,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                               impression,
                               recommendations,
                               isCriticalFinding,
-                              { clinicalIndication, technique }
+                              { clinicalIndication, technique, ...templateMeta }
                             );
                           }}
                           disabled={!hasNarrativeContent(findings) || !hasNarrativeContent(impression)}
@@ -870,7 +1042,8 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                               isCriticalFinding,
                               amendmentReason: isAmending ? amendmentReason.trim() : undefined,
                               clinicalIndication,
-                              technique
+                              technique,
+                              ...templateMeta
                             }
                           );
                           setIsAmending(false);

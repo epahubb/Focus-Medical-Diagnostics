@@ -530,7 +530,7 @@ export const GatewayMessagesView: React.FC = () => {
                       <option key={recipient.id} value={recipient.id}>
                         {'firstName' in recipient
                           ? `${recipient.firstName} ${recipient.lastName} · ${recipient.mrn}`
-                          : `${recipient.name} · ${recipient.email}`}
+                          : `${recipient.name}${recipient.publicId ? ` (ID ${recipient.publicId})` : ''} · ${recipient.email}`}
                       </option>
                     ))}
                   </select>

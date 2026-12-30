@@ -32,6 +32,7 @@ import { PortalProfileView } from './PortalAccountViews';
 import { UploadedReportsView } from './UploadedReportsView';
 import { RbacSettingsView } from './RbacSettingsView';
 import { UnifiedProceduresPricingView } from '../../diagnostics/UnifiedProceduresPricingView';
+import { ReportTemplatesAdminView } from './ReportTemplatesAdminView';
 import { StaffCompensationView } from '../../compensation/StaffCompensationView';
 import { SystemMaintenanceView } from './SystemMaintenanceView';
 import { WebsiteCallbackRequestsView } from './WebsiteCallbackRequestsView';
@@ -721,6 +722,9 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
 
   if (menu === 'admin_procedures') {
     return <UnifiedProceduresPricingView />;
+  }
+  if (menu === 'admin_report_templates') {
+    return <ReportTemplatesAdminView />;
   }
   if (menu === 'admin_staff_compensation') {
     return <StaffCompensationView />;

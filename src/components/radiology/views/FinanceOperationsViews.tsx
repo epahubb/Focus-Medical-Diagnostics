@@ -267,6 +267,8 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
       referral.referralNumber,
       referral.patientName,
       referral.physicianName,
+      referral.physicianPublicId || '',
+      referral.licenseNumber || '',
       referral.serviceSummary,
       status,
       (referral.totalCost || 0).toFixed(2),

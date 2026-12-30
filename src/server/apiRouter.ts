@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import dicomParser from 'dicom-parser';
 import { and, desc, eq, gte, ilike, inArray, isNull, like, lte, ne, or, sql, type SQL } from 'drizzle-orm';
-import { adminDb, db, databaseHealthCheck } from '../db/index.ts';
+import { adminDb, bindRequestDb, db, databaseHealthCheck, getRuntimePool, requestDbContext } from '../db/index.ts';
 import { ensureDbReady, resetDatabaseToClean, resetDatabaseToSeed } from '../db/init.ts';
 import {
   auditLogs,
@@ -228,6 +228,10 @@ import {
 import { isProtectedFromImpersonation } from '../utils/impersonation.ts';
 import { resolveGhIpsBankCode } from '../utils/ghanaBankCodes.ts';
 import { extractHubtelErrorMessage, resolveAmbiguousHubtelPayout } from '../utils/hubtelResponse.ts';
+import {
+  parseRadiologyReportTemplatesState,
+  sanitizeRadiologyReportTemplatesState
+} from '../utils/radiologyReportTemplates.ts';
 import { findSimilarPhoneMatches } from '../utils/phoneSimilarity.ts';
 import {
   closeAccountingPeriod,
@@ -1345,6 +1349,22 @@ async function getActiveRadCatalog(tenantId: string): Promise<ActiveRadCatalogEn
     modality: entry.modality as RadiologyOrder['modality'],
     bodyPart: entry.bodyPart
   }));
+}
+
+async function attachPhysicianPublicIdsToRows<T extends { physicianUserId: string }>(
+  rows: T[]
+): Promise<Array<T & { physicianPublicId?: string }>> {
+  const ids = Array.from(new Set(rows.map((row) => row.physicianUserId).filter(Boolean)));
+  if (ids.length === 0) return rows;
+  const physicianRows = await db
+    .select({ id: users.id, publicId: users.publicId })
+    .from(users)
+    .where(inArray(users.id, ids));
+  const publicIdByUserId = new Map(physicianRows.map((row) => [row.id, row.publicId || undefined]));
+  return rows.map((row) => {
+    const physicianPublicId = publicIdByUserId.get(row.physicianUserId);
+    return physicianPublicId ? { ...row, physicianPublicId } : row;
+  });
 }
 
 function mapScopedStateRows(
@@ -2883,6 +2903,8 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         .filter((m) => m.isPartnerStock)
         .map(({ isPartnerStock: _ignored, updatedAt: _u, ...rest }) => rest);
 
+      const enrichedAffilRows = await attachPhysicianPublicIdsToRows(affilRows);
+      const enrichedReferralRows = await attachPhysicianPublicIdsToRows(referralRows);
       res.json({
         tenants: tenantRows.map(({ updatedAt: _u, ...rest }) => rest),
         patients: patientRows,
@@ -2900,8 +2922,8 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         users: userRows
           .filter((user) => user.role !== 'super_admin' && user.status !== 'deleted')
           .map(sanitizeUserRow),
-        physicianAffiliations: affilRows,
-        physicianReferrals: referralRows,
+        physicianAffiliations: enrichedAffilRows,
+        physicianReferrals: enrichedReferralRows,
         patientAppointments: appointmentRows,
         facilityMessages: messageRows,
         facilityInvitations: invitationRows,
@@ -3098,6 +3120,8 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
           (refRadIds.has(o.id) || (o.invoiceId && refInvIds.has(o.invoiceId)))
       );
 
+      const enrichedPhysicianAffils = await attachPhysicianPublicIdsToRows(scopedAffiliations);
+      const enrichedPhysicianReferrals = await attachPhysicianPublicIdsToRows(scopedReferrals);
       res.json({
         tenants: scopedTenants.map(sanitizePublicTenant),
         patients: ownPatients,
@@ -3128,8 +3152,8 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
         lisState: {},
         moduleState: physicianModuleState,
         users: [authUser],
-        physicianAffiliations: scopedAffiliations,
-        physicianReferrals: scopedReferrals,
+        physicianAffiliations: enrichedPhysicianAffils,
+        physicianReferrals: enrichedPhysicianReferrals,
         patientAppointments: allAppointments.filter(
           (a) =>
             (!authUser.invitedFacilityOnly || a.tenantId === tid) &&
@@ -3284,6 +3308,8 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
                 }
           );
 
+    const enrichedStaffAffilRows = await attachPhysicianPublicIdsToRows(affilRows);
+    const enrichedStaffReferralRows = await attachPhysicianPublicIdsToRows(scopedReferralRows);
     res.json({
       tenants: tenantRows.map((row) => sanitizeStaffTenant(row, authUser.role)),
       patients: scopedPatientRows.map((p) => minimizePatientForRole(p, authUser.role)),
@@ -3301,8 +3327,8 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
       users: userRows
         .filter((user) => user.role !== 'super_admin' && user.status !== 'deleted')
         .map(sanitizeUserRow),
-      physicianAffiliations: affilRows,
-      physicianReferrals: scopedReferralRows,
+      physicianAffiliations: enrichedStaffAffilRows,
+      physicianReferrals: enrichedStaffReferralRows,
       patientAppointments: scopedAppointmentRows,
       facilityMessages: scopedMessageRows,
       facilityInvitations: invitationRows,
@@ -6184,6 +6210,7 @@ apiRouter.post('/public/register-physician', async (req: Request, res: Response)
     const createdAffiliations: PhysicianAffiliation[] = validFacilities.map((fac, idx) => ({
       id: `affil-${Date.now()}-${idx}`,
       physicianUserId: newUserId,
+      physicianPublicId: publicId,
       physicianName: name,
       physicianEmail: email,
       licenseNumber,
@@ -6300,6 +6327,7 @@ apiRouter.post('/physician/affiliations', async (req: Request, res: Response) =>
     const affiliation: PhysicianAffiliation = {
       id: `affil-${Date.now()}`,
       physicianUserId: authUser.id,
+      physicianPublicId: authUser.publicId || undefined,
       physicianName: authUser.name,
       physicianEmail: authUser.email,
       licenseNumber: authUser.licenseNumber || '',
@@ -6837,6 +6865,7 @@ apiRouter.post('/physician/referrals', async (req: Request, res: Response) => {
           id: `ref-${crypto.randomUUID()}`,
           referralNumber: `REF-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
           physicianUserId: authUser.id,
+          physicianPublicId: authUser.publicId || undefined,
           physicianName: authUser.name,
           physicianEmail: authUser.email,
           licenseNumber: authUser.licenseNumber || 'Not provided',
@@ -7101,6 +7130,7 @@ apiRouter.post('/staff/referrals', async (req: Request, res: Response) => {
         targetReferral?.referralNumber ||
         `REF-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
       physicianUserId: physician.id,
+      physicianPublicId: physician.publicId || undefined,
       physicianName: physician.name,
       physicianEmail: physician.email,
       licenseNumber: physician.licenseNumber || 'Not provided',
@@ -7636,6 +7666,85 @@ apiRouter.put('/facility/notification-templates', async (req: Request, res: Resp
     res.json({ ok: true, templates });
   } catch (err) {
     handleRouteError(res, 'update notification templates', err);
+  }
+});
+
+apiRouter.put('/radiology/report-templates', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authz = await requirePermission(req, res, 'facility.settings.manage', {
+      allowRoles: ['super_admin', 'org_admin', 'branch_admin']
+    });
+    if (!authz) return;
+    const target = resolveStateWriteTarget(authz.user, req, 'rad_report_templates');
+    if (!target.ok) {
+      res.status(target.status).json({ error: target.error });
+      return;
+    }
+    const existingRows = await db
+      .select()
+      .from(moduleState)
+      .where(eq(moduleState.key, target.dbKey))
+      .limit(1);
+    const existing = parseRadiologyReportTemplatesState(existingRows[0]?.payload);
+    const body = req.body as { templates?: unknown } | undefined;
+    const rawTemplates = body && Array.isArray(body.templates) ? body.templates : [];
+    if (!Array.isArray(rawTemplates)) {
+      sendError(res, 400, 'Templates must be provided as a list.', 'invalid_request');
+      return;
+    }
+    const state = sanitizeRadiologyReportTemplatesState(
+      { templates: rawTemplates },
+      { existing, actor: authz.user.name, updatedAt: new Date().toISOString() }
+    );
+    const defaultCounts = new Map<string, number>();
+    for (const template of state.templates) {
+      if (template.isDefault) {
+        defaultCounts.set(template.procedureId, (defaultCounts.get(template.procedureId) || 0) + 1);
+      }
+    }
+    const duplicateDefault = Array.from(defaultCounts.entries()).find(([, count]) => count > 1);
+    if (duplicateDefault) {
+      sendError(
+        res,
+        400,
+        'Only one active default template is allowed per procedure.',
+        'duplicate_default'
+      );
+      return;
+    }
+    await db
+      .insert(moduleState)
+      .values({
+        key: target.dbKey,
+        payload: state,
+        updatedAt: new Date()
+      })
+      .onConflictDoUpdate({
+        target: moduleState.key,
+        set: {
+          payload: state,
+          updatedAt: new Date()
+        }
+      });
+    const defaultProcedureIds = state.templates
+      .filter((template) => template.isDefault)
+      .map((template) => template.procedureName || template.procedureId);
+    await db.insert(auditLogs).values({
+      id: `log-report-templates-${crypto.randomUUID()}`,
+      tenantId: authz.user.tenantId,
+      userName: authz.user.name,
+      role: authz.user.designation || authz.user.role,
+      module: 'Radiology Reporting',
+      action: 'Updated Procedure Report Templates',
+      details: `${state.templates.length} template(s) saved; ${defaultProcedureIds.length} procedure default(s): ${
+        defaultProcedureIds.slice(0, 8).join(', ') || 'none'
+      }.`,
+      timestamp: state.updatedAt
+    });
+    res.json({ ok: true, state });
+  } catch (err) {
+    handleRouteError(res, 'save radiology report templates', err);
   }
 });
 
@@ -12954,6 +13063,20 @@ apiRouter.put('/module-state/:key', async (req: Request, res: Response) => {
         return;
       }
     }
+    if (req.params.key === 'rad_report_templates') {
+      if (
+        !['super_admin', 'org_admin', 'branch_admin'].includes(authUser.role) ||
+        !(await hasTenantPermission(authUser.role, authUser.tenantId, 'facility.settings.manage'))
+      ) {
+        sendError(
+          res,
+          403,
+          'Only facility or platform administrators may change report templates.',
+          'permission_denied'
+        );
+        return;
+      }
+    }
 
     const target = resolveStateWriteTarget(authUser, req, req.params.key);
     if (!target.ok) {
@@ -14016,6 +14139,7 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
         ok: true,
         referral: {
           ...existing,
+          physicianPublicId: authUser.publicId || undefined,
           quotationStatus: nextQuotationStatus,
           appointmentDate: nextApptDate
         }
@@ -14036,6 +14160,38 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
       return;
     }
 
+    const nextClinicalIndication =
+      req.body?.clinicalIndication !== undefined
+        ? asTrimmedString(req.body.clinicalIndication, 2000)
+        : existing.clinicalIndication;
+    if (req.body?.clinicalIndication !== undefined && !nextClinicalIndication) {
+      sendError(res, 400, 'Clinical indication cannot be empty.', 'invalid_request');
+      return;
+    }
+    const nextServiceSummary =
+      req.body?.serviceSummary !== undefined
+        ? asTrimmedString(req.body.serviceSummary, 1500)
+        : existing.serviceSummary;
+    if (req.body?.serviceSummary !== undefined && !nextServiceSummary) {
+      sendError(res, 400, 'Requested service or investigations cannot be empty.', 'invalid_request');
+      return;
+    }
+    const nextPriority =
+      req.body?.priority !== undefined
+        ? req.body.priority === 'urgent' || req.body.priority === 'stat'
+          ? req.body.priority
+          : req.body.priority === 'routine'
+          ? 'routine'
+          : null
+        : existing.priority || 'routine';
+    if (!nextPriority) {
+      sendError(res, 400, 'Priority must be routine, urgent or stat.', 'invalid_request');
+      return;
+    }
+    const nextAppointmentDate =
+      req.body?.appointmentDate !== undefined
+        ? asTrimmedString(req.body.appointmentDate, 60) || null
+        : existing.appointmentDate;
     const nextQuotedAmount =
       typeof req.body?.quotedAmount === 'number' && Number.isFinite(req.body.quotedAmount) && req.body.quotedAmount >= 0
         ? Number(req.body.quotedAmount.toFixed(2))
@@ -14045,6 +14201,7 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
         ? asTrimmedString(req.body.quotationNotes, 500)
         : existing.quotationNotes;
     const nextQuotationStatus =
+      req.body?.quotationStatus === 'pending_quotation' ||
       req.body?.quotationStatus === 'pending' ||
       req.body?.quotationStatus === 'quoted' ||
       req.body?.quotationStatus === 'approved' ||
@@ -14063,6 +14220,26 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
       const invRows = await db.select().from(invoices).where(eq(invoices.id, existing.invoiceId)).limit(1);
       return (invRows[0] as Invoice | undefined) || undefined;
     })();
+    const financialLocked =
+      existing.commissionStatus === 'paid' ||
+      Boolean(linkedInvoice && ((linkedInvoice.payments?.length || 0) > 0 || Number(linkedInvoice.amountPaid || 0) > 0.01));
+    if (
+      financialLocked &&
+      ((req.body?.quotedAmount !== undefined &&
+        Number(nextQuotedAmount) !== Number(existing.quotedAmount ?? existing.totalCost)) ||
+        (req.body?.commissionStatus !== undefined &&
+          req.body.commissionStatus !== existing.commissionStatus) ||
+        (req.body?.quotationStatus !== undefined &&
+          req.body.quotationStatus !== existing.quotationStatus))
+    ) {
+      sendError(
+        res,
+        409,
+        'This referral is already paid or settled. Clinical and appointment details can still be edited, but quotation and commission fields are locked.',
+        'referral_financially_locked'
+      );
+      return;
+    }
     if (
       req.body?.commissionStatus === 'earned' &&
       (!linkedInvoice ||
@@ -14091,6 +14268,10 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
     await db
       .update(physicianReferrals)
       .set({
+        clinicalIndication: nextClinicalIndication,
+        priority: nextPriority,
+        serviceSummary: nextServiceSummary,
+        appointmentDate: nextAppointmentDate,
         totalCost: nextQuotedAmount,
         quotedAmount: nextQuotedAmount,
         quotationNotes: nextNotes || null,
@@ -14102,6 +14283,28 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
         commissionStatus: nextCommissionStatus
       })
       .where(eq(physicianReferrals.id, id));
+
+    const changedFields: string[] = [];
+    if (nextClinicalIndication !== existing.clinicalIndication) changedFields.push('clinical indication');
+    if (nextPriority !== existing.priority) changedFields.push('priority');
+    if (nextServiceSummary !== existing.serviceSummary) changedFields.push('service summary');
+    if ((nextAppointmentDate || null) !== (existing.appointmentDate || null)) changedFields.push('appointment date');
+    if (Number(nextQuotedAmount) !== Number(existing.quotedAmount ?? existing.totalCost)) changedFields.push('quoted amount');
+    if (nextQuotationStatus !== (existing.quotationStatus || 'quoted')) changedFields.push('quotation status');
+    if ((nextNotes || null) !== (existing.quotationNotes || null)) changedFields.push('quotation notes');
+    if (nextCommissionStatus !== (existing.commissionStatus || 'pending')) changedFields.push('commission status');
+    if (changedFields.length > 0) {
+      await db.insert(auditLogs).values({
+        id: `log-ref-edit-${crypto.randomUUID()}`,
+        tenantId: existing.tenantId,
+        userName: authUser.name,
+        role: authUser.designation || authUser.role,
+        module: 'Physician Referrals',
+        action: 'Referral Request Edited',
+        details: `${existing.referralNumber} (${existing.patientName}, ${existing.physicianName}): updated ${changedFields.join(', ')}.`,
+        timestamp: new Date().toISOString()
+      });
+    }
 
     let updatedInvoice: Invoice | null = null;
     if (linkedInvoice && typeof req.body?.quotedAmount === 'number') {
@@ -14137,10 +14340,20 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
       });
     }
 
+    const physicianRows = await db
+      .select({ id: users.id, publicId: users.publicId })
+      .from(users)
+      .where(eq(users.id, existing.physicianUserId))
+      .limit(1);
     res.json({
       ok: true,
       referral: {
         ...existing,
+        physicianPublicId: physicianRows[0]?.publicId || undefined,
+        clinicalIndication: nextClinicalIndication,
+        priority: nextPriority,
+        serviceSummary: nextServiceSummary,
+        appointmentDate: nextAppointmentDate || undefined,
         totalCost: nextQuotedAmount,
         quotedAmount: nextQuotedAmount,
         quotationNotes: nextNotes,
@@ -16419,13 +16632,20 @@ interface HubtelCheckoutConfig {
 
 interface HubtelStatusData {
   status?: string;
-  amount?: number;
+  paymentStatus?: string;
+  amount?: number | string;
+  Amount?: number | string;
   currencyCode?: string | null;
+  currency?: string | null;
   transactionId?: string;
+  TransactionId?: string;
   externalTransactionId?: string | null;
   paymentMethod?: string;
   clientReference?: string;
   date?: string;
+  providerDescription?: string;
+  shouldRetryCardProcess?: boolean;
+  customerData?: unknown;
 }
 
 interface InvoicePaymentLinkRecord {
@@ -16587,7 +16807,7 @@ async function getHubtelTransactionStatus(
   responseCode?: string;
   data?: HubtelStatusData;
   message?: string;
-  error?: 'timeout' | 'unreachable';
+  error?: 'timeout' | 'unreachable' | 'forbidden' | 'http_error' | 'invalid_response';
 }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
@@ -16604,21 +16824,37 @@ async function getHubtelTransactionStatus(
       },
       signal: controller.signal
     });
-    const json = (await res.json().catch(() => null)) as
-      | {
-          responseCode?: string;
-          ResponseCode?: string;
-          message?: string;
-          data?: HubtelStatusData;
-          Data?: HubtelStatusData;
-        }
-      | null;
+    const rawBody = await res.text();
+    let json: {
+      responseCode?: string;
+      ResponseCode?: string;
+      status?: string;
+      message?: string;
+      Message?: string;
+      data?: HubtelStatusData;
+      Data?: HubtelStatusData;
+    } | null = null;
+    try {
+      json = rawBody ? JSON.parse(rawBody) : null;
+    } catch {
+      json = null;
+    }
+    const responseCode = String(json?.responseCode ?? json?.ResponseCode ?? '').trim();
+    const data = (json?.data ?? json?.Data) as HubtelStatusData | undefined;
+    const codeOk = responseCode === '0000' || /^success(ful)?$/i.test(responseCode);
     return {
-      ok: Boolean(res.ok && (json?.responseCode || json?.ResponseCode) === '0000'),
+      ok: Boolean(res.ok && codeOk && data && typeof data === 'object'),
       httpStatus: res.status,
-      responseCode: json?.responseCode || json?.ResponseCode,
-      data: json?.data || json?.Data,
-      message: json?.message
+      responseCode,
+      data: data && typeof data === 'object' ? data : undefined,
+      message: json?.message ?? json?.Message,
+      error: !res.ok
+        ? res.status === 403
+          ? 'forbidden'
+          : 'http_error'
+        : !json
+          ? 'invalid_response'
+          : undefined
     };
   } catch (err) {
     return {
@@ -16636,7 +16872,7 @@ async function settleHubtelPayment(params: {
   actorName: string;
   actorUserId: string;
   actorRole: string;
-  source: 'client_verify' | 'public_verify' | 'callback';
+  source: 'client_verify' | 'public_verify' | 'callback' | 'reconciliation';
 }): Promise<
   | {
       ok: true;
@@ -16688,32 +16924,43 @@ async function settleHubtelPayment(params: {
 
   const verification = await getHubtelTransactionStatus(checkoutConfig, params.reference);
   if (!verification.ok || !verification.data) {
+    const statusCheckBlocked =
+      verification.httpStatus === 403 || verification.error === 'forbidden';
     return {
       ok: false,
       status: 502,
-      code: 'payment_verification_failed',
-      message:
-        verification.error === 'timeout'
+      code: statusCheckBlocked ? 'hubtel_status_ip_blocked' : 'payment_verification_failed',
+      message: statusCheckBlocked
+        ? 'Hubtel rejected the payment status check (HTTP 403). The server IP is not on Hubtel\'s status-check allowlist. The payment remains pending; do not pay again. Ask Hubtel to allowlist the server IP, then check again.'
+        : verification.error === 'timeout'
           ? 'Hubtel did not respond while checking this payment. Try again shortly.'
           : 'Hubtel could not confirm this payment. No invoice balance was changed.'
     };
   }
 
-  const providerStatus = String(verification.data.status || '').toLowerCase();
-  if (providerStatus !== 'paid') {
+  const rawStatus = String(
+    verification.data.status ?? verification.data.paymentStatus ?? ''
+  ).trim();
+  const providerStatus = rawStatus.toLowerCase();
+  const isPaidStatus = ['paid', 'success', 'successful', 'completed', 'complete', 'approved'].includes(
+    providerStatus
+  );
+  if (!isPaidStatus) {
+    const isRefunded = providerStatus.includes('refund');
     return {
       ok: false,
       status: 402,
-      code: providerStatus === 'refunded' ? 'payment_refunded' : 'payment_not_completed',
-      message:
-        providerStatus === 'refunded'
-          ? 'Hubtel reports that this payment was refunded.'
-          : 'Hubtel has not confirmed this payment yet. Complete the payment or check again shortly.'
+      code: isRefunded ? 'payment_refunded' : 'payment_not_completed',
+      message: isRefunded
+        ? 'Hubtel reports that this payment was refunded.'
+        : 'Hubtel has not confirmed this payment yet. Complete the payment or check again shortly.'
     };
   }
 
-  const paidAmount = Number(verification.data.amount);
-  if (!Number.isFinite(paidAmount) || Math.abs(paidAmount - pendingTx.amount) > 0.01) {
+  const rawAmount = verification.data.amount ?? verification.data.Amount;
+  const hasAmount = rawAmount !== undefined && rawAmount !== null && String(rawAmount).trim() !== '';
+  const paidAmount = hasAmount ? Number(rawAmount) : pendingTx.amount;
+  if (hasAmount && (!Number.isFinite(paidAmount) || Math.abs(paidAmount - pendingTx.amount) > 0.01)) {
     return {
       ok: false,
       status: 402,
@@ -16721,8 +16968,10 @@ async function settleHubtelPayment(params: {
       message: 'Hubtel confirmed a different amount from the invoice balance. The invoice was not changed.'
     };
   }
-  const paidCurrency = String(verification.data.currencyCode || pendingTx.currency || 'GHS').toUpperCase();
-  if (paidCurrency !== String(pendingTx.currency || 'GHS').toUpperCase()) {
+  const rawCurrency = verification.data.currencyCode ?? verification.data.currency;
+  const hasCurrency = rawCurrency !== undefined && rawCurrency !== null && String(rawCurrency).trim() !== '';
+  const paidCurrency = String(hasCurrency ? rawCurrency : pendingTx.currency || 'GHS').toUpperCase();
+  if (hasCurrency && paidCurrency !== String(pendingTx.currency || 'GHS').toUpperCase()) {
     return {
       ok: false,
       status: 402,
@@ -16746,9 +16995,13 @@ async function settleHubtelPayment(params: {
     provider: 'hubtel',
     providerMetadata: {
       source: params.source,
-      hubtelTransactionId: verification.data.transactionId,
+      hubtelTransactionId:
+        verification.data.transactionId ?? verification.data.TransactionId,
       paymentMethod: verification.data.paymentMethod,
-      providerStatus: verification.data.status,
+      providerStatus: rawStatus,
+      providerDescription: verification.data.providerDescription,
+      amountVerified: hasAmount,
+      currencyVerified: hasCurrency,
       publicLinkToken: pendingTx.paymentLinkToken
     }
   });
@@ -16832,6 +17085,94 @@ async function settleHubtelPayment(params: {
     duplicate: applied.duplicate,
     referral: (referralRows[0] as PhysicianReferral | undefined) || null
   };
+}
+
+export async function runScheduledHubtelPaymentReconciliation(): Promise<void> {
+  if (!config.database.url) return;
+  let pendingRows: Array<typeof moduleState.$inferSelect>;
+  try {
+    pendingRows = await adminDb
+      .select()
+      .from(moduleState)
+      .where(like(moduleState.key, 'hubtel_tx__%'));
+  } catch (err) {
+    logEvent('warn', 'hubtel.reconciliation_scan_failed', {
+      message: err instanceof Error ? err.message : 'unknown'
+    });
+    return;
+  }
+  const now = Date.now();
+  const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
+  const pending = pendingRows.filter((row) => {
+    const tx = row.payload as PendingHubtelTx | undefined;
+    if (!tx || tx.status !== 'pending' || !tx.tenantId || !tx.invoiceId) return false;
+    const createdAt = Date.parse(tx.createdAt || '');
+    return !Number.isFinite(createdAt) || now - createdAt <= maxAgeMs;
+  });
+  if (pending.length === 0) return;
+  const byTenant = new Map<string, typeof pending>();
+  for (const row of pending) {
+    const tx = row.payload as PendingHubtelTx;
+    const list = byTenant.get(tx.tenantId) || [];
+    list.push(row);
+    byTenant.set(tx.tenantId, list);
+  }
+  for (const [tenantId, rows] of byTenant) {
+    const client = await getRuntimePool().connect();
+    try {
+      const requestId = `hubtel-reconcile-${crypto.randomUUID()}`;
+      await client.query(
+        "SELECT set_config('app.auth_lookup','on',false), set_config('app.platform_admin','off',false), set_config('app.public_verify','off',false), set_config('app.public_flow','off',false), set_config('app.branch_scope','all',false), set_config('app.patient_id','',false), set_config('app.role','system',false), set_config('app.request_id',$1,false)",
+        [requestId]
+      );
+      await requestDbContext.run(bindRequestDb(client), async () => {
+        let checked = 0;
+        let settled = 0;
+        let blocked = 0;
+        let unresolved = 0;
+        for (const row of rows) {
+          const reference = row.key.slice('hubtel_tx__'.length);
+          const result = await settleHubtelPayment({
+            reference,
+            actorName: 'Hubtel reconciliation',
+            actorUserId: 'hubtel-reconciliation',
+            actorRole: 'Payment Reconciliation',
+            source: 'reconciliation'
+          });
+          checked += 1;
+          if (result.ok) settled += 1;
+          else if (
+            result.code === 'hubtel_status_ip_blocked' ||
+            result.code === 'payment_verification_failed'
+          ) {
+            blocked += 1;
+          } else unresolved += 1;
+        }
+        if (checked > 0) {
+          logEvent(settled > 0 ? 'info' : 'warn', 'hubtel.payment_reconciled', {
+            tenantId,
+            checked,
+            settled,
+            blocked,
+            unresolved
+          });
+        }
+      });
+    } catch (err) {
+      logEvent('warn', 'hubtel.payment_reconciliation_failed', {
+        tenantId,
+        message: err instanceof Error ? err.message : 'unknown'
+      });
+    } finally {
+      let destroy = false;
+      try {
+        await client.query('RESET ALL');
+      } catch {
+        destroy = true;
+      }
+      client.release(destroy);
+    }
+  }
 }
 
 async function resolveInvoicePaymentLink(token: string): Promise<
@@ -20688,6 +21029,222 @@ apiRouter.post('/staff-compensation/salary/run', async (req: Request, res: Respo
     res.status(201).json({ ok: true, created, skipped });
   } catch (err) {
     handleRouteError(res, 'run salary payroll', err);
+  }
+});
+
+apiRouter.post('/staff-compensation/profiles/:userId/salary-payout', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!(await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.earnings.payout'))) {
+      sendError(res, 403, 'Your role cannot request salary payouts.', 'permission_denied');
+      return;
+    }
+    const userId = req.params.userId;
+    if (!assertValidId(userId)) {
+      sendError(res, 400, 'Invalid staff identifier.', 'invalid_request');
+      return;
+    }
+    const [staffRows, profileRows, tenantRows] = await Promise.all([
+      db
+        .select()
+        .from(users)
+        .where(and(eq(users.id, userId), eq(users.tenantId, authUser.tenantId)))
+        .limit(1),
+      db
+        .select()
+        .from(staffCompensationProfiles)
+        .where(
+          and(
+            eq(staffCompensationProfiles.tenantId, authUser.tenantId),
+            eq(staffCompensationProfiles.userId, userId)
+          )
+        )
+        .limit(1),
+      db.select().from(tenants).where(eq(tenants.id, authUser.tenantId)).limit(1)
+    ]);
+    const staff = staffRows[0];
+    const profile = profileRows[0];
+    const tenant = tenantRows[0];
+    if (!staff) {
+      sendError(res, 404, 'Staff account not found in this facility.', 'not_found');
+      return;
+    }
+    if (!profile) {
+      sendError(
+        res,
+        400,
+        'Set up a staff compensation profile before requesting a salary payout.',
+        'profile_required'
+      );
+      return;
+    }
+    if (profile.employmentType !== 'permanent') {
+      sendError(
+        res,
+        400,
+        'On-demand salary payouts are available for non-contract (permanent) staff. Run salary payroll for contract salary components.',
+        'not_permanent_staff'
+      );
+      return;
+    }
+    if (!profile.active) {
+      sendError(res, 409, 'This staff compensation profile is inactive.', 'profile_inactive');
+      return;
+    }
+    if (profile.payBasis !== 'salary' && profile.payBasis !== 'salary_plus_per_procedure') {
+      sendError(
+        res,
+        400,
+        'This staff profile has no salary component. Add a base salary or use procedure earnings.',
+        'salary_not_configured'
+      );
+      return;
+    }
+    if (!Number.isFinite(Number(profile.baseSalary)) || Number(profile.baseSalary) <= 0) {
+      sendError(res, 400, 'Set a positive base salary before requesting salary payout.', 'invalid_salary');
+      return;
+    }
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const period = completedSalaryPeriodFor(profile.salaryFrequency === 'biweekly' ? 'biweekly' : 'monthly', now);
+    const existingRows = await db
+      .select()
+      .from(staffSalaryPayments)
+      .where(
+        and(
+          eq(staffSalaryPayments.tenantId, authUser.tenantId),
+          eq(staffSalaryPayments.userId, userId),
+          eq(staffSalaryPayments.kind, 'salary'),
+          eq(staffSalaryPayments.periodStart, period.start)
+        )
+      );
+    const existingPayment = existingRows.find((row) => row.status !== 'void');
+    if (existingPayment) {
+      if (existingPayment.payoutStatus === 'pending') {
+        sendError(res, 409, 'A gateway payout for this salary period is already pending confirmation.', 'payout_pending');
+        return;
+      }
+      if (existingPayment.status !== 'pending') {
+        sendError(
+          res,
+          409,
+          'This staff member has already been paid for the latest completed salary period.',
+          'salary_already_paid'
+        );
+        return;
+      }
+    }
+    const providerRaw = asTrimmedString(req.body?.provider, 20).toLowerCase();
+    const provider: StaffPayoutProvider =
+      providerRaw === 'paystack' || providerRaw === 'hubtel' || providerRaw === 'manual'
+        ? providerRaw
+        : profile.payoutProvider === 'paystack' || profile.payoutProvider === 'hubtel'
+        ? profile.payoutProvider
+        : 'manual';
+    const payoutNetwork =
+      asTrimmedString(req.body?.payoutNetwork, 80) || profile.payoutNetwork || staff.payoutNetwork || '';
+    const payoutAccount =
+      asTrimmedString(req.body?.payoutAccount, 120) || profile.payoutAccount || staff.payoutAccount || '';
+    const suppliedReference = asTrimmedString(req.body?.reference, 120);
+    const payoutReference =
+      suppliedReference ||
+      (provider === 'manual' ? '' : `SAL-${nowIso.slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`);
+    const detailsCheck = validateStaffPayoutRequestDetails({
+      provider,
+      tenant,
+      payoutNetwork,
+      payoutAccount,
+      reference: payoutReference
+    });
+    if (!detailsCheck.ok) {
+      sendError(res, detailsCheck.status, detailsCheck.message, detailsCheck.code);
+      return;
+    }
+    const amount = Number(profile.baseSalary.toFixed(2));
+    let createdPayment: StaffSalaryPayment | null = null;
+    if (!existingPayment) {
+      const nextPayment: StaffSalaryPayment = {
+        id: `sal-${crypto.randomUUID()}`,
+        tenantId: authUser.tenantId,
+        userId,
+        kind: 'salary',
+        amount,
+        periodStart: period.start,
+        periodEnd: period.end,
+        status: 'pending',
+        payoutReference: null,
+        payoutProvider: null,
+        payoutStatus: null,
+        notes: `Salary period ${period.start} to ${period.end}`,
+        createdAt: nowIso,
+        paidAt: null
+      };
+      await db.insert(staffSalaryPayments).values(nextPayment as typeof staffSalaryPayments.$inferInsert);
+      await postSalaryPaymentAccrued({
+        tenantId: authUser.tenantId,
+        salaryPaymentId: nextPayment.id,
+        staffName: staff.name,
+        amount: nextPayment.amount,
+        kind: 'salary',
+        createdBy: authUser.name,
+        entryDate: nowIso
+      });
+      createdPayment = nextPayment;
+    }
+    const payment = existingPayment || createdPayment;
+    if (!payment) {
+      sendError(res, 500, 'Salary payment could not be created.', 'salary_payment_failed');
+      return;
+    }
+    const paymentAmount = Number(payment.amount || 0);
+    if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+      sendError(res, 400, 'This salary payment has no payable amount.', 'invalid_amount');
+      return;
+    }
+    const { approval, existing } = await createStaffPaymentApprovalRecord({
+      tenantId: authUser.tenantId,
+      paymentType: 'salary',
+      targetIds: [payment.id],
+      userId,
+      amount: paymentAmount,
+      currency: tenant?.currency || 'GHS',
+      provider,
+      payoutNetwork,
+      payoutAccount,
+      reference: payoutReference,
+      requestedByUserId: authUser.id,
+      requestedByName: authUser.name,
+      requestedByRole: authUser.designation || authUser.role
+    });
+    if (!existing) {
+      await db.insert(auditLogs).values({
+        id: `log-salary-on-demand-${crypto.randomUUID()}`,
+        tenantId: authUser.tenantId,
+        userName: authUser.name,
+        role: authUser.designation || authUser.role,
+        module: 'Staff Compensation',
+        action: 'On-Demand Salary Payout Requested',
+        details: `${staff.name}: salary ${payment.id} for ${period.start} to ${period.end} of ${paymentAmount} via ${provider}; approval ${approval.id}. Awaiting facility administrator approval.`,
+        timestamp: nowIso
+      });
+    }
+    res.status(existing ? 200 : 202).json({
+      ok: true,
+      pending: true,
+      awaitingApproval: true,
+      message: existing
+        ? 'This salary payout is already awaiting facility administrator approval.'
+        : 'Salary payout submitted for facility administrator approval.',
+      approval,
+      salaryPayment: payment
+    });
+  } catch (err) {
+    handleRouteError(res, 'request on-demand salary payout', err);
   }
 });
 

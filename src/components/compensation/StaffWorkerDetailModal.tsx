@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pencil, Plus, Receipt, UserCheck, X } from 'lucide-react';
+import { HandCoins, Pencil, Plus, Receipt, UserCheck, X } from 'lucide-react';
 import { RowAction } from '../common/RowAction';
 import { PaginatedTableRows } from '../common/TablePagination';
 import { RightDrawer } from '../common/RightDrawer';
@@ -22,6 +22,8 @@ interface StaffWorkerDetailModalProps {
   salaryPayments: StaffSalaryPayment[];
   canManage: boolean;
   canAssign: boolean;
+  canPaySalary?: boolean;
+  onPaySalary?: () => void;
   onClose: () => void;
   onEditProfile: () => void;
   onAddRate: () => void;
@@ -53,6 +55,8 @@ export const StaffWorkerDetailModal: React.FC<StaffWorkerDetailModalProps> = ({
   canManage,
   canAssign,
   onClose,
+  canPaySalary = false,
+  onPaySalary,
   onEditProfile,
   onAddRate,
   onAssignWork
@@ -143,6 +147,11 @@ export const StaffWorkerDetailModal: React.FC<StaffWorkerDetailModalProps> = ({
             {canAssign && (
               <RowAction variant="primary" icon={<Plus className="h-3 w-3" />} onClick={onAssignWork}>
                 Assign work
+              </RowAction>
+            )}
+            {canPaySalary && onPaySalary && (
+              <RowAction variant="success" icon={<HandCoins className="h-3 w-3" />} onClick={onPaySalary}>
+                Pay salary
               </RowAction>
             )}
             <button

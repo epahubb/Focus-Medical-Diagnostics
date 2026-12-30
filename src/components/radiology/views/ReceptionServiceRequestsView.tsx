@@ -10,6 +10,7 @@ import {
   FilePlus2,
   Link2,
   Loader2,
+  Pencil,
   Printer,
   Search,
   ShieldAlert,
@@ -37,6 +38,7 @@ import type {
   Invoice,
   LabOrder,
   Patient,
+  PhysicianReferral,
   RadiologyContrastReadiness,
   RadiologyEligibilityCheck,
   RadiologyEligibilityStatus,
@@ -53,6 +55,7 @@ interface ReferringPhysicianOption {
   value: string;
   name: string;
   meta: string;
+  keywords?: string;
   source: 'registered' | 'affiliated' | 'invited';
 }
 
@@ -170,6 +173,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     createFacilityInvitation,
     createCombinedInvoice,
     recordStaffReferral,
+    updateReferralQuotation,
     deleteRadiologyOrder,
     deleteLabOrder
   } = useApp();
@@ -244,7 +248,15 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
           {
             value: `usr:${user.id}`,
             name: user.name,
-            meta: user.designation || user.email,
+            meta: [
+              user.publicId ? `ID ${user.publicId}` : '',
+              user.designation || user.email
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            keywords: [user.publicId, user.licenseNumber, user.phone, user.email]
+              .filter(Boolean)
+              .join(' '),
             source: 'registered'
           },
           user.email
@@ -261,7 +273,15 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
           {
             value: `aff:${affiliation.id}`,
             name: affiliation.physicianName,
-            meta: affiliation.specialty || 'Affiliated physician',
+            meta: [
+              affiliation.physicianPublicId ? `ID ${affiliation.physicianPublicId}` : '',
+              affiliation.specialty || 'Affiliated physician'
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            keywords: [affiliation.physicianPublicId, affiliation.licenseNumber, affiliation.phone, affiliation.physicianEmail]
+              .filter(Boolean)
+              .join(' '),
             source: 'affiliated'
           },
           affiliation.physicianEmail
@@ -327,6 +347,14 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [contrastReadiness, setContrastReadiness] = useState<RadiologyContrastReadiness | ''>('');
   const [duplicateAcknowledged, setDuplicateAcknowledged] = useState(false);
   const [discountAmount, setDiscountAmount] = useState('');
+
+  const [editingReferral, setEditingReferral] = useState<PhysicianReferral | null>(null);
+  const [editClinicalIndication, setEditClinicalIndication] = useState('');
+  const [editPriority, setEditPriority] = useState<PhysicianReferral['priority']>('routine');
+  const [editServiceSummary, setEditServiceSummary] = useState('');
+  const [editAppointmentDate, setEditAppointmentDate] = useState('');
+  const [editError, setEditError] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
 
   const [search, setSearch] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>('all');
@@ -601,6 +629,62 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     setSuccess('');
     setFormError('');
     setShowForm(true);
+  };
+
+  const physicianPublicIdForReferral = (referral: PhysicianReferral) =>
+    referral.physicianPublicId ||
+    availableUsers.find((user) => user.id === referral.physicianUserId)?.publicId ||
+    '';
+
+  const openReferralEditor = (referral: PhysicianReferral) => {
+    setEditingReferral(referral);
+    setEditClinicalIndication(referral.clinicalIndication || '');
+    setEditPriority(referral.priority || 'routine');
+    setEditServiceSummary(referral.serviceSummary || '');
+    setEditAppointmentDate(
+      referral.appointmentDate && !Number.isNaN(new Date(referral.appointmentDate).getTime())
+        ? new Date(referral.appointmentDate).toISOString().slice(0, 16)
+        : ''
+    );
+    setEditError('');
+  };
+
+  const saveReferralEdit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editingReferral) return;
+    if (editClinicalIndication.trim().length < 2) {
+      setEditError('Enter the clinical indication or relevant history.');
+      return;
+    }
+    if (editServiceSummary.trim().length < 2) {
+      setEditError('Enter the requested service or investigations.');
+      return;
+    }
+    let appointmentIso: string | null = null;
+    if (editAppointmentDate.trim()) {
+      const parsed = new Date(editAppointmentDate);
+      if (Number.isNaN(parsed.getTime())) {
+        setEditError('Enter a valid appointment date and time, or leave it blank.');
+        return;
+      }
+      appointmentIso = parsed.toISOString();
+    }
+    setEditBusy(true);
+    setEditError('');
+    const result = await updateReferralQuotation(editingReferral.id, {
+      clinicalIndication: editClinicalIndication.trim(),
+      priority: editPriority,
+      serviceSummary: editServiceSummary.trim(),
+      appointmentDate: appointmentIso
+    });
+    setEditBusy(false);
+    if (!result.ok) {
+      setEditError(result.error || 'The referral request could not be updated.');
+      return;
+    }
+    setEditingReferral(null);
+    setSuccess(`Referral request ${editingReferral.referralNumber} updated.`);
+    pushToast('success', 'Referral request updated');
   };
 
   const registerReferringPhysician = async () => {
@@ -1166,16 +1250,34 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                       </span>
                     </div>
                     <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
-                      {referral.physicianName} · {referral.serviceSummary}
+                      {referral.physicianName}
+                      {physicianPublicIdForReferral(referral)
+                        ? ` (ID ${physicianPublicIdForReferral(referral)})`
+                        : ''}{' '}
+                      · {referral.serviceSummary}
                     </div>
+                    {referral.clinicalIndication && (
+                      <div className="mt-0.5 line-clamp-2 text-[10px] text-slate-500 dark:text-slate-400">
+                        {referral.clinicalIndication}
+                      </div>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => startReferralRequest(referral)}
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white hover:bg-blue-600"
-                  >
-                    <FilePlus2 className="h-3.5 w-3.5" /> Price &amp; invoice
-                  </button>
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openReferralEditor(referral)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-bold text-slate-700 hover:border-[#2589FF] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      <Pencil className="h-3.5 w-3.5" /> Edit request
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startReferralRequest(referral)}
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#2589FF] px-3 py-2 text-[11px] font-bold text-white hover:bg-blue-600"
+                    >
+                      <FilePlus2 className="h-3.5 w-3.5" /> Price &amp; invoice
+                    </button>
+                  </div>
                 </div>
               ))}
               {pendingReferralRequests.length > 6 && (
@@ -1593,7 +1695,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                     value: option.value,
                     label: option.name,
                     meta: option.meta,
-                    keywords: option.source
+                    keywords: [option.keywords, option.meta, option.source].filter(Boolean).join(' ')
                   }))}
                 />
                 {selectedReferrer ? (
@@ -1973,6 +2075,103 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
             >
               <TestTubes className="h-3.5 w-3.5" /> Create Request, Invoice &amp; Worklist
+            </button>
+          </div>
+        </form>
+      </LeftDrawer>
+
+      <LeftDrawer
+        open={Boolean(editingReferral)}
+        side="left"
+        title="Edit referral request"
+        subtitle={
+          editingReferral
+            ? `${editingReferral.referralNumber} · ${editingReferral.patientName} · ${
+                editingReferral.physicianName
+              }${physicianPublicIdForReferral(editingReferral) ? ` (ID ${physicianPublicIdForReferral(editingReferral)})` : ''}`
+            : undefined
+        }
+        widthClassName="max-w-xl"
+        onClose={() => {
+          if (editBusy) return;
+          setEditingReferral(null);
+          setEditError('');
+        }}
+      >
+        <form onSubmit={saveReferralEdit} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex-1 space-y-4 overflow-y-auto p-5">
+            {editError && (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{editError}</span>
+              </div>
+            )}
+            <label className="block space-y-1 text-[11px] font-semibold text-slate-600">
+              Clinical indication / relevant history *
+              <textarea
+                value={editClinicalIndication}
+                onChange={(event) => setEditClinicalIndication(event.target.value)}
+                rows={4}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                placeholder="Reason for the request and relevant clinical history"
+              />
+            </label>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Priority
+                <select
+                  value={editPriority}
+                  onChange={(event) => setEditPriority(event.target.value as PhysicianReferral['priority'])}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="routine">Routine</option>
+                  <option value="urgent">Urgent</option>
+                  <option value="stat">STAT</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                Appointment date &amp; time
+                <input
+                  type="datetime-local"
+                  value={editAppointmentDate}
+                  onChange={(event) => setEditAppointmentDate(event.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                />
+              </label>
+            </div>
+            <label className="block space-y-1 text-[11px] font-semibold text-slate-600">
+              Requested service / investigations *
+              <textarea
+                value={editServiceSummary}
+                onChange={(event) => setEditServiceSummary(event.target.value)}
+                rows={3}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#2589FF] focus:outline-none"
+                placeholder="Requested imaging or laboratory investigations"
+              />
+            </label>
+            {editingReferral?.commissionStatus === 'paid' && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-900">
+                This referral commission is already settled. Clinical and appointment details remain editable, but
+                quotation and commission amounts are locked.
+              </div>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 border-t border-slate-100 p-4">
+            <button
+              type="button"
+              onClick={() => setEditingReferral(null)}
+              disabled={editBusy}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={editBusy}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-60"
+            >
+              {editBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Pencil className="h-3.5 w-3.5" />}
+              Save changes
             </button>
           </div>
         </form>

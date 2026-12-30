@@ -29,6 +29,7 @@ export type RadiologyNavMenu =
   | 'admin_branding'
   | 'admin_rbac'
   | 'admin_procedures'
+  | 'admin_report_templates'
   | 'admin_referrals'
   | 'admin_expenses'
   | 'admin_staff_compensation'

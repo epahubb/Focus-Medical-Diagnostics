@@ -238,6 +238,9 @@ export const RADIOLOGY_DEFAULT_MENU: Record<RadiologyPortalRole, RadiologyNavMen
 export interface ClinicalNarrativeMeta {
   clinicalIndication?: string;
   technique?: string;
+  reportTemplateId?: string;
+  reportTemplateVersion?: number;
+  sectionHeadings?: import('../types').ReportTemplateHeadings;
 }
 
 interface RadiologyContextType {
@@ -1484,7 +1487,10 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           recommendations,
           author: activeUser.name,
           timestamp: now,
-          status: 'draft'
+          status: 'draft',
+          reportTemplateId: narrative?.reportTemplateId,
+          reportTemplateVersion: narrative?.reportTemplateVersion,
+          sectionHeadings: narrative?.sectionHeadings
         }
       ]
     });
@@ -1544,7 +1550,10 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           recommendations,
           author: activeUser.name,
           timestamp: now,
-          status: 'pending_verification'
+          status: 'pending_verification',
+          reportTemplateId: narrative?.reportTemplateId,
+          reportTemplateVersion: narrative?.reportTemplateVersion,
+          sectionHeadings: narrative?.sectionHeadings
         }
       ]
     });
