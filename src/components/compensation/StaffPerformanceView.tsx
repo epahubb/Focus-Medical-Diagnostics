@@ -11,6 +11,7 @@ import { useApp } from '../../context/AppContext';
 import { useRadiology } from '../../context/RadiologyContext';
 import { useLaboratory } from '../../context/LaboratoryContext';
 import { useStaffCompensation } from '../../context/StaffCompensationContext';
+import { roleHasPermission } from '../../config/rbacCatalog';
 import { TableSummaryCards } from '../common/TableSummaryCards';
 import { TableToolbar } from '../common/TableToolbar';
 import { TablePagination, useTablePagination } from '../common/TablePagination';
@@ -132,7 +133,7 @@ function assignmentRevenue(
 }
 
 export const StaffPerformanceView: React.FC = () => {
-  const { currentTenant, invoices, patients } = useApp();
+  const { currentTenant, invoices, patients, authenticatedUser, currentUser } = useApp();
   const { examCatalogue } = useRadiology();
   const { testCatalogue } = useLaboratory();
   const {
@@ -140,9 +141,14 @@ export const StaffPerformanceView: React.FC = () => {
     earnings,
     salaryPayments,
     staffDirectory,
-    profiles
+    profiles,
+    bulkPayoutEarnings
   } = useStaffCompensation();
   const currency = currentTenant.currency || 'GHS';
+  const activeUser = authenticatedUser || currentUser;
+  const canManagePay =
+    roleHasPermission(activeUser.role, 'staff.earnings.payout', currentTenant.rolePermissions) ||
+    roleHasPermission(activeUser.role, 'staff.compensation.manage', currentTenant.rolePermissions);
 
   const [view, setView] = useState<PerformanceView>('staff');
   const [search, setSearch] = useState('');
@@ -177,6 +183,10 @@ export const StaffPerformanceView: React.FC = () => {
       });
     return map;
   }, [earnings]);
+  const earningByAssignmentId = useMemo(
+    () => new Map(earnings.map((earning) => [earning.assignmentId, earning])),
+    [earnings]
+  );
 
   const assignmentRows = useMemo<AssignmentPerformanceRow[]>(
     () =>
@@ -486,20 +496,68 @@ export const StaffPerformanceView: React.FC = () => {
     );
   };
 
+  const toDetailRow = (item: AssignmentPerformanceRow): PerformanceDetailRow => {
+    const earning = earningByAssignmentId.get(item.assignment.id);
+    return {
+      id: item.assignment.id,
+      date: item.date,
+      staffName: item.staffName,
+      procedure: item.assignment.serviceName,
+      module: item.assignment.module,
+      patientName: item.patientName,
+      status: item.assignment.status,
+      revenue: item.revenue,
+      cost: item.cost,
+      earningId: earning?.id,
+      earningStatus: earning?.status,
+      payoutStatus: earning?.payoutStatus ?? null,
+      outstanding:
+        earning && earning.status === 'earned' && earning.payoutStatus !== 'pending'
+          ? Number(earning.amount || 0)
+          : 0
+    };
+  };
+
+  const payAllOutstanding = async (
+    earningIds: string[],
+    provider: 'manual' | 'paystack' | 'hubtel',
+    reference?: string
+  ): Promise<{ ok: boolean; message?: string; error?: string }> => {
+    const result = await bulkPayoutEarnings(earningIds, {
+      provider,
+      reference
+    });
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Staff payout requests could not be submitted.' };
+    }
+    const failures = result.data.results
+      .filter((item) => !item.ok)
+      .map((item) => item.message || item.code || 'Skipped');
+    const submitted = result.data.requestedCount > 0 || result.data.existingCount > 0;
+    if (!submitted) {
+      return {
+        ok: false,
+        error:
+          result.data.message ||
+          `No staff payout requests could be submitted.${
+            failures.length ? ` ${failures.slice(0, 4).join(' · ')}` : ''
+          }`
+      };
+    }
+    return {
+      ok: result.data.failedCount === 0,
+      message: result.data.message,
+      error:
+        result.data.failedCount > 0
+          ? `${result.data.failedCount} payment(s) skipped: ${failures.slice(0, 4).join(' · ')}`
+          : undefined
+    };
+  };
+
   const openStaffDetail = (row: StaffPerformanceRow) => {
     const rows = filteredAssignments
       .filter((item) => item.assignment.assignedUserId === row.userId)
-      .map<PerformanceDetailRow>((item) => ({
-        id: item.assignment.id,
-        date: item.date,
-        staffName: item.staffName,
-        procedure: item.assignment.serviceName,
-        module: item.assignment.module,
-        patientName: item.patientName,
-        status: item.assignment.status,
-        revenue: item.revenue,
-        cost: item.cost
-      }));
+      .map(toDetailRow);
     setDetail({
       title: `${row.name} — performance detail`,
       subtitle: `${row.completed} completed of ${row.procedures} procedures · ${money(currency, row.income)} income`,
@@ -511,17 +569,7 @@ export const StaffPerformanceView: React.FC = () => {
     setDetail({
       title: `${row.serviceName} — procedure detail`,
       subtitle: `${row.completed} completed of ${row.assignments} assignments · ${money(currency, row.income)} income`,
-      rows: row.rows.map<PerformanceDetailRow>((item) => ({
-        id: item.assignment.id,
-        date: item.date,
-        staffName: item.staffName,
-        procedure: item.assignment.serviceName,
-        module: item.assignment.module,
-        patientName: item.patientName,
-        status: item.assignment.status,
-        revenue: item.revenue,
-        cost: item.cost
-      }))
+      rows: row.rows.map(toDetailRow)
     });
   };
 
@@ -869,6 +917,8 @@ export const StaffPerformanceView: React.FC = () => {
           subtitle={detail.subtitle}
           currency={currency}
           rows={detail.rows}
+          canManagePay={canManagePay}
+          onPayAll={payAllOutstanding}
           onClose={() => setDetail(null)}
         />
       )}
