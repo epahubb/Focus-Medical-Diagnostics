@@ -450,6 +450,11 @@ interface AppContextType {
     items: Array<{ module: 'lab' | 'radiology'; serviceCode: string; description: string; total: number }>;
   }) => Promise<{ ok: boolean; error?: string; referral?: PhysicianReferral }>;
 
+  assignReferralPhysician: (payload: {
+    invoiceId: string;
+    physicianUserId: string;
+  }) => Promise<{ ok: boolean; error?: string; referral?: PhysicianReferral }>;
+
   // Patient Appointments, Facility Messaging, Paystack & mNotify Gateways
   patientAppointments: PatientAppointment[];
   facilityMessages: FacilityMessage[];
@@ -2394,6 +2399,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       `${result.data.referral.referralNumber} for ${result.data.referral.physicianName}`
     );
     return { ok: true, referral: result.data.referral };
+  };
+
+  const assignReferralPhysician: AppContextType['assignReferralPhysician'] = async (payload) => {
+    const result = await apiRequestWithResult<{ ok: boolean; referral: PhysicianReferral }>(
+      '/api/referrals/assign-physician',
+      'POST',
+      payload
+    );
+    if (!result.ok || !result.data?.referral) {
+      return { ok: false, error: result.error || 'Unable to assign the referring physician.' };
+    }
+    const referral = result.data.referral;
+    setPhysicianReferrals((prev) => {
+      const exists = prev.some((item) => item.id === referral.id);
+      return exists
+        ? prev.map((item) => (item.id === referral.id ? referral : item))
+        : [referral, ...prev];
+    });
+    setLabOrders((prev) =>
+      prev.map((order) =>
+        order.invoiceId === payload.invoiceId ? { ...order, doctorName: referral.physicianName } : order
+      )
+    );
+    setRadiologyOrders((prev) =>
+      prev.map((order) =>
+        order.invoiceId === payload.invoiceId
+          ? { ...order, referringDoctor: referral.physicianName }
+          : order
+      )
+    );
+    logAudit(
+      'Assign Referring Physician',
+      'Referral Commissions',
+      `${referral.referralNumber}: ${referral.physicianName} assigned to invoice ${payload.invoiceId}`
+    );
+    return { ok: true, referral };
   };
 
   const updatePatientSelfProfile: AppContextType['updatePatientSelfProfile'] = async (payload) => {
@@ -5077,6 +5118,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatePhysicianAffiliationStatus,
         submitPhysicianReferral,
         recordStaffReferral,
+        assignReferralPhysician,
         patientAppointments,
         facilityMessages,
         updatePatientSelfProfile,

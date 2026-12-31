@@ -173,6 +173,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     createFacilityInvitation,
     createCombinedInvoice,
     recordStaffReferral,
+    assignReferralPhysician,
     updateReferralQuotation,
     deleteRadiologyOrder,
     deleteLabOrder
@@ -370,6 +371,15 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [editAppointmentDate, setEditAppointmentDate] = useState('');
   const [editError, setEditError] = useState('');
   const [editBusy, setEditBusy] = useState(false);
+  const [assignTarget, setAssignTarget] = useState<{
+    invoiceId: string;
+    patientName: string;
+    service: string;
+    requestNumber: string;
+  } | null>(null);
+  const [assignPhysicianUserId, setAssignPhysicianUserId] = useState('');
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [assignError, setAssignError] = useState('');
 
   const [search, setSearch] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>('all');
@@ -702,6 +712,55 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     setEditingReferral(null);
     setSuccess(`Referral request ${editingReferral.referralNumber} updated.`);
     pushToast('success', 'Referral request updated');
+  };
+
+  const openAssignPhysician = (type: 'imaging' | 'laboratory', order: RadiologyOrder | LabOrder) => {
+    const invoiceId = order.invoiceId || '';
+    if (!invoiceId) {
+      pushToast('error', 'This request has no linked invoice, so a referral cannot be attached.');
+      return;
+    }
+    const patient = patients.find((item) => item.id === order.patientId);
+    setAssignTarget({
+      invoiceId,
+      patientName: patient ? fullName(patient) : 'Patient',
+      service:
+        type === 'imaging'
+          ? (order as RadiologyOrder).examName
+          : (order as LabOrder).testNames.join(', '),
+      requestNumber:
+        type === 'imaging'
+          ? (order as RadiologyOrder).accessionNumber
+          : (order as LabOrder).orderNumber
+    });
+    setAssignPhysicianUserId('');
+    setAssignError('');
+  };
+
+  const saveAssignedPhysician = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!assignTarget) return;
+    if (!assignPhysicianUserId) {
+      setAssignError('Select the referring physician to assign.');
+      return;
+    }
+    setAssignBusy(true);
+    setAssignError('');
+    const result = await assignReferralPhysician({
+      invoiceId: assignTarget.invoiceId,
+      physicianUserId: assignPhysicianUserId
+    });
+    setAssignBusy(false);
+    if (!result.ok || !result.referral) {
+      setAssignError(result.error || 'The referring physician could not be assigned.');
+      return;
+    }
+    setSuccess(
+      `${result.referral.physicianName} assigned as referring physician for ${assignTarget.patientName} (${assignTarget.requestNumber}). Referral ${result.referral.referralNumber} created and commission recorded as ${result.referral.commissionStatus}.`
+    );
+    pushToast('success', 'Referring physician assigned');
+    setAssignTarget(null);
+    setAssignPhysicianUserId('');
   };
 
   const registerReferringPhysician = async () => {
@@ -2229,8 +2288,84 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         </form>
       </LeftDrawer>
 
+      <LeftDrawer
+        open={Boolean(assignTarget)}
+        side="left"
+        title="Assign referring physician"
+        subtitle={
+          assignTarget
+            ? `${assignTarget.requestNumber} · ${assignTarget.patientName} · ${assignTarget.service}`
+            : undefined
+        }
+        widthClassName="max-w-lg"
+        onClose={() => {
+          if (assignBusy) return;
+          setAssignTarget(null);
+          setAssignError('');
+        }}
+      >
+        {assignTarget && (
+          <form onSubmit={saveAssignedPhysician} className="flex min-h-0 flex-1 flex-col">
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {assignError && (
+                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{assignError}</span>
+                </div>
+              )}
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-900">
+                No referring physician was recorded for this request ({assignTarget.patientName}). Assigning a
+                physician will update the linked laboratory/imaging request and create the referral commission.
+              </div>
+              <label className="block space-y-1 text-[11px] font-semibold text-slate-600">
+                Referring physician *
+                <select
+                  value={assignPhysicianUserId}
+                  onChange={(event) => setAssignPhysicianUserId(event.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="">Select a referring physician…</option>
+                  {referralPhysicianOptions.map((user) => (
+                    <option key={user.id} value={user.id}>
+                      {user.name}
+                      {user.publicId ? ` (ID ${user.publicId})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {referralPhysicianOptions.length === 0 && (
+                <p className="text-[11px] text-slate-500">
+                  No registered referring physicians are active in this facility. Register/invite the physician
+                  first, then assign them here.
+                </p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-100 p-4">
+              <button
+                type="button"
+                onClick={() => setAssignTarget(null)}
+                disabled={assignBusy}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={assignBusy || !assignPhysicianUserId}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600 disabled:opacity-60"
+              >
+                {assignBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Pencil className="h-3.5 w-3.5" />}
+                Assign physician
+              </button>
+            </div>
+          </form>
+        )}
+      </LeftDrawer>
+
       <CombinedServiceRequestList
         initialSearch={initialSearch}
+        canAssignPhysician={canChangeReferralPhysician}
+        onAssignPhysician={openAssignPhysician}
         radiologyOrders={tenantOrders}
         labOrders={tenantLabOrders}
         patients={tenantPatients}

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Eye, Printer, ScanLine, FlaskConical, UserCheck } from 'lucide-react';
+import { Eye, Printer, ScanLine, FlaskConical, UserCheck, UserPlus } from 'lucide-react';
 import { TableToolbar } from '../common/TableToolbar';
 import { RowAction } from '../common/RowAction';
 import { SuperAdminDeleteButton } from '../common/SuperAdminDeleteButton';
@@ -25,7 +25,14 @@ interface Props {
   onDeleteImaging?: (order: RadiologyOrder) => void;
   onDeleteLab?: (order: LabOrder) => void;
   onPrintInvoice?: (invoice: Invoice) => void;
+  canAssignPhysician?: boolean;
+  onAssignPhysician?: (type: ServiceType, order: RadiologyOrder | LabOrder) => void;
 }
+
+const isMissingClinician = (value?: string) => {
+  const cleaned = String(value || '').trim().toLowerCase();
+  return !cleaned || ['not specified', 'unknown', 'n/a', '-'].includes(cleaned);
+};
 
 const PAGE_SIZE = 10;
 
@@ -90,7 +97,9 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
   onPrintLab,
   onDeleteImaging,
   onDeleteLab,
-  onPrintInvoice
+  onPrintInvoice,
+  canAssignPhysician = false,
+  onAssignPhysician
 }) => {
   const [search, setSearch] = useState(initialSearch);
   const [typeFilter, setTypeFilter] = useState<'all' | ServiceType>('all');
@@ -294,6 +303,23 @@ export const CombinedServiceRequestList: React.FC<Props> = ({
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap justify-end gap-1.5">
+                      {canAssignPhysician &&
+                        onAssignPhysician &&
+                        row.invoice &&
+                        isMissingClinician(row.clinician) && (
+                          <RowAction
+                            variant="secondary"
+                            icon={<UserPlus className="h-3 w-3" />}
+                            onClick={() =>
+                              onAssignPhysician(
+                                row.type,
+                                (row.imagingOrder || row.labOrder) as RadiologyOrder | LabOrder
+                              )
+                            }
+                          >
+                            Assign physician
+                          </RowAction>
+                        )}
                       {row.imagingOrder && (
                         <>
                           <RowAction variant="secondary" icon={<Eye className="h-3 w-3" />} onClick={() => onViewImaging(row.imagingOrder!)}>
