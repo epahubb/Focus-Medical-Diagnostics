@@ -161,6 +161,7 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
     submitReportForVerification,
     releaseReport,
     saveDicomMeasurement,
+    updateDicomMeasurement,
     deleteDicomMeasurement,
     appendMeasurementsToReport,
     pushToast
@@ -527,6 +528,9 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
                 setActiveMenu('rad_reporting');
               }}
               onSaveMeasurement={(measurement) => saveDicomMeasurement(viewerOrder.id, measurement)}
+              onUpdateMeasurement={(measurement) =>
+                updateDicomMeasurement(viewerOrder.id, measurement)
+              }
               onDeleteMeasurement={(measurementId) =>
                 deleteDicomMeasurement(viewerOrder.id, measurementId)
               }

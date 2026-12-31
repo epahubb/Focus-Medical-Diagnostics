@@ -99,6 +99,7 @@ interface DiagnosticDicomViewerProps {
   onSaveMeasurement?: (
     measurement: Omit<DicomMeasurementRecord, 'id' | 'createdAt'>
   ) => string | void;
+  onUpdateMeasurement?: (measurement: DicomMeasurementRecord) => void;
   onDeleteMeasurement?: (measurementId: string) => void;
 }
 
@@ -117,16 +118,19 @@ interface SeriesInfo {
 
 interface MeasurementItem {
   id: string;
+  persistedId?: string;
   annotationUID?: string;
   tool: string;
   label: string;
   value: string;
   unit: string;
+  secondary?: string;
   seriesDescription: string;
   viewport: string;
   sliceIndex: number;
   calibrated: boolean;
   points?: Array<{ x: number; y: number }>;
+  record?: DicomMeasurementRecord;
 }
 
 interface PacsStudyResult {
@@ -242,6 +246,257 @@ function dicomLoadErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
+type CornerstoneAnnotationLike = {
+  annotationUID?: string;
+  toolName?: string;
+  metadata?: {
+    toolName?: string;
+    referencedImageId?: string;
+    FrameOfReferenceUID?: string;
+  };
+  data?: {
+    label?: string;
+    referencedImageId?: string;
+    handles?: { points?: unknown[] };
+    cachedStats?: Record<string, Record<string, unknown>>;
+  };
+};
+
+const TOOL_TYPE_MAP: Record<string, DicomMeasurementRecord['toolType']> = {
+  Length: 'length',
+  LengthTool: 'length',
+  Angle: 'angle',
+  AngleTool: 'angle',
+  CobbAngle: 'cobb_angle',
+  CobbAngleTool: 'cobb_angle',
+  EllipticalROI: 'ellipse_roi',
+  EllipticalROITool: 'ellipse_roi',
+  RectangleROI: 'rectangle_roi',
+  RectangleROITool: 'rectangle_roi',
+  Probe: 'pixel_probe',
+  ProbeTool: 'pixel_probe'
+};
+
+const TOOL_LABELS: Record<string, string> = {
+  Length: 'Distance',
+  LengthTool: 'Distance',
+  Angle: 'Angle',
+  AngleTool: 'Angle',
+  CobbAngle: 'Cobb Angle',
+  CobbAngleTool: 'Cobb Angle',
+  EllipticalROI: 'Ellipse ROI',
+  EllipticalROITool: 'Ellipse ROI',
+  RectangleROI: 'Rectangle ROI',
+  RectangleROITool: 'Rectangle ROI',
+  Probe: 'Probe',
+  ProbeTool: 'Probe',
+  ArrowAnnotate: 'Arrow',
+  ArrowAnnotateTool: 'Arrow',
+  Label: 'Text',
+  LabelTool: 'Text'
+};
+
+function annotationToolName(annotation: CornerstoneAnnotationLike): string {
+  return String(annotation.metadata?.toolName || annotation.toolName || 'Measurement');
+}
+
+function annotationToolLabel(toolName: string): string {
+  return (
+    TOOL_LABELS[toolName] ||
+    toolName
+      .replace(/Tool$/, '')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace('Elliptical ROI', 'Ellipse ROI')
+  );
+}
+
+function annotationStatEntry(
+  annotation: CornerstoneAnnotationLike
+): Record<string, unknown> | undefined {
+  const stats = annotation.data?.cachedStats;
+  if (!stats) return undefined;
+  return Object.values(stats).find(
+    (entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object'
+  );
+}
+
+function annotationPoints(annotation: CornerstoneAnnotationLike): Array<{ x: number; y: number }> {
+  const raw = annotation.data?.handles?.points;
+  if (!Array.isArray(raw)) return [];
+  return raw.map((point) => {
+    if (Array.isArray(point)) {
+      return { x: Number(point[0]) || 0, y: Number(point[1]) || 0 };
+    }
+    if (point && typeof point === 'object') {
+      const record = point as { x?: unknown; y?: unknown };
+      return { x: Number(record.x) || 0, y: Number(record.y) || 0 };
+    }
+    return { x: 0, y: 0 };
+  });
+}
+
+function annotationBelongsToImageIds(
+  annotation: CornerstoneAnnotationLike,
+  imageIds: string[]
+): boolean {
+  const referenced =
+    annotation.metadata?.referencedImageId || annotation.data?.referencedImageId;
+  if (!referenced) return false;
+  if (imageIds.includes(referenced)) return true;
+  // Some Cornerstone loaders normalise frame query parameters on the
+  // referenced image id. Compare base IDs as a fallback.
+  const baseReferenced = referenced.split('&frame=')[0].split('?frame=')[0];
+  return imageIds.some((id) => id.split('&frame=')[0].split('?frame=')[0] === baseReferenced);
+}
+
+function cleanCalibrationUnit(unit: string): string {
+  return unit.replace(/\s+(User|ERMF|Proj|Region|Error|Uncalibrated|Calibrated|Unknown)$/i, '').trim();
+}
+
+function extractAnnotationMeasurement(
+  annotation: CornerstoneAnnotationLike,
+  spacingValid: boolean
+): {
+  toolName: string;
+  toolLabel: string;
+  label: string;
+  value: string;
+  unit: string;
+  secondary: string;
+  calibrated: boolean;
+  isTextAnnotation: boolean;
+  statsSummary?: DicomMeasurementRecord['stats'];
+} {
+  const toolName = annotationToolName(annotation);
+  const toolLabel = annotationToolLabel(toolName);
+  const rawLabel = annotation.data?.label?.trim();
+  const label = rawLabel || toolLabel || 'Measurement';
+  const isTextAnnotation = /Arrow|Label|Text/i.test(toolName);
+  if (isTextAnnotation) {
+    return {
+      toolName,
+      toolLabel,
+      label,
+      value: rawLabel || toolLabel,
+      unit: '',
+      secondary: 'Annotation',
+      calibrated: true,
+      isTextAnnotation: true
+    };
+  }
+  const stat = annotationStatEntry(annotation);
+  let value = '—';
+  let unit = '';
+  let secondary = '';
+  let calibrated = false;
+  let statsSummary: DicomMeasurementRecord['stats'] | undefined;
+
+  if (/Length/i.test(toolName)) {
+    const raw = stat?.length ?? stat?.value;
+    const numeric = typeof raw === 'number' ? raw : undefined;
+    const rawUnit = typeof stat?.unit === 'string' ? cleanCalibrationUnit(stat.unit) : undefined;
+    unit = rawUnit || (spacingValid ? 'mm' : 'px');
+    calibrated = !/^px/i.test(unit);
+    value =
+      numeric !== undefined && Number.isFinite(numeric) ? numeric.toFixed(2) : '—';
+  } else if (/Angle|Cobb/i.test(toolName)) {
+    const raw = stat?.angle ?? stat?.value;
+    unit = '°';
+    calibrated = true;
+    if (typeof raw === 'number') {
+      value = Number.isFinite(raw) ? raw.toFixed(2) : 'Incomplete';
+    } else if (typeof raw === 'string' && raw.trim()) {
+      value = raw;
+    }
+  } else if (/ROI/i.test(toolName)) {
+    const rawArea = stat?.area ?? stat?.value;
+    const area = typeof rawArea === 'number' && Number.isFinite(rawArea) ? rawArea : undefined;
+    const rawAreaUnit = typeof stat?.areaUnit === 'string' ? cleanCalibrationUnit(stat.areaUnit) : undefined;
+    unit = rawAreaUnit || (spacingValid ? 'mm²' : 'px²');
+    calibrated = /mm|cm/i.test(unit);
+    value = area !== undefined ? area.toFixed(2) : '—';
+    const mean = typeof stat?.mean === 'number' ? stat.mean : undefined;
+    const stdDev = typeof stat?.stdDev === 'number' ? stat.stdDev : undefined;
+    const min = typeof stat?.min === 'number' ? stat.min : undefined;
+    const max = typeof stat?.max === 'number' ? stat.max : undefined;
+    const modalityUnit =
+      typeof stat?.modalityUnit === 'string'
+        ? stat.modalityUnit
+        : typeof stat?.Modality === 'string' && stat.Modality === 'CT'
+        ? 'HU'
+        : '';
+    const parts: string[] = [];
+    if (mean !== undefined) parts.push(`mean ${mean.toFixed(1)}${modalityUnit ? ` ${modalityUnit}` : ''}`);
+    if (stdDev !== undefined) parts.push(`SD ${stdDev.toFixed(1)}`);
+    if (min !== undefined && max !== undefined) parts.push(`range ${min.toFixed(0)}–${max.toFixed(0)}`);
+    secondary = parts.join(' · ');
+    if (area !== undefined || mean !== undefined) {
+      statsSummary = {};
+      if (area !== undefined && /mm/i.test(unit)) {
+        statsSummary.areaCm2 = Number((area / 100).toFixed(3));
+      }
+      if (mean !== undefined) statsSummary.meanHu = mean;
+      if (min !== undefined) statsSummary.minHu = min;
+      if (max !== undefined) statsSummary.maxHu = max;
+      if (stdDev !== undefined) statsSummary.sdHu = stdDev;
+    }
+  } else if (/Probe/i.test(toolName)) {
+    const raw = stat?.value;
+    if (Array.isArray(raw)) {
+      value = raw
+        .map((entry) => (typeof entry === 'number' ? String(Number(entry.toFixed(2))) : String(entry)))
+        .join(' / ');
+    } else if (typeof raw === 'number' && Number.isFinite(raw)) {
+      value = String(Number(raw.toFixed(2)));
+    } else if (typeof raw === 'string' && raw.trim()) {
+      value = raw;
+    }
+    const rawUnit = stat?.modalityUnit ?? stat?.unit;
+    unit = Array.isArray(rawUnit)
+      ? rawUnit.map(String).join(' / ')
+      : typeof rawUnit === 'string'
+      ? rawUnit
+      : 'HU';
+    calibrated = true;
+    if (Array.isArray(stat?.index)) {
+      secondary = `pixel (${stat.index.map((entry) => Number(entry)).join(', ')})`;
+    }
+  } else {
+    const raw = stat?.value ?? stat?.length ?? stat?.area;
+    if (typeof raw === 'number' && Number.isFinite(raw)) value = raw.toFixed(2);
+    else if (raw !== undefined && raw !== null) value = String(raw);
+    const rawUnit = stat?.unit ?? stat?.areaUnit ?? stat?.modalityUnit;
+    if (typeof rawUnit === 'string') unit = rawUnit;
+    calibrated = Boolean(stat) || spacingValid;
+  }
+
+  return {
+    toolName,
+    toolLabel,
+    label,
+    value,
+    unit,
+    secondary,
+    calibrated,
+    isTextAnnotation,
+    statsSummary
+  };
+}
+
+function saveUnitFromDisplay(unit: string): DicomMeasurementRecord['unit'] {
+  const normalized = unit.toLowerCase();
+  if (normalized.includes('deg') || normalized.includes('°')) return 'deg';
+  if (normalized.includes('mm²') || normalized.includes('mm2')) return 'mm2';
+  if (normalized.includes('cm²') || normalized.includes('cm2')) return 'cm2';
+  if (normalized.includes('cm/s')) return 'cm/s';
+  if (normalized.includes('cm')) return 'cm';
+  if (normalized.includes('mm')) return 'mm';
+  if (normalized.includes('hu')) return 'HU';
+  if (normalized.includes('week')) return 'weeks';
+  if (normalized === 'g') return 'g';
+  return 'ratio';
+}
+
 let initPromise: Promise<void> | null = null;
 const webMetadata = new Map<
   string,
@@ -281,23 +536,45 @@ async function initializeCornerstone(): Promise<void> {
             const meta = webMetadata.get(imageId);
             if (!meta) return undefined;
             if (type === 'imagePlaneModule') {
+              const spacing = meta.pixelSpacing;
+              const orientation = meta.imageOrientationPatient;
+              const position = meta.imagePositionPatient;
+              const spacingValid =
+                Array.isArray(spacing) &&
+                spacing.length >= 2 &&
+                Number(spacing[0]) > 0 &&
+                Number(spacing[1]) > 0;
+              const orientationValid =
+                Array.isArray(orientation) &&
+                orientation.length === 6 &&
+                orientation.every((value) => Number.isFinite(Number(value)));
+              const positionValid =
+                Array.isArray(position) &&
+                position.length === 3 &&
+                position.every((value) => Number.isFinite(Number(value)));
+              if (!spacingValid) return undefined;
+              const iop = orientationValid ? orientation.map(Number) : [1, 0, 0, 0, 1, 0];
               return {
-                pixelSpacing: meta.pixelSpacing,
-                imagePositionPatient: meta.imagePositionPatient,
-                imageOrientationPatient: meta.imageOrientationPatient,
+                frameOfReferenceUID: undefined,
+                rows: meta.rows ?? 0,
+                columns: meta.columns ?? 0,
+                imageOrientationPatient: iop,
+                rowCosines: iop.slice(0, 3),
+                columnCosines: iop.slice(3, 6),
+                imagePositionPatient: positionValid ? position.map(Number) : [0, 0, 0],
+                sliceLocation: 0,
+                pixelSpacing: [Number(spacing[0]), Number(spacing[1])],
+                rowPixelSpacing: Number(spacing[0]),
+                columnPixelSpacing: Number(spacing[1]),
                 sliceThickness: meta.sliceThickness,
-                rows: meta.rows,
-                columns: meta.columns
+                spacingBetweenSlices: undefined,
+                usingDefaultValues: false
               };
             }
-            if (type === 'imagePixelModule') {
-              return {
-                rows: meta.rows,
-                columns: meta.columns,
-                bitsAllocated: meta.bitsAllocated,
-                photometricInterpretation: meta.photometricInterpretation
-              };
-            }
+            // Let the DICOM loader's naturalized metadata provider supply the
+            // full pixel module (bits stored, pixel representation, samples,
+            // high bit, etc.). Returning a partial object here shadows it and
+            // breaks both decoding and spatial calibration.
             return undefined;
           },
           1000
@@ -468,6 +745,7 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
   onSaveDraftReport,
   onOpenFullReport,
   onSaveMeasurement,
+  onUpdateMeasurement,
   onDeleteMeasurement
 }) => {
   const elementsRef = useRef<Array<HTMLDivElement | null>>([]);
@@ -498,7 +776,6 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
   const [paneZoom, setPaneZoom] = useState<number[]>(Array(PANE_COUNT).fill(100));
   const [activeTool, setActiveTool] = useState('Window/Level');
   const [playing, setPlaying] = useState(false);
-  const [measurementCount, setMeasurementCount] = useState(0);
   const [measurementItems, setMeasurementItems] = useState<MeasurementItem[]>([]);
   const [sourceLabel, setSourceLabel] = useState('No source loaded');
   const [showReportPanel, setShowReportPanel] = useState(true);
@@ -543,6 +820,11 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
   const syncInProgressRef = useRef(false);
   const viewHistoryRef = useRef<Array<Record<string, unknown>>>([]);
   const viewFutureRef = useRef<Array<Record<string, unknown>>>([]);
+  const measurementItemsRef = useRef<MeasurementItem[]>([]);
+  measurementItemsRef.current = measurementItems;
+  const persistTimersRef = useRef<Map<string, number>>(new Map());
+  const paneSlicesRef = useRef(paneSlices);
+  paneSlicesRef.current = paneSlices;
 
   useEffect(() => {
     syncScrollRef.current = syncScroll;
@@ -701,28 +983,15 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
     };
     setPaneMeta((prev) => {
       const next = [...prev];
-      next[pane] = summary;
+      const current = prev[pane];
+      next[pane] = {
+        ...summary,
+        windowCenter: current?.windowCenter ?? summary.windowCenter,
+        windowWidth: current?.windowWidth ?? summary.windowWidth
+      };
       return next;
     });
   }, []);
-
-  const applySpatialCalibration = useCallback(
-    (vp: cornerstone.Types.IStackViewport, imageId: string | undefined) => {
-      if (!imageId) return;
-      const spacing = webMetadata.get(imageId)?.pixelSpacing;
-      if (!spacing || spacing.length < 2) return;
-      const imageData = (vp as unknown as { getImageData?: () => Record<string, unknown> }).getImageData?.();
-      if (!imageData) return;
-      imageData.hasPixelSpacing = true;
-      imageData.pixelSpacing = [spacing[0], spacing[1]];
-      imageData.calibration = {
-        scale: 1,
-        rowPixelSpacing: spacing[0],
-        columnPixelSpacing: spacing[1]
-      };
-    },
-    []
-  );
 
   const activeToolName = useMemo(() => {
     switch (activeTool) {
@@ -801,10 +1070,6 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
       }
 
       await viewport.setStack(imageIds, Math.max(0, Math.min(index, imageIds.length - 1)));
-      applySpatialCalibration(
-        viewport,
-        imageIds[viewport.getCurrentImageIdIndex()] || imageIds[0]
-      );
       viewport.render();
 
       const toolGroup =
@@ -841,21 +1106,8 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
         for (const name of toolNames) {
           toolGroup.setToolPassive(name);
         }
-        const activeImageId = imageIds[viewport.getCurrentImageIdIndex()] || imageIds[0];
-        const activeSpacing = webMetadata.get(activeImageId)?.pixelSpacing;
-        const calibrated =
-          Array.isArray(activeSpacing) &&
-          Number(activeSpacing[0]) > 0 &&
-          Number(activeSpacing[1]) > 0;
         const requestedTool = activeToolNameRef.current;
-        const calibratedOnly = [
-          cornerstoneTools.LengthTool.toolName,
-          cornerstoneTools.EllipticalROITool.toolName,
-          cornerstoneTools.RectangleROITool.toolName
-        ].includes(requestedTool);
-        const safeTool =
-          calibratedOnly && !calibrated ? cornerstoneTools.WindowLevelTool.toolName : requestedTool;
-        toolGroup.setToolActive(safeTool, {
+        toolGroup.setToolActive(requestedTool, {
           bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }]
         });
         toolGroup.setToolActive(cornerstoneTools.PanTool.toolName, {
@@ -893,7 +1145,7 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
         pane
       );
     },
-    [applySpatialCalibration, loadMetadata, order.id, toolGroupId, viewportIds]
+    [loadMetadata, order.id, toolGroupId, viewportIds]
   );
 
   const assignAndAttach = useCallback(
@@ -921,6 +1173,15 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
 
   const applyLoadedSeries = useCallback(
     (loaded: SeriesInfo[], modality: string) => {
+      for (const element of elementsRef.current) {
+        if (!element) continue;
+        try {
+          cornerstoneTools.utilities.cine.stopClip(element);
+        } catch {
+          // Element may not have an active clip.
+        }
+      }
+      setPlaying(false);
       setSeries(loaded);
       const nextLayout = layoutTouchedRef.current
         ? layout
@@ -1016,7 +1277,7 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
       const seriesIndex = paneSeries[index];
       const target = seriesIndex >= 0 ? series[seriesIndex] : undefined;
       if (target) {
-        void attachStackToPane(index, target.imageIds, 0).catch((err) => {
+        void attachStackToPane(index, target.imageIds, paneSlicesRef.current[index] ?? 0).catch((err) => {
           setStatus('error');
           setError(dicomLoadErrorMessage(err, 'Unable to render this series.'));
           setPaneStatus((prev) => {
@@ -1145,12 +1406,12 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
                   photometricInterpretation: dicomJsonValue(meta, '00280004'),
                   sliceThickness: dicomJsonNumbers(meta, '00180050')?.[0]
                 });
-                if (spacing && spacing.length >= 2) {
+                if (spacing && spacing.length >= 2 && spacing[0] > 0 && spacing[1] > 0) {
                   try {
                     cornerstone.utilities.calibratedPixelSpacingMetadataProvider.add(imageId, {
                       rowPixelSpacing: spacing[0],
                       columnPixelSpacing: spacing[1],
-                      type: cornerstone.Enums.CalibrationTypes.USER
+                      type: cornerstone.Enums.CalibrationTypes.NOT_APPLICABLE
                     });
                   } catch {
                     // Provider may already hold a value.
@@ -1285,6 +1546,22 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
               photometricInterpretation: dataSet.string('x00280004'),
               sliceThickness
             });
+            if (
+              pixelSpacing.length >= 2 &&
+              pixelSpacing.every(Number.isFinite) &&
+              pixelSpacing[0] > 0 &&
+              pixelSpacing[1] > 0
+            ) {
+              try {
+                cornerstone.utilities.calibratedPixelSpacingMetadataProvider.add(imageId, {
+                  rowPixelSpacing: pixelSpacing[0],
+                  columnPixelSpacing: pixelSpacing[1],
+                  type: cornerstone.Enums.CalibrationTypes.NOT_APPLICABLE
+                });
+              } catch {
+                // Provider may already hold a value.
+              }
+            }
           }
           const existing =
             groups.get(key) ||
@@ -1434,18 +1711,33 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
     setMeasurementItems(
       (order.measurements || []).map((measurement) => ({
         id: measurement.id,
+        persistedId: measurement.id,
         tool: measurement.toolType,
         label: measurement.label,
         value: measurement.valueText,
-        unit: measurement.unit,
+        unit: measurement.unit
+          .replace('mm2', 'mm²')
+          .replace('cm2', 'cm²'),
+        secondary: measurement.stats
+          ? [
+              measurement.stats.meanHu !== undefined
+                ? `mean ${measurement.stats.meanHu.toFixed(1)} HU`
+                : '',
+              measurement.stats.sdHu !== undefined
+                ? `SD ${measurement.stats.sdHu.toFixed(1)}`
+                : ''
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : '',
         seriesDescription: measurement.seriesUid,
         viewport: 'Saved',
         sliceIndex: measurement.sliceIndex,
-        calibrated: measurement.unit !== 'HU',
-        points: measurement.points
+        calibrated: measurement.unit !== 'ratio',
+        points: measurement.points,
+        record: measurement
       }))
     );
-    setMeasurementCount(order.measurements?.length || 0);
     setLocalNotice('');
     setLocalProgress(null);
     setPriorMenuOpen(false);
@@ -1458,6 +1750,14 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
       void loadFromPacs();
     }
     return () => {
+      for (const element of elementsRef.current) {
+        if (!element) continue;
+        try {
+          cornerstoneTools.utilities.cine.stopClip(element);
+        } catch {
+          // ignore
+        }
+      }
       try {
         cornerstoneTools.ToolGroupManager.destroyToolGroup(toolGroupId);
       } catch {
@@ -1474,139 +1774,247 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
   }, [order.id]);
 
   useEffect(() => {
-    const element = elementsRef.current[activePane];
-    if (!element) return;
-    const syncCount = () => {
-      try {
-        const annotations = cornerstoneTools.annotation.state.getAllAnnotations();
-        setMeasurementCount(annotations.length);
-      } catch {
-        setMeasurementCount(0);
-      }
+    const eventTarget = cornerstone.eventTarget;
+    const imageIds = series.flatMap((item) => item.imageIds);
+    if (imageIds.length === 0) return;
+
+    const findSeriesForAnnotation = (annotation: CornerstoneAnnotationLike) => {
+      const referenced =
+        annotation.metadata?.referencedImageId || annotation.data?.referencedImageId;
+      if (!referenced) return { seriesItem: currentSeries, sliceIndex: paneSlices[activePane] ?? 0 };
+      const baseReferenced = referenced.split('&frame=')[0].split('?frame=')[0];
+      const exactSeries = series.find((item) => item.imageIds.includes(referenced));
+      const seriesItem =
+        exactSeries ||
+        series.find((item) =>
+          item.imageIds.some(
+            (id) => id.split('&frame=')[0].split('?frame=')[0] === baseReferenced
+          )
+        ) ||
+        currentSeries;
+      const exactIndex = seriesItem?.imageIds.indexOf(referenced) ?? -1;
+      const baseIndex =
+        exactIndex >= 0
+          ? exactIndex
+          : seriesItem?.imageIds.findIndex(
+              (id) => id.split('&frame=')[0].split('?frame=')[0] === baseReferenced
+            ) ?? -1;
+      return {
+        seriesItem,
+        sliceIndex: baseIndex >= 0 ? baseIndex : paneSlices[activePane] ?? 0
+      };
     };
-    const completed = (event: Event) => {
-      syncCount();
-      try {
-        const detail = (event as CustomEvent).detail as {
-          annotation?: {
-            annotationUID?: string;
-            toolName?: string;
-            data?: {
-              label?: string;
-              cachedStats?: Record<string, { value?: number; unit?: string; area?: number; mean?: number }>;
-              handles?: { points?: Array<{ x: number; y: number }> };
-            };
-            metadata?: { referencedImageId?: string };
-          };
-        };
-        const annotation = detail.annotation;
-        if (!annotation) return;
-        const toolName = String(annotation.toolName || 'Measurement');
-        const toolLabel = toolName
-          .replace(/Tool$/, '')
-          .replace(/([a-z])([A-Z])/g, '$1 $2')
-          .replace('Elliptical ROI', 'Ellipse ROI')
-          .replace('Rectangle ROI', 'Rectangle ROI');
-        const stats = annotation.data?.cachedStats || {};
-        const statEntry = Object.values(stats)[0] as
-          | { value?: number; unit?: string; area?: number; mean?: number }
-          | undefined;
-        const numericValue =
-          typeof statEntry?.value === 'number'
-            ? statEntry.value
-            : typeof statEntry?.area === 'number'
-            ? statEntry.area
-            : undefined;
-        const isAngle = /Angle|Cobb/i.test(toolName);
-        const isArea = /ROI/i.test(toolName) && !isAngle;
-        const spacingValid =
-          Array.isArray(activeMeta?.pixelSpacing) &&
-          Number(activeMeta?.pixelSpacing?.[0]) > 0 &&
-          Number(activeMeta?.pixelSpacing?.[1]) > 0;
-        const calibrated = isAngle || spacingValid;
-        const unit =
-          statEntry?.unit ||
-          (isAngle ? 'deg' : isArea ? (spacingValid ? 'mm²' : 'px²') : spacingValid ? 'mm' : 'px');
-        const referencedImageId =
-          annotation.metadata?.referencedImageId ||
-          (annotation.data as { referencedImageId?: string } | undefined)?.referencedImageId;
-        const seriesItem =
-          series.find((item) => referencedImageId && item.imageIds.includes(referencedImageId)) ||
-          currentSeries;
-        const item: MeasurementItem = {
-          id: annotation.annotationUID || `measure-${Date.now()}`,
-          annotationUID: annotation.annotationUID,
-          tool: toolLabel || 'Measurement',
-          label: annotation.data?.label || toolLabel || 'Measurement',
-          value: numericValue !== undefined ? numericValue.toFixed(2) : '—',
-          unit,
-          seriesDescription: seriesItem?.description || 'Unassigned series',
-          viewport: `VP ${activePane + 1}`,
-          sliceIndex: paneSlices[activePane] ?? 0,
-          calibrated,
-          points: annotation.data?.handles?.points || []
-        };
-        let savedMeasurementId: string | undefined;
-        if (onSaveMeasurement && !/Arrow|Label|Text/i.test(toolName)) {
-          const toolTypeMap: Record<string, DicomMeasurementRecord['toolType']> = {
-            LengthTool: 'length',
-            AngleTool: 'angle',
-            CobbAngleTool: 'cobb_angle',
-            EllipticalROITool: 'ellipse_roi',
-            RectangleROITool: 'rectangle_roi',
-            ProbeTool: 'pixel_probe'
-          };
-          const saved = onSaveMeasurement({
-            studyInstanceUid: order.studyInstanceUid,
-            seriesUid: seriesItem?.seriesInstanceUid || '',
-            sliceIndex: paneSlices[activePane] ?? 0,
-            toolType: toolTypeMap[toolName] || 'length',
-            label: annotation.data?.label || toolLabel || 'Measurement',
-            valueText: numericValue !== undefined ? numericValue.toFixed(2) : '—',
-            unit: (unit === 'px' || unit === 'px²' ? 'ratio' : unit) as DicomMeasurementRecord['unit'],
-            points: annotation.data?.handles?.points || [],
-            author: order.assignedRadiologist || 'Viewer user'
-          });
-          if (typeof saved === 'string') savedMeasurementId = saved;
-        }
-        const displayItem = savedMeasurementId ? { ...item, id: savedMeasurementId } : item;
-        setMeasurementItems((prev) => {
-          const next = prev.filter((entry) => entry.annotationUID !== displayItem.annotationUID);
-          return [...next, displayItem];
-        });
-      } catch {
-        // Annotation payloads vary by tool; the list remains best-effort.
-      }
+
+    const buildDisplayItem = (annotation: CornerstoneAnnotationLike) => {
+      const referenced =
+        annotation.metadata?.referencedImageId || annotation.data?.referencedImageId;
+      const spacing =
+        (referenced ? webMetadata.get(referenced)?.pixelSpacing : undefined) ||
+        activeMeta?.pixelSpacing;
+      const spacingValid =
+        Array.isArray(spacing) && Number(spacing[0]) > 0 && Number(spacing[1]) > 0;
+      const extracted = extractAnnotationMeasurement(annotation, spacingValid);
+      const { seriesItem, sliceIndex } = findSeriesForAnnotation(annotation);
+      const seriesIndex = seriesItem
+        ? series.findIndex(
+            (item) =>
+              item.seriesInstanceUid === seriesItem.seriesInstanceUid &&
+              item.studyInstanceUid === seriesItem.studyInstanceUid
+          )
+        : -1;
+      const paneIndex = paneSeries.findIndex((value) => value === seriesIndex);
+      return { extracted, seriesItem, seriesIndex, sliceIndex, paneIndex };
     };
-    const removed = () => {
-      syncCount();
-      setMeasurementItems((prev) =>
-        prev.filter((item) => {
-          if (!item.annotationUID) return true;
-          const exists = cornerstoneTools.annotation.state
-            .getAllAnnotations()
-            .some((annotation) => annotation.annotationUID === item.annotationUID);
-          return exists;
-        })
+
+    const queuePersist = (annotationUID: string, record: DicomMeasurementRecord) => {
+      if (!onUpdateMeasurement) return;
+      const existing = persistTimersRef.current.get(annotationUID);
+      if (existing) window.clearTimeout(existing);
+      const timer = window.setTimeout(() => {
+        persistTimersRef.current.delete(annotationUID);
+        onUpdateMeasurement(record);
+      }, 350);
+      persistTimersRef.current.set(annotationUID, timer);
+    };
+
+    const processAnnotation = (
+      annotation: CornerstoneAnnotationLike | undefined,
+      mode: 'completed' | 'modified'
+    ) => {
+      if (!annotation || !annotationBelongsToImageIds(annotation, imageIds)) return;
+      const annotationUID = annotation.annotationUID;
+      if (!annotationUID) return;
+      const { extracted, seriesItem, sliceIndex, paneIndex } = buildDisplayItem(annotation);
+      const points = annotationPoints(annotation);
+      const existing = measurementItemsRef.current.find(
+        (entry) => entry.annotationUID === annotationUID
       );
+
+      if (mode === 'modified') {
+        if (!existing) return;
+        const nextRecord =
+          existing.record && existing.persistedId
+            ? {
+                ...existing.record,
+                studyInstanceUid: order.studyInstanceUid,
+                seriesUid: seriesItem?.seriesInstanceUid || existing.record.seriesUid,
+                sliceIndex,
+                toolType: TOOL_TYPE_MAP[extracted.toolName] || existing.record.toolType,
+                label: extracted.label,
+                valueText: extracted.value,
+                unit: saveUnitFromDisplay(extracted.unit),
+                points,
+                stats: extracted.statsSummary || existing.record.stats
+              }
+            : existing.record;
+        const updated: MeasurementItem = {
+          ...existing,
+          tool: extracted.toolLabel,
+          label: extracted.label,
+          value: extracted.value,
+          unit: extracted.unit,
+          secondary: extracted.secondary,
+          seriesDescription: seriesItem?.description || existing.seriesDescription,
+          viewport: paneIndex >= 0 ? `VP ${paneIndex + 1}` : existing.viewport,
+          sliceIndex,
+          calibrated: extracted.calibrated,
+          points,
+          record: nextRecord
+        };
+        setMeasurementItems((prev) =>
+          prev.map((entry) => (entry.annotationUID === annotationUID ? updated : entry))
+        );
+        if (nextRecord && existing.persistedId) {
+          queuePersist(annotationUID, nextRecord);
+        }
+        return;
+      }
+
+      if (extracted.isTextAnnotation) {
+        const item: MeasurementItem = {
+          id: annotationUID,
+          annotationUID,
+          tool: extracted.toolLabel,
+          label: extracted.label,
+          value: extracted.value,
+          unit: '',
+          secondary: extracted.secondary,
+          seriesDescription: seriesItem?.description || 'Unassigned series',
+          viewport: `VP ${(paneIndex >= 0 ? paneIndex : activePane) + 1}`,
+          sliceIndex,
+          calibrated: true,
+          points
+        };
+        setMeasurementItems((prev) => [
+          ...prev.filter((entry) => entry.annotationUID !== annotationUID),
+          item
+        ]);
+        return;
+      }
+
+      const baseRecord: Omit<DicomMeasurementRecord, 'id' | 'createdAt'> = {
+        studyInstanceUid: order.studyInstanceUid,
+        seriesUid: seriesItem?.seriesInstanceUid || '',
+        sliceIndex,
+        toolType: TOOL_TYPE_MAP[extracted.toolName] || 'length',
+        label: extracted.label,
+        valueText: extracted.value,
+        unit: saveUnitFromDisplay(extracted.unit),
+        points,
+        stats: extracted.statsSummary,
+        author: order.assignedRadiologist || 'Viewer user'
+      };
+      const saved = onSaveMeasurement ? onSaveMeasurement(baseRecord) : undefined;
+      const savedId = typeof saved === 'string' ? saved : undefined;
+      const record: DicomMeasurementRecord | undefined =
+        onSaveMeasurement || savedId
+          ? {
+              ...baseRecord,
+              id: savedId || annotationUID,
+              createdAt: new Date().toISOString()
+            }
+          : undefined;
+      const item: MeasurementItem = {
+        id: savedId || annotationUID,
+        persistedId: savedId,
+        annotationUID,
+        tool: extracted.toolLabel,
+        label: extracted.label,
+        value: extracted.value,
+        unit: extracted.unit,
+        secondary: extracted.secondary,
+        seriesDescription: seriesItem?.description || 'Unassigned series',
+        viewport: `VP ${(paneIndex >= 0 ? paneIndex : activePane) + 1}`,
+        sliceIndex,
+        calibrated: extracted.calibrated,
+        points,
+        record
+      };
+      setMeasurementItems((prev) => [
+        ...prev.filter((entry) => entry.annotationUID !== annotationUID),
+        item
+      ]);
     };
-    element.addEventListener(cornerstoneTools.Enums.Events.ANNOTATION_COMPLETED, completed as EventListener);
-    element.addEventListener(cornerstoneTools.Enums.Events.ANNOTATION_REMOVED, removed as EventListener);
+
+    const onCompleted = (event: Event) => {
+      const detail = (event as CustomEvent).detail as { annotation?: CornerstoneAnnotationLike };
+      processAnnotation(detail?.annotation, 'completed');
+    };
+    const onModified = (event: Event) => {
+      const detail = (event as CustomEvent).detail as { annotation?: CornerstoneAnnotationLike };
+      processAnnotation(detail?.annotation, 'modified');
+    };
+    const onRemoved = (event: Event) => {
+      const detail = (event as CustomEvent).detail as { annotation?: CornerstoneAnnotationLike };
+      const annotation = detail?.annotation;
+      if (!annotation || !annotationBelongsToImageIds(annotation, imageIds)) return;
+      const annotationUID = annotation.annotationUID;
+      if (!annotationUID) return;
+      const existing = measurementItemsRef.current.find(
+        (entry) => entry.annotationUID === annotationUID
+      );
+      const timer = persistTimersRef.current.get(annotationUID);
+      if (timer) {
+        window.clearTimeout(timer);
+        persistTimersRef.current.delete(annotationUID);
+      }
+      if (existing?.persistedId && onDeleteMeasurement) {
+        onDeleteMeasurement(existing.persistedId);
+      }
+      setMeasurementItems((prev) => prev.filter((entry) => entry.annotationUID !== annotationUID));
+    };
+
+    eventTarget.addEventListener(cornerstoneTools.Enums.Events.ANNOTATION_COMPLETED, onCompleted);
+    eventTarget.addEventListener(cornerstoneTools.Enums.Events.ANNOTATION_MODIFIED, onModified);
+    eventTarget.addEventListener(cornerstoneTools.Enums.Events.ANNOTATION_REMOVED, onRemoved);
     return () => {
-      element.removeEventListener(cornerstoneTools.Enums.Events.ANNOTATION_COMPLETED, completed as EventListener);
-      element.removeEventListener(cornerstoneTools.Enums.Events.ANNOTATION_REMOVED, removed as EventListener);
+      eventTarget.removeEventListener(cornerstoneTools.Enums.Events.ANNOTATION_COMPLETED, onCompleted);
+      eventTarget.removeEventListener(cornerstoneTools.Enums.Events.ANNOTATION_MODIFIED, onModified);
+      eventTarget.removeEventListener(cornerstoneTools.Enums.Events.ANNOTATION_REMOVED, onRemoved);
     };
   }, [
+    activeMeta?.pixelSpacing,
     activePane,
-    activeMeta,
     currentSeries,
+    onDeleteMeasurement,
     onSaveMeasurement,
+    onUpdateMeasurement,
     order.assignedRadiologist,
     order.studyInstanceUid,
+    paneSeries,
     paneSlices,
     series
   ]);
 
+  useEffect(
+    () => () => {
+      for (const timer of persistTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+      persistTimersRef.current.clear();
+    },
+    []
+  );
   // Keep the pane overlays in sync with wheel scrolling and camera changes.
   useEffect(() => {
     const cleanups: Array<() => void> = [];
@@ -1679,11 +2087,42 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
           // ignore
         }
       };
+      const onVoi = (event: Event) => {
+        const detail = (event as CustomEvent).detail as {
+          range?: { lower?: number; upper?: number };
+        };
+        const lower = detail?.range?.lower;
+        const upper = detail?.range?.upper;
+        if (typeof lower !== 'number' || typeof upper !== 'number') return;
+        const center = (lower + upper) / 2;
+        const width = Math.max(1, upper - lower);
+        setPaneMeta((prev) => {
+          const next = [...prev];
+          const current = next[pane];
+          next[pane] = {
+            ...(current || {}),
+            windowCenter: center,
+            windowWidth: width
+          };
+          return next;
+        });
+      };
+      const onClipStopped = () => setPlaying(false);
       element.addEventListener(cornerstone.Enums.Events.STACK_NEW_IMAGE, onStack as EventListener);
       element.addEventListener(cornerstone.Enums.Events.CAMERA_MODIFIED, onCamera as EventListener);
+      element.addEventListener(cornerstone.Enums.Events.VOI_MODIFIED, onVoi as EventListener);
+      element.addEventListener(
+        cornerstoneTools.utilities.cine.Events.CLIP_STOPPED,
+        onClipStopped as EventListener
+      );
       cleanups.push(() => {
         element.removeEventListener(cornerstone.Enums.Events.STACK_NEW_IMAGE, onStack as EventListener);
         element.removeEventListener(cornerstone.Enums.Events.CAMERA_MODIFIED, onCamera as EventListener);
+        element.removeEventListener(cornerstone.Enums.Events.VOI_MODIFIED, onVoi as EventListener);
+        element.removeEventListener(
+          cornerstoneTools.utilities.cine.Events.CLIP_STOPPED,
+          onClipStopped as EventListener
+        );
       });
     }
     return () => cleanups.forEach((cleanup) => cleanup());
@@ -1699,18 +2138,11 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
     }
   };
 
-  const setTool = (toolName: string, requiresCalibration = false, label = '') => {
-    if (requiresCalibration) {
-      const spacing = activeMeta?.pixelSpacing;
-      const calibrated = Array.isArray(spacing) && Number(spacing[0]) > 0 && Number(spacing[1]) > 0;
-      if (!calibrated) {
-        setError(
-          'Pixel spacing is missing or invalid in this DICOM. Physical measurements are unavailable; the tool remains disabled.'
-        );
-        return;
-      }
-    }
+  const setTool = (toolName: string, _requiresCalibration = false, label = '') => {
+    // Tools remain usable when pixel spacing is absent; Cornerstone reports
+    // those measurements in pixels and the viewer labels them as uncalibrated.
     setError('');
+    setActiveTool(label || annotationToolLabel(toolName));
     const toolGroup = cornerstoneTools.ToolGroupManager.getToolGroup(toolGroupId);
     if (!toolGroup) return;
     const toolNames = [
@@ -1734,18 +2166,44 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
         // Tool may not be registered on this viewport.
       }
     }
-    toolGroup.setToolActive(toolName, {
-      bindings:
-        toolName === cornerstoneTools.StackScrollTool.toolName
-          ? [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Wheel }]
-          : [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }]
-    });
-    if (toolName !== cornerstoneTools.StackScrollTool.toolName) {
-      toolGroup.setToolActive(cornerstoneTools.StackScrollTool.toolName, {
-        bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Wheel }]
+    const primary = [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }];
+    const wheel = [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Wheel }];
+    if (toolName === cornerstoneTools.PanTool.toolName) {
+      toolGroup.setToolActive(toolName, {
+        bindings: [
+          ...primary,
+          { mouseButton: cornerstoneTools.Enums.MouseBindings.Auxiliary }
+        ]
+      });
+    } else if (toolName === cornerstoneTools.ZoomTool.toolName) {
+      toolGroup.setToolActive(toolName, {
+        bindings: [
+          ...primary,
+          { mouseButton: cornerstoneTools.Enums.MouseBindings.Secondary }
+        ]
+      });
+    } else if (toolName !== cornerstoneTools.StackScrollTool.toolName) {
+      toolGroup.setToolActive(toolName, { bindings: primary });
+    }
+    if (
+      toolName !== cornerstoneTools.PanTool.toolName &&
+      toolName !== cornerstoneTools.StackScrollTool.toolName
+    ) {
+      toolGroup.setToolActive(cornerstoneTools.PanTool.toolName, {
+        bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Auxiliary }]
       });
     }
-    setActiveTool(label);
+    if (
+      toolName !== cornerstoneTools.ZoomTool.toolName &&
+      toolName !== cornerstoneTools.StackScrollTool.toolName
+    ) {
+      toolGroup.setToolActive(cornerstoneTools.ZoomTool.toolName, {
+        bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Secondary }]
+      });
+    }
+    toolGroup.setToolActive(cornerstoneTools.StackScrollTool.toolName, {
+      bindings: wheel
+    });
   };
 
   const changeSlice = async (next: number) => {
@@ -1761,26 +2219,31 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
     });
     const imageId = seriesForPane.imageIds[target];
     if (imageId) {
-      applySpatialCalibration(vp, imageId);
       await loadMetadata(imageId, activePane);
     }
     vp.render();
   };
 
   const setPreset = (center: number, width: number) => {
-    for (let index = 0; index < visiblePaneCount; index += 1) {
-      try {
-        const vp = engineRef.current?.getViewport(viewportIds[index]) as
-          | cornerstone.Types.IStackViewport
-          | undefined;
-        if (!vp) continue;
-        vp.setProperties({ voiRange: { lower: center - width / 2, upper: center + width / 2 } });
-        vp.render();
-        const currentImageId = vp.getCurrentImageId();
-        if (currentImageId) void loadMetadata(currentImageId, index);
-      } catch {
-        // The pane may not have been enabled yet.
-      }
+    const vp = activeViewport();
+    if (!vp) return;
+    pushViewHistory();
+    const lower = center - width / 2;
+    const upper = center + width / 2;
+    try {
+      vp.setProperties({ voiRange: { lower, upper } });
+      vp.render();
+      setPaneMeta((prev) => {
+        const next = [...prev];
+        next[activePane] = {
+          ...(next[activePane] || {}),
+          windowCenter: center,
+          windowWidth: width
+        };
+        return next;
+      });
+    } catch {
+      // Viewport may not be enabled yet.
     }
   };
 
@@ -1806,6 +2269,7 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
   const setZoomPercent = (percent: number) => {
     const vp = activeViewport();
     if (!vp) return;
+    pushViewHistory();
     const internal = vp as unknown as { setZoom?: (zoom: number) => void };
     if (typeof internal.setZoom === 'function') {
       internal.setZoom(percent / 100);
@@ -1816,21 +2280,36 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
     }
   };
 
-  const captureViewState = () => {
-    const vp = activeViewport();
+  const captureViewState = (paneOverride?: number) => {
+    const pane = paneOverride ?? activePane;
+    let vp: cornerstone.Types.IStackViewport | undefined;
+    try {
+      vp = engineRef.current?.getViewport(viewportIds[pane]) as
+        | cornerstone.Types.IStackViewport
+        | undefined;
+    } catch {
+      vp = undefined;
+    }
     if (!vp) return null;
     const internal = vp as unknown as {
       getRotation?: () => number;
-      getFlip?: () => { flipHorizontal?: boolean; flipVertical?: boolean };
       getZoom?: () => number;
-      getCamera?: () => unknown;
+      getCamera?: () => {
+        flipHorizontal?: boolean;
+        flipVertical?: boolean;
+        [key: string]: unknown;
+      };
     };
+    const camera = internal.getCamera?.();
     return {
-      pane: activePane,
+      pane,
       rotation: internal.getRotation?.() || 0,
-      flip: internal.getFlip?.() || {},
+      flip: {
+        flipHorizontal: Boolean(camera?.flipHorizontal),
+        flipVertical: Boolean(camera?.flipVertical)
+      },
       zoom: internal.getZoom?.() || 1,
-      camera: internal.getCamera?.()
+      camera
     };
   };
 
@@ -1841,24 +2320,29 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
     if (!vp) return;
     const internal = vp as unknown as {
       setRotation?: (value: number) => void;
-      setFlip?: (horizontal: boolean, vertical: boolean) => void;
       setZoom?: (value: number) => void;
-      setCamera?: (camera: unknown) => void;
+      setCamera?: (camera: Record<string, unknown>) => void;
     };
     internal.setRotation?.(Number(snapshot.rotation) || 0);
     const flipState = (snapshot.flip || {}) as {
       flipHorizontal?: boolean;
       flipVertical?: boolean;
     };
-    internal.setFlip?.(Boolean(flipState.flipHorizontal), Boolean(flipState.flipVertical));
-    internal.setZoom?.(Number(snapshot.zoom) || 1);
-    if (snapshot.camera) internal.setCamera?.(snapshot.camera);
+    internal.setCamera?.({
+      flipHorizontal: Boolean(flipState.flipHorizontal),
+      flipVertical: Boolean(flipState.flipVertical)
+    });
+    if (snapshot.camera && typeof snapshot.camera === 'object') {
+      internal.setCamera?.(snapshot.camera as Record<string, unknown>);
+    } else {
+      internal.setZoom?.(Number(snapshot.zoom) || 1);
+    }
     vp.render();
     setActivePane(Number(snapshot.pane) || 0);
   };
 
-  const pushViewHistory = () => {
-    const snapshot = captureViewState();
+  const pushViewHistory = (paneOverride?: number) => {
+    const snapshot = captureViewState(paneOverride);
     if (!snapshot) return;
     viewHistoryRef.current.push(snapshot as Record<string, unknown>);
     if (viewHistoryRef.current.length > 30) viewHistoryRef.current.shift();
@@ -1884,8 +2368,19 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
   const resetCamera = () => {
     pushViewHistory();
     const vp = activeViewport();
-    vp?.resetCamera();
-    vp?.render();
+    if (!vp) return;
+    const internal = vp as unknown as {
+      setRotation?: (value: number) => void;
+      setCamera?: (camera: { flipHorizontal: boolean; flipVertical: boolean }) => void;
+    };
+    try {
+      internal.setRotation?.(0);
+      internal.setCamera?.({ flipHorizontal: false, flipVertical: false });
+      vp.resetCamera({ resetPan: true, resetZoom: true, resetAspectRatio: true });
+      vp.render();
+    } catch {
+      // Viewport may not be ready.
+    }
   };
 
   const exportViewportScreenshot = () => {
@@ -1909,26 +2404,97 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
 
   const deleteMeasurementItem = (item: MeasurementItem) => {
     if (item.annotationUID) {
+      const annotationUID = item.annotationUID;
       try {
-        cornerstoneTools.annotation.state.removeAnnotation(item.annotationUID);
+        cornerstoneTools.annotation.state.removeAnnotation(annotationUID);
       } catch {
         // The annotation may already have been removed.
       }
+      const stillExists = Boolean(
+        cornerstoneTools.annotation.state.getAnnotation?.(annotationUID)
+      );
+      if (!stillExists) {
+        setMeasurementItems((prev) =>
+          prev.filter((entry) => entry.annotationUID !== annotationUID)
+        );
+      }
+      return;
     }
     setMeasurementItems((prev) => prev.filter((entry) => entry.id !== item.id));
-    setMeasurementCount((prev) => Math.max(0, prev - 1));
-    onDeleteMeasurement?.(item.id);
+    if (item.persistedId || item.id) {
+      onDeleteMeasurement?.(item.persistedId || item.id);
+    }
+  };
+
+  const updateMeasurementLabel = (item: MeasurementItem, label: string) => {
+    setMeasurementItems((prev) =>
+      prev.map((entry) => {
+        if (entry.id !== item.id) return entry;
+        const nextRecord =
+          entry.record && entry.persistedId
+            ? { ...entry.record, label }
+            : entry.record;
+        return {
+          ...entry,
+          label,
+          ...(entry.annotationUID && /Arrow|Label|Text/i.test(entry.tool)
+            ? { value: label }
+            : {}),
+          record: nextRecord
+        };
+      })
+    );
+    if (item.annotationUID) {
+      const annotation = cornerstoneTools.annotation.state.getAnnotation?.(
+        item.annotationUID
+      ) as { data?: { label?: string } } | undefined;
+      if (annotation?.data) {
+        annotation.data.label = label;
+        try {
+          cornerstoneTools.utilities.triggerAnnotationRenderForViewportIds(
+            viewportIds.slice(0, visiblePaneCount)
+          );
+        } catch {
+          // Annotation render will refresh on the next interaction.
+        }
+      }
+    }
+    if (item.record && item.persistedId && onUpdateMeasurement) {
+      const nextRecord = { ...item.record, label };
+      const timerKey = item.annotationUID || item.persistedId;
+      const existingTimer = persistTimersRef.current.get(timerKey);
+      if (existingTimer) window.clearTimeout(existingTimer);
+      const timer = window.setTimeout(() => {
+        persistTimersRef.current.delete(timerKey);
+        onUpdateMeasurement(nextRecord);
+      }, 350);
+      persistTimersRef.current.set(timerKey, timer);
+    }
   };
 
   const toggleCine = () => {
     const element = elementsRef.current[activePane];
     if (!element) return;
-    if (playing) {
-      cornerstoneTools.utilities.cine.stopClip(element);
+    try {
+      if (playing) {
+        cornerstoneTools.utilities.cine.stopClip(element);
+        setPlaying(false);
+      } else {
+        if (!currentSeries || currentSeries.imageIds.length < 2) {
+          setError('Cine playback requires a series with at least two images.');
+          return;
+        }
+        setError('');
+        cornerstoneTools.utilities.cine.playClip(element, {
+          framesPerSecond: 10,
+          loop: true,
+          dynamicCineEnabled: false
+        });
+        setPlaying(true);
+      }
+    } catch (err) {
       setPlaying(false);
-    } else {
-      cornerstoneTools.utilities.cine.playClip(element, { framesPerSecond: 10 });
-      setPlaying(true);
+      setError(err instanceof Error ? err.message : 'Cine playback could not be started.');
     }
   };
 
@@ -1951,16 +2517,31 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
     if (!vp) return;
     pushViewHistory();
     const internal = vp as unknown as {
-      setFlip?: (h: boolean, v: boolean) => void;
-      getFlip?: () => { flipHorizontal?: boolean; flipVertical?: boolean };
+      getCamera?: () => {
+        flipHorizontal?: boolean;
+        flipVertical?: boolean;
+        [key: string]: unknown;
+      };
+      setCamera?: (camera: Record<string, unknown>) => void;
     };
-    if (typeof internal.setFlip === 'function') {
-      const current = internal.getFlip?.() || {};
-      internal.setFlip(
-        horizontal ? !current.flipHorizontal : Boolean(current.flipHorizontal),
-        horizontal ? Boolean(current.flipVertical) : !current.flipVertical
-      );
+    const camera = internal.getCamera?.() || {};
+    const nextHorizontal = horizontal
+      ? !Boolean(camera.flipHorizontal)
+      : Boolean(camera.flipHorizontal);
+    const nextVertical = horizontal
+      ? Boolean(camera.flipVertical)
+      : !Boolean(camera.flipVertical);
+    try {
+      if (typeof internal.setCamera === 'function') {
+        internal.setCamera({ flipHorizontal: nextHorizontal, flipVertical: nextVertical });
+      } else if (typeof (vp as unknown as { flip?: (opts: Record<string, boolean>) => void }).flip === 'function') {
+        (vp as unknown as { flip: (opts: Record<string, boolean>) => void }).flip(
+          horizontal ? { flipHorizontal: true } : { flipVertical: true }
+        );
+      }
       vp.render();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to flip the viewport.');
     }
   };
 
@@ -1970,37 +2551,33 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
         (item) =>
           `${item.tool}${item.label && item.label !== item.tool ? ` (${item.label})` : ''}: ${
             item.value
-          }${item.unit ? ` ${item.unit}` : ''} · ${item.seriesDescription} · ${item.viewport} · slice ${
-            item.sliceIndex + 1
-          }${item.calibrated ? '' : ' · uncalibrated'}`
+          }${item.unit ? ` ${item.unit}` : ''}${item.secondary ? ` (${item.secondary})` : ''} - ${
+            item.seriesDescription
+          } - ${item.viewport} - slice ${item.sliceIndex + 1}${
+            item.calibrated ? '' : ' - uncalibrated'
+          }`
       );
     }
     try {
-      const annotations = cornerstoneTools.annotation.state.getAllAnnotations() as Array<
-        Record<string, unknown>
-      >;
-      return annotations.map((annotation) => {
-        const toolName = String(annotation.toolName || 'Measurement');
-        const data = annotation.data as
-          | { label?: string; cachedStats?: Record<string, unknown> }
-          | undefined;
-        const stats = data?.cachedStats as
-          | Record<string, { value?: number; unit?: string }>
-          | undefined;
-        const statsText = stats
-          ? Object.entries(stats)
-              .map(
-                ([key, value]) =>
-                  `${key}: ${
-                    typeof value?.value === 'number' ? value.value.toFixed(2) : value?.value ?? ''
-                  }${value?.unit ? ` ${value.unit}` : ''}`
-              )
-              .join(', ')
-          : '';
-        return `${toolName}${data?.label ? ` (${data.label})` : ''}${
-          statsText ? ` — ${statsText}` : ''
-        }`;
-      });
+      const imageIds = series.flatMap((item) => item.imageIds);
+      const annotations = cornerstoneTools.annotation.state.getAllAnnotations() as unknown as CornerstoneAnnotationLike[];
+      return annotations
+        .filter((annotation) => annotationBelongsToImageIds(annotation, imageIds))
+        .map((annotation) => {
+          const extracted = extractAnnotationMeasurement(
+            annotation,
+            Boolean(
+              activeMeta?.pixelSpacing &&
+                activeMeta.pixelSpacing[0] > 0 &&
+                activeMeta.pixelSpacing[1] > 0
+            )
+          );
+          return `${extracted.toolLabel}${
+            extracted.label && extracted.label !== extracted.toolLabel
+              ? ` (${extracted.label})`
+              : ''
+          }: ${extracted.value}${extracted.unit ? ` ${extracted.unit}` : ''}`;
+        });
     } catch {
       return [];
     }
@@ -2773,7 +3350,13 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
                           multiple
                           accept=".dcm,.zip,application/dicom,application/zip"
                           className="hidden"
-                          onChange={(event) => void loadLocalFiles(event.target.files)}
+                          onChange={(event) => {
+                            const files = event.target.files
+                              ? Array.from(event.target.files)
+                              : null;
+                            event.target.value = '';
+                            void loadLocalFiles(files);
+                          }}
                         />
                       </label>
                       <label className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 hover:border-teal-500">
@@ -2783,7 +3366,13 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
                           multiple
                           className="hidden"
                           {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
-                          onChange={(event) => void loadLocalFiles(event.target.files)}
+                          onChange={(event) => {
+                            const files = event.target.files
+                              ? Array.from(event.target.files)
+                              : null;
+                            event.target.value = '';
+                            void loadLocalFiles(files);
+                          }}
                         />
                       </label>
                       <p className="break-words text-[11px] leading-relaxed text-slate-500">{sourceLabel}</p>
@@ -3056,6 +3645,12 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
               return (
                 <div
                   key={pane}
+                  onPointerDownCapture={() => {
+                    setActivePane(pane);
+                    if (['Window/Level', 'Pan', 'Zoom'].includes(activeTool)) {
+                      pushViewHistory(pane);
+                    }
+                  }}
                   onClick={() => setActivePane(pane)}
                   onDoubleClick={() => toggleMaximize(pane)}
                   onDragOver={(event) => {
@@ -3404,13 +3999,7 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
                               <div className="font-bold text-slate-100">{item.tool}</div>
                               <input
                                 value={item.label}
-                                onChange={(event) =>
-                                  setMeasurementItems((prev) =>
-                                    prev.map((entry) =>
-                                      entry.id === item.id ? { ...entry, label: event.target.value } : entry
-                                    )
-                                  )
-                                }
+                                onChange={(event) => updateMeasurementLabel(item, event.target.value)}
                                 className="mt-0.5 w-full rounded border border-slate-800 bg-black/40 px-1 py-0.5 text-[10px] text-slate-300 focus:border-teal-500 focus:outline-none"
                                 aria-label="Measurement label"
                               />
@@ -3419,6 +4008,11 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
                               <div className="font-mono font-bold text-teal-200">
                                 {item.value} {item.unit}
                               </div>
+                              {item.secondary && (
+                                <div className="max-w-[140px] truncate text-[9px] text-slate-400" title={item.secondary}>
+                                  {item.secondary}
+                                </div>
+                              )}
                               <div className="text-[10px] text-slate-500">
                                 {item.calibrated ? 'calibrated' : 'uncalibrated'}
                               </div>
