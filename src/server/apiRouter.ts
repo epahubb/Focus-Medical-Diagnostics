@@ -228,7 +228,11 @@ import {
 } from '../utils/laboratory.ts';
 import { isProtectedFromImpersonation } from '../utils/impersonation.ts';
 import { resolveGhIpsBankCode } from '../utils/ghanaBankCodes.ts';
-import { extractHubtelErrorMessage, resolveAmbiguousHubtelPayout } from '../utils/hubtelResponse.ts';
+import {
+  assessHubtelChargedAmount,
+  extractHubtelErrorMessage,
+  resolveAmbiguousHubtelPayout
+} from '../utils/hubtelResponse.ts';
 import {
   findReportTemplateDefaultConflict,
   parseRadiologyReportTemplatesState,
@@ -16985,16 +16989,16 @@ async function settleHubtelPayment(params: {
   }
 
   const rawAmount = verification.data.amount ?? verification.data.Amount;
-  const hasAmount = rawAmount !== undefined && rawAmount !== null && String(rawAmount).trim() !== '';
-  const paidAmount = hasAmount ? Number(rawAmount) : pendingTx.amount;
-  if (hasAmount && (!Number.isFinite(paidAmount) || Math.abs(paidAmount - pendingTx.amount) > 0.01)) {
+  const amountCheck = assessHubtelChargedAmount(pendingTx.amount, rawAmount);
+  if (!amountCheck.ok) {
     return {
       ok: false,
       status: 402,
       code: 'amount_mismatch',
-      message: 'Hubtel confirmed a different amount from the invoice balance. The invoice was not changed.'
+      message: amountCheck.message
     };
   }
+  const hasAmount = amountCheck.hasReportedAmount;
   const rawCurrency = verification.data.currencyCode ?? verification.data.currency;
   const hasCurrency = rawCurrency !== undefined && rawCurrency !== null && String(rawCurrency).trim() !== '';
   const paidCurrency = String(hasCurrency ? rawCurrency : pendingTx.currency || 'GHS').toUpperCase();
@@ -17028,6 +17032,9 @@ async function settleHubtelPayment(params: {
       providerStatus: rawStatus,
       providerDescription: verification.data.providerDescription,
       amountVerified: hasAmount,
+      expectedAmount: amountCheck.expectedAmount,
+      totalChargedAmount: amountCheck.totalChargedAmount,
+      providerFeeAmount: amountCheck.feeAmount,
       currencyVerified: hasCurrency,
       publicLinkToken: pendingTx.paymentLinkToken
     }

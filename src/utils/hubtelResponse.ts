@@ -52,6 +52,65 @@ export function extractHubtelErrorMessage(
   return code ? `Hubtel returned response code ${code}.` : fallback;
 }
 
+export type HubtelChargedAmountAssessment =
+  | {
+      ok: true;
+      expectedAmount: number;
+      totalChargedAmount: number;
+      feeAmount: number;
+      hasReportedAmount: boolean;
+    }
+  | { ok: false; message: string };
+
+/**
+ * Hubtel reports the total amount charged to the customer (which may include
+ * Hubtel's transaction fee on top of the invoice amount). The invoice is only
+ * ever credited with the amount due; any excess reported by Hubtel is tracked
+ * as a provider fee so successful payments are not rejected for an amount
+ * mismatch. Underpayments remain rejected.
+ */
+export function assessHubtelChargedAmount(
+  expectedAmount: number,
+  rawAmount: number | string | null | undefined
+): HubtelChargedAmountAssessment {
+  const expected = Number(Number(expectedAmount).toFixed(2));
+  const hasReportedAmount =
+    rawAmount !== undefined && rawAmount !== null && String(rawAmount).trim() !== '';
+  if (!Number.isFinite(expected) || expected <= 0) {
+    return { ok: false, message: 'Invalid invoice amount.' };
+  }
+  if (!hasReportedAmount) {
+    return {
+      ok: true,
+      expectedAmount: expected,
+      totalChargedAmount: expected,
+      feeAmount: 0,
+      hasReportedAmount
+    };
+  }
+  const totalCharged = Number(rawAmount);
+  if (!Number.isFinite(totalCharged) || totalCharged <= 0) {
+    return {
+      ok: false,
+      message: 'Hubtel returned an invalid charged amount. The invoice was not changed.'
+    };
+  }
+  const totalChargedAmount = Number(totalCharged.toFixed(2));
+  if (totalChargedAmount + 0.01 < expected) {
+    return {
+      ok: false,
+      message: 'Hubtel confirmed a lower amount than the invoice balance. The invoice was not changed.'
+    };
+  }
+  return {
+    ok: true,
+    expectedAmount: expected,
+    totalChargedAmount,
+    feeAmount: Number(Math.max(0, totalChargedAmount - expected).toFixed(2)),
+    hasReportedAmount
+  };
+}
+
 export interface HubtelPayoutStatusSnapshot {
   state: 'paid' | 'failed' | 'pending' | 'not_found' | 'error';
   message?: string;

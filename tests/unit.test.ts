@@ -1781,6 +1781,31 @@ test('Hubtel payout errors surface the gateway message', async () => {
   assert.equal(extractHubtelErrorMessage({ ResponseCode: '4075' }), 'Hubtel returned response code 4075.');
 });
 
+test('Hubtel charged amount reconciles provider fees on top of the invoice amount', async () => {
+  const { assessHubtelChargedAmount } = await import('../src/utils/hubtelResponse.ts');
+  const withFee = assessHubtelChargedAmount(70, 70.7);
+  assert.equal(withFee.ok, true);
+  if (withFee.ok) {
+    assert.equal(withFee.expectedAmount, 70);
+    assert.equal(withFee.totalChargedAmount, 70.7);
+    assert.equal(withFee.feeAmount, 0.7);
+    assert.equal(withFee.hasReportedAmount, true);
+  }
+  const exact = assessHubtelChargedAmount(70, 70);
+  assert.equal(exact.ok, true);
+  if (exact.ok) assert.equal(exact.feeAmount, 0);
+  const missing = assessHubtelChargedAmount(70, undefined);
+  assert.equal(missing.ok, true);
+  if (missing.ok) {
+    assert.equal(missing.totalChargedAmount, 70);
+    assert.equal(missing.hasReportedAmount, false);
+  }
+  const underpaid = assessHubtelChargedAmount(70, 69.5);
+  assert.equal(underpaid.ok, false);
+  const invalid = assessHubtelChargedAmount(70, 'abc');
+  assert.equal(invalid.ok, false);
+});
+
 test('Hubtel ambiguous payout failures are resolved by authoritative status', async () => {
   const { resolveAmbiguousHubtelPayout } = await import('../src/utils/hubtelResponse.ts');
   const paid = resolveAmbiguousHubtelPayout(
