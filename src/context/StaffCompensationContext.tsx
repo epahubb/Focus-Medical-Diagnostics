@@ -58,6 +58,34 @@ interface StaffCompensationContextType {
       payoutAccount?: string;
     }
   ) => Promise<ApiResult<StaffEarning>>;
+  bulkPayoutEarnings: (
+    earningIds: string[],
+    payload?: {
+      reference?: string;
+      provider?: 'manual' | 'paystack' | 'hubtel';
+      payoutNetwork?: string;
+      payoutAccount?: string;
+    }
+  ) => Promise<
+    ApiResult<{
+      requestedCount: number;
+      existingCount: number;
+      failedCount: number;
+      requestedEarnings: number;
+      existingEarnings: number;
+      message?: string;
+      results: Array<{
+        earningId: string;
+        userId?: string;
+        ok: boolean;
+        code?: string;
+        message?: string;
+        earning?: StaffEarning;
+        approval?: StaffPaymentApproval;
+        existing?: boolean;
+      }>;
+    }>
+  >;
   confirmPayout: (
     id: string,
     outcome: 'paid' | 'failed'
@@ -377,6 +405,38 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
     };
   };
 
+  const bulkPayoutEarnings: StaffCompensationContextType['bulkPayoutEarnings'] = async (
+    earningIds,
+    payload
+  ) => {
+    const result = await request<{
+      requestedCount: number;
+      existingCount: number;
+      failedCount: number;
+      requestedEarnings: number;
+      existingEarnings: number;
+      message?: string;
+      results: Array<{
+        earningId: string;
+        userId?: string;
+        ok: boolean;
+        code?: string;
+        message?: string;
+        earning?: StaffEarning;
+        approval?: StaffPaymentApproval;
+        existing?: boolean;
+      }>;
+    }>('/api/staff-compensation/earnings/bulk-payout', 'POST', {
+      earningIds,
+      ...(payload || {})
+    });
+    if (!result.ok || !result.data) {
+      return { ok: false, error: result.error || 'Bulk procedure payouts could not be requested.' };
+    }
+    await refresh();
+    return { ok: true, data: result.data, message: result.data.message };
+  };
+
   const confirmPayout: StaffCompensationContextType['confirmPayout'] = async (id, outcome) => {
     const result = await request<{ ok: boolean; earning: StaffEarning }>(
       `/api/staff-compensation/earnings/${encodeURIComponent(id)}/confirm-payout`,
@@ -654,6 +714,7 @@ export const StaffCompensationProvider: React.FC<{ children: React.ReactNode }> 
         createAssignment,
         updateAssignmentStatus,
         payoutEarning,
+        bulkPayoutEarnings,
         confirmPayout,
         runDuePayouts,
         approvePaymentApproval,

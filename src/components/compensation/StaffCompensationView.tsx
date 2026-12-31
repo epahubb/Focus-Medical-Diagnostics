@@ -45,6 +45,7 @@ import type {
   PayoutProvider,
   ProcedureAssignment,
   StaffCompensationProfile,
+  StaffEarning,
   StaffSalaryPayment
 } from '../../types/staffCompensation';
 
@@ -131,6 +132,7 @@ export const StaffCompensationView: React.FC = () => {
     createAssignment,
     updateAssignmentStatus,
     payoutEarning,
+    bulkPayoutEarnings,
     confirmPayout: confirmGatewayPayout,
     runDuePayouts,
     approvePaymentApproval,
@@ -275,6 +277,14 @@ export const StaffCompensationView: React.FC = () => {
   const [bulkError, setBulkError] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
   const [selectedApprovalIds, setSelectedApprovalIds] = useState<string[]>([]);
+  const [selectedEarningIds, setSelectedEarningIds] = useState<string[]>([]);
+  const [bulkEarningsOpen, setBulkEarningsOpen] = useState(false);
+  const [bulkEarningProvider, setBulkEarningProvider] = useState<PayoutProvider>('manual');
+  const [bulkEarningReference, setBulkEarningReference] = useState('');
+  const [bulkEarningNetwork, setBulkEarningNetwork] = useState('');
+  const [bulkEarningAccount, setBulkEarningAccount] = useState('');
+  const [bulkEarningError, setBulkEarningError] = useState('');
+  const [bulkEarningBusy, setBulkEarningBusy] = useState(false);
 
   const userName = (id?: string) => directoryUsers.find((user) => user.id === id)?.name || id || '—';
   const staffOptionLabel = (user: (typeof staffUsers)[number]) =>
@@ -416,6 +426,53 @@ export const StaffCompensationView: React.FC = () => {
   const selectableApprovalIds = filteredPaymentApprovals
     .filter((approval) => approval.status === 'pending')
     .map((approval) => approval.id);
+  const earningByAssignmentId = useMemo(
+    () => new Map(earnings.map((earning) => [earning.assignmentId, earning])),
+    [earnings]
+  );
+  const eligibleEarningIdsInView = useMemo(
+    () =>
+      filteredAssignments
+        .map((assignment) => earningByAssignmentId.get(assignment.id))
+        .filter(
+          (earning): earning is StaffEarning =>
+            Boolean(
+              earning &&
+                earning.status === 'earned' &&
+                earning.payoutStatus !== 'pending'
+            )
+        )
+        .map((earning) => earning.id),
+    [filteredAssignments, earningByAssignmentId]
+  );
+  const selectedEarningRows = useMemo(
+    () =>
+      earnings.filter(
+        (earning) =>
+          selectedEarningIds.includes(earning.id) &&
+          earning.status === 'earned' &&
+          earning.payoutStatus !== 'pending'
+      ),
+    [earnings, selectedEarningIds]
+  );
+  const selectedEarningTotal = selectedEarningRows.reduce(
+    (sum, earning) => sum + Number(earning.amount || 0),
+    0
+  );
+  const allEarningsInViewSelected =
+    eligibleEarningIdsInView.length > 0 &&
+    eligibleEarningIdsInView.every((id) => selectedEarningIds.includes(id));
+
+  useEffect(() => {
+    setSelectedEarningIds((prev) =>
+      prev.filter((id) =>
+        earnings.some(
+          (earning) =>
+            earning.id === id && earning.status === 'earned' && earning.payoutStatus !== 'pending'
+        )
+      )
+    );
+  }, [earnings]);
 
   const profilePagination = useTablePagination(visibleProfiles, 10);
   const ratePagination = useTablePagination(filteredRates, 10);
@@ -1033,6 +1090,91 @@ export const StaffCompensationView: React.FC = () => {
     setBulkError(
       data.message ||
         `No salary payout requests could be submitted.${
+          skippedMessages.length ? ` ${skippedMessages.join(' | ')}` : ''
+        }`
+    );
+  };
+
+  const toggleEarningSelection = (earningId: string) => {
+    setSelectedEarningIds((prev) =>
+      prev.includes(earningId)
+        ? prev.filter((id) => id !== earningId)
+        : [...prev, earningId]
+    );
+  };
+
+  const toggleAllEarningsInView = () => {
+    if (eligibleEarningIdsInView.length === 0) return;
+    setSelectedEarningIds((prev) =>
+      allEarningsInViewSelected
+        ? prev.filter((id) => !eligibleEarningIdsInView.includes(id))
+        : Array.from(new Set([...prev, ...eligibleEarningIdsInView]))
+    );
+  };
+
+  const earningLabel = (earning: StaffEarning) => {
+    const assignment = assignments.find((item) => item.id === earning.assignmentId);
+    return assignment?.serviceName || earning.notes || 'Procedure earning';
+  };
+
+  const openBulkEarnings = () => {
+    if (selectedEarningRows.length === 0) {
+      setFormError('Select at least one earned procedure payment.');
+      return;
+    }
+    setFormError('');
+    setBulkEarningError('');
+    setBulkEarningProvider('manual');
+    setBulkEarningReference('');
+    setBulkEarningNetwork('');
+    setBulkEarningAccount('');
+    setBulkEarningsOpen(true);
+  };
+
+  const submitBulkEarnings = async () => {
+    if (selectedEarningRows.length === 0) return;
+    if (bulkEarningProvider === 'manual' && bulkEarningReference.trim().length < 3) {
+      setBulkEarningError('Enter the bank, mobile-money or payroll reference for the bulk payout.');
+      return;
+    }
+    setBulkEarningBusy(true);
+    setBulkEarningError('');
+    setFormError('');
+    setMessage('');
+    const result = await bulkPayoutEarnings(
+      selectedEarningRows.map((earning) => earning.id),
+      {
+        provider: bulkEarningProvider,
+        reference: bulkEarningReference.trim() || undefined,
+        payoutNetwork: bulkEarningNetwork.trim() || undefined,
+        payoutAccount: bulkEarningAccount.trim() || undefined
+      }
+    );
+    setBulkEarningBusy(false);
+    if (!result.ok || !result.data) {
+      setBulkEarningError(result.error || 'Bulk procedure payouts could not be requested.');
+      return;
+    }
+    const data = result.data;
+    const skippedMessages = data.results
+      .filter((item) => !item.ok)
+      .map((item) => item.message || item.code || 'Skipped')
+      .slice(0, 5);
+    if (data.requestedCount > 0 || data.existingCount > 0) {
+      setBulkEarningsOpen(false);
+      setSelectedEarningIds([]);
+      setMessage(
+        data.message ||
+          `${data.requestedCount} staff payout request(s) covering ${data.requestedEarnings} procedure earning(s) submitted for facility administrator approval.`
+      );
+      if (skippedMessages.length > 0) {
+        setFormError(`Skipped ${data.failedCount}: ${skippedMessages.join(' | ')}`);
+      }
+      return;
+    }
+    setBulkEarningError(
+      data.message ||
+        `No procedure earning payout requests could be submitted.${
           skippedMessages.length ? ` ${skippedMessages.join(' | ')}` : ''
         }`
     );
@@ -1726,10 +1868,45 @@ export const StaffCompensationView: React.FC = () => {
           </h3>
           <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{filteredAssignments.length} assignment(s)</span>
         </div>
+        {selectedEarningRows.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-emerald-50/60 px-4 py-2.5 text-xs">
+            <div className="font-semibold text-emerald-900">
+              {selectedEarningRows.length} procedure earning(s) selected ·{' '}
+              {currentTenant.currency} {selectedEarningTotal.toFixed(2)}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedEarningIds([])}
+                className="rounded-lg border border-emerald-300 px-3 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={openBulkEarnings}
+                disabled={!canPayout || busy}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                <HandCoins className="h-3.5 w-3.5" /> Pay selected earnings
+              </button>
+            </div>
+          </div>
+        )}
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1100px] text-left text-xs">
+          <table className="w-full min-w-[1140px] text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
               <tr>
+                <th className="w-10 px-4 py-3">
+                  <input
+                    type="checkbox"
+                    checked={allEarningsInViewSelected}
+                    disabled={!canPayout || eligibleEarningIdsInView.length === 0}
+                    onChange={toggleAllEarningsInView}
+                    aria-label="Select all earned procedure payments in view"
+                    className="h-3.5 w-3.5 accent-emerald-700 disabled:opacity-40"
+                  />
+                </th>
                 <th className="px-4 py-3">Procedure</th>
                 <th className="px-4 py-3">Staff</th>
                 <th className="px-4 py-3">Role</th>
@@ -1743,8 +1920,24 @@ export const StaffCompensationView: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {assignmentPagination.paged.map((assignment) => {
                 const earning = earnings.find((item) => item.assignmentId === assignment.id);
+                const earningSelectable =
+                  canPayout &&
+                  earning?.status === 'earned' &&
+                  earning.payoutStatus !== 'pending';
                 return (
                   <tr key={assignment.id} className="hover:bg-slate-50/60">
+                    <td className="px-4 py-3">
+                      {earning && (
+                        <input
+                          type="checkbox"
+                          checked={Boolean(earning && selectedEarningIds.includes(earning.id))}
+                          disabled={!earningSelectable}
+                          onChange={() => earning && toggleEarningSelection(earning.id)}
+                          aria-label={`Select ${assignment.serviceName} earning for bulk payout`}
+                          className="h-3.5 w-3.5 accent-emerald-700 disabled:opacity-30"
+                        />
+                      )}
+                    </td>
                     <td className="px-4 py-3">
                       <div className="font-semibold text-slate-800">{assignment.serviceName}</div>
                       <div className="font-mono text-[9px] text-slate-400">{assignment.serviceCode} · {assignment.orderId}</div>
@@ -1797,7 +1990,7 @@ export const StaffCompensationView: React.FC = () => {
                 );
               })}
               {filteredAssignments.length === 0 && (
-                <tr><td colSpan={8} className="px-4 py-10 text-center text-xs text-slate-400">No procedures assigned yet.</td></tr>
+                <tr><td colSpan={9} className="px-4 py-10 text-center text-xs text-slate-400">No procedures assigned yet.</td></tr>
               )}
             </tbody>
           </table>
@@ -2713,6 +2906,122 @@ export const StaffCompensationView: React.FC = () => {
             >
               {bulkBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <HandCoins className="h-3.5 w-3.5" />}
               Submit {bulkSalaryIds.length} payout request{bulkSalaryIds.length === 1 ? '' : 's'}
+            </button>
+          </div>
+        </LeftDrawer>
+      )}
+
+      {bulkEarningsOpen && (
+        <LeftDrawer
+          open
+          title="Bulk pay procedure earnings"
+          subtitle="Submit payout approval requests for the selected procedure earnings. Each request requires facility administrator or super administrator approval before funds move."
+          onClose={() => {
+            if (bulkEarningBusy) return;
+            setBulkEarningsOpen(false);
+            setBulkEarningError('');
+          }}
+          widthClassName="max-w-md"
+        >
+          <div className="grid grid-cols-1 gap-3">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-[11px]">
+              <div className="font-bold uppercase tracking-wide text-emerald-800">
+                {selectedEarningRows.length} procedure earning(s) selected
+              </div>
+              <div className="mt-1 max-h-32 space-y-0.5 overflow-y-auto text-emerald-900">
+                {selectedEarningRows.map((earning) => (
+                  <div key={earning.id} className="flex justify-between gap-2">
+                    <span className="truncate">
+                      {userName(earning.userId)} · {earningLabel(earning)}
+                    </span>
+                    <span className="shrink-0 font-mono font-semibold">
+                      {currentTenant.currency} {Number(earning.amount || 0).toFixed(2)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 flex justify-between border-t border-emerald-200 pt-1.5 font-mono font-bold text-emerald-900">
+                <span>Total</span>
+                <span>
+                  {currentTenant.currency} {selectedEarningTotal.toFixed(2)}
+                </span>
+              </div>
+            </div>
+            <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+              Payout method
+              <select
+                value={bulkEarningProvider}
+                onChange={(event) => setBulkEarningProvider(event.target.value as PayoutProvider)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+              >
+                <option value="manual">Manual / payroll reference</option>
+                <option value="paystack">Paystack transfer</option>
+                <option value="hubtel">Hubtel disbursement</option>
+              </select>
+            </label>
+            {bulkEarningProvider !== 'manual' && (
+              <>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Default payout network (for staff missing their own)
+                  <input
+                    value={bulkEarningNetwork}
+                    onChange={(event) => setBulkEarningNetwork(event.target.value)}
+                    placeholder="MTN, Telecel, bank name or code"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                  />
+                </label>
+                <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                  Default payout account (for staff missing their own)
+                  <input
+                    value={bulkEarningAccount}
+                    onChange={(event) => setBulkEarningAccount(event.target.value)}
+                    placeholder="Mobile-money number or bank account"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                  />
+                </label>
+              </>
+            )}
+            <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+              {bulkEarningProvider === 'manual' ? 'Bulk payment reference *' : 'Reference prefix (optional)'}
+              <input
+                value={bulkEarningReference}
+                onChange={(event) => setBulkEarningReference(event.target.value)}
+                placeholder={
+                  bulkEarningProvider === 'manual'
+                    ? 'Bank, MoMo or payroll batch reference'
+                    : 'Optional; unique suffix added per staff'
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+              />
+            </label>
+            {bulkEarningError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-[11px] font-semibold text-rose-800">
+                {bulkEarningError}
+              </div>
+            )}
+          </div>
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setBulkEarningsOpen(false)}
+              disabled={bulkEarningBusy}
+              className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitBulkEarnings()}
+              disabled={bulkEarningBusy || selectedEarningRows.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-60"
+            >
+              {bulkEarningBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <HandCoins className="h-3.5 w-3.5" />
+              )}
+              Submit {selectedEarningRows.length} payout request
+              {selectedEarningRows.length === 1 ? '' : 's'}
             </button>
           </div>
         </LeftDrawer>

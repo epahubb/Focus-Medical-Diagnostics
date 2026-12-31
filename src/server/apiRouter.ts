@@ -20974,6 +20974,279 @@ apiRouter.post('/staff-compensation/earnings/:id/payout', async (req: Request, r
   }
 });
 
+apiRouter.post('/staff-compensation/earnings/bulk-payout', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (!(await hasTenantPermission(authUser.role, authUser.tenantId, 'staff.earnings.payout'))) {
+      sendError(res, 403, 'Your role cannot request staff payouts.', 'permission_denied');
+      return;
+    }
+    const rawIds: unknown[] = Array.isArray(req.body?.earningIds) ? req.body.earningIds : [];
+    const earningIds = Array.from(
+      new Set<string>(
+        rawIds
+          .map((value) => asTrimmedString(value, 120))
+          .filter((value): value is string => Boolean(value))
+      )
+    );
+    if (earningIds.length === 0) {
+      sendError(res, 400, 'Select at least one earned procedure payment.', 'invalid_request');
+      return;
+    }
+    if (earningIds.length > 100) {
+      sendError(res, 400, 'Select no more than 100 procedure earnings at a time.', 'invalid_request');
+      return;
+    }
+    const providerRaw = asTrimmedString(req.body?.provider, 20).toLowerCase();
+    if (providerRaw && !['manual', 'paystack', 'hubtel'].includes(providerRaw)) {
+      sendError(res, 400, 'Choose manual, Paystack or Hubtel.', 'invalid_provider');
+      return;
+    }
+    const sharedProviderRaw = providerRaw ? (providerRaw as StaffPayoutProvider) : null;
+    const sharedNetwork = asTrimmedString(req.body?.payoutNetwork, 80);
+    const sharedAccount = asTrimmedString(req.body?.payoutAccount, 120);
+    const sharedReference = asTrimmedString(req.body?.reference, 120);
+    const now = new Date();
+    const nowIso = now.toISOString();
+
+    const [earningRows, profileRows, userRows, tenantRows] = await Promise.all([
+      db
+        .select()
+        .from(staffEarnings)
+        .where(
+          and(
+            eq(staffEarnings.tenantId, authUser.tenantId),
+            inArray(staffEarnings.id, earningIds)
+          )
+        ),
+      db
+        .select()
+        .from(staffCompensationProfiles)
+        .where(eq(staffCompensationProfiles.tenantId, authUser.tenantId)),
+      db.select().from(users).where(eq(users.tenantId, authUser.tenantId)),
+      db.select().from(tenants).where(eq(tenants.id, authUser.tenantId)).limit(1)
+    ]);
+    const tenant = tenantRows[0];
+    const earningById = new Map(earningRows.map((earning) => [earning.id, earning]));
+    const profileByUser = new Map(profileRows.map((profile) => [profile.userId, profile]));
+    const userById = new Map(userRows.map((user) => [user.id, user]));
+
+    const results: Array<{
+      earningId: string;
+      userId?: string;
+      ok: boolean;
+      code?: string;
+      message?: string;
+      approval?: unknown;
+      earning?: unknown;
+      existing?: boolean;
+    }> = [];
+    const groups = new Map<string, Array<typeof staffEarnings.$inferSelect>>();
+    const userOrder: string[] = [];
+    let requestedCount = 0;
+    let existingCount = 0;
+    let failedCount = 0;
+    let requestedEarnings = 0;
+    let existingEarnings = 0;
+
+    for (const earningId of earningIds) {
+      if (!assertValidId(earningId)) {
+        failedCount += 1;
+        results.push({
+          earningId,
+          ok: false,
+          code: 'invalid_request',
+          message: 'Invalid earning identifier.'
+        });
+        continue;
+      }
+      const earning = earningById.get(earningId);
+      if (!earning) {
+        failedCount += 1;
+        results.push({
+          earningId,
+          ok: false,
+          code: 'not_found',
+          message: 'Earning record not found.'
+        });
+        continue;
+      }
+      if (earning.status !== 'earned') {
+        failedCount += 1;
+        results.push({
+          earningId,
+          userId: earning.userId,
+          ok: false,
+          code: 'invalid_status',
+          message: 'Only earned commission can be paid out.'
+        });
+        continue;
+      }
+      if (earning.payoutStatus === 'pending') {
+        failedCount += 1;
+        results.push({
+          earningId,
+          userId: earning.userId,
+          ok: false,
+          code: 'payout_pending',
+          message: 'A gateway payout for this earning is already pending confirmation.'
+        });
+        continue;
+      }
+      const amount = Number(earning.amount || 0);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        failedCount += 1;
+        results.push({
+          earningId,
+          userId: earning.userId,
+          ok: false,
+          code: 'invalid_amount',
+          message: 'This earning has no payable amount.'
+        });
+        continue;
+      }
+      if (!groups.has(earning.userId)) {
+        groups.set(earning.userId, []);
+        userOrder.push(earning.userId);
+      }
+      groups.get(earning.userId)!.push(earning);
+    }
+
+    let groupIndex = 0;
+    for (const userId of userOrder) {
+      const groupEarnings = groups.get(userId) || [];
+      if (groupEarnings.length === 0) continue;
+      const profile = profileByUser.get(userId);
+      const staff = userById.get(userId);
+      const provider: StaffPayoutProvider =
+        sharedProviderRaw ||
+        (profile?.payoutProvider === 'paystack' || profile?.payoutProvider === 'hubtel'
+          ? profile.payoutProvider
+          : 'manual');
+      const payoutNetwork = sharedNetwork || profile?.payoutNetwork || staff?.payoutNetwork || '';
+      const payoutAccount = sharedAccount || profile?.payoutAccount || staff?.payoutAccount || '';
+      const amount = Number(
+        groupEarnings.reduce((sum, earning) => sum + Number(earning.amount || 0), 0).toFixed(2)
+      );
+      let reference: string;
+      if (provider === 'manual') {
+        reference = sharedReference;
+      } else if (sharedReference) {
+        reference = `${sharedReference}-${groupIndex + 1}`;
+      } else {
+        reference = `STAFFPAY-${nowIso.slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
+      }
+      groupIndex += 1;
+      const detailsCheck = validateStaffPayoutRequestDetails({
+        provider,
+        tenant,
+        payoutNetwork,
+        payoutAccount,
+        reference
+      });
+      if (!detailsCheck.ok) {
+        for (const earning of groupEarnings) {
+          failedCount += 1;
+          results.push({
+            earningId: earning.id,
+            userId,
+            ok: false,
+            code: detailsCheck.code,
+            message: `${staff?.name || userId}: ${detailsCheck.message}`
+          });
+        }
+        continue;
+      }
+      const { approval, existing } = await createStaffPaymentApprovalRecord({
+        tenantId: authUser.tenantId,
+        paymentType: 'earning_batch',
+        targetIds: groupEarnings.map((earning) => earning.id),
+        userId,
+        amount,
+        currency: tenant?.currency || 'GHS',
+        provider,
+        payoutNetwork,
+        payoutAccount,
+        reference,
+        requestedByUserId: authUser.id,
+        requestedByName: authUser.name,
+        requestedByRole: authUser.designation || authUser.role
+      });
+      if (existing) {
+        existingCount += 1;
+        existingEarnings += groupEarnings.length;
+      } else {
+        requestedCount += 1;
+        requestedEarnings += groupEarnings.length;
+        await db.insert(auditLogs).values({
+          id: `log-staff-earning-bulk-payout-${crypto.randomUUID()}`,
+          tenantId: authUser.tenantId,
+          userName: authUser.name,
+          role: authUser.designation || authUser.role,
+          module: 'Staff Compensation',
+          action: 'Staff Payment Approval Requested',
+          details: `Approval ${approval.id}: batch of ${groupEarnings.length} procedure earning(s) totaling ${amount.toFixed(
+            2
+          )} for ${staff?.name || userId} via ${provider}; reference ${
+            reference || 'none'
+          }. Awaiting facility administrator approval.`,
+          timestamp: nowIso
+        });
+      }
+      for (const earning of groupEarnings) {
+        results.push({
+          earningId: earning.id,
+          userId,
+          ok: true,
+          existing,
+          approval,
+          earning,
+          message: existing
+            ? 'This payout is already awaiting facility administrator approval.'
+            : 'Payout submitted for facility administrator approval.'
+        });
+      }
+    }
+
+    await db.insert(auditLogs).values({
+      id: `log-staff-earning-bulk-${crypto.randomUUID()}`,
+      tenantId: authUser.tenantId,
+      userName: authUser.name,
+      role: authUser.designation || authUser.role,
+      module: 'Staff Compensation',
+      action: 'Bulk Staff Earning Payout Requested',
+      details: `Bulk procedure earning payout: ${requestedCount} new approval request(s) covering ${requestedEarnings} earning(s), ${existingCount} already awaiting approval covering ${existingEarnings} earning(s), ${failedCount} skipped.`,
+      timestamp: nowIso
+    });
+    res.status(requestedCount > 0 ? 202 : 200).json({
+      ok: true,
+      pending: true,
+      awaitingApproval: true,
+      requestedCount,
+      existingCount,
+      failedCount,
+      requestedEarnings,
+      existingEarnings,
+      results,
+      message:
+        requestedCount > 0
+          ? `${requestedCount} staff payout request(s) covering ${requestedEarnings} procedure earning(s) submitted for facility administrator approval.${
+              failedCount > 0 ? ` ${failedCount} skipped.` : ''
+            }`
+          : existingCount > 0
+          ? `${existingCount} staff payout request(s) covering ${existingEarnings} procedure earning(s) were already awaiting approval.`
+          : 'No procedure earning payout requests could be submitted.'
+    });
+  } catch (err) {
+    handleRouteError(res, 'bulk request staff earning payouts', err);
+  }
+});
+
 apiRouter.post('/staff-compensation/earnings/:id/confirm-payout', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();

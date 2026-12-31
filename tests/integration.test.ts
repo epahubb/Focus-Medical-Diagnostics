@@ -4030,5 +4030,114 @@ test('43 radiology image uploads use secure document storage instead of DB base6
   assert.equal(readyBody.objectStorage.provider, 'local');
 });
 
+test('44 contract staff procedure earnings can be paid in bulk with approval', async () => {
+  const admin = await login('orgadmin@teapcare.test', ADMIN_PASS);
+  const stamp = Date.now();
+  const createStaff = async (suffix: string) => {
+    const email = `bulk.earning.${suffix}.${stamp}@example.com`;
+    const response = await admin.post('/api/users', {
+      name: `Bulk Earning ${suffix}`,
+      email,
+      role: 'radiographer',
+      designation: 'Contract Radiographer',
+      password: STRONG,
+      phone: `+23324000${suffix === 'a' ? '71' : '72'}${String(stamp).slice(-2)}`,
+      tenantId: 'tenant-epahubb'
+    });
+    assert.equal(response.status, 201, JSON.stringify(response.body));
+    return response.body.user.id as string;
+  };
+  const userIdA = await createStaff('a');
+  const userIdB = await createStaff('b');
+  for (const userId of [userIdA, userIdB]) {
+    const profile = await admin.put(`/api/staff-compensation/profiles/${userId}`, {
+      employmentType: 'contract',
+      payBasis: 'per_procedure',
+      baseSalary: 0,
+      payoutFrequency: 'monthly',
+      payoutProvider: 'manual',
+      defaultProcedureFee: 10,
+      active: true
+    });
+    assert.equal(profile.status, 200, JSON.stringify(profile.body));
+  }
+
+  const createCompletedAssignment = async (
+    userId: string,
+    orderId: string,
+    serviceCode: string
+  ) => {
+    const assignment = await admin.post('/api/staff-compensation/assignments', {
+      module: 'lab',
+      orderId,
+      serviceCode,
+      serviceName: `Procedure ${serviceCode}`,
+      patientId: 'pat-test-link',
+      assignedUserId: userId,
+      assignmentRole: 'Performer'
+    });
+    assert.equal(assignment.status, 201, JSON.stringify(assignment.body));
+    const completed = await admin.request(
+      'PATCH',
+      `/api/staff-compensation/assignments/${assignment.body.assignment.id}/status`,
+      { status: 'completed' }
+    );
+    assert.equal(completed.status, 200, JSON.stringify(completed.body));
+    return assignment.body.assignment.id as string;
+  };
+
+  await createCompletedAssignment(userIdA, `order-bulk-e1-${stamp}`, 'BE1');
+  await createCompletedAssignment(userIdA, `order-bulk-e2-${stamp}`, 'BE2');
+  await createCompletedAssignment(userIdB, `order-bulk-e3-${stamp}`, 'BE3');
+
+  const overview = await admin.get('/api/staff-compensation');
+  const earned = overview.body.earnings.filter(
+    (earning: any) =>
+      [userIdA, userIdB].includes(earning.userId) && earning.status === 'earned'
+  );
+  assert.equal(earned.length, 3);
+  const bulk = await admin.post('/api/staff-compensation/earnings/bulk-payout', {
+    earningIds: earned.map((earning: any) => earning.id),
+    provider: 'manual',
+    reference: `BULK-EARN-${stamp}`
+  });
+  assert.equal(bulk.status, 202, JSON.stringify(bulk.body));
+  assert.equal(bulk.body.requestedCount, 2, 'earnings are grouped into one approval per staff member');
+  assert.equal(bulk.body.requestedEarnings, 3);
+  assert.equal(bulk.body.failedCount, 0);
+
+  const duplicate = await admin.post('/api/staff-compensation/earnings/bulk-payout', {
+    earningIds: earned.map((earning: any) => earning.id),
+    provider: 'manual',
+    reference: `BULK-EARN-${stamp}`
+  });
+  assert.equal(duplicate.status, 200, JSON.stringify(duplicate.body));
+  assert.equal(duplicate.body.existingCount, 2);
+  assert.equal(duplicate.body.existingEarnings, 3);
+
+  const approvalIds = Array.from(
+    new Set(
+      bulk.body.results
+        .filter((item: any) => item.ok)
+        .map((item: any) => item.approval.id)
+    )
+  );
+  assert.equal(approvalIds.length, 2);
+  const approved = await admin.post('/api/staff-compensation/payment-approvals/bulk-approve', {
+    ids: approvalIds,
+    note: 'Bulk earning integration approval'
+  });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(approved.body.approved, 2);
+  assert.equal(approved.body.failed, 0);
+
+  const after = await admin.get('/api/staff-compensation');
+  for (const earning of earned) {
+    const paid = after.body.earnings.find((item: any) => item.id === earning.id);
+    assert.equal(paid.status, 'paid');
+    assert.equal(paid.payoutReference, `BULK-EARN-${stamp}`);
+  }
+});
+
 
 
