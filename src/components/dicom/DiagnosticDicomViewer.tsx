@@ -228,6 +228,20 @@ function studyMetadataValue(value?: string | null): string {
   return String(value).replace(/\^/g, ' ').trim() || '—';
 }
 
+function dicomLoadErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (err && typeof err === 'object' && 'error' in err) {
+    const nested = (err as { error?: unknown }).error;
+    if (nested instanceof Error && nested.message) return nested.message;
+    if (typeof nested === 'string' && nested.trim()) return nested;
+    if (nested && typeof nested === 'object' && 'message' in nested) {
+      const message = (nested as { message?: unknown }).message;
+      if (typeof message === 'string' && message.trim()) return message;
+    }
+  }
+  return fallback;
+}
+
 let initPromise: Promise<void> | null = null;
 const webMetadata = new Map<
   string,
@@ -894,7 +908,7 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
       setActivePane(pane);
       void attachStackToPane(pane, target.imageIds, 0).catch((err) => {
         setStatus('error');
-        setError(err instanceof Error ? err.message : 'Unable to render this series.');
+        setError(dicomLoadErrorMessage(err, 'Unable to render this series.'));
         setPaneStatus((prev) => {
           const next = [...prev];
           next[pane] = 'error';
@@ -1004,7 +1018,7 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
       if (target) {
         void attachStackToPane(index, target.imageIds, 0).catch((err) => {
           setStatus('error');
-          setError(err instanceof Error ? err.message : 'Unable to render this series.');
+          setError(dicomLoadErrorMessage(err, 'Unable to render this series.'));
           setPaneStatus((prev) => {
             const next = [...prev];
             next[index] = 'error';
@@ -1233,8 +1247,45 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
           const sliceThickness = Number(dataSet.floatString('x00180050') || 0) || undefined;
           const seriesNumber = Number(dataSet.intString('x00200011') || 0) || undefined;
           const key = `${studyUid}::${seriesUid}`;
-          const baseImageId = `wadouri:${dicomImageLoader.wadouri.fileManager.add(file)}`;
+          // fileManager.add() already returns a `dicomfile:` image ID. Prefixing
+          // it again produced `wadouri:dicomfile:0`, which the loader tried to
+          // fetch over HTTP and rejected as an unrenderable series.
+          const baseImageId = dicomImageLoader.wadouri.fileManager.add(file);
           const frameCount = Math.max(1, Number(dataSet.intString('x00280008') || 1));
+          const localImageIds =
+            frameCount > 1
+              ? Array.from({ length: frameCount }, (_, frameIndex) => `${baseImageId}&frame=${frameIndex + 1}`)
+              : [baseImageId];
+          const pixelSpacing = (dataSet.string('x00280030') || '')
+            .split('\\')
+            .map(Number);
+          const imagePositionPatient = (dataSet.string('x00200032') || '')
+            .split('\\')
+            .map(Number);
+          const imageOrientationPatient = (dataSet.string('x00200037') || '')
+            .split('\\')
+            .map(Number);
+          for (const imageId of localImageIds) {
+            webMetadata.set(imageId, {
+              pixelSpacing:
+                pixelSpacing.length >= 2 && pixelSpacing.every(Number.isFinite)
+                  ? pixelSpacing
+                  : undefined,
+              imagePositionPatient:
+                imagePositionPatient.length === 3 && imagePositionPatient.every(Number.isFinite)
+                  ? imagePositionPatient
+                  : undefined,
+              imageOrientationPatient:
+                imageOrientationPatient.length === 6 && imageOrientationPatient.every(Number.isFinite)
+                  ? imageOrientationPatient
+                  : undefined,
+              rows: dataSet.uint16('x00280010'),
+              columns: dataSet.uint16('x00280011'),
+              bitsAllocated: dataSet.uint16('x00280100'),
+              photometricInterpretation: dataSet.string('x00280004'),
+              sliceThickness
+            });
+          }
           const existing =
             groups.get(key) ||
             ({
@@ -1247,13 +1298,7 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
               orientation
             } as const);
           const mutable = groups.get(key) || { ...existing, imageIds: [...existing.imageIds] };
-          if (frameCount > 1) {
-            for (let frame = 1; frame <= frameCount; frame += 1) {
-              mutable.imageIds.push(`${baseImageId}&frame=${frame}`);
-            }
-          } else {
-            mutable.imageIds.push(baseImageId);
-          }
+          mutable.imageIds.push(...localImageIds);
           groups.set(key, mutable);
         } catch {
           rejected += 1;
