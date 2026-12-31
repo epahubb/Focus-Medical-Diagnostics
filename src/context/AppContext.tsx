@@ -599,6 +599,7 @@ interface AppContextType {
   updateReferralQuotation: (
     referralId: string,
     payload: {
+      physicianUserId?: string;
       quotedAmount?: number;
       quotationNotes?: string;
       quotationStatus?: PhysicianReferral['quotationStatus'];
@@ -2644,6 +2645,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (d.invoice) {
       setInvoices((prev) => prev.map((inv) => (inv.id === d.invoice!.id ? d.invoice! : inv)));
     }
+    const updatedReferral = d.referral;
+    setRadiologyOrders((prev) =>
+      prev.map((order) =>
+        order.id === updatedReferral.radiologyOrderId ||
+        (updatedReferral.invoiceId && order.invoiceId === updatedReferral.invoiceId)
+          ? { ...order, referringDoctor: updatedReferral.physicianName }
+          : order
+      )
+    );
+    setLabOrders((prev) =>
+      prev.map((order) =>
+        order.id === updatedReferral.labOrderId ||
+        (updatedReferral.invoiceId && order.invoiceId === updatedReferral.invoiceId)
+          ? { ...order, doctorName: updatedReferral.physicianName }
+          : order
+      )
+    );
     return { ok: true, referral: d.referral };
   };
 

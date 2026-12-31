@@ -107,6 +107,20 @@ export const ReferralCommissionDesk: React.FC = () => {
     canManagePolicy ||
     roleHasPermission(activeUser.role, 'staff.earnings.payout', currentTenant.rolePermissions);
   const canConfigurePaymentGateway = activeUser.role === 'super_admin' && !impersonatedBy;
+  const canChangeReferralPhysician = ['super_admin', 'org_admin'].includes(activeUser.role);
+  const referralPhysicianOptions = useMemo(
+    () =>
+      availableUsers
+        .filter(
+          (user) =>
+            user.role === 'physician' &&
+            user.status !== 'suspended' &&
+            user.status !== 'deleted' &&
+            user.tenantId === currentTenant.id
+        )
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [availableUsers, currentTenant.id]
+  );
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | CommissionStatus>('all');
@@ -149,6 +163,7 @@ export const ReferralCommissionDesk: React.FC = () => {
     id: string;
     referralNumber: string;
     patientName: string;
+    physicianUserId: string;
     physicianName: string;
     physicianPublicId: string;
     clinicalIndication: string;
@@ -408,6 +423,7 @@ export const ReferralCommissionDesk: React.FC = () => {
       id: referral.id,
       referralNumber: referral.referralNumber,
       patientName: referral.patientName,
+      physicianUserId: referral.physicianUserId,
       physicianName: referral.physicianName,
       physicianPublicId:
         referral.physicianPublicId || userById.get(referral.physicianUserId)?.publicId || '',
@@ -446,6 +462,7 @@ export const ReferralCommissionDesk: React.FC = () => {
     setEditBusy(true);
     setEditError('');
     const result = await updateReferralQuotation(editTarget.id, {
+      physicianUserId: editTarget.physicianUserId,
       clinicalIndication: editTarget.clinicalIndication.trim(),
       priority: editTarget.priority,
       serviceSummary: editTarget.serviceSummary.trim(),
@@ -2127,6 +2144,41 @@ export const ReferralCommissionDesk: React.FC = () => {
                   {editError}
                 </div>
               )}
+              <label className="block space-y-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Referring physician
+                <select
+                  value={editTarget.physicianUserId}
+                  disabled={!canChangeReferralPhysician || editTarget.commissionStatus === 'paid'}
+                  onChange={(event) =>
+                    setEditTarget({ ...editTarget, physicianUserId: event.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  {!referralPhysicianOptions.some(
+                    (user) => user.id === editTarget.physicianUserId
+                  ) && (
+                    <option value={editTarget.physicianUserId}>
+                      {editTarget.physicianName}
+                    </option>
+                  )}
+                  {referralPhysicianOptions.map((user) => (
+                    <option key={user.id} value={user.id}>
+                      {user.name}
+                      {user.publicId ? ` (ID ${user.publicId})` : ''}
+                    </option>
+                  ))}
+                </select>
+                {!canChangeReferralPhysician && (
+                  <span className="block text-[10px] font-normal text-slate-400">
+                    Only a Facility Administrator can change the referring physician.
+                  </span>
+                )}
+                {canChangeReferralPhysician && editTarget.commissionStatus === 'paid' && (
+                  <span className="block text-[10px] font-normal text-amber-700">
+                    The commission has already been paid, so the referring physician is locked.
+                  </span>
+                )}
+              </label>
               <label className="block space-y-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                 Clinical indication / relevant history *
                 <textarea

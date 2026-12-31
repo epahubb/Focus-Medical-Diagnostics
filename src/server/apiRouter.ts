@@ -14236,6 +14236,82 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
       return;
     }
 
+    const requestedPhysicianUserId =
+      req.body?.physicianUserId !== undefined
+        ? asTrimmedString(req.body.physicianUserId, 120)
+        : existing.physicianUserId;
+    if (!assertValidId(requestedPhysicianUserId)) {
+      sendError(res, 400, 'Invalid referring physician identifier.', 'invalid_physician');
+      return;
+    }
+    const physicianChanged = requestedPhysicianUserId !== existing.physicianUserId;
+    let nextPhysician: {
+      id: string;
+      name: string;
+      email: string;
+      licenseNumber: string;
+      publicId?: string;
+    } = {
+      id: existing.physicianUserId,
+      name: existing.physicianName,
+      email: existing.physicianEmail,
+      licenseNumber: existing.licenseNumber,
+      publicId: undefined
+    };
+    if (physicianChanged) {
+      if (!['super_admin', 'org_admin'].includes(authUser.role)) {
+        sendError(
+          res,
+          403,
+          'Only a Facility Administrator or the Platform Super Administrator may change the referring physician on an existing referral.',
+          'permission_denied'
+        );
+        return;
+      }
+      const activePayout = (existing.commissionPayouts || []).some(
+        (payout) => payout.status === 'pending' || payout.status === 'paid'
+      );
+      if (existing.commissionStatus === 'paid' || activePayout) {
+        sendError(
+          res,
+          409,
+          'The referring physician cannot be changed because this referral commission has already been paid or has a payout in progress.',
+          'referral_payout_locked'
+        );
+        return;
+      }
+      const nextPhysicianRows = await db
+        .select()
+        .from(users)
+        .where(
+          and(
+            eq(users.id, requestedPhysicianUserId),
+            eq(users.tenantId, existing.tenantId),
+            eq(users.role, 'physician')
+          )
+        )
+        .limit(1);
+      const nextPhysicianRow = nextPhysicianRows[0];
+      if (!nextPhysicianRow || nextPhysicianRow.status === 'suspended' || nextPhysicianRow.status === 'deleted') {
+        sendError(res, 404, 'Selected referring physician was not found or is inactive in this facility.', 'physician_not_found');
+        return;
+      }
+      nextPhysician = {
+        id: nextPhysicianRow.id,
+        name: nextPhysicianRow.name,
+        email: nextPhysicianRow.email,
+        licenseNumber: nextPhysicianRow.licenseNumber || 'Not provided',
+        publicId: nextPhysicianRow.publicId || undefined
+      };
+    } else {
+      const currentPhysicianRows = await db
+        .select({ publicId: users.publicId })
+        .from(users)
+        .where(eq(users.id, existing.physicianUserId))
+        .limit(1);
+      nextPhysician.publicId = currentPhysicianRows[0]?.publicId || undefined;
+    }
+
     const nextClinicalIndication =
       req.body?.clinicalIndication !== undefined
         ? asTrimmedString(req.body.clinicalIndication, 2000)
@@ -14284,18 +14360,26 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
       req.body?.quotationStatus === 'paid'
         ? req.body.quotationStatus
         : existing.quotationStatus || 'quoted';
-    const nextCommissionStatus =
-      req.body?.commissionStatus === 'pending' ||
-      req.body?.commissionStatus === 'earned' ||
-      req.body?.commissionStatus === 'paid'
-        ? req.body.commissionStatus
-        : existing.commissionStatus || 'pending';
-
     const linkedInvoice = await (async (): Promise<Invoice | undefined> => {
       if (!existing.invoiceId) return undefined;
       const invRows = await db.select().from(invoices).where(eq(invoices.id, existing.invoiceId)).limit(1);
       return (invRows[0] as Invoice | undefined) || undefined;
     })();
+    const linkedInvoiceFullyPaid =
+      Boolean(linkedInvoice) &&
+      (linkedInvoice?.payments?.length || 0) > 0 &&
+      Number(linkedInvoice?.amountPaid || 0) > 0 &&
+      Number(linkedInvoice?.balance || 0) <= 0.01;
+    const nextCommissionStatus =
+      req.body?.commissionStatus === 'pending' ||
+      req.body?.commissionStatus === 'earned' ||
+      req.body?.commissionStatus === 'paid'
+        ? req.body.commissionStatus
+        : physicianChanged
+        ? linkedInvoiceFullyPaid
+          ? 'earned'
+          : 'pending'
+        : existing.commissionStatus || 'pending';
     const financialLocked =
       existing.commissionStatus === 'paid' ||
       Boolean(linkedInvoice && ((linkedInvoice.payments?.length || 0) > 0 || Number(linkedInvoice.amountPaid || 0) > 0.01));
@@ -14341,9 +14425,33 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
     );
     const comm = computeReferralCommission(targetTenant, nextQuotedAmount, commissionSourceItems);
 
+    if (
+      physicianChanged &&
+      existing.commissionStatus === 'earned' &&
+      Number(existing.commissionAmount || 0) > 0
+    ) {
+      await postCommissionReversed({
+        tenantId: existing.tenantId,
+        referralId: existing.id,
+        referralNumber: existing.referralNumber,
+        physicianName: existing.physicianName,
+        amount: Number(existing.commissionAmount || 0),
+        createdBy: authUser.name
+      });
+    }
+
     await db
       .update(physicianReferrals)
       .set({
+        ...(physicianChanged
+          ? {
+              physicianUserId: nextPhysician.id,
+              physicianPublicId: nextPhysician.publicId || null,
+              physicianName: nextPhysician.name,
+              physicianEmail: nextPhysician.email,
+              licenseNumber: nextPhysician.licenseNumber
+            }
+          : {}),
         clinicalIndication: nextClinicalIndication,
         priority: nextPriority,
         serviceSummary: nextServiceSummary,
@@ -14360,7 +14468,64 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
       })
       .where(eq(physicianReferrals.id, id));
 
+    if (physicianChanged) {
+      if (nextCommissionStatus === 'earned' && Number(comm.commissionAmount || 0) > 0) {
+        const reversals = await db
+          .select({ id: journalEntries.id })
+          .from(journalEntries)
+          .where(
+            and(
+              eq(journalEntries.tenantId, existing.tenantId),
+              eq(journalEntries.sourceType, 'commission_reversed'),
+              like(journalEntries.sourceId, `${existing.id}:reverse:%`)
+            )
+          );
+        await postCommissionEarned({
+          tenantId: existing.tenantId,
+          referralId: existing.id,
+          referralNumber: existing.referralNumber,
+          physicianName: nextPhysician.name,
+          amount: Number(comm.commissionAmount || 0),
+          createdBy: authUser.name,
+          cycle: reversals.length + 1
+        });
+      }
+      if (existing.radiologyOrderId) {
+        await db
+          .update(radiologyOrders)
+          .set({ referringDoctor: nextPhysician.name })
+          .where(
+            and(
+              eq(radiologyOrders.id, existing.radiologyOrderId),
+              eq(radiologyOrders.tenantId, existing.tenantId)
+            )
+          );
+      }
+      if (existing.labOrderId) {
+        await db
+          .update(labOrders)
+          .set({ doctorName: nextPhysician.name })
+          .where(and(eq(labOrders.id, existing.labOrderId), eq(labOrders.tenantId, existing.tenantId)));
+      }
+      if (existing.invoiceId) {
+        await db
+          .update(radiologyOrders)
+          .set({ referringDoctor: nextPhysician.name })
+          .where(
+            and(
+              eq(radiologyOrders.invoiceId, existing.invoiceId),
+              eq(radiologyOrders.tenantId, existing.tenantId)
+            )
+          );
+        await db
+          .update(labOrders)
+          .set({ doctorName: nextPhysician.name })
+          .where(and(eq(labOrders.invoiceId, existing.invoiceId), eq(labOrders.tenantId, existing.tenantId)));
+      }
+    }
+
     const changedFields: string[] = [];
+    if (physicianChanged) changedFields.push('referring physician');
     if (nextClinicalIndication !== existing.clinicalIndication) changedFields.push('clinical indication');
     if (nextPriority !== existing.priority) changedFields.push('priority');
     if (nextServiceSummary !== existing.serviceSummary) changedFields.push('service summary');
@@ -14377,7 +14542,9 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
         role: authUser.designation || authUser.role,
         module: 'Physician Referrals',
         action: 'Referral Request Edited',
-        details: `${existing.referralNumber} (${existing.patientName}, ${existing.physicianName}): updated ${changedFields.join(', ')}.`,
+        details: `${existing.referralNumber} (${existing.patientName}, ${nextPhysician.name}): updated ${changedFields.join(', ')}.${
+          physicianChanged ? ` Referring physician changed from ${existing.physicianName} to ${nextPhysician.name}.` : ''
+        }`,
         timestamp: new Date().toISOString()
       });
     }
@@ -14416,16 +14583,15 @@ apiRouter.patch('/physician/referrals/:id', async (req: Request, res: Response) 
       });
     }
 
-    const physicianRows = await db
-      .select({ id: users.id, publicId: users.publicId })
-      .from(users)
-      .where(eq(users.id, existing.physicianUserId))
-      .limit(1);
     res.json({
       ok: true,
       referral: {
         ...existing,
-        physicianPublicId: physicianRows[0]?.publicId || undefined,
+        physicianUserId: nextPhysician.id,
+        physicianPublicId: nextPhysician.publicId || undefined,
+        physicianName: nextPhysician.name,
+        physicianEmail: nextPhysician.email,
+        licenseNumber: nextPhysician.licenseNumber,
         clinicalIndication: nextClinicalIndication,
         priority: nextPriority,
         serviceSummary: nextServiceSummary,

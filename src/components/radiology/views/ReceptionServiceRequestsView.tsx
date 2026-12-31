@@ -223,6 +223,20 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     'facility.invitation.create',
     currentTenant.rolePermissions
   );
+  const canChangeReferralPhysician = ['super_admin', 'org_admin'].includes(activeUser.role);
+  const referralPhysicianOptions = useMemo(
+    () =>
+      availableUsers
+        .filter(
+          (user) =>
+            user.role === 'physician' &&
+            user.status !== 'suspended' &&
+            user.status !== 'deleted' &&
+            user.tenantId === currentTenant.id
+        )
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [availableUsers, currentTenant.id]
+  );
 
   const referringPhysicianOptions = useMemo<ReferringPhysicianOption[]>(() => {
     const options: ReferringPhysicianOption[] = [];
@@ -349,6 +363,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
   const [discountAmount, setDiscountAmount] = useState('');
 
   const [editingReferral, setEditingReferral] = useState<PhysicianReferral | null>(null);
+  const [editPhysicianUserId, setEditPhysicianUserId] = useState('');
   const [editClinicalIndication, setEditClinicalIndication] = useState('');
   const [editPriority, setEditPriority] = useState<PhysicianReferral['priority']>('routine');
   const [editServiceSummary, setEditServiceSummary] = useState('');
@@ -638,6 +653,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
 
   const openReferralEditor = (referral: PhysicianReferral) => {
     setEditingReferral(referral);
+    setEditPhysicianUserId(referral.physicianUserId);
     setEditClinicalIndication(referral.clinicalIndication || '');
     setEditPriority(referral.priority || 'routine');
     setEditServiceSummary(referral.serviceSummary || '');
@@ -672,6 +688,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     setEditBusy(true);
     setEditError('');
     const result = await updateReferralQuotation(editingReferral.id, {
+      physicianUserId: editPhysicianUserId,
       clinicalIndication: editClinicalIndication.trim(),
       priority: editPriority,
       serviceSummary: editServiceSummary.trim(),
@@ -2106,6 +2123,41 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
                 <span>{editError}</span>
               </div>
             )}
+            <label className="block space-y-1 text-[11px] font-semibold text-slate-600">
+              Referring physician
+              <select
+                value={editPhysicianUserId}
+                disabled={
+                  !canChangeReferralPhysician || editingReferral?.commissionStatus === 'paid'
+                }
+                onChange={(event) => setEditPhysicianUserId(event.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold disabled:bg-slate-100 disabled:text-slate-500"
+              >
+                {!referralPhysicianOptions.some(
+                  (user) => user.id === editPhysicianUserId
+                ) && (
+                  <option value={editPhysicianUserId}>
+                    {editingReferral?.physicianName}
+                  </option>
+                )}
+                {referralPhysicianOptions.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.name}
+                    {user.publicId ? ` (ID ${user.publicId})` : ''}
+                  </option>
+                ))}
+              </select>
+              {!canChangeReferralPhysician && (
+                <span className="block text-[10px] font-normal text-slate-400">
+                  Only a Facility Administrator can change the referring physician.
+                </span>
+              )}
+              {canChangeReferralPhysician && editingReferral?.commissionStatus === 'paid' && (
+                <span className="block text-[10px] font-normal text-amber-700">
+                  The commission has already been paid, so the referring physician is locked.
+                </span>
+              )}
+            </label>
             <label className="block space-y-1 text-[11px] font-semibold text-slate-600">
               Clinical indication / relevant history *
               <textarea
