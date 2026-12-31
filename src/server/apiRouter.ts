@@ -9400,6 +9400,30 @@ apiRouter.put('/lab-orders/:id', async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * Accession numbers are unique across all radiology orders. Generate one on
+ * the server and skip any value already in use so client-side random values
+ * cannot silently fail an otherwise valid imaging request.
+ */
+async function allocateRadiologyAccessionNumber(
+  executor: Pick<typeof db, 'select'> = db
+): Promise<string> {
+  const year = new Date().getFullYear();
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const digits = attempt < 20 ? 4 : 6;
+    const min = digits === 4 ? 1000 : 100000;
+    const span = digits === 4 ? 9000 : 900000;
+    const candidate = `ACC-${year}-${Math.floor(min + Math.random() * span)}`;
+    const existing = await executor
+      .select({ id: radiologyOrders.id })
+      .from(radiologyOrders)
+      .where(eq(radiologyOrders.accessionNumber, candidate))
+      .limit(1);
+    if (!existing[0]) return candidate;
+  }
+  return `ACC-${year}-${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+}
+
 apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();
@@ -9545,11 +9569,26 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
     const targetTenantId = authUser.role === 'super_admin' ? o.tenantId || authUser.tenantId : authUser.tenantId;
     const tenantRows = await db.select().from(tenants).where(eq(tenants.id, targetTenantId)).limit(1);
     const vCode = existing[0]?.verificationCode || buildVerificationCode('RAD');
+    let effectiveAccessionNumber = existing[0]?.accessionNumber || asTrimmedString(o.accessionNumber, 80);
+    if (!existing[0]) {
+      if (!effectiveAccessionNumber) {
+        effectiveAccessionNumber = await allocateRadiologyAccessionNumber();
+      } else {
+        const collision = await db
+          .select({ id: radiologyOrders.id })
+          .from(radiologyOrders)
+          .where(eq(radiologyOrders.accessionNumber, effectiveAccessionNumber))
+          .limit(1);
+        if (collision[0]) {
+          effectiveAccessionNumber = await allocateRadiologyAccessionNumber();
+        }
+      }
+    }
     const secHash = computeServerReportSha256({
       type: 'radiology',
       id: o.id,
       tenantId: targetTenantId,
-      accessionNumber: o.accessionNumber,
+      accessionNumber: effectiveAccessionNumber,
       patientId: o.patientId,
       findings: o.findings || '',
       impression: o.impression || '',
@@ -9592,7 +9631,7 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
         id: o.id,
         tenantId: targetTenantId,
         branchId: o.branchId,
-        accessionNumber: o.accessionNumber,
+        accessionNumber: effectiveAccessionNumber,
         studyInstanceUid: o.studyInstanceUid,
         patientId: o.patientId,
         examId: o.examId,
@@ -9722,7 +9761,12 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
       actorRole: authUser.designation || authUser.role
     });
 
-    res.status(201).json({ ok: true, verificationCode: vCode, securityHash: secHash });
+    res.status(201).json({
+      ok: true,
+      accessionNumber: effectiveAccessionNumber,
+      verificationCode: vCode,
+      securityHash: secHash
+    });
   } catch (err) {
     handleRouteError(res, 'save radiology order', err);
   }
@@ -12380,7 +12424,7 @@ apiRouter.post('/marketplace/checkout', async (req: Request, res: Response) => {
           const exam = MASTER_RADIOLOGY_CATALOGUE.find((r) => r.id === it.catalogId);
           const modality = exam?.modality || 'DX';
           const studyUid = `1.2.826.0.1.3680043.8.498.${Date.now()}${rIdx}`;
-          const accNum = `ACC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+          const accNum = await allocateRadiologyAccessionNumber(tx);
           const radOrder: RadiologyOrder = {
             id: `ro-mkt-${Date.now()}-${idx}-${rIdx}`,
             tenantId,
@@ -13492,11 +13536,12 @@ apiRouter.post('/appointments', async (req: Request, res: Response) => {
           const exam = matchedExams[rIdx];
           const radOrderId = `ro-apt-${Date.now()}-${rIdx}`;
           const studyUid = `1.2.826.0.1.3680043.8.498.${Date.now()}${rIdx}`;
+          const accessionNumber = await allocateRadiologyAccessionNumber(tx);
           const radOrder: RadiologyOrder = {
             id: radOrderId,
             tenantId: targetTenant.id,
             branchId: targetBranch?.id || targetTenant.activeBranchId,
-            accessionNumber: `ACC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
+            accessionNumber,
             studyInstanceUid: studyUid,
             patientId: patientRecord.id,
             examId: exam.id,

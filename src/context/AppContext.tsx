@@ -3663,19 +3663,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString()
     };
     setRadiologyOrders(prev => [newOrder, ...prev]);
-    void apiRequestWithResult<{ verificationCode?: string; securityHash?: string }>(
+    void apiRequestWithResult<{
+      verificationCode?: string;
+      securityHash?: string;
+      accessionNumber?: string;
+    }>(
       '/api/radiology-orders',
       'POST',
       newOrder
     ).then((result) => {
-      if (!result.ok || !result.data?.verificationCode) return;
+      if (!result.ok) return;
       setRadiologyOrders(prev =>
         prev.map(order =>
           order.id === newOrder.id
             ? {
                 ...order,
-                verificationCode: result.data!.verificationCode,
-                securityHash: result.data!.securityHash ?? order.securityHash
+                accessionNumber: result.data?.accessionNumber || order.accessionNumber,
+                verificationCode: result.data?.verificationCode || order.verificationCode,
+                securityHash: result.data?.securityHash ?? order.securityHash
               }
             : order
         )
