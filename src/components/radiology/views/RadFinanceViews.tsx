@@ -31,13 +31,12 @@ import { TablePagination } from '../../common/TablePagination';
 import { TableToolbar } from '../../common/TableToolbar';
 import { SearchableSelect } from '../../common/SearchableSelect';
 import { roleHasPermission } from '../../../config/rbacCatalog';
-import { invoiceCreatedByUser } from '../../../utils/invoiceOwnership';
 import { roleCanViewReferredValue } from '../../../utils/referralCommission';
 
 interface Props {
   menu: RadiologyNavMenu;
   searchQuery?: string;
-  /** Limit the billing queue to invoices created by the signed-in receptionist. */
+  /** Whether the signed-in user is working from the reception workspace. */
   scopeToCurrentUser?: boolean;
 }
 
@@ -80,13 +79,9 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
   const radInvoices = invoices.filter(
     (inv) => inv.tenantId === currentTenant.id && inv.items.some((i) => i.module === 'radiology')
   );
-  // Billing ledger is shared across laboratory, imaging and pharmacy. A
-  // receptionist only receives their own desk's invoices from the API; the
-  // ownership guard also keeps any legacy/unscoped records out of their view.
+  // Billing ledger is shared across laboratory, imaging and pharmacy.
   const diagnosticInvoices = invoices.filter(
-    (inv) =>
-      inv.tenantId === currentTenant.id &&
-      (!scopeToCurrentUser || invoiceCreatedByUser(inv, activeUser.id))
+    (inv) => inv.tenantId === currentTenant.id
   );
   const currency = currentTenant.currency;
 
@@ -457,11 +452,11 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
       <div className="space-y-6">
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-            {scopeToCurrentUser ? 'My Invoices & Billing Queue' : 'Diagnostics Invoices & Billing Queue'}
+            {scopeToCurrentUser ? 'Reception Billing & Invoices' : 'Diagnostics Invoices & Billing Queue'}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {scopeToCurrentUser
-              ? 'Only invoices you issued are shown here. Filter by invoice date to review a period.'
+              ? 'All facility invoices in one billing queue. Filter by invoice date to review a period.'
               : 'Laboratory, imaging and pharmacy invoices in one billing queue, with payment status and date filters.'}
           </p>
         </div>
@@ -625,9 +620,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
                   <tr>
                     <td colSpan={12} className="py-10 text-center text-slate-400">
                       {diagnosticInvoices.length === 0
-                        ? scopeToCurrentUser
-                          ? 'You have not created any invoices yet.'
-                          : 'No diagnostic invoices generated yet.'
+                        ? 'No diagnostic invoices generated yet.'
                         : 'No diagnostic invoices match the current search or filters.'}
                     </td>
                   </tr>

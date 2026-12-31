@@ -1488,23 +1488,6 @@ test('radiology navigation has one clear destination per menu', async () => {
   );
 });
 
-test('receptionist invoice ownership isolates each front desk', async () => {
-  const { invoiceCreatedByUser } = await import('../src/utils/invoiceOwnership.ts');
-
-  assert.equal(invoiceCreatedByUser({ createdByUserId: 'usr-elizabeth' }, 'usr-elizabeth'), true);
-  assert.equal(
-    invoiceCreatedByUser({ createdByUserId: 'usr-elizabeth' }, 'usr-another'),
-    false,
-    'a receptionist must never see invoices another receptionist created'
-  );
-  assert.equal(
-    invoiceCreatedByUser({ createdByUserId: null }, 'usr-elizabeth'),
-    true,
-    'legacy invoices without a creator stay visible within the API-scoped desk'
-  );
-  assert.equal(invoiceCreatedByUser({ createdByUserId: 'usr-elizabeth' }, undefined), false);
-});
-
 test('table export builds spreadsheet-safe CSV for every user', async () => {
   const { rowsToCsv, tableToCsv, tablesToCsv, sanitizeExportFilename } = await import(
     '../src/utils/tableExport.ts'

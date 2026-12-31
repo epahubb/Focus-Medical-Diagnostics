@@ -49,6 +49,41 @@ volumes:
 
 For facility-to-cloud connectivity, terminate TLS and use mutual authentication or a site-to-site VPN. Restrict the DICOM port to known modality IPs. Enable Orthanc audit logging and ship it to the SIEM.
 
+### Managed Railway deployment
+
+The production stack runs a dedicated `orthancteam/orthanc` service with a
+persistent volume mounted at `/var/lib/orthanc/db` and a Railway HTTPS domain
+targeting port `8042`. Keep the DICOM port `4242` private to the Railway
+project unless a TCP proxy and modality allow-list are deliberately configured.
+Configure the service with:
+
+```bash
+ORTHANC__NAME=TeapCare PACS
+ORTHANC__AUTHENTICATION_ENABLED=true
+ORTHANC__REMOTE_ACCESS_ALLOWED=true
+ORTHANC__REGISTERED_USERS={"teapcare":"<strong random password>"}
+ORTHANC__DICOM_AET=TEAPCARE_PACS
+ORTHANC__DICOM_PORT=4242
+ORTHANC__STORAGE_DIRECTORY=/var/lib/orthanc/db
+ORTHANC__DICOM_ALWAYS_ALLOW_STORE=false
+ORTHANC__OVERWRITE_INSTANCES=false
+DICOM_WEB_PLUGIN_ENABLED=true
+```
+
+Then point the application service at the generated HTTPS domain:
+
+```bash
+ORTHANC_URL=https://<orthanc-service>.up.railway.app
+ORTHANC_USERNAME=teapcare
+ORTHANC_PASSWORD=<same strong random password>
+```
+
+`/api/ready` reports `pacsConfigured: true`, and unauthenticated access to the
+Orthanc domain must return `401`. The application proxies QIDO-RS, WADO-RS and
+WADO requests server-side so the Orthanc credentials never reach the browser.
+Run a synthetic DICOM ingest/query/WADO cycle after deployment and remove the
+test study afterwards.
+
 ## 3. TeapCare configuration
 
 ```bash

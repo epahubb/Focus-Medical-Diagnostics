@@ -555,7 +555,7 @@ export const ReceptionPatientRegistryView: React.FC = () => {
           <h2 className="text-lg font-bold text-slate-900">Patient Registration</h2>
           <p className="text-xs text-slate-500">
             {activeUser.role === 'receptionist'
-              ? `Personal reception desk for ${activeUser.name}. You only see patients and requests you registered.`
+              ? `Facility patient registry for ${activeUser.name}. View all patients and coordinate requests across the front desk.`
               : "Register new patients and manage the facility's patient registry."}
           </p>
         </div>

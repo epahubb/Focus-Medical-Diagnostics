@@ -52,7 +52,6 @@ import dicomParser from 'dicom-parser';
 import { unzipSync } from 'fflate';
 import { RichTextEditor } from '../common/RichTextEditor';
 import { RichText } from '../common/RichText';
-import { DicomViewerBlockedNotice } from '../common/DicomViewerBlockedNotice';
 import {
   appendTextToRichText,
   hasNarrativeContent,
@@ -3790,9 +3789,5 @@ const DiagnosticDicomViewerLegacy: React.FC<DiagnosticDicomViewerProps> = ({
   );
 };
 
-/**
- * The DICOM viewer is closed while storage is low.
- */
-export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> = () => (
-  <DicomViewerBlockedNotice />
-);
+export const DiagnosticDicomViewer: React.FC<DiagnosticDicomViewerProps> =
+  DiagnosticDicomViewerLegacy;

@@ -1172,7 +1172,7 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
             </h2>
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
               {activeUser.role === 'receptionist'
-                ? `Personal reception desk for ${activeUser.name}. Only your patients and requests appear here.`
+                ? `Reception desk for ${activeUser.name}. Create, price and track requests for every facility patient.`
                 : 'Create, price and track imaging and laboratory requests.'}
             </p>
           </div>

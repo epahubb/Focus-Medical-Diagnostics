@@ -2218,7 +2218,7 @@ test('24 patients can be registered with age only', async () => {
   assert.equal(stored.dateOfBirth, 'Not Recorded');
 });
 
-test('24b receptionist desks are isolated and the facility admin sees the pool', async () => {
+test('24b receptionists share the facility patient pool and front-desk work', async () => {
   const receptionOne = await login('reception@teapcare.test');
   const receptionTwo = await login('reception2@teapcare.test');
   const facilityAdmin = await login('orgadmin@teapcare.test');
@@ -2257,8 +2257,8 @@ test('24b receptionist desks are isolated and the facility admin sees the pool',
     'receptionist one must see their own patient'
   );
   assert.ok(
-    !oneBootstrap.body.patients.some((patient: any) => patient.id === patientTwo.id),
-    'receptionist one must not see receptionist two patient'
+    oneBootstrap.body.patients.some((patient: any) => patient.id === patientTwo.id),
+    'receptionist one must see the shared facility patient pool'
   );
 
   const twoBootstrap = await receptionTwo.get('/api/bootstrap');
@@ -2267,8 +2267,8 @@ test('24b receptionist desks are isolated and the facility admin sees the pool',
     'receptionist two must see their own patient'
   );
   assert.ok(
-    !twoBootstrap.body.patients.some((patient: any) => patient.id === patientOne.id),
-    'receptionist two must not see receptionist one patient'
+    twoBootstrap.body.patients.some((patient: any) => patient.id === patientOne.id),
+    'receptionist two must see the shared facility patient pool'
   );
 
   const adminBootstrap = await facilityAdmin.get('/api/bootstrap');
@@ -2305,8 +2305,8 @@ test('24b receptionist desks are isolated and the facility admin sees the pool',
   );
   const twoInvoiceBootstrap = await receptionTwo.get('/api/bootstrap');
   assert.ok(
-    !twoInvoiceBootstrap.body.invoices.some((invoice: any) => invoice.id === deskInvoiceId),
-    'receptionist two must not see an invoice created by receptionist one'
+    twoInvoiceBootstrap.body.invoices.some((invoice: any) => invoice.id === deskInvoiceId),
+    'receptionist two must see the shared facility invoice queue'
   );
   const adminInvoiceBootstrap = await facilityAdmin.get('/api/bootstrap');
   assert.ok(
@@ -2314,27 +2314,27 @@ test('24b receptionist desks are isolated and the facility admin sees the pool',
     'the facility admin must see invoices from every receptionist desk'
   );
 
-  const deniedOrder = await receptionOne.post('/api/lab-orders', {
-    id: `lo-desk-denied-${stamp}`,
+  const sharedOrder = await receptionOne.post('/api/lab-orders', {
+    id: `lo-desk-shared-${stamp}`,
     tenantId: 'tenant-epahubb',
     branchId: 'br-epahubb-main',
-    orderNumber: `LIS-DESK-DENIED-${stamp}`,
+    orderNumber: `LIS-DESK-SHARED-${stamp}`,
     patientId: patientTwo.id,
     testIds: ['lab-fbc'],
     testNames: ['Full Blood Count'],
-    doctorName: 'Isolation Check',
-    clinicalIndication: 'Cross-desk access check',
+    doctorName: 'Shared Desk Check',
+    clinicalIndication: 'Front desk access check',
     priority: 'routine',
     status: 'ordered',
-    sampleBarcode: `SMP-DESK-DENIED-${stamp}`,
+    sampleBarcode: `SMP-DESK-SHARED-${stamp}`,
     specimenType: 'Whole Blood (EDTA)',
     results: {},
     createdAt: new Date().toISOString()
   });
   assert.equal(
-    deniedOrder.status,
-    403,
-    'a receptionist must not create activity for another receptionist patient'
+    sharedOrder.status,
+    201,
+    'a receptionist must be able to create activity for any facility patient'
   );
 });
 

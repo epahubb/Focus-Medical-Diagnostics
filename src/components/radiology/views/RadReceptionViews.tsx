@@ -343,11 +343,7 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
 
   if (menu === 'rec_invoices') {
     return (
-      <RadFinanceViews
-        menu="fin_invoices"
-        searchQuery={searchQuery}
-        scopeToCurrentUser
-      />
+      <RadFinanceViews menu="fin_invoices" searchQuery={searchQuery} />
     );
   }
 

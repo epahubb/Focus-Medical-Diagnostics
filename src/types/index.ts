@@ -322,7 +322,7 @@ export interface Patient {
     phone: string;
   };
   registeredByUserId?: string;
-  /** Receptionist desk that registered this patient. Used for desk isolation. */
+  /** Legacy receptionist desk attribution; retained for historical records. */
   deskUserId?: string | null;
   createdAt: string;
 }
@@ -993,7 +993,7 @@ export interface Invoice {
   status: 'unpaid' | 'partial' | 'paid';
   createdAt: string;
   payments: PaymentReceipt[];
-  /** Staff member who issued the invoice. Used for reception desk isolation. */
+  /** Staff member who issued the invoice. */
   createdByUserId?: string | null;
   createdByName?: string | null;
   createdByRole?: string | null;

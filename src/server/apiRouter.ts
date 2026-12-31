@@ -705,66 +705,6 @@ function isTenantAllowed(authUser: User | null, targetTenantId?: string | null):
 }
 
 /**
- * Personal receptionist desks are isolated by the receptionist who registered
- * the patient. Administrators and other clinical roles keep facility-wide
- * access; receptionists are limited to their own patient pool.
- */
-async function receptionistCanAccessPatient(
-  authUser: User,
-  patientId: string | null | undefined
-): Promise<boolean> {
-  if (authUser.role !== 'receptionist') return true;
-  if (!patientId) return false;
-  const rows = await db
-    .select({ id: patients.id })
-    .from(patients)
-    .where(
-      and(
-        eq(patients.id, patientId),
-        eq(patients.tenantId, authUser.tenantId),
-        eq(patients.deskUserId, authUser.id)
-      )
-    )
-    .limit(1);
-  if (rows[0]) return true;
-  // Legacy records registered before desk isolation are claimed by the first
-  // receptionist who records activity against them. After that they belong to
-  // that desk and disappear from the other receptionist's portal.
-  const legacy = await db
-    .select({ id: patients.id })
-    .from(patients)
-    .where(
-      and(
-        eq(patients.id, patientId),
-        eq(patients.tenantId, authUser.tenantId),
-        isNull(patients.deskUserId),
-        isNull(patients.registeredByUserId)
-      )
-    )
-    .limit(1);
-  if (legacy[0]) {
-    await db
-      .update(patients)
-      .set({ deskUserId: authUser.id })
-      .where(and(eq(patients.id, patientId), eq(patients.tenantId, authUser.tenantId)));
-    return true;
-  }
-  // Physician-referred patients are shared intake work. A receptionist may
-  // price and bill them even though another clinician created the patient.
-  const referral = await db
-    .select({ id: physicianReferrals.id })
-    .from(physicianReferrals)
-    .where(
-      and(
-        eq(physicianReferrals.patientId, patientId),
-        eq(physicianReferrals.tenantId, authUser.tenantId)
-      )
-    )
-    .limit(1);
-  return Boolean(referral[0]);
-}
-
-/**
  * Staff bootstrap must not ship clinical demographics to roles that do not
  * need them (least privilege / data minimisation).
  */
@@ -3235,69 +3175,16 @@ apiRouter.get('/bootstrap', async (req: Request, res: Response) => {
       .filter((m) => !m.isPartnerStock)
       .map(({ isPartnerStock: _ignored, updatedAt: _u, ...rest }) => rest);
 
-    // Receptionists work in personal desks. They only see patients they
-    // registered and the activity attached to those patients. Facility
-    // administrators continue to see the whole facility pool.
-    const receptionistReferralPatientIds = new Set(
-      authUser.role === 'receptionist' ? referralRows.map((row) => row.patientId) : []
-    );
-    const receptionistPatientIds = new Set(
-      authUser.role === 'receptionist'
-        ? patientRows
-            .filter(
-              (patient) =>
-                patient.registeredByUserId === authUser.id ||
-                patient.deskUserId === authUser.id ||
-                (!patient.deskUserId && !patient.registeredByUserId) ||
-                receptionistReferralPatientIds.has(patient.id)
-            )
-            .map((patient) => patient.id)
-        : []
-    );
-    const scopedPatientRows =
-      authUser.role === 'receptionist'
-        ? patientRows.filter((patient) => receptionistPatientIds.has(patient.id))
-        : patientRows;
-    const scopedLabOrderRows =
-      authUser.role === 'receptionist'
-        ? labOrderRows.filter((order) => receptionistPatientIds.has(order.patientId))
-        : labOrderRows;
-    const scopedRadOrderRows =
-      authUser.role === 'receptionist'
-        ? radOrderRows.filter((order) => receptionistPatientIds.has(order.patientId))
-        : radOrderRows;
-    const scopedPrescriptionRows =
-      authUser.role === 'receptionist'
-        ? prescriptionRows.filter((row) => receptionistPatientIds.has(row.patientId))
-        : prescriptionRows;
-    const scopedInvoiceRows =
-      authUser.role === 'receptionist'
-        ? invoiceRows.filter(
-            (row) =>
-              row.createdByUserId === authUser.id ||
-              (!row.createdByUserId && receptionistPatientIds.has(row.patientId))
-          )
-        : invoiceRows;
-    const scopedReferralRows =
-      authUser.role === 'receptionist'
-        ? referralRows.filter((row) => receptionistPatientIds.has(row.patientId))
-        : referralRows;
-    const scopedAppointmentRows =
-      authUser.role === 'receptionist'
-        ? appointmentRows.filter((row) => receptionistPatientIds.has(row.patientId))
-        : appointmentRows;
-    const scopedMessageRows =
-      authUser.role === 'receptionist'
-        ? messageRows.filter(
-            (row) =>
-              row.recipientUserId === authUser.id ||
-              (row.patientId && receptionistPatientIds.has(row.patientId))
-          )
-        : messageRows;
-    const scopedAuditLogRows =
-      authUser.role === 'receptionist'
-        ? auditLogRows.filter((row) => row.userName === authUser.name)
-        : auditLogRows;
+    // Receptionists share the facility-wide patient pool and front-desk work.
+    const scopedPatientRows = patientRows;
+    const scopedLabOrderRows = labOrderRows;
+    const scopedRadOrderRows = radOrderRows;
+    const scopedPrescriptionRows = prescriptionRows;
+    const scopedInvoiceRows = invoiceRows;
+    const scopedReferralRows = referralRows;
+    const scopedAppointmentRows = appointmentRows;
+    const scopedMessageRows = messageRows;
+    const scopedAuditLogRows = auditLogRows;
 
     const sanitizedRadOrders =
       authUser.role === 'org_admin' || authUser.role === 'receptionist'
@@ -8508,7 +8395,7 @@ apiRouter.post('/patients', async (req: Request, res: Response) => {
             id: p.id,
             publicId,
             tenantId: targetTenantId,
-            deskUserId: authUser.role === 'receptionist' ? authUser.id : null,
+            deskUserId: null,
             mrn: storedMrn,
             firstName: asTrimmedString(p.firstName, 120),
             middleName: asTrimmedString(p.middleName || '', 120) || null,
@@ -8683,12 +8570,6 @@ apiRouter.put('/patients/:id', async (req: Request, res: Response) => {
     }
     if (!isTenantAllowed(authUser, existing[0].tenantId)) {
       res.status(403).json({ error: 'Access denied: patient belongs to another facility.' });
-      return;
-    }
-    if (!(await receptionistCanAccessPatient(authUser, id))) {
-      res.status(403).json({
-        error: 'This patient belongs to another receptionist desk. Ask the facility administrator for access.'
-      });
       return;
     }
 
@@ -9145,13 +9026,6 @@ apiRouter.post('/lab-orders', async (req: Request, res: Response) => {
       'physician'
     ]);
     if (!authUser) return;
-    if (!(await receptionistCanAccessPatient(authUser, o.patientId))) {
-      res.status(403).json({
-        error: 'This patient belongs to another receptionist desk. Ask the facility administrator for access.'
-      });
-      return;
-    }
-
     const existing = await db.select().from(labOrders).where(eq(labOrders.id, o.id)).limit(1);
     if (existing[0] && !isTenantAllowed(authUser, existing[0].tenantId)) {
       res.status(403).json({ error: 'Access denied: cannot modify another facility lab order.' });
@@ -9538,13 +9412,6 @@ apiRouter.post('/radiology-orders', async (req: Request, res: Response) => {
       res.status(403).json({ error: 'Your role does not permit radiology workflow access.' });
       return;
     }
-    if (!(await receptionistCanAccessPatient(authUser, o.patientId))) {
-      res.status(403).json({
-        error: 'This patient belongs to another receptionist desk. Ask the facility administrator for access.'
-      });
-      return;
-    }
-
     const existing = await db.select().from(radiologyOrders).where(eq(radiologyOrders.id, o.id)).limit(1);
     if (existing[0] && !isTenantAllowed(authUser, existing[0].tenantId)) {
       res.status(403).json({ error: 'Access denied: cannot modify another facility radiology order.' });
@@ -10987,15 +10854,6 @@ apiRouter.post('/invoices', async (req: Request, res: Response) => {
         403,
         'Referring physicians create diagnostic requests, not invoices. Reception, marketing or a facility administrator must create the invoice.',
         'physician_invoice_forbidden'
-      );
-      return;
-    }
-    if (!(await receptionistCanAccessPatient(authUser, inv.patientId))) {
-      sendError(
-        res,
-        403,
-        'This patient belongs to another receptionist desk. Ask the facility administrator for access.',
-        'receptionist_patient_forbidden'
       );
       return;
     }

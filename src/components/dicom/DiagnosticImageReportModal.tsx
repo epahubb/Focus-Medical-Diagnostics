@@ -36,7 +36,6 @@ import {
 } from '../../utils/cardiology';
 import { ReportVerificationModal } from '../common/ReportVerificationModal';
 import { MedicalReportPrintModal } from '../common/MedicalReportPrintModal';
-import { DicomViewerBlockedNotice } from '../common/DicomViewerBlockedNotice';
 import { buildReportDownloadName } from '../../utils/reportDownloadName';
 import { ExternalDocumentPreview } from '../common/ExternalDocumentPreview';
 import {
@@ -892,9 +891,5 @@ const DiagnosticImageReportModalLegacy: React.FC<DiagnosticImageReportModalProps
   );
 };
 
-/**
- * The interactive DICOM/image viewer is closed while storage is low.
- */
-export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProps> = (props) => (
-  <DicomViewerBlockedNotice embedded={props.embedded} onClose={props.onClose} />
-);
+export const DiagnosticImageReportModal: React.FC<DiagnosticImageReportModalProps> =
+  DiagnosticImageReportModalLegacy;

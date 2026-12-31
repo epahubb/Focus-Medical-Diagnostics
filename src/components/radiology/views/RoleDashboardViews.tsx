@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { isStudyAssignedToClinician, useRadiology } from '../../../context/RadiologyContext';
-import { invoiceCreatedByUser } from '../../../utils/invoiceOwnership';
 
 const money = (currency: string, value: number) =>
   `${currency} ${Number(value || 0).toLocaleString(undefined, {
@@ -112,11 +111,8 @@ export const ReceptionDashboardView: React.FC = () => {
     () => invoices.filter((invoice) => invoice.tenantId === currentTenant.id),
     [invoices, currentTenant.id]
   );
-  // Receptionists only work with the invoices they issued themselves.
-  const ownInvoices = useMemo(
-    () => tenantInvoices.filter((invoice) => invoiceCreatedByUser(invoice, activeUser.id)),
-    [tenantInvoices, activeUser.id]
-  );
+  // Receptionists share the facility billing queue with the rest of the front desk.
+  const ownInvoices = tenantInvoices;
   const [invoiceFrom, setInvoiceFrom] = useState('');
   const [invoiceTo, setInvoiceTo] = useState('');
   const filteredOwnInvoices = useMemo(() => {
@@ -438,9 +434,9 @@ export const ReceptionDashboardView: React.FC = () => {
       <div className="overflow-hidden rounded-2xl border border-orange-100 bg-white">
         <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <h3 className="text-sm font-bold text-slate-900">My invoices</h3>
+            <h3 className="text-sm font-bold text-slate-900">Facility invoices</h3>
             <p className="text-[10px] font-medium text-slate-400">
-              {filteredOwnInvoices.length} of {ownInvoices.length} invoice(s) you created
+              {filteredOwnInvoices.length} of {ownInvoices.length} invoice(s)
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
@@ -451,7 +447,7 @@ export const ReceptionDashboardView: React.FC = () => {
                 value={invoiceFrom}
                 max={invoiceTo || undefined}
                 onChange={(event) => setInvoiceFrom(event.target.value)}
-                aria-label="My invoice date from"
+                aria-label="Invoice date from"
                 className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 focus:border-[#F97316] focus:outline-none"
               />
             </label>
@@ -462,7 +458,7 @@ export const ReceptionDashboardView: React.FC = () => {
                 value={invoiceTo}
                 min={invoiceFrom || undefined}
                 onChange={(event) => setInvoiceTo(event.target.value)}
-                aria-label="My invoice date to"
+                aria-label="Invoice date to"
                 className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 focus:border-[#F97316] focus:outline-none"
               />
             </label>
@@ -529,7 +525,7 @@ export const ReceptionDashboardView: React.FC = () => {
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-xs text-slate-400">
                     {ownInvoices.length === 0
-                      ? 'Invoices you create will appear here.'
+                      ? 'Facility invoices will appear here.'
                       : 'No invoices match the selected dates.'}
                   </td>
                 </tr>

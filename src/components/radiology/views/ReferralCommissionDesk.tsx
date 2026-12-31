@@ -137,6 +137,14 @@ export const ReferralCommissionDesk: React.FC = () => {
   const [bulkReference, setBulkReference] = useState('');
   const [bulkSettling, setBulkSettling] = useState(false);
   const [bulkError, setBulkError] = useState('');
+  const [selectedPhysicianKeys, setSelectedPhysicianKeys] = useState<string[]>([]);
+  const [physicianBulkOpen, setPhysicianBulkOpen] = useState(false);
+  const [physicianBulkMethod, setPhysicianBulkMethod] = useState<
+    'paystack' | 'hubtel' | 'bank_transfer' | 'cash' | 'momo_mtn' | 'momo_telecel'
+  >('paystack');
+  const [physicianBulkReference, setPhysicianBulkReference] = useState('');
+  const [physicianBulkBusy, setPhysicianBulkBusy] = useState(false);
+  const [physicianBulkError, setPhysicianBulkError] = useState('');
   const [editTarget, setEditTarget] = useState<{
     id: string;
     referralNumber: string;
@@ -555,6 +563,99 @@ export const ReferralCommissionDesk: React.FC = () => {
     (sum, referral) => sum + (referral.commissionAmount || 0),
     0
   );
+  const selectablePhysicianRows = useMemo(
+    () => physicianRows.filter((row) => row.outstanding > 0),
+    [physicianRows]
+  );
+  const selectedPhysicianRows = useMemo(
+    () =>
+      selectablePhysicianRows.filter((row) => selectedPhysicianKeys.includes(row.key)),
+    [selectablePhysicianRows, selectedPhysicianKeys]
+  );
+  const selectedPhysicianValue = selectedPhysicianRows.reduce(
+    (sum, row) => sum + row.outstanding,
+    0
+  );
+  const allSelectablePhysiciansSelected =
+    selectablePhysicianRows.length > 0 &&
+    selectablePhysicianRows.every((row) => selectedPhysicianKeys.includes(row.key));
+  const togglePhysicianSelection = (key: string) => {
+    setSelectedPhysicianKeys((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+    );
+  };
+  const toggleSelectAllPhysicians = () => {
+    const visibleKeys = selectablePhysicianRows.map((row) => row.key);
+    if (visibleKeys.length === 0) return;
+    setSelectedPhysicianKeys((prev) => {
+      const allSelected = visibleKeys.every((key) => prev.includes(key));
+      return allSelected
+        ? prev.filter((key) => !visibleKeys.includes(key))
+        : Array.from(new Set([...prev, ...visibleKeys]));
+    });
+  };
+  const openPhysicianBulk = (keys?: string[]) => {
+    const targetKeys = keys || selectedPhysicianKeys;
+    const rows = selectablePhysicianRows.filter((row) => targetKeys.includes(row.key));
+    if (rows.length === 0) return;
+    setSelectedPhysicianKeys(rows.map((row) => row.key));
+    setPhysicianBulkOpen(true);
+    setPhysicianBulkMethod('paystack');
+    setPhysicianBulkReference('');
+    setPhysicianBulkError('');
+  };
+  const submitPhysicianBulk = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (selectedPhysicianRows.length === 0) return;
+    if (
+      physicianBulkMethod !== 'cash' &&
+      physicianBulkMethod !== 'hubtel' &&
+      physicianBulkReference.trim().length < 3
+    ) {
+      setPhysicianBulkError('Enter the Paystack, Hubtel, bank or mobile-money transfer reference.');
+      return;
+    }
+    setPhysicianBulkBusy(true);
+    setPhysicianBulkError('');
+    let settled = 0;
+    const failures: string[] = [];
+    for (const row of selectedPhysicianRows) {
+      const rowReferrals = referrals.filter(
+        (referral) =>
+          referral.commissionStatus === 'earned' &&
+          (referral.physicianUserId || referral.physicianName || 'unassigned') === row.key
+      );
+      for (const referral of rowReferrals) {
+        const result = await settleReferralCommission(referral.id, {
+          method: physicianBulkMethod,
+          reference: physicianBulkReference.trim() || undefined
+        });
+        if (result.ok) {
+          settled += 1;
+        } else {
+          failures.push(`${referral.referralNumber}: ${result.error || 'failed'}`);
+        }
+      }
+    }
+    setPhysicianBulkBusy(false);
+    if (failures.length === 0) {
+      setPhysicianBulkOpen(false);
+      setSelectedPhysicianKeys([]);
+      setPhysicianBulkReference('');
+      pushToast(
+        'success',
+        `${settled} physician commission settlement${settled === 1 ? '' : 's'} recorded`
+      );
+      return;
+    }
+    setPhysicianBulkError(
+      `${settled} settled, ${failures.length} failed. ${failures.slice(0, 4).join(' · ')}`
+    );
+    pushToast(
+      settled > 0 ? 'info' : 'error',
+      `${settled} settled, ${failures.length} could not be settled`
+    );
+  };
   const allSelectableSelected =
     selectableReferrals.length > 0 &&
     selectableReferrals.every((referral) => selectedCommissionIds.includes(referral.id));
@@ -945,10 +1046,45 @@ export const ReferralCommissionDesk: React.FC = () => {
           </div>
         </div>
 
+        {selectedPhysicianRows.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs dark:border-emerald-900 dark:bg-emerald-950/40">
+            <div className="font-semibold text-emerald-900 dark:text-emerald-100">
+              {selectedPhysicianRows.length} physician{selectedPhysicianRows.length === 1 ? '' : 's'} selected{' '}
+              {'\u00b7'} {money(currency, selectedPhysicianValue)} outstanding
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedPhysicianKeys([])}
+                className="rounded-lg border border-emerald-300 px-3 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:text-emerald-200 dark:hover:bg-emerald-900/40"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => openPhysicianBulk()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800"
+              >
+                <Wallet className="h-3.5 w-3.5" /> Pay selected physicians
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1000px] text-left text-xs">
+          <table className="w-full min-w-[1040px] text-left text-xs">
             <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/60 dark:text-slate-400">
               <tr>
+                <th className="w-10 px-4 py-3">
+                  <input
+                    type="checkbox"
+                    checked={allSelectablePhysiciansSelected}
+                    onChange={toggleSelectAllPhysicians}
+                    disabled={selectablePhysicianRows.length === 0}
+                    aria-label="Select all physicians with outstanding commission"
+                    className="h-3.5 w-3.5 accent-emerald-700"
+                  />
+                </th>
                 <th className="px-4 py-3 font-bold">Physician</th>
                 <th className="px-4 py-3 text-center font-bold">Procedures</th>
                 <th className="px-4 py-3 text-right font-bold">Commission</th>
@@ -964,6 +1100,16 @@ export const ReferralCommissionDesk: React.FC = () => {
                   key={row.key}
                   className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40"
                 >
+                  <td className="px-4 py-3">
+                    <input
+                      type="checkbox"
+                      checked={selectedPhysicianKeys.includes(row.key)}
+                      onChange={() => togglePhysicianSelection(row.key)}
+                      disabled={row.outstanding <= 0}
+                      aria-label={`Select ${row.name} for bulk physician payout`}
+                      className="h-3.5 w-3.5 accent-emerald-700 disabled:opacity-30"
+                    />
+                  </td>
                   <td className="px-4 py-3">
                     <div className="font-semibold text-slate-900 dark:text-white">
                       {row.name}
@@ -997,19 +1143,30 @@ export const ReferralCommissionDesk: React.FC = () => {
                     {row.lastActivity ? new Date(row.lastActivity).toLocaleDateString() : '—'}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <RowAction
-                      variant="primary"
-                      icon={<Eye className="h-3 w-3" />}
-                      onClick={() => setDetailPhysicianKey(row.key)}
-                    >
-                      View
-                    </RowAction>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <RowAction
+                        variant="primary"
+                        icon={<Eye className="h-3 w-3" />}
+                        onClick={() => setDetailPhysicianKey(row.key)}
+                      >
+                        View
+                      </RowAction>
+                      {row.outstanding > 0 && (
+                        <RowAction
+                          variant="success"
+                          icon={<Wallet className="h-3 w-3" />}
+                          onClick={() => openPhysicianBulk([row.key])}
+                        >
+                          Pay all
+                        </RowAction>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
               {physicianRows.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={8} className="px-4 py-10 text-center text-slate-400">
                     No referral commission performance matches the current filters.
                   </td>
                 </tr>
@@ -1678,6 +1835,108 @@ export const ReferralCommissionDesk: React.FC = () => {
               : `Record ${selectedCommissionReferrals.length} settlement${
                   selectedCommissionReferrals.length === 1 ? '' : 's'
                 }`}
+          </button>
+        </form>
+      </LeftDrawer>
+
+      <LeftDrawer
+        open={physicianBulkOpen}
+        title="Bulk physician commission payout"
+        subtitle={`${selectedPhysicianRows.length} physician${selectedPhysicianRows.length === 1 ? '' : 's'} \u00b7 ${money(currency, selectedPhysicianValue)} outstanding`}
+        onClose={() => {
+          if (physicianBulkBusy) return;
+          setPhysicianBulkOpen(false);
+          setPhysicianBulkError('');
+        }}
+      >
+        <form onSubmit={submitPhysicianBulk} className="space-y-4">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/40">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+              Total outstanding commission
+            </div>
+            <div className="mt-1 font-mono text-2xl font-black text-emerald-900 dark:text-emerald-100">
+              {money(currency, selectedPhysicianValue)}
+            </div>
+            <div className="mt-1 text-[10px] font-medium text-emerald-700/80 dark:text-emerald-300/80">
+              All earned referrals for the selected physicians will be settled.
+            </div>
+          </div>
+          <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-[11px] dark:border-slate-800 dark:bg-slate-900/40">
+            {selectedPhysicianRows.map((row) => (
+              <div key={row.key} className="flex items-center justify-between gap-3 py-0.5">
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                    {row.name}
+                  </div>
+                  <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                    {row.physicianPublicId ? `ID ${row.physicianPublicId} \u00b7 ` : ''}
+                    {row.designation}
+                  </div>
+                </div>
+                <span className="shrink-0 font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                  {money(currency, row.outstanding)}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div>
+            <label className="mb-1.5 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+              Settlement method
+            </label>
+            <select
+              value={physicianBulkMethod}
+              onChange={(event) =>
+                setPhysicianBulkMethod(event.target.value as typeof physicianBulkMethod)
+              }
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            >
+              <option value="paystack">Paystack transfer</option>
+              <option value="hubtel">Hubtel</option>
+              <option value="bank_transfer">Bank transfer</option>
+              <option value="momo_mtn">MTN Mobile Money</option>
+              <option value="momo_telecel">Telecel Cash</option>
+              <option value="cash">Cash</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+              {physicianBulkMethod === 'cash'
+                ? 'Reference (optional)'
+                : physicianBulkMethod === 'hubtel'
+                ? 'Client reference (optional)'
+                : 'Transfer / payment reference'}
+            </label>
+            <input
+              value={physicianBulkReference}
+              onChange={(event) => setPhysicianBulkReference(event.target.value)}
+              placeholder={
+                physicianBulkMethod === 'paystack'
+                  ? 'e.g. PSK-PHYS-884210'
+                  : physicianBulkMethod === 'hubtel'
+                  ? 'Optional note; Hubtel references are generated per payout'
+                  : 'Enter transfer reference'
+              }
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            />
+          </div>
+          {physicianBulkError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+              {physicianBulkError}
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={physicianBulkBusy || selectedPhysicianRows.length === 0}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+          >
+            {physicianBulkBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5" />
+            )}
+            {physicianBulkBusy
+              ? 'Recording settlements...'
+              : `Pay ${selectedPhysicianRows.length} physician${selectedPhysicianRows.length === 1 ? '' : 's'}`}
           </button>
         </form>
       </LeftDrawer>

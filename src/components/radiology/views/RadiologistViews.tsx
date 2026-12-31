@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import {
   MonitorPlay,
   FileText,
@@ -22,8 +22,8 @@ import { isStudyAssignedToClinician, useRadiology } from '../../../context/Radio
 const DiagnosticDicomViewer = React.lazy(() =>
   import('../../dicom/DiagnosticDicomViewer').then((m) => ({ default: m.DiagnosticDicomViewer }))
 );
+import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
-import { DicomViewerBlockedNotice } from '../../common/DicomViewerBlockedNotice';
 import { ReportingCommissionsView } from '../../compensation/ReportingCommissionsView';
 import { CardiologyStudyTools } from './CardiologyStudyTools';
 import type { CardiologyStudyData } from '../../../types';
@@ -388,9 +388,151 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
   }
 
   if (menu === 'rad_viewer') {
+    const viewerOrder =
+      tenantOrders.find((order) => order.id === selectedViewerOrderId) ||
+      selectedOrder ||
+      tenantOrders[0] ||
+      null;
+    if (!viewerOrder) {
+      return (
+        <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-500">
+          No imaging study is available for the DICOM viewer yet.
+        </div>
+      );
+    }
+    const viewerPatient = patients.find((patient) => patient.id === viewerOrder.patientId);
+    const canReportStudy = isStudyAssignedToClinician(viewerOrder, activeUser) ||
+      ['super_admin', 'org_admin'].includes(activeUser.role);
+    const hasStoredImageFrames = Boolean(
+      (viewerOrder.dicomSeries || []).some((series) =>
+        (series.slices || []).some((slice) => Boolean(slice.imageUrl || slice.imageDataUrl))
+      )
+    );
+    const showStoredImageFrames = hasStoredImageFrames && !viewerOrder.pacsArchived;
+    const priorStudies = tenantOrders
+      .filter(
+        (order) =>
+          order.id !== viewerOrder.id &&
+          order.patientId === viewerOrder.patientId &&
+          Boolean(order.studyInstanceUid)
+      )
+      .slice(0, 10)
+      .map((order) => ({
+        id: order.id,
+        accessionNumber: order.accessionNumber,
+        studyDate: order.scheduledDate || order.createdAt,
+        modality: order.modality,
+        description: order.examName,
+        studyInstanceUid: order.studyInstanceUid
+      }));
     return (
       <div className="space-y-3">
-        <DicomViewerBlockedNotice />
+        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0D1218] p-3.5 text-slate-200 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs font-bold text-slate-300">Active Study:</span>
+            <select
+              value={viewerOrder.id}
+              onChange={(event) => setSelectedViewerOrderId(event.target.value)}
+              className="max-w-md rounded-xl border border-slate-700 bg-[#0A0F14] px-3 py-1.5 text-xs font-semibold text-slate-100"
+            >
+              {tenantOrders.map((order) => {
+                const patient = patients.find((item) => item.id === order.patientId);
+                const assigned = isStudyAssignedToClinician(order, activeUser);
+                return (
+                  <option key={order.id} value={order.id}>
+                    {assigned ? 'Assigned: ' : ''}
+                    {order.accessionNumber} | {order.modality} |{' '}
+                    {patient ? `${patient.firstName} ${patient.lastName}` : 'Patient'} - {order.examName}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/40 bg-teal-500/10 px-2.5 py-1 text-[11px] font-bold text-teal-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-teal-400" />
+              Diagnostic Imaging
+            </span>
+            <span className="text-slate-400">
+              Status: <strong className="text-slate-200 capitalize">{viewerOrder.status.replace('_', ' ')}</strong>
+            </span>
+            {canReportStudy && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedViewerOrderId(viewerOrder.id);
+                  setActiveMenu('rad_reporting');
+                }}
+                className="flex items-center gap-1.5 rounded-xl bg-[#2589FF] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-blue-600"
+              >
+                <FileText className="h-3.5 w-3.5" /> Report This Study
+              </button>
+            )}
+          </div>
+        </div>
+        {showStoredImageFrames ? (
+          <Suspense
+            fallback={
+              <div className="flex min-h-[420px] items-center justify-center rounded-2xl border border-slate-800 bg-[#070A0D] text-xs font-semibold text-slate-300">
+                Loading diagnostic images...
+              </div>
+            }
+          >
+            <DiagnosticImageReportModal
+              key={viewerOrder.id}
+              embedded
+              order={viewerOrder}
+              patient={viewerPatient}
+              tenant={currentTenant}
+              onClose={() => {
+                setSelectedViewerOrderId(viewerOrder.id);
+                setActiveMenu('rad_reporting');
+              }}
+            />
+          </Suspense>
+        ) : (
+          <Suspense
+            fallback={
+              <div className="flex min-h-[420px] items-center justify-center rounded-2xl border border-slate-800 bg-[#070A0D] text-xs font-semibold text-slate-300">
+                Initializing diagnostic DICOM viewer...
+              </div>
+            }
+          >
+            <DiagnosticDicomViewer
+              key={viewerOrder.id}
+              order={viewerOrder}
+              patientName={
+                viewerPatient
+                  ? `${viewerPatient.firstName} ${viewerPatient.lastName}`.trim()
+                  : 'Unknown patient'
+              }
+              patientMrn={viewerPatient?.mrn}
+              patientDob={viewerPatient?.dateOfBirth}
+              patientSex={viewerPatient?.gender}
+              priorStudies={priorStudies}
+              onClose={() => setActiveMenu('rad_reporting')}
+              onSendToReport={(summary) => appendMeasurementsToReport(viewerOrder.id, summary)}
+              onSaveDraftReport={(draftFindings, draftImpression, draftRecommendations, meta) =>
+                saveDraftReport(
+                  viewerOrder.id,
+                  draftFindings,
+                  draftImpression,
+                  draftRecommendations || '',
+                  Boolean(viewerOrder.isCriticalFinding),
+                  meta
+                )
+              }
+              onOpenFullReport={() => {
+                setSelectedViewerOrderId(viewerOrder.id);
+                setActiveMenu('rad_reporting');
+              }}
+              onSaveMeasurement={(measurement) => saveDicomMeasurement(viewerOrder.id, measurement)}
+              onDeleteMeasurement={(measurementId) =>
+                deleteDicomMeasurement(viewerOrder.id, measurementId)
+              }
+            />
+          </Suspense>
+        )}
       </div>
     );
   }

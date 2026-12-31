@@ -187,10 +187,12 @@ it.
 Optional integrations:
 
 ```bash
-# PACS. Must be HTTPS if set.
+# PACS. Must be HTTPS if set. Deploy a private orthancteam/orthanc service with
+# a /var/lib/orthanc/db volume and authentication; see PACS_GUIDE.md.
 ORTHANC_URL=
 ORTHANC_USERNAME=
 ORTHANC_PASSWORD=
+ORTHANC_TIMEOUT_MS=15000
 
 # Paystack (only if online payments are enabled).
 PAYSTACK_SECRET_KEY=
