@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ClipboardList, Eye, FilePlus2 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useRadiology } from '../../../context/RadiologyContext';
@@ -45,7 +45,8 @@ export const IncomingPhysicianRequestsView: React.FC = () => {
     physicianReferrals,
     invoices,
     radiologyOrders,
-    labOrders
+    labOrders,
+    refreshBootstrap
   } = useApp();
   const { setActiveMenu } = useRadiology();
   const activeUser = authenticatedUser || currentUser;
@@ -62,6 +63,12 @@ export const IncomingPhysicianRequestsView: React.FC = () => {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    void refreshBootstrap();
+    // Refresh once when the incoming requests page is opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const referralRows = useMemo(() => {
     return physicianReferrals
