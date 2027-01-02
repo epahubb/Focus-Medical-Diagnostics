@@ -2105,4 +2105,35 @@ test('one report template can be assigned to multiple procedures', async () => {
   assert.ok(findReportTemplateDefaultConflict(conflictState.templates));
 });
 
+test('multiple radiology procedures on the same visit invoice form one combined report group', async () => {
+  const { getRadiologyReportGroupOrders } = await import('../src/utils/radiologyReportGroup.ts');
+  const base = {
+    tenantId: 'tenant-1',
+    patientId: 'pat-1',
+    invoiceId: 'inv-1',
+    status: 'acquired'
+  };
+  const orders = [
+    { ...base, id: 'ro-2', examId: 'exam-neck', createdAt: '2027-01-02T10:00:01.000Z' },
+    { ...base, id: 'ro-1', examId: 'exam-head', createdAt: '2027-01-02T10:00:00.000Z' },
+    {
+      ...base,
+      id: 'ro-3',
+      examId: 'exam-chest',
+      invoiceId: 'inv-2',
+      createdAt: '2027-01-02T10:00:02.000Z'
+    }
+  ] as unknown as RadiologyOrder[];
+  const group = getRadiologyReportGroupOrders(orders, orders[1]);
+  assert.deepEqual(
+    group.map((order) => order.id),
+    ['ro-1', 'ro-2']
+  );
+  const solo = getRadiologyReportGroupOrders(orders, orders[2]);
+  assert.deepEqual(
+    solo.map((order) => order.id),
+    ['ro-3']
+  );
+});
+
 

@@ -24,6 +24,8 @@ const DiagnosticDicomViewer = React.lazy(() =>
 );
 import { DiagnosticImageReportModal } from '../../dicom/DiagnosticImageReportModal';
 import { MedicalReportPrintModal } from '../../common/MedicalReportPrintModal';
+import { CombinedRadiologyReportEditor } from './CombinedRadiologyReportEditor';
+import { getRadiologyReportGroupOrders } from '../../../utils/radiologyReportGroup';
 import { ReportingCommissionsView } from '../../compensation/ReportingCommissionsView';
 import { CardiologyStudyTools } from './CardiologyStudyTools';
 import type { CardiologyStudyData } from '../../../types';
@@ -542,6 +544,17 @@ export const RadiologistViews: React.FC<Props> = ({ menu, searchQuery = '' }) =>
   }
 
   if (menu === 'rad_reporting') {
+    const reportingGroupOrders = selectedOrder
+      ? getRadiologyReportGroupOrders(radiologyOrders, selectedOrder)
+      : [];
+    if (selectedOrder && reportingGroupOrders.length > 1) {
+      return (
+        <CombinedRadiologyReportEditor
+          groupOrders={reportingGroupOrders}
+          selectedOrder={selectedOrder}
+        />
+      );
+    }
     const activePatient = selectedOrder ? patients.find((p) => p.id === selectedOrder.patientId) : null;
     const isAssignedReporter = selectedOrder ? isStudyAssignedToClinician(selectedOrder, activeUser) : false;
     const reportingStatus = selectedOrder ? getReportingStatus(selectedOrder) : null;

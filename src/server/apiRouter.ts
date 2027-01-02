@@ -10044,9 +10044,32 @@ apiRouter.put('/radiology-orders/:id', async (req: Request, res: Response) => {
     const reportingWorkflowChanged = Boolean(
       o.reportStatus && o.reportStatus !== existing[0].reportStatus
     );
+    let assignedToCombinedVisit = isRadiologyStudyAssignedToUser(existing[0], authUser);
+    if (
+      !assignedToCombinedVisit &&
+      existing[0].invoiceId &&
+      (reportFieldsChanged || dicomInterpretationChanged || reportingWorkflowChanged)
+    ) {
+      const visitSiblings = await db
+        .select({
+          assignedRadiologistId: radiologyOrders.assignedRadiologistId,
+          assignedRadiologist: radiologyOrders.assignedRadiologist
+        })
+        .from(radiologyOrders)
+        .where(
+          and(
+            eq(radiologyOrders.tenantId, existing[0].tenantId),
+            eq(radiologyOrders.invoiceId, existing[0].invoiceId),
+            eq(radiologyOrders.patientId, existing[0].patientId)
+          )
+        );
+      assignedToCombinedVisit = visitSiblings.some((sibling) =>
+        isRadiologyStudyAssignedToUser(sibling, authUser)
+      );
+    }
     if (
       (reportFieldsChanged || dicomInterpretationChanged || reportingWorkflowChanged) &&
-      !isRadiologyStudyAssignedToUser(existing[0], authUser)
+      !assignedToCombinedVisit
     ) {
       res.status(403).json({
         error: `Access denied: only the assigned radiologist (${existing[0].assignedRadiologist || 'Unassigned'}) may access DICOM interpretation or author/verify reports for this study.`

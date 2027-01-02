@@ -52,6 +52,8 @@ interface MedicalReportPrintModalProps {
   patient?: Patient;
   labOrder?: LabOrder;
   radiologyOrder?: RadiologyOrder;
+  /** When provided, prints one combined document containing every procedure. */
+  radiologyOrders?: RadiologyOrder[];
   prescription?: Prescription;
   receiptData?: any;
   onClose: () => void;
@@ -114,12 +116,16 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
   tenant,
   patient,
   labOrder,
-  radiologyOrder,
+  radiologyOrder: radiologyOrderProp,
+  radiologyOrders,
   prescription,
   receiptData,
   onClose
 }) => {
   const { availableUsers, authenticatedUser, currentUser, systemBranding, radiologyReportTemplates } = useApp();
+  const radiologyOrder =
+    radiologyOrderProp ||
+    (radiologyOrders && radiologyOrders.length > 0 ? radiologyOrders[0] : undefined);
   const [showVerifyTool, setShowVerifyTool] = useState(false);
   const [includeLetterhead, setIncludeLetterhead] = useState(true);
   const [downloadingExternal, setDownloadingExternal] = useState(false);
@@ -325,7 +331,9 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
 
   const reportSubtitle =
     type === 'radiology'
-      ? radiologyOrder?.examName || 'Imaging examination'
+      ? radiologyOrders && radiologyOrders.length > 1
+        ? radiologyOrders.map((order) => order.examName).join(' + ')
+        : radiologyOrder?.examName || 'Imaging examination'
       : type === 'lab'
       ? (labPartial
           ? labResultEntries.map((entry) => entry.name).join(', ')
@@ -373,6 +381,7 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     patient,
     labOrder,
     radiologyOrder,
+    radiologyOrders,
     prescription,
     receiptData,
     verificationUrl
@@ -412,6 +421,32 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
     prescription?.diagnosis;
 
   const externalReport = type === 'radiology' ? radiologyOrder?.externalReport : undefined;
+
+  const radiologyReportEntries = useMemo(() => {
+    if (type !== 'radiology') return [];
+    const list =
+      radiologyOrders && radiologyOrders.length > 0
+        ? radiologyOrders
+        : radiologyOrder
+          ? [radiologyOrder]
+          : [];
+    return list.map((order) => {
+      const narrative = splitLegacyCombinedFindings(
+        order.findings,
+        order.clinicalHistory,
+        order.technique
+      );
+      const versions = order.reportVersions || [];
+      const latestVersion = versions.length > 0 ? versions[versions.length - 1] : undefined;
+      const snapshotTemplate = latestVersion?.reportTemplateId
+        ? radiologyReportTemplates.templates.find(
+            (template) => template.id === latestVersion.reportTemplateId
+          ) || null
+        : null;
+      const headings = resolveReportHeadings(latestVersion?.sectionHeadings, snapshotTemplate);
+      return { order, narrative, headings };
+    });
+  }, [type, radiologyOrder, radiologyOrders, radiologyReportTemplates]);
 
   const downloadReport = (withLetterhead: boolean) => {
     flushSync(() => setIncludeLetterhead(withLetterhead));
@@ -761,80 +796,98 @@ export const MedicalReportPrintModal: React.FC<MedicalReportPrintModalProps> = (
             )}
 
             {/* Radiology content */}
-            {type === 'radiology' && radiologyOrder && !externalReport && (
-              <section className="mt-3 space-y-2.5 text-[12px] leading-[2]">
-                <div className="border-b border-slate-300 pb-1">
-                  <h3 className="text-[15px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
-                    Examination findings
-                  </h3>
-                </div>
+            {type === 'radiology' &&
+              !externalReport &&
+              radiologyReportEntries.map((entry, index) => (
+                <section
+                  key={entry.order.id}
+                  className={`mt-3 space-y-2.5 text-[12px] leading-[2] ${
+                    index > 0 ? 'border-t border-slate-300 pt-3' : ''
+                  }`}
+                >
+                  {radiologyReportEntries.length > 1 ? (
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-300 pb-1">
+                      <h3 className="text-[15px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
+                        {entry.order.examName}
+                      </h3>
+                      <span className="font-mono text-[9px] font-semibold text-slate-500">
+                        {entry.order.accessionNumber} ? {entry.order.modality}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="border-b border-slate-300 pb-1">
+                      <h3 className="text-[15px] font-bold uppercase tracking-[0.12em] text-[#0f2744]">
+                        Examination findings
+                      </h3>
+                    </div>
+                  )}
 
-                {radiologyNarrative.technique && (
+                  {entry.narrative.technique && (
+                    <div>
+                      <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                        {entry.headings.techniques}
+                      </div>
+                      <RichText
+                        value={entry.narrative.technique}
+                        className="mt-0.5 text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                      />
+                    </div>
+                  )}
+
                   <div>
                     <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                      {radiologyHeadings.techniques}
+                      {entry.headings.findings}
                     </div>
                     <RichText
-                      value={radiologyNarrative.technique}
+                      value={entry.narrative.findings}
+                      fallback="No findings recorded."
                       className="mt-0.5 text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
                     />
                   </div>
-                )}
 
-                <div>
-                  <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                    {radiologyHeadings.findings}
-                  </div>
-                  <RichText
-                    value={radiologyNarrative.findings}
-                    fallback="No findings recorded."
-                    className="mt-0.5 text-slate-800 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
-                  />
-                </div>
-
-                <div>
-                  <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                    {radiologyHeadings.impression}
-                  </div>
-                  <RichText
-                    value={radiologyOrder.impression}
-                    fallback="No impression recorded."
-                    className="mt-0.5 font-semibold text-slate-900 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
-                  />
-                </div>
-
-                {hasNarrativeContent(radiologyOrder.recommendations) && (
                   <div>
                     <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                      {radiologyHeadings.recommendations}
+                      {entry.headings.impression}
                     </div>
                     <RichText
-                      value={radiologyOrder.recommendations}
-                      className="mt-0.5 text-slate-700 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                      value={entry.order.impression}
+                      fallback="No impression recorded."
+                      className="mt-0.5 font-semibold text-slate-900 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
                     />
                   </div>
-                )}
 
-                {radiologyOrder.cardiologyData?.measurements &&
-                  Object.entries(radiologyOrder.cardiologyData.measurements).filter(([, value]) => value).length > 0 && (
+                  {hasNarrativeContent(entry.order.recommendations) && (
                     <div>
                       <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                        Cardiac measurements
+                        {entry.headings.recommendations}
                       </div>
-                      <div className="mt-0.5 grid grid-cols-2 gap-x-4 gap-y-0.5 text-[12.5px] leading-snug text-slate-800 sm:grid-cols-3">
-                        {Object.entries(radiologyOrder.cardiologyData.measurements)
-                          .filter(([, value]) => value)
-                          .map(([key, value]) => (
-                            <div key={key}>
-                              <span className="font-semibold">{formatCardiologyMeasurementLabel(key)}:</span>{' '}
-                              {formatCardiologyMeasurementValue(key, value)}
-                            </div>
-                          ))}
-                      </div>
+                      <RichText
+                        value={entry.order.recommendations}
+                        className="mt-0.5 text-slate-700 [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_u]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4"
+                      />
                     </div>
                   )}
-              </section>
-            )}
+
+                  {entry.order.cardiologyData?.measurements &&
+                    Object.entries(entry.order.cardiologyData.measurements).filter(([, value]) => value).length > 0 && (
+                      <div>
+                        <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                          Cardiac measurements
+                        </div>
+                        <div className="mt-0.5 grid grid-cols-2 gap-x-4 gap-y-0.5 text-[12.5px] leading-snug text-slate-800 sm:grid-cols-3">
+                          {Object.entries(entry.order.cardiologyData.measurements)
+                            .filter(([, value]) => value)
+                            .map(([key, value]) => (
+                              <div key={key}>
+                                <span className="font-semibold">{formatCardiologyMeasurementLabel(key)}:</span>{' '}
+                                {formatCardiologyMeasurementValue(key, value)}
+                              </div>
+                            ))}
+                        </div>
+                      </div>
+                    )}
+                </section>
+              ))}
 
             {/* Pharmacy content */}
             {type === 'pharmacy' && prescription && (
