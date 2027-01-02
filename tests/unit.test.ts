@@ -350,6 +350,7 @@ test('custom marketing roles surface exactly the access set granted by the admin
       'admin_website_requests',
       'admin_messages',
       'rec_register',
+      'rec_physician_requests',
       'rec_uploaded_reports',
       'admin_security'
     ]

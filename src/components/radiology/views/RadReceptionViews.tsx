@@ -8,6 +8,7 @@ import { ReceptionDashboardView } from './RoleDashboardViews';
 import { PortalNotificationsView, PortalProfileView } from './PortalAccountViews';
 import { ReceptionPatientRegistryView } from './ReceptionPatientRegistryView';
 import { ReceptionServiceRequestsView } from './ReceptionServiceRequestsView';
+import { IncomingPhysicianRequestsView } from './IncomingPhysicianRequestsView';
 import { StudyAssignmentView } from './StudyAssignmentView';
 import { UploadedReportsView } from './UploadedReportsView';
 import { RadiologistReportHistory } from './RadiologistReportHistory';
@@ -353,6 +354,9 @@ export const RadReceptionViews: React.FC<Props> = ({ menu, searchQuery = '' }) =
 
   if (menu === 'rec_requests') {
     return <ReceptionServiceRequestsView initialSearch={searchQuery} />;
+  }
+  if (menu === 'rec_physician_requests') {
+    return <IncomingPhysicianRequestsView />;
   }
 
   if (

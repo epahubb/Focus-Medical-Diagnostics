@@ -638,6 +638,35 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
       referringPhysicianOptions.find(
         (item) => item.name.trim().toLowerCase() === referral.physicianName.trim().toLowerCase()
       );
+    const requestedCodes = new Set(
+      (referral.commissionBreakdown || [])
+        .map((item) => String(item.serviceCode || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    const requestedNames = String(referral.serviceSummary || '')
+      .split(/[,;]+/)
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean);
+    const nameMatches = (candidate: string) => {
+      const normalized = candidate.trim().toLowerCase();
+      if (!normalized) return false;
+      return requestedNames.some(
+        (requested) =>
+          requested === normalized ||
+          requested.includes(normalized) ||
+          normalized.includes(requested)
+      );
+    };
+    const matchedExamIds = activeExams
+      .filter(
+        (exam) => requestedCodes.has(String(exam.code || '').trim().toUpperCase()) || nameMatches(exam.name)
+      )
+      .map((exam) => exam.id);
+    const matchedLabIds = activeLabTests
+      .filter(
+        (test) => requestedCodes.has(String(test.code || '').trim().toUpperCase()) || nameMatches(test.name)
+      )
+      .map((test) => test.id);
     setPatientId(referral.patientId);
     setReferringPhysicianValue(option?.value || '');
     setClinicalHistory(referral.clinicalIndication || referral.serviceSummary);
@@ -647,6 +676,15 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
         ? new Date(referral.appointmentDate).toISOString().slice(0, 16)
         : defaultSlot()
     );
+    if (matchedExamIds.length > 0) {
+      setSelectedExamIds(matchedExamIds);
+      setExamQuantities(
+        Object.fromEntries(matchedExamIds.map((examId) => [examId, 1])) as Record<string, number>
+      );
+    } else {
+      setSelectedExamIds([]);
+    }
+    setSelectedLabTestIds(matchedLabIds);
     setLinkedReferralId(referral.id);
     setLinkedReferralNumber(referral.referralNumber);
     setLinkedReferralPhysicianUserId(referral.physicianUserId);
@@ -655,6 +693,27 @@ export const ReceptionServiceRequestsView: React.FC<Props> = ({ initialSearch = 
     setFormError('');
     setShowForm(true);
   };
+
+  useEffect(() => {
+    let pendingId: string | null = null;
+    try {
+      pendingId = sessionStorage.getItem('teapcare:process-referral-id');
+    } catch {
+      pendingId = null;
+    }
+    if (!pendingId) return;
+    const referral = physicianReferrals.find(
+      (item) => item.id === pendingId && item.tenantId === currentTenant.id
+    );
+    if (!referral) return;
+    try {
+      sessionStorage.removeItem('teapcare:process-referral-id');
+    } catch {
+      // Storage can be unavailable.
+    }
+    startReferralRequest(referral);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [physicianReferrals, currentTenant.id]);
 
   const physicianPublicIdForReferral = (referral: PhysicianReferral) =>
     referral.physicianPublicId ||

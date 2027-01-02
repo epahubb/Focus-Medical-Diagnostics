@@ -25,6 +25,7 @@ import { BrandingSettingsView } from './BrandingSettingsView';
 import { FacilityUserManagementView } from './FacilityUserManagementView';
 import { ReceptionPatientRegistryView } from './ReceptionPatientRegistryView';
 import { ReceptionServiceRequestsView } from './ReceptionServiceRequestsView';
+import { IncomingPhysicianRequestsView } from './IncomingPhysicianRequestsView';
 import { RadReceptionViews } from './RadReceptionViews';
 import { PhysicianInvitationsView } from './PhysicianInvitationsView';
 import { StudyAssignmentView } from './StudyAssignmentView';
@@ -198,6 +199,9 @@ export const RadiologyAdminViews: React.FC<Props> = ({ menu }) => {
 
   if (menu === 'rec_requests') {
     return <ReceptionServiceRequestsView />;
+  }
+  if (menu === 'rec_physician_requests') {
+    return <IncomingPhysicianRequestsView />;
   }
 
   if (menu === 'rec_appointments') {

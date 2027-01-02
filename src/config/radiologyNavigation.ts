@@ -77,6 +77,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_website', label: 'Website Content', icon: Globe, permission: 'platform.branding.manage', group: 'Communications' },
     { id: 'admin_website_requests', label: 'Website Requests', icon: MessageSquare, permission: 'message.send', group: 'Communications' },
     { id: 'admin_messages', label: 'Gateway Messages', icon: MessageSquare, group: 'Communications' },
+    { id: 'rec_physician_requests', label: 'Physician Requests', icon: ClipboardList, permission: 'referral.create', group: 'Operations' },
     { id: 'admin_referrals', label: 'Referrals & Commissions', icon: TrendingUp, permission: 'referral.manage', group: 'Operations' },
     { id: 'admin_report_logs', label: 'Report Logs', icon: ScrollText, group: 'Operations' },
     { id: 'admin_audit', label: 'Platform Audit Trail', icon: ScrollText, superAdminOnly: true, group: 'Administration' },
@@ -94,6 +95,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'admin_dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
     { id: 'rec_register', label: 'Patients & Registration', icon: UserPlus, permission: 'patient.create', group: 'Clinical' },
     { id: 'rec_requests', label: 'Service Requests', icon: FilePlus2, permission: 'radiology.order.create', group: 'Clinical' },
+    { id: 'rec_physician_requests', label: 'Physician Requests', icon: ClipboardList, permission: 'referral.create', group: 'Clinical' },
     { id: 'rec_appointments', label: 'Appointments', icon: CalendarClock, permission: 'appointment.manage', group: 'Clinical' },
     { id: 'admin_departments', label: 'Departments', icon: Building2, group: 'Clinical' },
     { id: 'admin_modalities', label: 'Modalities & Equipment', icon: Cpu, superAdminOnly: true, group: 'Clinical' },
@@ -194,6 +196,7 @@ export const RADIOLOGY_NAVIGATION: Record<RadiologyPortalRole, RadiologyMenuItem
     { id: 'rec_register', label: 'Patients & Registration', icon: UserPlus, group: 'Front Desk' },
     { id: 'rec_appointments', label: 'Appointments', icon: CalendarClock, group: 'Front Desk' },
     { id: 'rec_requests', label: 'Service Requested', icon: FilePlus2, group: 'Front Desk' },
+    { id: 'rec_physician_requests', label: 'Physician Requests', icon: ClipboardList, permission: 'referral.create', group: 'Front Desk' },
     { id: 'rec_assignment', label: 'Study Assignment', icon: UserCheck, permission: 'radiology.study.assign', group: 'Front Desk' },
     { id: 'rec_checkins', label: 'Patient Check-in', icon: UserCheck, group: 'Front Desk' },
     { id: 'rec_invoices', label: 'My Invoices', icon: Receipt, permission: 'finance.invoice.create', group: 'Billing' },
@@ -308,7 +311,11 @@ const PERMISSION_MENU_GRANTS: Record<string, CustomMenuGrant[]> = {
     { role: 'rad_marketing', menu: 'admin_messages' },
     { role: 'rad_marketing', menu: 'admin_website_requests' }
   ],
-  'referral.create': [{ role: 'rad_marketing', menu: 'admin_referrals' }],
+  'referral.create': [
+    { role: 'rad_marketing', menu: 'admin_referrals' },
+    { role: 'rad_reception', menu: 'rec_physician_requests' },
+    { role: 'rad_admin', menu: 'rec_physician_requests' }
+  ],
   'referral.manage': [{ role: 'rad_marketing', menu: 'admin_referrals' }],
   'radiology.order.create': [{ role: 'rad_reception', menu: 'rec_requests' }],
   'lab.order.create': [{ role: 'rad_reception', menu: 'rec_lab_reports' }],
