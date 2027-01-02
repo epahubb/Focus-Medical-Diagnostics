@@ -20,12 +20,14 @@ import { roleHasPermission } from '../../../config/rbacCatalog';
 import { LeftDrawer } from '../../common/LeftDrawer';
 import { RichTextEditor } from '../../common/RichTextEditor';
 import {
+  getTemplateProcedureIds,
   REPORTING_CLINICIAN_ROLES,
   REPORT_TEMPLATE_DEFAULT_HEADINGS,
   REPORT_TEMPLATE_SECTION_KEYS,
   reportTemplateAudienceOverlap,
   sanitizeReportTemplateSections
 } from '../../../utils/radiologyReportTemplates';
+import { ProcedureMultiSelect } from '../../common/ProcedureMultiSelect';
 import type {
   RadiologyReportTemplate,
   RadiologyReportTemplateSection,
@@ -45,6 +47,7 @@ function emptyTemplate(procedure?: { id: string; code: string; name: string; mod
   return {
     id: '',
     procedureId: procedure?.id || '',
+    procedureIds: procedure?.id ? [procedure.id] : [],
     procedureCode: procedure?.code,
     procedureName: procedure?.name,
     modality: (procedure?.modality as RadiologyReportTemplate['modality']) || undefined,
@@ -89,6 +92,7 @@ export const ReportTemplatesAdminView: React.FC = () => {
   const templateFingerprint = (template: RadiologyReportTemplate) =>
     JSON.stringify({
       procedureId: template.procedureId,
+      procedureIds: getTemplateProcedureIds(template),
       procedureCode: template.procedureCode || '',
       procedureName: template.procedureName || '',
       modality: template.modality || '',
@@ -177,17 +181,30 @@ export const ReportTemplatesAdminView: React.FC = () => {
       });
     }
     for (const template of draft) {
-      if (!map.has(template.procedureId)) {
-        map.set(template.procedureId, {
-          id: template.procedureId,
-          code: template.procedureCode || template.procedureId,
-          name: template.procedureName || template.procedureId,
-          modality: template.modality || ''
-        });
+      for (const procedureId of getTemplateProcedureIds(template)) {
+        if (!map.has(procedureId)) {
+          map.set(procedureId, {
+            id: procedureId,
+            code:
+              (procedureId === template.procedureId && template.procedureCode) || procedureId,
+            name:
+              (procedureId === template.procedureId && template.procedureName) || procedureId,
+            modality: (procedureId === template.procedureId && template.modality) || ''
+          });
+        }
       }
     }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [examCatalogue, draft]);
+
+  const procedureOptionById = useMemo(
+    () => new Map(procedureOptions.map((option) => [option.id, option])),
+    [procedureOptions]
+  );
+  const templateProcedureLabel = (template: RadiologyReportTemplate) =>
+    getTemplateProcedureIds(template)
+      .map((id) => procedureOptionById.get(id)?.name || id)
+      .join(', ');
 
   const templateAudienceLabel = (template: RadiologyReportTemplate) => {
     if (template.audience !== 'specific') return 'All reporting clinicians';
@@ -206,9 +223,8 @@ export const ReportTemplatesAdminView: React.FC = () => {
       [
         template.name,
         template.description || '',
-        template.procedureName || '',
-        template.procedureCode || '',
-        template.procedureId,
+        templateProcedureLabel(template),
+        ...getTemplateProcedureIds(template).map((id) => procedureOptionById.get(id)?.code || id),
         template.modality || '',
         template.status,
         template.isDefault ? 'default' : '',
@@ -234,22 +250,24 @@ export const ReportTemplatesAdminView: React.FC = () => {
       }
     >();
     for (const template of draft) {
-      const key = template.procedureId;
-      const existing = map.get(key) || {
-        procedureId: key,
-        procedureName: template.procedureName || key,
-        modality: template.modality || '',
-        templates: [],
-        hasActiveDefault: false
-      };
-      existing.templates.push(template);
-      if (template.isDefault && template.status === 'active') existing.hasActiveDefault = true;
-      map.set(key, existing);
+      for (const key of getTemplateProcedureIds(template)) {
+        const option = procedureOptionById.get(key);
+        const existing = map.get(key) || {
+          procedureId: key,
+          procedureName: option?.name || (key === template.procedureId ? template.procedureName : '') || key,
+          modality: option?.modality || (key === template.procedureId ? template.modality : '') || '',
+          templates: [],
+          hasActiveDefault: false
+        };
+        existing.templates.push(template);
+        if (template.isDefault && template.status === 'active') existing.hasActiveDefault = true;
+        map.set(key, existing);
+      }
     }
     return Array.from(map.values()).sort((a, b) =>
       a.procedureName.localeCompare(b.procedureName)
     );
-  }, [draft]);
+  }, [draft, procedureOptionById]);
 
   const openNew = () => {
     const first = procedureOptions[0];
@@ -261,8 +279,11 @@ export const ReportTemplatesAdminView: React.FC = () => {
   };
 
   const openEdit = (template: RadiologyReportTemplate) => {
+    const procedureIds = getTemplateProcedureIds(template);
     setEditing({
       ...template,
+      procedureId: procedureIds[0] || template.procedureId,
+      procedureIds,
       audience: template.audience === 'specific' ? 'specific' : 'all',
       physicianIds: template.audience === 'specific' ? [...(template.physicianIds || [])] : [],
       sections: sanitizeReportTemplateSections(template.sections)
@@ -296,27 +317,35 @@ export const ReportTemplatesAdminView: React.FC = () => {
     });
   };
 
-  const applyProcedureToEditing = (procedureId: string) => {
-    const option = procedureOptions.find((item) => item.id === procedureId);
-    setEditing((prev) =>
-      prev
-        ? {
-            ...prev,
-            procedureId,
-            procedureCode: option?.code || prev.procedureCode,
-            procedureName: option?.name || prev.procedureName,
-            modality: (option?.modality as RadiologyReportTemplate['modality']) || prev.modality
-          }
-        : prev
-    );
+  const applyProceduresToEditing = (procedureIds: string[]) => {
+    const normalizedIds = Array.from(new Set(procedureIds));
+    const primaryId = normalizedIds[0] || '';
+    const option = procedureOptions.find((item) => item.id === primaryId);
+    setEditing((prev) => {
+      if (!prev) return prev;
+      const primaryChanged = primaryId !== prev.procedureId;
+      return {
+        ...prev,
+        procedureId: primaryId,
+        procedureIds: normalizedIds,
+        procedureCode: primaryChanged ? option?.code : option?.code || prev.procedureCode,
+        procedureName: primaryChanged ? option?.name : option?.name || prev.procedureName,
+        modality:
+          (option?.modality as RadiologyReportTemplate['modality']) ||
+          (primaryChanged ? undefined : prev.modality)
+      };
+    });
   };
 
   const saveEditingTemplate = () => {
     if (!editing) return;
-    if (!editing.procedureId) {
-      setError('Choose a procedure for this template.');
+    const procedureIds = Array.from(new Set(getTemplateProcedureIds(editing)));
+    if (procedureIds.length === 0) {
+      setError('Choose at least one procedure for this template.');
       return;
     }
+    const primaryProcedureId = procedureIds[0];
+    const primaryOption = procedureOptionById.get(primaryProcedureId);
     if (editing.name.trim().length < 2) {
       setError('Enter a template name (at least 2 characters).');
       return;
@@ -332,6 +361,12 @@ export const ReportTemplatesAdminView: React.FC = () => {
     const normalized: RadiologyReportTemplate = {
       ...editing,
       id: editing.id || makeId(),
+      procedureId: primaryProcedureId,
+      procedureIds,
+      procedureCode: primaryOption?.code || editing.procedureCode,
+      procedureName: primaryOption?.name || editing.procedureName,
+      modality:
+        (primaryOption?.modality as RadiologyReportTemplate['modality']) || editing.modality,
       name: editing.name.trim(),
       description: editing.description?.trim() || undefined,
       status: editing.status === 'inactive' ? 'inactive' : 'active',
@@ -421,6 +456,7 @@ export const ReportTemplatesAdminView: React.FC = () => {
       status: 'inactive',
       audience: template.audience === 'specific' ? 'specific' : 'all',
       physicianIds: [...(template.physicianIds || [])],
+      procedureIds: getTemplateProcedureIds(template),
       ownerUserId: undefined,
       source: 'admin',
       isDefault: false,
@@ -659,6 +695,9 @@ export const ReportTemplatesAdminView: React.FC = () => {
                       {template.description && (
                         <p className="mt-1 max-w-2xl text-[11px] text-slate-500">{template.description}</p>
                       )}
+                      <p className="mt-1 text-[10px] font-semibold text-slate-500">
+                        Applies to: {templateProcedureLabel(template)}
+                      </p>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {template.sections.map((section) => (
                           <span
@@ -753,33 +792,26 @@ export const ReportTemplatesAdminView: React.FC = () => {
           widthClassName="max-w-3xl"
         >
           <div className="flex-1 space-y-4 overflow-y-auto p-5">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
-                Procedure *
-                <select
-                  value={editing.procedureId}
-                  onChange={(event) => applyProcedureToEditing(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
-                >
-                  <option value="">Select a procedure...</option>
-                  {procedureOptions.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      [{option.modality || 'Procedure'}] {option.code} — {option.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
-                Template name *
-                <input
-                  value={editing.name}
-                  onChange={(event) => setEditing({ ...editing, name: event.target.value })}
-                  placeholder="e.g. Normal Chest X-Ray Adult"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
-                />
-              </label>
+                        <div className="space-y-2">
+              <div className="text-[11px] font-semibold text-slate-600">
+                Procedures * <span className="font-normal text-slate-400">(select one or more)</span>
+              </div>
+              <ProcedureMultiSelect
+                options={procedureOptions}
+                selectedIds={editing.procedureIds || []}
+                onChange={applyProceduresToEditing}
+              />
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+            <label className="block space-y-1 text-[11px] font-semibold text-slate-600">
+              Template name *
+              <input
+                value={editing.name}
+                onChange={(event) => setEditing({ ...editing, name: event.target.value })}
+                placeholder="e.g. Normal Chest X-Ray Adult"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+              />
+            </label>
+<div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Description
                 <input

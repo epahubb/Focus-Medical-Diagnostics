@@ -2034,4 +2034,75 @@ test('procedure report templates target all or selected physicians with specific
   assert.ok(findReportTemplateDefaultConflict(globalConflict.templates));
 });
 
+test('one report template can be assigned to multiple procedures', async () => {
+  const {
+    findReportTemplateDefaultConflict,
+    getActiveTemplatesForProcedure,
+    getTemplateProcedureIds,
+    reportTemplateAudienceOverlap,
+    resolveDefaultReportTemplate,
+    sanitizeRadiologyReportTemplatesState
+  } = await import('../src/utils/radiologyReportTemplates.ts');
+
+  const state = sanitizeRadiologyReportTemplatesState({
+    templates: [
+      {
+        id: 'tpl-head-neck',
+        procedureId: 'exam-ct-head',
+        procedureIds: ['exam-ct-head', 'exam-ct-neck', 'exam-ct-neck', ''],
+        name: 'CT Head & Neck',
+        status: 'active',
+        isDefault: true,
+        sections: []
+      }
+    ]
+  });
+  const template = state.templates[0];
+  assert.deepEqual(template.procedureIds, ['exam-ct-head', 'exam-ct-neck']);
+  assert.deepEqual(getTemplateProcedureIds(template), ['exam-ct-head', 'exam-ct-neck']);
+  assert.equal(
+    resolveDefaultReportTemplate({ examId: 'exam-ct-head' } as RadiologyOrder, state)?.id,
+    'tpl-head-neck'
+  );
+  assert.equal(
+    resolveDefaultReportTemplate({ examId: 'exam-ct-neck' } as RadiologyOrder, state)?.id,
+    'tpl-head-neck'
+  );
+  assert.equal(
+    resolveDefaultReportTemplate({ examId: 'exam-mri-knee' } as RadiologyOrder, state),
+    null
+  );
+  assert.deepEqual(
+    getActiveTemplatesForProcedure(state, 'exam-ct-neck').map((item) => item.id),
+    ['tpl-head-neck']
+  );
+
+  const conflictState = sanitizeRadiologyReportTemplatesState({
+    templates: [
+      {
+        id: 'tpl-shared',
+        procedureId: 'exam-ct-head',
+        procedureIds: ['exam-ct-head', 'exam-ct-neck'],
+        name: 'Shared',
+        status: 'active',
+        isDefault: true,
+        sections: []
+      },
+      {
+        id: 'tpl-neck',
+        procedureId: 'exam-ct-neck',
+        name: 'Neck Only',
+        status: 'active',
+        isDefault: true,
+        sections: []
+      }
+    ]
+  });
+  assert.equal(
+    reportTemplateAudienceOverlap(conflictState.templates[0], conflictState.templates[1]),
+    true
+  );
+  assert.ok(findReportTemplateDefaultConflict(conflictState.templates));
+});
+
 

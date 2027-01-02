@@ -569,7 +569,10 @@ export interface RadiologyReportTemplateSection {
 
 export interface RadiologyReportTemplate {
   id: string;
+  /** Primary procedure (kept for backwards compatibility; first entry in procedureIds). */
   procedureId: string;
+  /** One or more procedures this template can be used for. */
+  procedureIds: string[];
   procedureCode?: string;
   procedureName?: string;
   modality?: RadiologyModality;

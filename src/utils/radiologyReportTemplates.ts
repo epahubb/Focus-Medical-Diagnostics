@@ -82,6 +82,42 @@ function cleanRichText(value: unknown): string {
   return sanitizeRichText(value.replace(/\r\n?/g, '\n')).trim().slice(0, MAX_CONTENT);
 }
 
+const MAX_PROCEDURES_PER_TEMPLATE = 200;
+
+function sanitizeProcedureIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const value of raw) {
+    const id = cleanText(value, 160);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+    if (ids.length >= MAX_PROCEDURES_PER_TEMPLATE) break;
+  }
+  return ids;
+}
+
+export function getTemplateProcedureIds(
+  template: Pick<RadiologyReportTemplate, 'procedureId'> & { procedureIds?: string[] }
+): string[] {
+  const combined = [
+    ...(Array.isArray(template.procedureIds) ? template.procedureIds : []),
+    template.procedureId
+  ]
+    .map((value) => cleanText(value, 160))
+    .filter(Boolean);
+  return Array.from(new Set(combined)).slice(0, MAX_PROCEDURES_PER_TEMPLATE);
+}
+
+export function templateMatchesProcedure(
+  template: Pick<RadiologyReportTemplate, 'procedureId'> & { procedureIds?: string[] },
+  procedureId: string | undefined | null
+): boolean {
+  if (!procedureId) return false;
+  return getTemplateProcedureIds(template).includes(procedureId);
+}
+
 function sanitizePhysicianIds(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
@@ -150,9 +186,12 @@ export function sanitizeRadiologyReportTemplate(
 ): RadiologyReportTemplate | null {
   if (!raw || typeof raw !== 'object') return null;
   const record = raw as Record<string, unknown>;
-  const procedureId = cleanText(record.procedureId, 160);
+  const legacyProcedureId = cleanText(record.procedureId, 160);
+  const requestedProcedureIds = sanitizeProcedureIds(record.procedureIds);
+  const procedureId = legacyProcedureId || requestedProcedureIds[0] || '';
   const name = cleanText(record.name, MAX_NAME);
   if (!procedureId || !name) return null;
+  const procedureIds = Array.from(new Set([procedureId, ...requestedProcedureIds]));
   const now = new Date().toISOString();
   const status = record.status === 'inactive' ? 'inactive' : 'active';
   const requestedId = cleanText(record.id, MAX_ID);
@@ -174,6 +213,7 @@ export function sanitizeRadiologyReportTemplate(
   const description = cleanText(record.description, MAX_DESCRIPTION);
   const contentSnapshot = JSON.stringify({
     procedureId,
+    procedureIds,
     name,
     description,
     status,
@@ -184,6 +224,7 @@ export function sanitizeRadiologyReportTemplate(
   const previousSnapshot = existing
     ? JSON.stringify({
         procedureId: existing.procedureId,
+        procedureIds: getTemplateProcedureIds(existing),
         name: existing.name,
         description: existing.description || '',
         status: existing.status,
@@ -197,6 +238,7 @@ export function sanitizeRadiologyReportTemplate(
   return {
     id,
     procedureId,
+    procedureIds,
     procedureCode: cleanText(record.procedureCode, 80) || existing?.procedureCode || undefined,
     procedureName: cleanText(record.procedureName, 160) || existing?.procedureName || undefined,
     modality: modalityRaw && MODALITIES.has(modalityRaw) ? (modalityRaw as RadiologyReportTemplate['modality']) : (cleanText(record.modality, 40) as RadiologyReportTemplate['modality']) || existing?.modality,
@@ -296,10 +338,16 @@ export function reportTemplateAppliesToPhysician(
  * specific default may coexist because the specific default takes precedence.
  */
 export function reportTemplateAudienceOverlap(
-  a: Pick<RadiologyReportTemplate, 'procedureId' | 'audience' | 'physicianIds'>,
-  b: Pick<RadiologyReportTemplate, 'procedureId' | 'audience' | 'physicianIds'>
+  a: Pick<RadiologyReportTemplate, 'procedureId' | 'audience' | 'physicianIds'> & {
+    procedureIds?: string[];
+  },
+  b: Pick<RadiologyReportTemplate, 'procedureId' | 'audience' | 'physicianIds'> & {
+    procedureIds?: string[];
+  }
 ): boolean {
-  if (a.procedureId !== b.procedureId) return false;
+  const aProcedureIds = getTemplateProcedureIds(a);
+  const bProcedureIds = new Set(getTemplateProcedureIds(b));
+  if (!aProcedureIds.some((id) => bProcedureIds.has(id))) return false;
   const aAudience = a.audience || 'all';
   const bAudience = b.audience || 'all';
   if (aAudience === 'all' && bAudience === 'all') return true;
@@ -321,7 +369,11 @@ export function findReportTemplateDefaultConflict(
       const first = activeDefaults[i];
       const second = activeDefaults[j];
       if (reportTemplateAudienceOverlap(first, second)) {
-        return { procedureId: first.procedureId, templateIds: [first.id, second.id] };
+        const sharedProcedureId =
+          getTemplateProcedureIds(first).find((id) =>
+            getTemplateProcedureIds(second).includes(id)
+          ) || first.procedureId;
+        return { procedureId: sharedProcedureId, templateIds: [first.id, second.id] };
       }
     }
   }
@@ -336,7 +388,7 @@ export function findDefaultReportTemplate(
   if (!procedureId) return null;
   const applicableDefaults = templates.filter(
     (template) =>
-      template.procedureId === procedureId &&
+      templateMatchesProcedure(template, procedureId) &&
       template.status === 'active' &&
       template.isDefault &&
       reportTemplateAppliesToPhysician(template, physicianUserId)
@@ -370,7 +422,7 @@ export function getActiveTemplatesForProcedure(
   return (state.templates || [])
     .filter(
       (template) =>
-        template.procedureId === procedureId &&
+        templateMatchesProcedure(template, procedureId) &&
         reportTemplateAppliesToPhysician(template, physicianUserId)
     )
     .sort((a, b) => {

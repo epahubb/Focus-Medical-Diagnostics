@@ -19,12 +19,14 @@ import { useRadiology } from '../../../context/RadiologyContext';
 import { LeftDrawer } from '../../common/LeftDrawer';
 import { RichTextEditor } from '../../common/RichTextEditor';
 import {
+  getTemplateProcedureIds,
   REPORT_TEMPLATE_DEFAULT_HEADINGS,
   REPORT_TEMPLATE_SECTION_KEYS,
   reportTemplateAppliesToPhysician,
   reportTemplateAudienceOverlap,
   sanitizeReportTemplateSections
 } from '../../../utils/radiologyReportTemplates';
+import { ProcedureMultiSelect } from '../../common/ProcedureMultiSelect';
 import type {
   RadiologyReportTemplate,
   RadiologyReportTemplateSection,
@@ -47,6 +49,7 @@ function emptyPersonalTemplate(
   return {
     id: '',
     procedureId: procedure?.id || '',
+    procedureIds: procedure?.id ? [procedure.id] : [],
     procedureCode: procedure?.code,
     procedureName: procedure?.name,
     modality: (procedure?.modality as RadiologyReportTemplate['modality']) || undefined,
@@ -192,17 +195,29 @@ export const MyReportTemplatesView: React.FC = () => {
       });
     }
     for (const template of draft) {
-      if (!map.has(template.procedureId)) {
-        map.set(template.procedureId, {
-          id: template.procedureId,
-          code: template.procedureCode || template.procedureId,
-          name: template.procedureName || template.procedureId,
-          modality: template.modality || ''
-        });
+      for (const procedureId of getTemplateProcedureIds(template)) {
+        if (!map.has(procedureId)) {
+          map.set(procedureId, {
+            id: procedureId,
+            code:
+              (procedureId === template.procedureId && template.procedureCode) || procedureId,
+            name:
+              (procedureId === template.procedureId && template.procedureName) || procedureId,
+            modality: (procedureId === template.procedureId && template.modality) || ''
+          });
+        }
       }
     }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [examCatalogue, draft]);
+  const procedureOptionById = useMemo(
+    () => new Map(procedureOptions.map((option) => [option.id, option])),
+    [procedureOptions]
+  );
+  const templateProcedureLabel = (template: RadiologyReportTemplate) =>
+    getTemplateProcedureIds(template)
+      .map((id) => procedureOptionById.get(id)?.name || id)
+      .join(', ');
 
   const sharedTemplates = useMemo(
     () =>
@@ -223,6 +238,7 @@ export const MyReportTemplatesView: React.FC = () => {
   const fingerprint = (template: RadiologyReportTemplate) =>
     JSON.stringify({
       procedureId: template.procedureId,
+      procedureIds: getTemplateProcedureIds(template),
       name: template.name,
       description: template.description || '',
       status: template.status,
@@ -243,8 +259,11 @@ export const MyReportTemplatesView: React.FC = () => {
   };
 
   const openEdit = (template: RadiologyReportTemplate) => {
+    const procedureIds = getTemplateProcedureIds(template);
     setEditing({
       ...template,
+      procedureId: procedureIds[0] || template.procedureId,
+      procedureIds,
       audience: 'specific',
       physicianIds: [activeUser.id],
       ownerUserId: activeUser.id,
@@ -257,19 +276,24 @@ export const MyReportTemplatesView: React.FC = () => {
     setImportMessage('');
   };
 
-  const applyProcedure = (procedureId: string) => {
-    const option = procedureOptions.find((item) => item.id === procedureId);
-    setEditing((prev) =>
-      prev
-        ? {
-            ...prev,
-            procedureId,
-            procedureCode: option?.code || prev.procedureCode,
-            procedureName: option?.name || prev.procedureName,
-            modality: (option?.modality as RadiologyReportTemplate['modality']) || prev.modality
-          }
-        : prev
-    );
+  const applyProcedures = (procedureIds: string[]) => {
+    const normalizedIds = Array.from(new Set(procedureIds));
+    const primaryId = normalizedIds[0] || '';
+    const option = procedureOptionById.get(primaryId);
+    setEditing((prev) => {
+      if (!prev) return prev;
+      const primaryChanged = primaryId !== prev.procedureId;
+      return {
+        ...prev,
+        procedureId: primaryId,
+        procedureIds: normalizedIds,
+        procedureCode: primaryChanged ? option?.code : option?.code || prev.procedureCode,
+        procedureName: primaryChanged ? option?.name : option?.name || prev.procedureName,
+        modality:
+          (option?.modality as RadiologyReportTemplate['modality']) ||
+          (primaryChanged ? undefined : prev.modality)
+      };
+    });
   };
 
   const updateSection = (key: ReportTemplateSectionKey, patch: Partial<RadiologyReportTemplateSection>) => {
@@ -287,18 +311,27 @@ export const MyReportTemplatesView: React.FC = () => {
 
   const saveEditingToDraft = () => {
     if (!editing) return;
-    if (!editing.procedureId) {
-      setError('Choose a procedure for this template.');
+    const procedureIds = Array.from(new Set(getTemplateProcedureIds(editing)));
+    if (procedureIds.length === 0) {
+      setError('Choose at least one procedure for this template.');
       return;
     }
     if (editing.name.trim().length < 2) {
       setError('Enter a template name (at least 2 characters).');
       return;
     }
+    const primaryProcedureId = procedureIds[0];
+    const primaryOption = procedureOptionById.get(primaryProcedureId);
     const now = new Date().toISOString();
     const normalized: RadiologyReportTemplate = {
       ...editing,
       id: editing.id || makeId(),
+      procedureId: primaryProcedureId,
+      procedureIds,
+      procedureCode: primaryOption?.code || editing.procedureCode,
+      procedureName: primaryOption?.name || editing.procedureName,
+      modality:
+        (primaryOption?.modality as RadiologyReportTemplate['modality']) || editing.modality,
       name: editing.name.trim(),
       description: editing.description?.trim() || undefined,
       status: editing.status === 'inactive' ? 'inactive' : 'active',
@@ -380,6 +413,7 @@ export const MyReportTemplatesView: React.FC = () => {
       status: 'inactive',
       audience: 'specific',
       physicianIds: [activeUser.id],
+      procedureIds: getTemplateProcedureIds(template),
       ownerUserId: activeUser.id,
       source: 'clinician',
       isDefault: false,
@@ -476,6 +510,19 @@ export const MyReportTemplatesView: React.FC = () => {
               typeof record.name === 'string' &&
               option.name.toLowerCase() === record.name.trim().toLowerCase()
           );
+        const importedProcedureIds = Array.isArray(record.procedureIds)
+          ? record.procedureIds
+              .filter((value): value is string => typeof value === 'string')
+              .map((value) => value.trim())
+              .filter(Boolean)
+          : [];
+        if (importedProcedureIds.length > 0) {
+          template.procedureIds = Array.from(new Set(importedProcedureIds));
+        } else if (matched) {
+          template.procedureIds = [matched.id];
+        } else if (procedureId) {
+          template.procedureIds = [procedureId];
+        }
         if (matched) {
           template.procedureId = matched.id;
           template.procedureCode = matched.code;
@@ -483,6 +530,19 @@ export const MyReportTemplatesView: React.FC = () => {
           template.modality = matched.modality as RadiologyReportTemplate['modality'];
         } else if (procedureId) {
           template.procedureId = procedureId;
+        }
+        if (template.procedureIds.length > 0) {
+          if (!template.procedureIds.includes(template.procedureId)) {
+            template.procedureId = template.procedureIds[0];
+          } else if (!template.procedureId) {
+            template.procedureId = template.procedureIds[0];
+          }
+          const primaryOption = procedureOptions.find((option) => option.id === template.procedureId);
+          if (primaryOption) {
+            template.procedureCode = primaryOption.code;
+            template.procedureName = primaryOption.name;
+            template.modality = primaryOption.modality as RadiologyReportTemplate['modality'];
+          }
         }
         if (typeof record.name === 'string' && record.name.trim()) template.name = record.name.trim();
         else if (typeof record.templateName === 'string' && record.templateName.trim()) {
@@ -701,7 +761,7 @@ export const MyReportTemplatesView: React.FC = () => {
                     <span className="font-mono text-[9px] text-slate-400">v{template.version}</span>
                   </div>
                   <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                    {template.procedureName || template.procedureId}
+                    Applies to: {templateProcedureLabel(template)}
                     {template.modality ? ` · ${template.modality}` : ''}
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -779,7 +839,7 @@ export const MyReportTemplatesView: React.FC = () => {
                 <div>
                   <span className="font-bold text-slate-800">{template.name}</span>
                   <span className="ml-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                    {template.procedureName || template.procedureId} · {template.audience === 'specific' ? 'Shared with you' : 'All clinicians'}
+                    Applies to: {templateProcedureLabel(template)} · {template.audience === 'specific' ? 'Shared with you' : 'All clinicians'}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -822,33 +882,26 @@ export const MyReportTemplatesView: React.FC = () => {
                 {error}
               </div>
             )}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
-                Procedure *
-                <select
-                  value={editing.procedureId}
-                  onChange={(event) => applyProcedure(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
-                >
-                  <option value="">Select a procedure...</option>
-                  {procedureOptions.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      [{option.modality || 'Procedure'}] {option.code} — {option.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1 text-[11px] font-semibold text-slate-600">
-                Template name *
-                <input
-                  value={editing.name}
-                  onChange={(event) => setEditing({ ...editing, name: event.target.value })}
-                  placeholder="e.g. My Pelvic US Style"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
-                />
-              </label>
+                        <div className="space-y-2">
+              <div className="text-[11px] font-semibold text-slate-600">
+                Procedures * <span className="font-normal text-slate-400">(select one or more)</span>
+              </div>
+              <ProcedureMultiSelect
+                options={procedureOptions}
+                selectedIds={editing.procedureIds || []}
+                onChange={applyProcedures}
+              />
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+            <label className="block space-y-1 text-[11px] font-semibold text-slate-600">
+              Template name *
+              <input
+                value={editing.name}
+                onChange={(event) => setEditing({ ...editing, name: event.target.value })}
+                placeholder="e.g. My Pelvic US Style"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+              />
+            </label>
+<div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
               <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                 Description
                 <input
