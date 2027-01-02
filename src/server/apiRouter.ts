@@ -13121,6 +13121,76 @@ apiRouter.post('/platform/recycle-bin/:id/restore', async (req: Request, res: Re
   }
 });
 
+apiRouter.get('/staff-alerts', async (req: Request, res: Response) => {
+  try {
+    await ensureDbReady();
+    const authUser = await getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      sendError(res, 401, 'Authentication required.', 'unauthenticated');
+      return;
+    }
+    if (authUser.role === 'patient' || authUser.role === 'physician') {
+      sendError(res, 403, 'Staff alerts are only available to facility staff accounts.', 'permission_denied');
+      return;
+    }
+    const targetTenantId =
+      authUser.role === 'super_admin'
+        ? asTrimmedString(req.query.tenantId, 120) || authUser.tenantId
+        : authUser.tenantId;
+    const sinceRaw = asTrimmedString(req.query.since, 80);
+    const parsedSince = sinceRaw ? Date.parse(sinceRaw) : Number.NaN;
+    const sinceDate = Number.isFinite(parsedSince)
+      ? new Date(Math.max(parsedSince, Date.now() - 60 * 60 * 1000))
+      : new Date(Date.now() - 60 * 1000);
+    const alertActions = [
+      'Payment Recorded',
+      'Service Request Referral Recorded',
+      'Referral Request Priced',
+      'Submitted Referral Request',
+      'Assign Referring Physician',
+      'Referral Commission Corrected',
+      'Radiologist Sign-Off',
+      'Radiology Report Released',
+      'Radiologist Report Amended',
+      'Verify Diagnostic Report',
+      'Release Partial Laboratory Report',
+      'External Report Uploaded',
+      'Schedule Imaging Study',
+      'Create Laboratory Requisition',
+      'Patient Registration',
+      'Procedure Assigned'
+    ];
+    const alertConditions = [
+      ...alertActions.map((action) => eq(auditLogs.action, action)),
+      like(auditLogs.action, '%Refund%'),
+      like(auditLogs.action, '%Critical%')
+    ];
+    const rows = await db
+      .select({
+        id: auditLogs.id,
+        userName: auditLogs.userName,
+        role: auditLogs.role,
+        module: auditLogs.module,
+        action: auditLogs.action,
+        details: auditLogs.details,
+        timestamp: auditLogs.timestamp
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.tenantId, targetTenantId),
+          gte(auditLogs.timestamp, sinceDate.toISOString()),
+          or(...alertConditions)
+        )
+      )
+      .orderBy(desc(auditLogs.timestamp))
+      .limit(100);
+    res.json({ ok: true, serverTime: new Date().toISOString(), events: rows.reverse() });
+  } catch (err) {
+    handleRouteError(res, 'load staff alerts', err);
+  }
+});
+
 apiRouter.post('/audit-logs', async (req: Request, res: Response) => {
   try {
     await ensureDbReady();

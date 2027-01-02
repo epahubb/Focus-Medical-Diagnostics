@@ -247,6 +247,7 @@ interface AppContextType {
   availableUsers: User[];
   authenticatedUser: User | null;
   authLoading: boolean;
+  sessionExpired: boolean;
   startupError: string;
   retryStartup: () => void;
   intendedPortal: PortalType | null;
@@ -753,7 +754,7 @@ interface AppContextType {
       insuranceProvider?: string;
       insuranceMemberNumber?: string;
     }
-  ) => Promise<PaymentReceipt>;
+  ) => Promise<{ receipt: PaymentReceipt; invoice: Invoice }>;
   editInvoiceRecord: (
     invoiceId: string,
     payload: {
@@ -936,6 +937,28 @@ export function canUserAccessPortal(user: User | null, portal: PortalType): bool
   return portal !== 'super_admin' && portal !== 'physician';
 }
 
+const SESSION_REAUTH_EXEMPT_PREFIXES = ['/api/auth/', '/api/staff-alerts'];
+let pendingSessionReauthPromise: Promise<boolean> | null = null;
+let pendingSessionReauthResolver: ((ok: boolean) => void) | null = null;
+
+function waitForSessionReauth(): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (!pendingSessionReauthPromise) {
+    pendingSessionReauthPromise = new Promise<boolean>((resolve) => {
+      pendingSessionReauthResolver = resolve;
+    });
+    window.dispatchEvent(new CustomEvent('teapcare:session-expired'));
+  }
+  return pendingSessionReauthPromise;
+}
+
+function resolveSessionReauth(ok: boolean): void {
+  const resolve = pendingSessionReauthResolver;
+  pendingSessionReauthResolver = null;
+  pendingSessionReauthPromise = null;
+  if (resolve) resolve(ok);
+}
+
 async function apiRequest<T = any>(
   url: string,
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
@@ -966,6 +989,24 @@ async function apiRequestWithResult<T = any>(
 
     let res = await fetch(url, init);
     let json = await res.json().catch(() => ({}));
+
+    // When a sliding session expires while the workspace is open, keep the
+    // current screen and any in-progress form mounted. After the user signs in
+    // again, transparently retry this request with the refreshed session.
+    if (
+      res.status === 401 &&
+      !SESSION_REAUTH_EXEMPT_PREFIXES.some((prefix) => url.startsWith(prefix))
+    ) {
+      const recovered = await waitForSessionReauth();
+      if (recovered) {
+        const retryToken = getAuthToken();
+        const retryHeaders: Record<string, string> = { ...headers };
+        if (retryToken) retryHeaders.Authorization = `Bearer ${retryToken}`;
+        else delete retryHeaders.Authorization;
+        res = await fetch(url, { ...init, headers: retryHeaders });
+        json = await res.json().catch(() => ({}));
+      }
+    }
 
     // Sensitive actions ask for a fresh authenticator code. Keep the session
     // signed in, show the in-app modal, then transparently retry once.
@@ -1012,6 +1053,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [availableUsers, setAvailableUsers] = useState<User[]>([]);
   const [authenticatedUser, setAuthenticatedUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [sessionExpired, setSessionExpired] = useState<boolean>(false);
   const [startupError, setStartupError] = useState<string>('');
   const [startupAttempt, setStartupAttempt] = useState(0);
   const [currentUser, setCurrentUser] = useState<User>(() => GUEST_USER_FALLBACK);
@@ -1694,6 +1736,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [authLoading, authenticatedUser, facilityTarget?.tenant?.id, facilityTarget?.portalMode]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleSessionExpired = () => setSessionExpired(true);
+    window.addEventListener('teapcare:session-expired', handleSessionExpired);
+    return () => window.removeEventListener('teapcare:session-expired', handleSessionExpired);
+  }, []);
+
   // Keep a small branding preview so the splash and public site can paint the
   // configured logo before the bootstrap request completes.
   useEffect(() => {
@@ -1757,7 +1806,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearTenantSessionStorageCaches();
       clearSensitiveClientState();
       setSupportSessionTenant(null);
-      if (data.token) setAuthToken(data.token);
+      setAuthToken(data.token || null);
       const user = data.user as User;
       setAuthenticatedUser(user);
       setCurrentUser(user);
@@ -1773,6 +1822,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         window.history.replaceState({}, '', '/');
       }
       await refreshBootstrap(user.tenantId);
+      setSessionExpired(false);
+      resolveSessionReauth(true);
       return { ok: true, user, mfaSetupRequired: Boolean(data.mfaSetupRequired) };
     } catch {
       return { ok: false, error: 'Unable to reach Focus Medical Diagnostics authentication server.' };
@@ -1795,6 +1846,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, error: data?.error || 'Multi-factor verification failed.' };
       }
       const user = data.user as User;
+      setAuthToken(null);
       clearTenantSessionStorageCaches();
       clearSensitiveClientState();
       setAuthenticatedUser(user);
@@ -1811,6 +1863,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         window.history.replaceState({}, '', '/');
       }
       await refreshBootstrap(user.tenantId);
+      setSessionExpired(false);
+      resolveSessionReauth(true);
       return { ok: true, user };
     } catch {
       return { ok: false, error: 'Unable to reach Focus Medical Diagnostics authentication server.' };
@@ -1857,6 +1911,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logout = async () => {
+    resolveSessionReauth(false);
+    setSessionExpired(false);
     await apiRequest('/api/auth/logout', 'POST');
     setAuthToken(null);
     clearTenantSessionStorageCaches();
@@ -4597,7 +4653,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'Finance',
       `Recorded ${method} payment of ${formatCurrency(receipt.amount, currentTenant.currency)} on invoice ${invoiceId}`
     );
-    return receipt;
+    return { receipt, invoice: nextInvoice };
   };
 
   const financeMutation = async <T,>(
@@ -5066,6 +5122,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         availableUsers,
         authenticatedUser,
         authLoading,
+        sessionExpired,
         startupError,
         retryStartup,
         intendedPortal,

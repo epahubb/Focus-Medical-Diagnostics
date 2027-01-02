@@ -549,12 +549,26 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const customNavigation = isCustomRole
     ? getCustomRoleNavigation(activeUser.role, currentTenant.rolePermissions)
     : [];
-  const initialMenu: RadiologyNavMenu =
+  const navigationStorageKey = `teapcare:radiology-nav:${activeUser.id}:${activeTenantId}`;
+  const storedNavigationState = (() => {
+    try {
+      const raw = sessionStorage.getItem(navigationStorageKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { role?: RadiologyPortalRole; menu?: RadiologyNavMenu };
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  })();
+  const defaultInitialMenu: RadiologyNavMenu =
     customNavigation[0]?.id || RADIOLOGY_DEFAULT_MENU[allowedRoles[0] || 'rad_reception'];
+  const initialMenu: RadiologyNavMenu = storedNavigationState?.menu || defaultInitialMenu;
   const initialRole: RadiologyPortalRole =
-    (isCustomRole && getMenuOwningRole(initialMenu, allowedRoles)) ||
-    allowedRoles[0] ||
-    'rad_reception';
+    storedNavigationState?.role && allowedRoles.includes(storedNavigationState.role)
+      ? storedNavigationState.role
+      : (isCustomRole && getMenuOwningRole(initialMenu, allowedRoles)) ||
+        allowedRoles[0] ||
+        'rad_reception';
 
   const [activeRole, setActiveRoleState] = useState<RadiologyPortalRole>(() => initialRole);
   const [activeMenu, setActiveMenuState] = useState<RadiologyNavMenu>(() => initialMenu);
@@ -621,6 +635,17 @@ export const RadiologyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     }
   }, [activeUser.role, activeRole, activeMenu, currentTenant.rolePermissions]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        navigationStorageKey,
+        JSON.stringify({ role: activeRole, menu: activeMenu })
+      );
+    } catch {
+      // Storage can be unavailable in hardened browser modes.
+    }
+  }, [navigationStorageKey, activeRole, activeMenu]);
 
   useEffect(() => {
     const valid = currentTenant.branches.some((b) => b.id === activeBranchId);

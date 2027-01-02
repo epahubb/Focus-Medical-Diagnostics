@@ -308,8 +308,25 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const isFlagship = activeTenantId === 'tenant-epahubb';
   const allowedRoles = getAllowedLabRoles(activeUser.role, currentTenant.rolePermissions);
 
-  const [activeRole, setActiveRoleState] = useState<LabPortalRole>(() => allowedRoles[0] || 'lab_patient');
-  const [activeMenu, setActiveMenu] = useState<LabNavMenu>(() => LAB_DEFAULT_MENU[allowedRoles[0] || 'lab_patient']);
+  const laboratoryNavigationStorageKey = `teapcare:laboratory-nav:${activeUser.id}:${activeTenantId}`;
+  const storedLaboratoryNavigationState = (() => {
+    try {
+      const raw = sessionStorage.getItem(laboratoryNavigationStorageKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { role?: LabPortalRole; menu?: LabNavMenu };
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  })();
+  const initialLaboratoryRole: LabPortalRole =
+    storedLaboratoryNavigationState?.role && allowedRoles.includes(storedLaboratoryNavigationState.role)
+      ? storedLaboratoryNavigationState.role
+      : allowedRoles[0] || 'lab_patient';
+  const [activeRole, setActiveRoleState] = useState<LabPortalRole>(() => initialLaboratoryRole);
+  const [activeMenu, setActiveMenu] = useState<LabNavMenu>(
+    () => storedLaboratoryNavigationState?.menu || LAB_DEFAULT_MENU[initialLaboratoryRole]
+  );
   const [activeBranchId, setActiveBranchId] = useState<string>(currentTenant.activeBranchId || currentTenant.branches[0]?.id || 'main-branch');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(
     () => labOrders.find((o) => o.tenantId === activeTenantId)?.id || null
@@ -323,6 +340,17 @@ export const LaboratoryProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setActiveMenu(LAB_DEFAULT_MENU[fallback]);
     }
   }, [activeUser.role, activeRole, allowedRoles]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        laboratoryNavigationStorageKey,
+        JSON.stringify({ role: activeRole, menu: activeMenu })
+      );
+    } catch {
+      // Storage can be unavailable in hardened browser modes.
+    }
+  }, [laboratoryNavigationStorageKey, activeRole, activeMenu]);
 
   useEffect(() => {
     const validBranch = currentTenant.branches.some((b) => b.id === activeBranchId);

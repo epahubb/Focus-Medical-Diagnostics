@@ -387,14 +387,14 @@ export const FinanceOperationsViews: React.FC<{ menu: RadiologyNavMenu }> = ({ m
     setBusy(true);
     setError('');
     try {
-      const receipt = await recordPayment(
+      const { receipt, invoice: updatedInvoice } = await recordPayment(
         selectedInvoice.id,
         numeric,
         method,
         momoPhone || undefined,
         method === 'momo_mtn' ? 'MTN' : method === 'momo_telecel' ? 'Telecel' : undefined
       );
-      setReceiptModal({ invoice: selectedInvoice, receipt });
+      setReceiptModal({ invoice: updatedInvoice, receipt });
       setSelectedInvoice(null);
       setSuccess(`Payment ${receipt.receiptNumber} recorded.`);
       pushToast('success', `Payment received | ${receipt.receiptNumber}`);

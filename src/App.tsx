@@ -7,6 +7,7 @@ import { MessageBoxHost } from './components/common/MessageBoxHost';
 import { CookieConsent } from './components/common/CookieConsent';
 import { StepUpModal } from './components/common/StepUpModal';
 import { GlobalActionGuard } from './components/common/GlobalActionGuard';
+import { StaffAlertCenter } from './components/common/StaffAlertCenter';
 import { GlobalTableExport } from './components/common/GlobalTableExport';
 import { FacilityInviteModal } from './components/common/FacilityInviteModal';
 import { HubtelPaymentReturnVerifier } from './components/common/HubtelPaymentReturnVerifier';
@@ -50,6 +51,7 @@ const AppContent: React.FC = () => {
   const {
     authenticatedUser,
     authLoading,
+    sessionExpired,
     startupError,
     retryStartup,
     systemBranding,
@@ -260,6 +262,21 @@ const AppContent: React.FC = () => {
       <GlobalActionGuard />
       <MessageBoxHost />
       <GlobalTableExport />
+      <StaffAlertCenter />
+      {sessionExpired && (
+        <div
+          className="fixed inset-0 z-[200] overflow-y-auto bg-[#0B0F17]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Session expired — sign in again to continue"
+        >
+          <div className="sticky top-0 z-10 border-b border-amber-400/30 bg-amber-500/15 px-4 py-3 text-center text-xs font-semibold text-amber-100">
+            Your session expired after inactivity. Sign in again to continue from where you left off — your
+            current screen and unsaved form data will be kept.
+          </div>
+          <LoginPage />
+        </div>
+      )}
     </div>
   );
 };

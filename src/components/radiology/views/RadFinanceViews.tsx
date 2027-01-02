@@ -321,7 +321,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
       return;
     }
     try {
-      const receipt = await recordPayment(
+      const { receipt, invoice: updatedInvoice } = await recordPayment(
         inv.id,
         amt,
         payMethod,
@@ -329,7 +329,7 @@ export const RadFinanceViews: React.FC<Props> = ({ menu, searchQuery = '', scope
         payMethod === 'momo_mtn' ? 'MTN MoMo' : payMethod === 'momo_telecel' ? 'Telecel Cash' : undefined
       );
       setPayAmount('');
-      setReceiptModal({ invoice: inv, receipt });
+      setReceiptModal({ invoice: updatedInvoice, receipt });
       pushToast('success', `Payment ${receipt.receiptNumber} recorded for ${currency} ${amt.toFixed(2)}`);
     } catch (err) {
       pushToast(
